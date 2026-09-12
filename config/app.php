@@ -57,6 +57,7 @@ return [
         'database_json_definitions' => $basePath . '/docs/json-definitions/database',
         'project_extensions' => $basePath . '/extensions',
         'archives' => $basePath . '/storage/archives',
+        // The operator's own migrations. Thallo's lanes are declared by the thallo-core manifest.
         'migrations' => $basePath . '/database/migrations',
         'app_events' => $basePath . '/app/Events',
         'app_listeners' => $basePath . '/app/Events/Listeners',
