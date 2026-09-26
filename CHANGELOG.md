@@ -5,6 +5,13 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [Unreleased]
+
+### Added
+- **The changelog is a page of the docs**, at `/docs/changelog` under Reference: every released
+  version, word for word, without the work in progress under [Unreleased]. Each release's cut
+  refreshes it (`php scripts/sync-docs-changelog`), and a test fails while it is behind.
+
 ## [1.0.0-beta.66] - 2026-09-26 — Developer Preview
 
 A Map block — your address on a Google map, with directions and no API key, and an option to load
