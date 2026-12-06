@@ -16,6 +16,12 @@ as the next release, never a mutated tag.
   reasons (Received from supplier, Damaged, Expired, Lost, Count correction and the rest), each
   for an addition or a removal, so the product editor offers the ones that fit the change instead
   of a free-text field that a typed reason would fail.
+- **Administrators can manage webhooks.** Developers › Webhooks now needs the new
+  `webhooks.view` and `webhooks.manage` permissions instead of `system.config`, which only the
+  superuser held and which also opens the extension manager. Administrators, workspace managers
+  and superusers get both. With workspaces on, a workspace's owners and admins hold them there, and
+  anyone without `tenancy.manage` sees, changes, tests and retries only the webhooks of the
+  workspace they are working in; a webhook they create belongs to that workspace.
 - **Account emails name the site as `APP_NAME`.** Verification and password-reset subjects said
   "Glueful Application" when nothing named the site; they now use `APP_NAME` from `.env`.
 
@@ -54,6 +60,10 @@ as the next release, never a mutated tag.
   key keeps it, and deleting a workspace revokes its keys.
 
 ### Fixed
+- **An API key bound to a workspace works on admin routes without `X-Tenant-Id`.** With
+  workspaces resolved by host, such a request failed with a server error when the key's owner
+  belonged to another workspace first; it now runs in the key's workspace, and a header naming
+  another workspace is refused (403).
 - **A new install runs `thallo:provision` again.** With this framework, an extension that fails
   while starting up stops the whole app, and the email extension failed when `APP_KEY` was empty,
   so a fresh install could not run the command that generates the key. email-notification 1.15.1

@@ -180,6 +180,31 @@ final class ApiKeyWorkspaceBindingTest extends RetrofittedTenantTestCase
         self::assertSame(401, $refused->getStatusCode());
     }
 
+    public function testOnAdminRoutesAKeyStaysInItsWorkspace(): void
+    {
+        $this->armFullResolution();
+        $key = $this->bound(self::$tenantAUuid);
+        $admin = fn (array $server): Response => $this->send(Request::create(
+            '/v1/admin/entries',
+            'POST',
+            [],
+            [],
+            [],
+            [
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_ACCEPT' => 'application/json',
+                'HTTP_AUTHORIZATION' => 'Bearer unused-clears-the-auth-middleware-bearer-gate',
+                'HTTP_X_API_KEY' => $key,
+            ] + $server,
+            (string) json_encode(['content_type' => 'kpost']),
+        ));
+
+        // No header: the key's workspace, not the owner's first membership (that was a 500).
+        $this->assertStatus(201, $admin([]));
+        $this->assertStatus(201, $admin(['HTTP_X_TENANT_ID' => self::$tenantAUuid]));
+        $this->assertStatus(403, $admin(['HTTP_X_TENANT_ID' => self::$tenantBUuid]));
+    }
+
     // ---- keys recorded before this release -----------------------------------------------------
 
     public function testAPendingKeyIsRefusedUntilTheCopyStepBindsIt(): void
@@ -343,6 +368,15 @@ final class ApiKeyWorkspaceBindingTest extends RetrofittedTenantTestCase
         $request = Request::create($path, 'GET', [], [], [], $server);
         $response = $this->visitAsTenant($tenant, $request);
         (new Application($this->appContext()))->terminate($request, $response);
+
+        return $response;
+    }
+
+    private function send(Request $request): Response
+    {
+        $app = new Application($this->appContext());
+        $response = $app->handle($request);
+        $app->terminate($request, $response);
 
         return $response;
     }

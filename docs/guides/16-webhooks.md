@@ -16,7 +16,11 @@ worker posts it. Run a worker that takes that queue, as in
 wait at **Pending**. **Send test event** skips the queue and posts straight away.
 
 You need an endpoint on a public `https://` URL that accepts POST, a queue worker that takes the
-`webhooks` queue, and a user with the `system.access` permission.
+`webhooks` queue, and a user with the `webhooks.manage` permission: superusers, administrators and
+workspace managers hold it, and with workspaces on so do a workspace's owners and admins. With
+workspaces on, someone without `tenancy.manage` sees and manages only the webhooks of the workspace
+they are working in, and a webhook they create belongs to it. See
+[permissions](../reference/06-permissions.md).
 
 ## Switch content webhooks on
 

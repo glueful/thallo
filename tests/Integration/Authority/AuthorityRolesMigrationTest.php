@@ -30,7 +30,11 @@ final class AuthorityRolesMigrationTest extends AppTestCase
 
         $workspace = $this->permissionsFor('workspace_manager');
         sort($workspace);
-        self::assertSame(['tenancy.access_any', 'tenancy.manage'], $workspace);
+        // 017_GrantWebhookPermissions adds the webhook permissions to the role.
+        self::assertSame(
+            ['tenancy.access_any', 'tenancy.manage', 'webhooks.manage', 'webhooks.view'],
+            $workspace,
+        );
         self::assertContains('tenancy.access_any', $this->permissionsFor('superuser'));
         self::assertContains('tenancy.manage', $this->permissionsFor('superuser'));
         self::assertNotContains('tenancy.access_any', $this->permissionsFor('administrator'));

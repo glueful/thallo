@@ -4518,7 +4518,7 @@ export interface paths {
     }
     /**
      * List webhook deliveries
-     * @description Paginated delivery log. Optional `status` (pending|delivered|failed|retrying), `subscription` (UUID) filters, plus `page` and `per_page` (max 100).
+     * @description Paginated delivery log. Optional `status` (pending|delivered|failed|retrying), `subscription` (UUID) filters, plus `page` and `per_page` (max 100). With workspaces on, a caller without `tenancy.manage` sees only deliveries of the webhooks of the workspace they are working in. Needs `webhooks.view`.
      */
     get: operations['getV1AdminWebhooksDeliveries']
     put?: never
@@ -4538,7 +4538,7 @@ export interface paths {
     }
     /**
      * Get a webhook delivery
-     * @description A single delivery including its request payload and the endpoint response body.
+     * @description A single delivery including its request payload and the endpoint response body. Needs `webhooks.view`.
      */
     get: operations['getV1AdminWebhooksDeliveriesById']
     put?: never
@@ -4560,7 +4560,7 @@ export interface paths {
     put?: never
     /**
      * Retry a webhook delivery
-     * @description Re-queues a failed or retrying delivery for another attempt.
+     * @description Re-queues a failed or retrying delivery for another attempt. Needs `webhooks.manage`.
      */
     post: operations['postV1AdminWebhooksDeliveriesByIdRetry']
     delete?: never
@@ -4578,13 +4578,13 @@ export interface paths {
     }
     /**
      * List webhook subscriptions
-     * @description Paginated. Optional `active=true`; `workspace`: empty for every subscription, `none` for unbound ones (all workspaces), or a workspace uuid for the subscriptions bound to it. Rows bound to a workspace carry `workspace` {uuid, name, status}.
+     * @description Paginated. Optional `active=true`; `workspace`: empty for every subscription, `none` for unbound ones (all workspaces), or a workspace uuid for the subscriptions bound to it. Rows bound to a workspace carry `workspace` {uuid, name, status}. With workspaces on, a caller without `tenancy.manage` sees only the webhooks of the workspace they are working in. Needs `webhooks.view`.
      */
     get: operations['getV1AdminWebhooksSubscriptions']
     put?: never
     /**
      * Create a webhook subscription
-     * @description Body: `url`, `events` (non-empty), optional `metadata`, optional `workspace_uuid`. Without a workspace the subscription receives matching events from every workspace; with one, only events raised in it, and needs `tenancy.manage`. The workspace can never be changed. A raw `binding` is refused. The signing `secret` is returned once.
+     * @description Body: `url`, `events` (non-empty), optional `metadata`, optional `workspace_uuid`. Without a workspace the subscription receives matching events from every workspace; with one, only events raised in it, and needs `tenancy.manage`. The workspace can never be changed. A raw `binding` is refused. The signing `secret` is returned once. With workspaces on, a caller without `tenancy.manage` always creates the webhook for the workspace they are working in. Needs `webhooks.manage`.
      */
     post: operations['postV1AdminWebhooksSubscriptions']
     delete?: never
@@ -4604,13 +4604,16 @@ export interface paths {
     get: operations['getV1AdminWebhooksSubscriptionsById']
     put?: never
     post?: never
-    /** Delete a webhook subscription */
+    /**
+     * Delete a webhook subscription
+     * @description Needs `webhooks.manage`.
+     */
     delete: operations['deleteV1AdminWebhooksSubscriptionsById']
     options?: never
     head?: never
     /**
      * Update a webhook subscription
-     * @description Partial update. Body may include `url`, `events` (non-empty array), `is_active`, `metadata`; only supplied fields change. `binding` is immutable: a body that includes it is refused (create a new subscription for a new owner).
+     * @description Partial update. Body may include `url`, `events` (non-empty array), `is_active`, `metadata`; only supplied fields change. `binding` is immutable: a body that includes it is refused (create a new subscription for a new owner). Needs `webhooks.manage`.
      */
     patch: operations['patchV1AdminWebhooksSubscriptionsById']
     trace?: never
@@ -4626,7 +4629,7 @@ export interface paths {
     put?: never
     /**
      * Rotate a subscription secret
-     * @description Generates a new signing secret and returns it once. Existing signatures using the old secret stop verifying.
+     * @description Generates a new signing secret and returns it once. Existing signatures using the old secret stop verifying. Needs `webhooks.manage`.
      */
     post: operations['postV1AdminWebhooksSubscriptionsByIdRotatesecret']
     delete?: never
@@ -4644,7 +4647,7 @@ export interface paths {
     }
     /**
      * Get subscription delivery stats
-     * @description Delivery counts and success rate over a window. Optional `days` query (default 30).
+     * @description Delivery counts and success rate over a window. Optional `days` query (default 30). Needs `webhooks.view`.
      */
     get: operations['getV1AdminWebhooksSubscriptionsByIdStats']
     put?: never
@@ -4666,7 +4669,7 @@ export interface paths {
     put?: never
     /**
      * Send a test webhook
-     * @description Delivers a signed `webhook.test` event to the subscription URL synchronously and returns the endpoint response.
+     * @description Delivers a signed `webhook.test` event to the subscription URL synchronously and returns the endpoint response. Needs `webhooks.manage`.
      */
     post: operations['postV1AdminWebhooksSubscriptionsByIdTest']
     delete?: never
@@ -37150,7 +37153,7 @@ export interface operations {
           }
         }
       }
-      /** @description Binding to a workspace needs tenancy.manage. */
+      /** @description Binding to a workspace needs tenancy.manage, or another workspace was named. */
       403: {
         headers: {
           [name: string]: unknown
