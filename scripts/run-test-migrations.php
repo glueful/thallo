@@ -89,6 +89,8 @@ $frameworkSources = [
     // must carry it too — the real ExtensionSchemaExecutor asserts this bootstrap before any
     // operation (SchemaNotBootstrappedException otherwise).
     'extensions' => 'glueful/framework:extensions',
+    // Webhook subscriptions and deliveries (framework 1.97+), applied by every install's migrate.
+    'webhooks' => 'glueful/framework:webhooks',
 ];
 
 foreach ($frameworkSources as $dir => $source) {

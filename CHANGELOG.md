@@ -9,7 +9,7 @@ as the next release, never a mutated tag.
 
 ### Changed
 - **Requires glueful/framework 1.105.6 and the current extensions:** aegis 1.17, audit 1.5,
-  commerce 1.18.1, email-notification 1.15, i18n 1.3, import-export 1.3, media 1.2.1,
+  commerce 1.18.1, email-notification 1.15.1, i18n 1.3, import-export 1.3, media 1.2.1,
   meilisearch 2.1, payvia 2.11, subscriptions 2.6.1, tenancy 2.5 and users 2.7. The update brings
   their fixes, below.
 - **A stock adjustment's reason is picked from a list.** Commerce now accepts only its listed
@@ -20,6 +20,14 @@ as the next release, never a mutated tag.
   "Glueful Application" when nothing named the site; they now use `APP_NAME` from `.env`.
 
 ### Fixed
+- **A new install runs `thallo:provision` again.** With this framework, an extension that fails
+  while starting up stops the whole app, and the email extension failed when `APP_KEY` was empty,
+  so a fresh install could not run the command that generates the key. email-notification 1.15.1
+  needs the key only to save or read the SMTP password.
+- **A new install's docs sync recovery and cleanup run.** Provision registers both scheduled
+  tasks in the same run that generates `APP_KEY`, but it registered them before it could use the
+  new key, so they were stored unsigned and the scheduler refused them on every run until the next
+  provision. Provision now uses the keys it just wrote for the rest of the run.
 - **A cart holding a product that was archived or deleted opens without it.** The cart, the
   mini-cart and checkout failed with an error for every shopper holding that product; the line is
   now removed and the cart and checkout pages say an item is no longer available.
