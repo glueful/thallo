@@ -2746,6 +2746,21 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
                 'shared' => true,
                 'autowire' => true,
             ],
+            \Thallo\Core\Support\RbacChangePolicy::class => [
+                'class' => \Thallo\Core\Support\RbacChangePolicy::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            \Thallo\Core\Http\Controllers\WebhookAdminController::class => [
+                'class' => \Thallo\Core\Http\Controllers\WebhookAdminController::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            \Thallo\Core\Http\Controllers\RbacAdminController::class => [
+                'class' => \Thallo\Core\Http\Controllers\RbacAdminController::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
             RoleAuthority::class => [
                 'class' => RoleAuthority::class,
                 'shared' => true,
@@ -3376,6 +3391,10 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
             $this->mergeConfig($name, $defaults);
         }
 
+        // Extension route surfaces Thallo neither uses nor gates (aegis's /rbac, /v1/data, Meilisearch's
+        // search API, Payvia's billing API) are off unless a site turns them on: see RouteSwitchDefaults.
+        \Thallo\Core\Support\RouteSwitchDefaults::apply($context);
+
         // Resized copies of an uploaded image are made at upload, on every install: see
         // ImagePregeneration for why it is an override rather than a default.
         \Thallo\Core\Content\Media\ImagePregeneration::apply($context);
@@ -3531,6 +3550,13 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
     public static function makeRouter(ContainerInterface $container): \Glueful\Routing\Router
     {
         self::keyRouteTableByCapabilityState($container->get(ApplicationContext::class), $container);
+        // As the framework's own Router factory does: resolve every route switch before the Router
+        // loads the compiled table, so their values are in the signature it checks. Left to the first
+        // whenEnabled() instead, they joined only the signature the table was SAVED under, and no
+        // later context ever matched it: every boot recompiled the route table.
+        if ($container->has(\Glueful\Routing\RouteSwitches::class)) {
+            $container->get(\Glueful\Routing\RouteSwitches::class)->freeze();
+        }
         return new \Glueful\Routing\Router($container);
     }
 

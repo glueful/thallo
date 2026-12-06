@@ -9,7 +9,6 @@ use Glueful\Database\Schema\Interfaces\SchemaBuilderInterface;
 use Glueful\Helpers\Utils;
 use Thallo\Collections\CollectionManager;
 use Thallo\Collections\Schema\CollectionDefinition;
-use Thallo\Tenancy\ApiKeyBinding\TenantApiKeyBindingRepository;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
@@ -292,8 +291,6 @@ final class PublicApiTest extends CollectionsTestCase
             'name'      => 'collections-test-' . uniqid(),
             'scopes'    => $scopes,
         ]);
-        $this->container()->get(TenantApiKeyBindingRepository::class)
-            ->bind((string) $result['key']->uuid, $this->collectionTenantUuid);
         return $result['plain'];
     }
 
@@ -311,8 +308,6 @@ final class PublicApiTest extends CollectionsTestCase
         ]);
         /** @var \Glueful\Auth\ApiKey\ApiKey $key */
         $key = $result['key'];
-        $this->container()->get(TenantApiKeyBindingRepository::class)
-            ->bind((string) $key->uuid, $this->collectionTenantUuid);
         return [(string) $key->uuid, $result['plain']];
     }
 

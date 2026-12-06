@@ -18,7 +18,6 @@ use Glueful\Routing\Router;
 use Symfony\Component\HttpFoundation\Request;
 use Thallo\Contracts\Capability\CapabilityRegistry;
 use Thallo\Subscriptions\Engine\EngineGateway;
-use Thallo\Subscriptions\Http\EngineNativeRoutesDenied;
 
 /**
  * Task 12 (Phase B, final task): the capability/engine truth table (spec §7), composed
@@ -93,13 +92,12 @@ final class CapabilityEngineTruthTableTest extends AppTestCase
      * unconditionally from its `boot()` behind nothing but `['auth', 'subscriptions_plans_manage']`
      * -- outside the `thallo.subscriptions` capability gate, outside `tenant_system` +
      * `content_permission:tenancy.manage`, and outside {@see EngineGateway}. Without
-     * `EnginePreemptionServiceProvider::denyEngineNativePlanRoutes()`, Row 1's "capability off ⇒ 404" claim
-     * covered only THIS pack's routes while a whole second plan-administration API stayed live, and
+     * {@see \Thallo\Subscriptions\EnginePreemptionServiceProvider} turning the engine's route switch
+     * off, Row 1's "capability off ⇒ 404" claim covered only THIS pack's routes while a whole second
+     * plan-administration API stayed live, and
      * any actor holding `subscriptions.plans.manage` could edit the global catalog -- exactly what
-     * spec §3 rejects. Every row below pins their posture: unreachable in all three -- guarded-404 in
-     * the two rows where the engine provider is on (capability off and capability on alike, for
-     * anonymous callers and platform operators alike), and simply never registered in the row where
-     * the engine provider itself is off.
+     * spec §3 rejects. Every row below pins their posture: never registered, so 404 in all three
+     * (capability off and on alike, for anonymous callers and platform operators alike).
      *
      * @var list<array{0:string,1:string}> method + exact template path
      */
@@ -368,35 +366,19 @@ final class CapabilityEngineTruthTableTest extends AppTestCase
     }
 
     /**
-     * Structural pin for the mechanism itself: the guard must be the FIRST middleware on every
-     * native mount (ahead of the engine's own `auth`/`subscriptions_plans_manage`), and each mount
-     * must exist exactly ONCE -- proving the pack pre-empted the engine's `loadRoutesFrom()` rather
-     * than registering a second, shadowed copy alongside it.
+     * Structural pin for the mechanism itself: the engine's route switch is off, so no native mount
+     * is registered at all (rather than registered and refused).
      */
-    public function testEngineNativePlanRoutesCarryTheDenyGuardFirstAndAreRegisteredExactlyOnce(): void
+    public function testEngineNativePlanRoutesAreNotRegistered(): void
     {
         $routes = $this->container()->get(Router::class)->getAllRoutes();
 
         foreach (self::ENGINE_NATIVE_ROUTES as [$method, $path]) {
-            $matches = array_values(array_filter(
+            self::assertSame([], array_values(array_filter(
                 $routes,
                 static fn (array $route): bool => strtoupper((string) $route['method']) === $method
                     && (string) $route['path'] === $path,
-            ));
-
-            self::assertCount(1, $matches, "{$method} {$path} must be registered exactly once");
-            $middleware = array_values((array) $matches[0]['middleware']);
-            self::assertSame(
-                EngineNativeRoutesDenied::ALIAS,
-                $middleware[0] ?? null,
-                "{$method} {$path} must run the deny guard BEFORE anything else (got: "
-                . implode(',', array_map('strval', $middleware)) . ')',
-            );
-            self::assertContains(
-                'auth',
-                $middleware,
-                'sanity: this really is the engine mount, with its own middleware still behind ours',
-            );
+            )), "{$method} {$path} must not be registered");
         }
     }
 
@@ -405,9 +387,8 @@ final class CapabilityEngineTruthTableTest extends AppTestCase
     // ==================================================================
 
     /**
-     * Every engine-native plan mount answers 404 -- the framework's OWN unmatched-route status --
-     * for every method, including the non-GET verbs that an unrelated catch-all would otherwise
-     * answer 405 for.
+     * Every engine-native plan mount is unmatched: 404 for GET, and 404 or the public catch-all's
+     * 405 for other methods.
      *
      * @param callable(string,string):int $hit
      */
@@ -415,10 +396,12 @@ final class CapabilityEngineTruthTableTest extends AppTestCase
     {
         foreach (self::ENGINE_NATIVE_ROUTES as [$method, $template]) {
             $path = str_replace('{key}', 'irrelevant', $template);
-            self::assertSame(
-                404,
+            // Unregistered: GET is the framework's 404; other methods reach the public site's
+            // GET /{path} catch-all, which answers 405 -- nothing handles them either way.
+            self::assertContains(
                 $hit($method, $path),
-                "{$method} {$path} (engine-native) must be absent (404) {$why}",
+                $method === 'GET' ? [404] : [404, 405],
+                "{$method} {$path} (engine-native) must be absent {$why}",
             );
         }
     }

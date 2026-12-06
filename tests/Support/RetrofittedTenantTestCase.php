@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Support;
 
+use Glueful\Application;
 use Glueful\Bootstrap\ApplicationContext;
 use Glueful\Database\Connection;
 use Glueful\Extensions\Contracts\Tenancy\TenantContextRunner;
+use Glueful\Extensions\Contracts\Tenancy\TenantDomainAdministration;
 use Glueful\Extensions\Contracts\Tenancy\TenantProvisioner;
 use Glueful\Helpers\Utils;
 use Psr\Container\ContainerInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
 use Thallo\Tenancy\Retrofit\RetrofitMaintenanceGuard;
 use Thallo\Tenancy\Retrofit\SchemaRetrofit;
 use Thallo\Tenancy\System\SystemFlags;
@@ -24,6 +28,8 @@ use Thallo\Tenancy\System\SystemFlags;
  */
 abstract class RetrofittedTenantTestCase extends RetrofitHarnessTestCase
 {
+    private const DEFAULT_HOST = 'default-host.example';
+
     protected static ?ApplicationContext $onApp = null;
     protected static string $defaultTenantUuid = '';
     protected static string $tenantAUuid = '';
@@ -55,6 +61,11 @@ abstract class RetrofittedTenantTestCase extends RetrofitHarnessTestCase
 
         // Flip enablement (write via boot1), then reset hooks and BOOT2 FRESH so scoping arms cleanly.
         self::$engineApp->getContainer()->get(SystemFlags::class)->put('tenancy.enabled', '1');
+        if (static::servesPublicPages()) {
+            // Stored before boot2, whose PublicOriginStore::hydrate() applies it to config.
+            self::$engineApp->getContainer()->get(SystemFlags::class)
+                ->put('tenancy.public_origin.default_hosts', self::DEFAULT_HOST);
+        }
         self::resetTenancyGlobals();
         /** @var array{enabled: list<string>} $base */
         $base = require dirname(__DIR__, 2) . '/config/serviceproviders.php';
@@ -114,6 +125,48 @@ abstract class RetrofittedTenantTestCase extends RetrofitHarnessTestCase
         return $this->container()->get(TenantContextRunner::class)->runAsTenant($tenantUuid, $fn);
     }
 
+    /**
+     * Serves `$request` through the kernel as a visitor of the workspace: on the workspace's own
+     * preverified domain, under full resolution, so the public resolver picks the workspace as it
+     * does in production. Wrapping the kernel in runAsTenant() no longer works: glueful/tenancy 2.3
+     * releases tenant state at the start of every request, so no tenant set outside a request
+     * carries into it.
+     */
+    protected function visitAsTenant(string $tenantUuid, Request $request): Response
+    {
+        $this->armFullResolution();
+
+        $host = $this->ensureDomain($tenantUuid, 'ws-' . strtolower($tenantUuid) . '.example');
+        $request->headers->set('HOST', $host);
+        $request->server->set('HTTP_HOST', $host);
+
+        return (new Application($this->appContext()))->handle($request);
+    }
+
+    /**
+     * Full resolution, as a multi-workspace install runs: public requests find their workspace by
+     * host, admin requests by `X-Tenant-Id`. Ready once the install's default hosts are verified on
+     * the default workspace ({@see \Thallo\Tenancy\Resolution\ThalloFullResolutionReadiness}).
+     */
+    protected function armFullResolution(): void
+    {
+        self::assertTrue(static::servesPublicPages(), static::class . ' must override servesPublicPages()');
+        $this->ensureDomain(self::$defaultTenantUuid, self::DEFAULT_HOST);
+        $this->container()->get(SystemFlags::class)->put('tenancy.resolution', 'full');
+    }
+
+    private function ensureDomain(string $tenantUuid, string $host): string
+    {
+        $exists = $this->runAsSystem(fn (): bool => $this->connection()->table('tenant_domains')
+            ->where('tenant_uuid', $tenantUuid)->where('host', $host)->first() !== null);
+        if (!$exists) {
+            $this->container()->get(TenantDomainAdministration::class)
+                ->addPreverifiedDomain($this->appContext(), $tenantUuid, $host);
+        }
+
+        return $host;
+    }
+
     protected function runAsSystem(callable $fn): mixed
     {
         return $this->container()->get(TenantContextRunner::class)->runAsSystem($fn);
@@ -122,5 +175,11 @@ abstract class RetrofittedTenantTestCase extends RetrofitHarnessTestCase
     protected static function seedAdditionalTenants(): bool
     {
         return true;
+    }
+
+    /** Suites that serve public pages through {@see visitAsTenant()} give the install a public origin. */
+    protected static function servesPublicPages(): bool
+    {
+        return false;
     }
 }

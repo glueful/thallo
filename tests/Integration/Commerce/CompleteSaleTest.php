@@ -346,7 +346,7 @@ final class CompleteSaleTest extends AppTestCase
         $response = $this->complete($uuid);
 
         $order = $this->decode($response)['data']['order'];
-        self::assertEqualsCanonicalizing(OrderProjection::FIELDS, array_keys($order));
+        self::assertEqualsCanonicalizing(self::projectionFields(), array_keys($order));
         $this->assertClosedProjection($order);
         self::assertStringNotContainsString('guest_token_hash', (string) $response->getContent());
     }
@@ -812,7 +812,7 @@ final class CompleteSaleTest extends AppTestCase
             [['step' => 'mark_paid', 'status' => 'done'], ['step' => 'fulfill', 'status' => 'done']],
             $data['steps'],
         );
-        self::assertEqualsCanonicalizing(OrderProjection::FIELDS, array_keys($data['order']));
+        self::assertEqualsCanonicalizing(self::projectionFields(), array_keys($data['order']));
         self::assertSame(1, $events->paid);
         self::assertSame(1, $events->fulfilled);
     }
@@ -851,7 +851,7 @@ final class CompleteSaleTest extends AppTestCase
         self::assertIsArray($order, $label . ': an order payload must be present');
         self::assertSame(
             [],
-            array_diff(array_keys($order), OrderProjection::FIELDS),
+            array_diff(array_keys($order), self::projectionFields()),
             $label . ': the order payload must be the closed admin projection',
         );
         foreach (self::FORBIDDEN_ORDER_KEYS as $forbidden) {
@@ -1273,5 +1273,11 @@ final class CompleteSaleTest extends AppTestCase
     private function provider(): AegisPermissionProvider
     {
         return $this->container()->get(AegisPermissionProvider::class);
+    }
+
+    /** @return list<string> the admin order projection's keys: its columns and the fields derived from them */
+    private static function projectionFields(): array
+    {
+        return [...OrderProjection::FIELDS, ...OrderProjection::DERIVED_FIELDS];
     }
 }

@@ -322,6 +322,55 @@ final class ShopCartTest extends AppTestCase
     }
 
     // ------------------------------------------------------------------
+    // a line that is no longer available (glueful/commerce 1.17.1: the cart refuses an archived
+    // product's line) — the cart still opens, without it, and says so
+    // ------------------------------------------------------------------
+
+    public function testCartPageDropsAnArchivedProductsLineAndSaysSo(): void
+    {
+        $kept = $this->seedVariant();
+        $archived = $this->seedVariant('Retired product');
+        $token = $this->tokenFrom($this->add($kept, 1));
+        $this->addWith($token, $archived, 1);
+        $this->archiveProductOf($archived);
+
+        $page = $this->handle(Request::create('/cart', 'GET', [], [CartCookie::NAME => $token]));
+        $html = (string) $page->getContent();
+
+        self::assertSame(200, $page->getStatusCode(), $html);
+        self::assertStringContainsString('Cart test product', $html);
+        self::assertStringNotContainsString('Retired product', $html);
+        self::assertStringContainsString('no longer available', $html);
+
+        // Removed for good: the next view has nothing to drop and says nothing.
+        $again = (string) $this->handle(Request::create('/cart', 'GET', [], [CartCookie::NAME => $token]))
+            ->getContent();
+        self::assertStringNotContainsString('no longer available', $again);
+        self::assertStringContainsString('Cart test product', $again);
+    }
+
+    public function testMiniCartJsonAndMutationsSurviveAnArchivedProductsLine(): void
+    {
+        $archived = $this->seedVariant('Retired product');
+        $token = $this->tokenFrom($this->add($archived, 1));
+        $this->archiveProductOf($archived);
+
+        $json = $this->jsonBody($this->handle(Request::create('/_shop/cart', 'GET', [], [CartCookie::NAME => $token])));
+        self::assertSame([], $json['items']);
+
+        $other = $this->seedVariant();
+        $this->addWith($token, $other, 1);
+        $archivedAgain = $this->seedVariant('Retired product');
+        $this->addWith($token, $archivedAgain, 1);
+        $this->archiveProductOf($archivedAgain);
+
+        $mutation = $this->addWith($token, $other, 3);
+        $data = $this->jsonBody($mutation);
+        self::assertSame([$other], array_column($data['items'], 'variant_uuid'));
+        self::assertSame(3, $data['item_count']);
+    }
+
+    // ------------------------------------------------------------------
     // closed view model — never raw commerce rows
     // ------------------------------------------------------------------
 
@@ -375,6 +424,27 @@ final class ShopCartTest extends AppTestCase
         ));
     }
 
+    private function addWith(string $token, string $variant, int $quantity): Response
+    {
+        return $this->handle(Request::create(
+            '/_shop/cart/add',
+            'POST',
+            ['variant_uuid' => $variant, 'quantity' => $quantity],
+            [CartCookie::NAME => $token],
+            [],
+            $this->jsonServer(),
+        ));
+    }
+
+    private function archiveProductOf(string $variantUuid): void
+    {
+        $product = $this->connection()->table('commerce_variants')
+            ->where('uuid', '=', $variantUuid)->first();
+        self::assertIsArray($product);
+        $this->connection()->table('commerce_products')
+            ->where('uuid', '=', (string) $product['product_uuid'])->update(['status' => 'archived']);
+    }
+
     private function cartCookieFrom(Response $response): ?Cookie
     {
         foreach ($response->headers->getCookies() as $cookie) {
@@ -414,14 +484,14 @@ final class ShopCartTest extends AppTestCase
         return $data;
     }
 
-    private function seedVariant(): string
+    private function seedVariant(string $name = 'Cart test product'): string
     {
         // type: 'digital' -> StockRepository::ensureRow() creates the row UNTRACKED, so
         // CartService::assertVariantCanSupply() never rejects the add for "exceeding stock" —
         // this suite cares about cart/CSRF behavior, not inventory levels.
         $product = $this->container()->get(CatalogService::class)->createProduct($this->appContext(), [
             'slug' => 'cart-test-' . (++self::$seq),
-            'name' => 'Cart test product',
+            'name' => $name,
             'status' => 'active',
             'type' => 'digital',
             'variants' => [[

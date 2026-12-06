@@ -161,12 +161,42 @@ export interface BulkPriceItem {
   price: number
 }
 
+/** The reasons a manual stock adjustment may give: glueful/commerce's built-in list
+ * (`StockReasons::BUILTIN`, 1.17.0), each bound to the direction of the change. Any other reason,
+ * or one used against its direction, is refused with a 422. */
+export const STOCK_ADJUST_REASONS = [
+  { value: 'adjustment', label: 'Adjustment', direction: 'either' },
+  { value: 'count_correction', label: 'Count correction', direction: 'either' },
+  { value: 'manual', label: 'Manual', direction: 'either' },
+  { value: 'received', label: 'Received from supplier', direction: 'increase' },
+  { value: 'found', label: 'Found', direction: 'increase' },
+  { value: 'returned_to_supplier', label: 'Returned to supplier', direction: 'decrease' },
+  { value: 'damaged', label: 'Damaged', direction: 'decrease' },
+  { value: 'expired', label: 'Expired', direction: 'decrease' },
+  { value: 'spoiled', label: 'Spoiled', direction: 'decrease' },
+  { value: 'lost', label: 'Lost', direction: 'decrease' },
+  { value: 'theft', label: 'Theft', direction: 'decrease' },
+  { value: 'internal_use', label: 'Internal use', direction: 'decrease' },
+] as const
+
+export type StockAdjustReason = (typeof STOCK_ADJUST_REASONS)[number]['value']
+
+/** The reasons that fit a change of `delta` (all of them until a delta is entered). */
+export function stockAdjustReasonItems(
+  delta: number | null,
+): Array<{ label: string; value: StockAdjustReason }> {
+  const direction = !delta ? null : delta > 0 ? 'increase' : 'decrease'
+  return STOCK_ADJUST_REASONS.filter(
+    (r) => direction === null || r.direction === 'either' || r.direction === direction,
+  ).map(({ label, value }) => ({ label, value }))
+}
+
 /** `POST /commerce/stock/{variantUuid}/adjust` body (StockAdjustmentData). `reason` defaults to
  * `'adjustment'` server-side when omitted, but callers here always send it explicitly so the
  * request body stays self-describing. */
 export interface StockAdjustInput {
   delta: number
-  reason?: string
+  reason?: StockAdjustReason
   reference_uuid?: string | null
 }
 

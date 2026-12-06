@@ -20,9 +20,9 @@ workspaces turned on, the site itself is the one workspace. Charging visitors fo
   (`/subscriptions/plans`), **Billing** (`/subscriptions/billing`, the operator's self-serve
   switch and workspace directory) and **Workspace billing** (`/billing`, where a workspace
   subscribes, resumes or cancels).
-- **Engine pre-emption**: `EnginePreemptionServiceProvider` boots before `glueful/subscriptions`,
-  takes over the engine's own ungated `/subscriptions/plans*` routes and binds Thallo's
-  workspace subject resolver.
+- **Engine pre-emption**: `EnginePreemptionServiceProvider` runs before `glueful/subscriptions`,
+  turns the engine's own ungated `/subscriptions/plans*` routes off and binds Thallo's workspace
+  subject resolver.
 - **Workspace purge** support, so deleting a workspace removes its billing data.
 - **`php glueful subscriptions:checkout:resolve <uuid> --resolution=… --note=…`**: the operator's
   CLI-only way to close a stuck checkout.

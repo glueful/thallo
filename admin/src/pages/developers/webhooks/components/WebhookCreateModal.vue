@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
+import { useAllTenants } from '@/queries/tenants'
+import { useTenancyAccessStore } from '@/stores/tenancyAccess'
 import {
   useWebhookMutations,
   WEBHOOK_EVENTS,
@@ -18,22 +20,37 @@ const { error: notifyError } = useNotify()
 
 const eventItems: string[] = [...WEBHOOK_EVENT_PATTERNS, ...WEBHOOK_EVENTS]
 
-const form = reactive({ url: '' })
+// Choosing a workspace needs platform authority (tenancy.manage), as for API keys. Reka UI's
+// ComboboxItem forbids an empty-string value, so "All workspaces" uses a non-empty sentinel.
+const access = useTenancyAccessStore()
+const tenants = useAllTenants(() => access.access.manage_platform)
+const ALL_WORKSPACES = '__all__'
+const workspaceItems = computed(() => [
+  { label: 'All workspaces', value: ALL_WORKSPACES },
+  ...(tenants.data.value ?? [])
+    .filter((tenant) => tenant.status === 'active')
+    .map((tenant) => ({ label: tenant.name, value: tenant.uuid })),
+])
+
+const form = reactive({ url: '', workspace: ALL_WORKSPACES })
 const events = ref<string[]>([])
-const errors = reactive({ url: '', events: '' })
+const errors = reactive({ url: '', events: '', workspace: '' })
 
 watch(open, (isOpen) => {
   if (isOpen) {
     form.url = ''
+    form.workspace = ALL_WORKSPACES
     events.value = []
     errors.url = ''
     errors.events = ''
+    errors.workspace = ''
   }
 })
 
 async function submit() {
   errors.url = ''
   errors.events = ''
+  errors.workspace = ''
   if (!form.url.trim()) {
     errors.url = 'An endpoint URL is required.'
     return
@@ -43,10 +60,21 @@ async function submit() {
     return
   }
   try {
-    const result = await create.mutateAsync({ url: form.url.trim(), events: events.value })
+    const result = await create.mutateAsync({
+      url: form.url.trim(),
+      events: events.value,
+      workspace_uuid: form.workspace === ALL_WORKSPACES ? undefined : form.workspace,
+    })
     open.value = false
     emit('created', result)
   } catch (e) {
+    // Read structurally: an ApiError's class identity can differ across module graphs (see errors.ts).
+    const workspaceError = (e as { fieldErrors?: Record<string, string> } | null)?.fieldErrors
+      ?.workspace_uuid
+    if (workspaceError) {
+      errors.workspace = workspaceError
+      return
+    }
     notifyError(e, 'Could not create the webhook')
   }
 }
@@ -72,6 +100,27 @@ async function submit() {
             autofocus
           />
           <p v-if="errors.url" class="mt-1 text-xs text-error">{{ errors.url }}</p>
+        </div>
+
+        <!-- Workspace -->
+        <div v-if="access.access.manage_platform">
+          <label class="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">
+            Workspace
+          </label>
+          <USelectMenu
+            v-model="form.workspace"
+            :items="workspaceItems"
+            value-key="value"
+            class="w-full"
+          />
+          <p class="mt-1 text-xs text-muted">
+            {{
+              form.workspace === ALL_WORKSPACES
+                ? 'Receives matching events from every workspace.'
+                : 'Receives only events raised in this workspace. It can’t be changed later.'
+            }}
+          </p>
+          <p v-if="errors.workspace" class="mt-1 text-xs text-error">{{ errors.workspace }}</p>
         </div>
 
         <!-- Events -->

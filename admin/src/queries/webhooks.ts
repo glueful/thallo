@@ -30,14 +30,56 @@ export const WEBHOOK_EVENTS = [
 /** Wildcard patterns the backend matches (exact | `*` | `prefix.*`). Offered alongside the events. */
 export const WEBHOOK_EVENT_PATTERNS = ['*', 'entry.*', 'model.*', 'asset.*'] as const
 
+/** The owner a subscription is bound to; `tenant` is a workspace. Null: unbound (all workspaces). */
+export interface WebhookBinding {
+  type: string
+  id: string
+}
+
+/** The workspace a tenant-bound subscription belongs to, as the server sees it now. */
+export interface WebhookWorkspace {
+  uuid: string
+  name: string | null
+  status: 'active' | 'inactive' | 'deleted'
+}
+
 export interface WebhookSubscription {
   uuid: string
   url: string
   events: string[]
   is_active: boolean
   metadata: Record<string, unknown> | null
+  binding: WebhookBinding | null
+  workspace: WebhookWorkspace | null
   created_at: string | null
   updated_at: string | null
+}
+
+/**
+ * The list's workspace filter: every subscription, unbound ones only (`none`), or the ones bound to
+ * one workspace (its uuid).
+ */
+export type WebhookWorkspaceFilter = '' | 'none' | (string & {})
+
+/**
+ * Where a subscription's events come from, for display. Unbound means every workspace; a bound
+ * subscription is never shown as "All workspaces", even when its workspace is gone.
+ */
+export function webhookScope(s: Pick<WebhookSubscription, 'binding' | 'workspace'>): {
+  label: string
+  tone: 'all' | 'workspace' | 'warning'
+} {
+  const binding = s.binding
+  if (!binding) return { label: 'All workspaces', tone: 'all' }
+  if (binding.type !== 'tenant')
+    return { label: `${binding.type}: ${binding.id}`, tone: 'workspace' }
+  const ws = s.workspace
+  if (!ws || ws.status === 'deleted')
+    return { label: `Deleted workspace (${binding.id})`, tone: 'warning' }
+  const name = ws.name ?? binding.id
+  return ws.status === 'inactive'
+    ? { label: `${name} (inactive)`, tone: 'warning' }
+    : { label: name, tone: 'workspace' }
 }
 
 export interface WebhookSubscriptionPage {
@@ -51,6 +93,8 @@ export interface WebhookSubscriptionPage {
 export interface CreateSubscriptionInput {
   url: string
   events: string[]
+  /** Bind to this workspace; omitted for an unbound (all workspaces) subscription. */
+  workspace_uuid?: string
 }
 
 export interface UpdateSubscriptionInput {
@@ -121,15 +165,17 @@ export async function fetchSubscriptions(params: {
   page: number
   perPage: number
   activeOnly?: boolean
+  workspace?: WebhookWorkspaceFilter
 }): Promise<WebhookSubscriptionPage> {
+  // `workspace` is Thallo's filter (WebhookAdminController), not in the framework's generated types.
+  const query = {
+    page: params.page,
+    per_page: params.perPage,
+    ...(params.activeOnly ? { active: true } : {}),
+    ...(params.workspace ? { workspace: params.workspace } : {}),
+  } as { page: number; per_page: number; active?: boolean }
   const { data, error, response } = await client.GET('/webhooks/subscriptions', {
-    params: {
-      query: {
-        page: params.page,
-        per_page: params.perPage,
-        ...(params.activeOnly ? { active: true } : {}),
-      },
-    },
+    params: { query },
   })
   if (error) throw toApiError(error, response)
   const d = data?.data
@@ -143,6 +189,7 @@ export function useSubscriptionList(
   page: MaybeRefOrGetter<number>,
   perPage: MaybeRefOrGetter<number>,
   activeOnly: MaybeRefOrGetter<boolean>,
+  workspace: MaybeRefOrGetter<WebhookWorkspaceFilter> = '',
 ) {
   return useQuery({
     key: () => [
@@ -151,12 +198,14 @@ export function useSubscriptionList(
       toValue(page),
       toValue(perPage),
       toValue(activeOnly) ? 'active' : 'all',
+      `ws:${toValue(workspace)}`,
     ],
     query: () =>
       fetchSubscriptions({
         page: toValue(page),
         perPage: toValue(perPage),
         activeOnly: toValue(activeOnly),
+        workspace: toValue(workspace),
       }),
   })
 }
@@ -196,9 +245,13 @@ export function useSubscriptionStats(uuid: MaybeRefOrGetter<string | undefined>,
 export async function createSubscription(
   input: CreateSubscriptionInput,
 ): Promise<{ subscription: WebhookSubscription; secret: string }> {
-  const { data, error, response } = await client.POST('/webhooks/subscriptions', {
-    body: { url: input.url, events: input.events },
-  })
+  // `workspace_uuid` is Thallo's (WebhookAdminController), not in the framework's generated types.
+  const body = {
+    url: input.url,
+    events: input.events,
+    ...(input.workspace_uuid ? { workspace_uuid: input.workspace_uuid } : {}),
+  } as { url: string; events: string[] }
+  const { data, error, response } = await client.POST('/webhooks/subscriptions', { body })
   if (error) throw toApiError(error, response)
   const d = data?.data as (WebhookSubscription & { secret?: string }) | undefined
   return { subscription: (d ?? {}) as WebhookSubscription, secret: String(d?.secret ?? '') }

@@ -19,8 +19,11 @@ export interface ApiKey {
   key_prefix: string
   owner_uuid: string
   owner_label: string | null
+  /** The key's workspace, fixed when the key was created. */
   tenant_uuid: string | null
   tenant_name: string | null
+  /** Recorded for the single store's workspace; bound when workspaces are turned on. */
+  tenant_pending?: boolean
   scopes: string[]
   allowed_ips: string[]
   status: ApiKeyStatus
@@ -167,15 +170,6 @@ export async function updateApiKeyScopes(uuid: string, scopes: string[]): Promis
   if (error) throw toApiError(error, response)
 }
 
-export async function updateApiKeyTenant(uuid: string, tenantUuid: string | null): Promise<ApiKey> {
-  const { data, error, response } = await client.PATCH('/api-keys/{uuid}/tenant', {
-    params: { path: { uuid } },
-    body: { tenant_uuid: tenantUuid },
-  })
-  if (error) throw toApiError(error, response)
-  return (data?.data?.api_key ?? {}) as ApiKey
-}
-
 export function useApiKeyMutations() {
   const cache = useQueryCache()
   const invalidate = () => cache.invalidateQueries({ key: ['api-keys'] })
@@ -192,13 +186,7 @@ export function useApiKeyMutations() {
       updateApiKeyScopes(vars.uuid, vars.scopes),
     onSettled: invalidate,
   })
-  const updateTenant = useMutation({
-    mutation: (vars: { uuid: string; tenantUuid: string | null }) =>
-      updateApiKeyTenant(vars.uuid, vars.tenantUuid),
-    onSettled: invalidate,
-  })
-
-  return { create, rotate, revoke, updateScopes, updateTenant }
+  return { create, rotate, revoke, updateScopes }
 }
 
 const STATUS_META: Record<ApiKeyStatus, { label: string; color: 'success' | 'warning' | 'error' }> =

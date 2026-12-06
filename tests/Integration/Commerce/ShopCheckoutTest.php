@@ -885,6 +885,7 @@ final class ShopCheckoutTest extends AppTestCase
         return new ShopCheckoutController(
             $this->appContext(),
             $c->get(CartService::class),
+            $c->get(\Thallo\Commerce\Shop\AvailableCartView::class),
             $c->get(CartCookie::class),
             $c->get(GuestOrderCookie::class),
             $this->checkoutServiceWithCollector($collector),

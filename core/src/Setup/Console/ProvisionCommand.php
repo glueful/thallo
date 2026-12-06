@@ -89,6 +89,7 @@ final class ProvisionCommand extends BaseCommand
         $adoption->capture($options->database);
         $result = $this->installer->run($basePath, $this->getContext(), $options);
         if ($result->ok) {
+            $this->publishGeneratedKeys($basePath . '/.env');
             try {
                 $adoption->run();
             } catch (\Throwable $e) {
@@ -98,6 +99,37 @@ final class ProvisionCommand extends BaseCommand
             }
         }
         return $result;
+    }
+
+    /**
+     * Hands the running process the keys the installer just generated into .env. The framework
+     * Installer publishes only the database settings it writes, so on a fresh install every later
+     * step of this provision still saw an empty APP_KEY: the docs sync's scheduled jobs were stored
+     * unsigned, and every later scheduler run refused them. A key the process already has stays.
+     */
+    private function publishGeneratedKeys(string $envPath): void
+    {
+        if (!is_file($envPath)) {
+            return;
+        }
+        $env = new EnvWriter($envPath);
+        $published = false;
+        foreach (['APP_KEY', 'TOKEN_SALT', 'JWT_KEY'] as $key) {
+            $current = $_ENV[$key] ?? getenv($key);
+            $value = $env->get($key);
+            if ((is_string($current) && $current !== '') || $value === null || $value === '') {
+                continue;
+            }
+            $_ENV[$key] = $value;
+            $_SERVER[$key] = $value;
+            putenv($key . '=' . $value);
+            $published = true;
+        }
+        if ($published) {
+            foreach (['app', 'encryption', 'session'] as $config) {
+                $this->getContext()->forgetConfig($config);
+            }
+        }
     }
 
     /** Why adopting failed in the last installWithAdoption(), or null. */
@@ -292,6 +324,31 @@ final class ProvisionCommand extends BaseCommand
             }
         } catch (\Throwable $e) {
             $this->warning('Custom fonts not moved into the font library (' . $e->getMessage()
+                . ') — run php glueful thallo:provision again.');
+        }
+
+        // API keys bound before keys carried their own binding (sites with workspaces on): copy each
+        // recorded binding onto its key. A key not yet copied is refused, so this only restores
+        // access. Never fatal: the next provision tries again.
+        try {
+            if ($this->getContainer()->get(SetupService::class)->isInstalled()) {
+                $keys = $this->getContainer()
+                    ->get(\Thallo\Tenancy\ApiKeyBinding\RecordedBindingCopyStep::class)
+                    ->run();
+                if ($keys['skipped'] === null) {
+                    $this->line(sprintf(
+                        'API key workspaces: %d copied onto their keys, %d records of revoked or removed keys dropped.',
+                        $keys['copied'],
+                        $keys['dropped'],
+                    ));
+                    foreach ($keys['kept'] as $keyUuid => $reason) {
+                        $this->warning("API key {$keyUuid} keeps refusing requests: {$reason}. "
+                            . 'Create a new key for its workspace and revoke this one.');
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->warning('API key workspaces not copied (' . $e->getMessage()
                 . ') — run php glueful thallo:provision again.');
         }
 

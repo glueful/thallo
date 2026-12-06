@@ -258,6 +258,21 @@ survive a change.
 | `CORS_SUPPORTS_CREDENTIALS` | `false` | Credentialed cross-origin requests. It cannot be combined with a `*` origin. |
 | `HEALTH_IP_ALLOWLIST` | empty | Comma-separated addresses or CIDRs allowed to reach the health endpoints. |
 
+Some extensions ship HTTP APIs that Thallo does not use and does not put behind its own
+permission rules. They are off in Thallo, even where the extension's own default is on. Set the
+variable to `true` to register them again:
+
+| Key | Default | What it does |
+|---|---|---|
+| `AEGIS_ROUTES_ENABLED` | `false` | The roles extension's `/rbac` API, which checks a permission and nothing else. The admin changes roles through `/v1/admin/rbac`, which keeps administrators below their own level. |
+| `RESOURCE_ROUTES_ENABLED` | `false` | Generic create, read, update and delete over any database table, at `/v1/data/{table}`. |
+| `MEILISEARCH_ROUTES_ENABLED` | `false` | Meilisearch's `/api/search` API. The site's search reaches Meilisearch without it. |
+| `PAYVIA_BILLING_ROUTES_ENABLED` | `false` | Payvia's `/payvia/plans` and `/payvia/invoices` API. Payment confirmation and gateway webhooks stay on. |
+| `WEBHOOKS_ROUTES_ENABLED` | `false` | The framework's `/v1/webhooks` API for managing webhooks, which can bind a webhook to any active workspace without `tenancy.manage`. The admin manages webhooks through `/v1/admin/webhooks`. Webhooks are sent either way. |
+
+The subscriptions engine's own `/subscriptions/plans` API is always off in Thallo: plans are
+managed at `/v1/admin/subscriptions/plans`, which needs platform authority.
+
 ## Rendering and the caches
 
 | Key | Default | What it does |
