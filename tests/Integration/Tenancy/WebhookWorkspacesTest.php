@@ -252,12 +252,17 @@ final class WebhookWorkspacesTest extends RetrofittedTenantTestCase
     {
         $key = $this->keyFor($this->makeUser('superuser'));
         [$a, $b, $all] = $this->subscribeAll();
+        // A workspace deleted after a webhook was bound to it: binding to a missing workspace is
+        // refused, so bind to a live one and point the stored row at an id with no workspace.
         $gone = $this->runAsSystem(fn () => Webhook::subscribe(
             ['entry.*'],
             'https://93.184.216.37/hooks/gone',
             [],
-            new Binding('tenant', 'deletedwsxyz'),
+            new Binding('tenant', self::$tenantBUuid),
         ));
+        $this->connection()->table('webhook_subscriptions')
+            ->where('uuid', '=', $gone->uuid)
+            ->update(['binding_id' => 'deletedwsxyz']);
 
         $uuids = fn (string $query): array => array_map(
             static fn (array $row): string => (string) $row['uuid'],
