@@ -8,9 +8,9 @@ as the next release, never a mutated tag.
 ## [Unreleased]
 
 ### Changed
-- **Requires glueful/framework 1.105.6 and the current extensions:** aegis 1.17, audit 1.5,
+- **Requires glueful/framework 1.106 and the current extensions:** aegis 1.17, audit 1.5,
   commerce 1.18.1, email-notification 1.15.1, i18n 1.3, import-export 1.3, media 1.2.1,
-  meilisearch 2.1, payvia 2.11, subscriptions 2.6.1, tenancy 2.5 and users 2.7. The update brings
+  meilisearch 2.1, payvia 2.11, subscriptions 2.6.1, tenancy 2.6 and users 2.7. The update brings
   their fixes, below.
 - **A stock adjustment's reason is picked from a list.** Commerce now accepts only its listed
   reasons (Received from supplier, Damaged, Expired, Lost, Count correction and the rest), each
@@ -41,6 +41,10 @@ as the next release, never a mutated tag.
   needs `tenancy.manage` and an active workspace. Creating a webhook no longer accepts a raw
   `binding`, which skipped those checks; send `workspace_uuid`. The list filters by workspace and
   shows a deleted workspace as deleted, with its identifier.
+- **The framework's `/v1/webhooks` API is off, and no webhook or API key can be bound to a missing
+  or inactive workspace.** That API managed the same webhooks as the admin but took a raw binding
+  without Thallo's checks. Binding a webhook or key now needs an existing, active workspace
+  however it is created (framework 1.106, tenancy 2.6).
 
 ### Fixed
 - **A new install runs `thallo:provision` again.** With this framework, an extension that fails
@@ -87,6 +91,8 @@ as the next release, never a mutated tag.
   one again, set `RESOURCE_ROUTES_ENABLED`, `MEILISEARCH_ROUTES_ENABLED` or
   `PAYVIA_BILLING_ROUTES_ENABLED` to `true`. The subscriptions engine's `/subscriptions/plans`
   stays off; manage plans at `/v1/admin/subscriptions/plans`.
+- **`/v1/webhooks` is off.** A script that manages webhooks through it must move to
+  `/v1/admin/webhooks`, or set `WEBHOOKS_ROUTES_ENABLED=true`. Webhooks are sent either way.
 - **Existing webhooks stay on "All workspaces".** For one that serves a single workspace, create a
   new webhook for that workspace, then disable or delete the old one: otherwise both keep receiving
   that workspace's events.

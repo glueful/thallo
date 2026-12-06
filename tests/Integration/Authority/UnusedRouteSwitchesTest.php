@@ -11,7 +11,9 @@ use Thallo\Core\Tests\Support\AppTestCase;
 /**
  * Public API surfaces that Thallo neither calls nor gates are off by default (route switches, so a
  * cached route table follows them): the framework's generic table CRUD (/v1/data/{table}), Meilisearch's
- * search API, Payvia's billing-plan and invoice API, and the subscriptions engine's own plan API
+ * search API, Payvia's billing-plan and invoice API, the framework's webhook management API (Thallo's
+ * is /v1/admin/webhooks, which binds subscriptions to workspaces under its own checks), and the
+ * subscriptions engine's own plan API
  * (Thallo's is /v1/admin/subscriptions/plans, behind the capability and tenancy gates). Each stays
  * one .env value away for a site that wants it. The routes Thallo uses stay on.
  *
@@ -21,7 +23,9 @@ use Thallo\Core\Tests\Support\AppTestCase;
 final class UnusedRouteSwitchesTest extends AppTestCase
 {
     /** Path prefixes no registered route may start with. */
-    private const OFF = ['/v1/data', '/api/search', '/payvia/plans', '/payvia/invoices', '/subscriptions/plans'];
+    private const OFF = [
+        '/v1/data', '/v1/webhooks', '/api/search', '/payvia/plans', '/payvia/invoices', '/subscriptions/plans',
+    ];
 
     public function testUnusedPublicRoutesAreNotRegistered(): void
     {
@@ -41,6 +45,7 @@ final class UnusedRouteSwitchesTest extends AppTestCase
 
         self::assertContains('/payvia/webhooks/{gateway}', $paths);
         self::assertContains('/payvia/payments/confirm', $paths);
+        self::assertContains('/v1/admin/webhooks/subscriptions', $paths);
         // Digital-download emails link here; commerce's storefront switch stays on for it.
         self::assertContains('/commerce/downloads/{token}', $paths);
     }

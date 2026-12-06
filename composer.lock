@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "3981ab76ba766658c7be95290ed10b3f",
+    "content-hash": "062df177dc4c028e9756abc50254cbaa",
     "packages": [
         {
             "name": "composer/semver",
@@ -859,16 +859,16 @@
         },
         {
             "name": "glueful/framework",
-            "version": "v1.105.6",
+            "version": "v1.106.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/glueful/framework.git",
-                "reference": "89953b98e228a2bec62aebd79a2fcf0cfcc98588"
+                "reference": "e841bcd43b5f35c6fa30f43334d1333aaba9c510"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/glueful/framework/zipball/89953b98e228a2bec62aebd79a2fcf0cfcc98588",
-                "reference": "89953b98e228a2bec62aebd79a2fcf0cfcc98588",
+                "url": "https://api.github.com/repos/glueful/framework/zipball/e841bcd43b5f35c6fa30f43334d1333aaba9c510",
+                "reference": "e841bcd43b5f35c6fa30f43334d1333aaba9c510",
                 "shasum": ""
             },
             "require": {
@@ -965,8 +965,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-05T05:26:47+00:00",
-            "published-time": "2026-12-05T05:27:23+00:00"
+            "time": "2026-12-06T17:33:46+00:00",
+            "published-time": "2026-12-06T17:34:16+00:00"
         },
         {
             "name": "glueful/i18n",
@@ -1478,16 +1478,16 @@
         },
         {
             "name": "glueful/tenancy",
-            "version": "v2.5.0",
+            "version": "v2.6.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/glueful/tenancy.git",
-                "reference": "a14e1443696b0cd5034fea40e50322b6848c2d34"
+                "reference": "916659d03f2a665cc6011a667251be3705578adb"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/glueful/tenancy/zipball/a14e1443696b0cd5034fea40e50322b6848c2d34",
-                "reference": "a14e1443696b0cd5034fea40e50322b6848c2d34",
+                "url": "https://api.github.com/repos/glueful/tenancy/zipball/916659d03f2a665cc6011a667251be3705578adb",
+                "reference": "916659d03f2a665cc6011a667251be3705578adb",
                 "shasum": ""
             },
             "require": {
@@ -1495,7 +1495,7 @@
                 "php": "^8.3"
             },
             "require-dev": {
-                "glueful/framework": "^1.97.0",
+                "glueful/framework": "^1.106.0",
                 "phpstan/phpstan": "^1.0",
                 "phpunit/phpunit": "^10.5",
                 "squizlabs/php_codesniffer": "^3.6"
@@ -1507,7 +1507,7 @@
             "extra": {
                 "glueful": {
                     "name": "Tenancy",
-                    "version": "2.5.0",
+                    "version": "2.6.0",
                     "provider": "Glueful\\Extensions\\Tenancy\\TenancyServiceProvider",
                     "requires": {
                         "glueful": ">=1.79.0",
@@ -1559,10 +1559,10 @@
             ],
             "support": {
                 "issues": "https://github.com/glueful/tenancy/issues",
-                "source": "https://github.com/glueful/tenancy/tree/v2.5.0"
+                "source": "https://github.com/glueful/tenancy/tree/v2.6.0"
             },
-            "time": "2026-12-04T00:23:14+00:00",
-            "published-time": "2026-12-04T00:23:25+00:00"
+            "time": "2026-12-06T17:38:49+00:00",
+            "published-time": "2026-12-06T17:39:19+00:00"
         },
         {
             "name": "glueful/thallo-account",
@@ -1812,14 +1812,14 @@
                 "glueful/audit": "^1.5",
                 "glueful/commerce": "^1.18.1",
                 "glueful/email-notification": "^1.15.1",
-                "glueful/framework": "^1.105.6",
+                "glueful/framework": "^1.106.0",
                 "glueful/i18n": "^1.3",
                 "glueful/import-export": "^1.3",
                 "glueful/media": "^1.2.1",
                 "glueful/meilisearch": "^2.1",
                 "glueful/payvia": "^2.11",
                 "glueful/subscriptions": "^2.6.1",
-                "glueful/tenancy": "^2.5",
+                "glueful/tenancy": "^2.6",
                 "glueful/thallo-account": "self.version",
                 "glueful/thallo-analytics": "self.version",
                 "glueful/thallo-collections": "self.version",
