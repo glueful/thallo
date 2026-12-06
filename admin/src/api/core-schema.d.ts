@@ -573,66 +573,6 @@ export interface paths {
     patch?: never
     trace?: never
   }
-  '/api/search': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Universal search
-     * @description Performs a search query across an explicitly allowlisted index. The route requires the `meilisearch.search` permission, applies the configured server-side scope filter, and only accepts configured safe search parameters.
-     */
-    get: operations['getApiSearch']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/api/search/admin/status': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get index status
-     * @description Retrieves status information for all Meilisearch indexes including primary keys, creation dates, and update timestamps. Requires admin privileges.
-     */
-    get: operations['getApiSearchAdminStatus']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/api/search/{index}': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Search specific index
-     * @description Performs a search query on a specific allowlisted index. The route requires the `meilisearch.search` permission, applies the configured server-side scope filter, and only accepts configured safe search parameters.
-     */
-    get: operations['getApiSearchByIndex']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
   '/audit-logs': {
     parameters: {
       query?: never
@@ -1160,6 +1100,105 @@ export interface paths {
     put?: never
     /** Revoke a digital-download grant */
     post: operations['postCommerceAdminGrantsByUuidRevoke']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/admin/locations': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List stock locations */
+    get: operations['getCommerceAdminLocations']
+    put?: never
+    /**
+     * Create a stock location
+     * @description A tenant's first location is always its default (Main / MAIN), created on demand; a location created here is never the default. Use the default endpoint to move it.
+     */
+    post: operations['postCommerceAdminLocations']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/admin/locations/{uuid}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get a stock location
+     * @description Includes `units_held`: the total units held at the location across every variant.
+     */
+    get: operations['getCommerceAdminLocationsByUuid']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /** Update a stock location */
+    patch: operations['patchCommerceAdminLocationsByUuid']
+    trace?: never
+  }
+  '/commerce/admin/locations/{uuid}/archive': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Archive a stock location
+     * @description Refused (409) for the default location or a location still holding stock. An archived location rejects claims, adjustments, restocks and transfers into it.
+     */
+    post: operations['postCommerceAdminLocationsByUuidArchive']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/admin/locations/{uuid}/default': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Make a stock location the default
+     * @description Moves the tenant default marker to this location in one revision-guarded unit. An archived location cannot become the default.
+     */
+    post: operations['postCommerceAdminLocationsByUuidDefault']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/admin/locations/{uuid}/unarchive': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Unarchive a stock location */
+    post: operations['postCommerceAdminLocationsByUuidUnarchive']
     delete?: never
     options?: never
     head?: never
@@ -1768,7 +1807,10 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** Products report: ranked variant sales with line-attributed refunds over a date window */
+    /**
+     * Products report: ranked variant sales with line-attributed refunds over a date window
+     * @description Each item also carries cost from the order lines' cost snapshots: `cost_minor` is the known cost of units sold minus units refunded in the window (null when no unit has a known cost); `sold_quantity_without_cost` and `refunded_quantity_without_cost` count units whose cost is unknown (never treated as 0, never netted); `gross_margin_minor` is `revenue_minor` - `attributed_refunded_minor` - `cost_minor`, or null when either unknown count is above 0.
+     */
     get: operations['getCommerceAdminReportsProducts']
     put?: never
     post?: never
@@ -2027,6 +2069,63 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/commerce/admin/stock/movements': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List stock movements
+     * @description Read-only stock movement history, newest first. Each row is `{uuid, variant_uuid, location_uuid, delta, reason, reference_uuid, unit_cost, note, created_at}`; `unit_cost` is the cost snapshot written with the movement (null when unknown) and `note` the manual-adjustment note. A transfer writes a `transfer_out` and a `transfer_in` row per line with `reference_uuid` = the transfer uuid. `write_off=1` returns only write-off reasons (built-in plus configured), combined with the other filters; while `commerce.stock.adjustment_reasons` is invalid that filter fails (500) and the unfiltered history still works.
+     */
+    get: operations['getCommerceAdminStockMovements']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/admin/stock/transfers': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Transfer stock between locations
+     * @description Idempotent on `idempotency_key`: the first request moves the stock and returns 201; repeating it with the same body moves nothing and returns 200 with the same transfer; the same key with a different body is a 409. Only per-location levels move; variant totals never change. A line the source cannot cover is a 422 on `lines` whose `error.details.shortages` lists every short line as `{variant_uuid, requested, available}`; nothing is moved then. An unknown or another tenant's `from`/`to`, or an archived `to`, is a 422 on that field.
+     */
+    post: operations['postCommerceAdminStockTransfers']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/admin/stock/transfers/{uuid}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get a stock transfer */
+    get: operations['getCommerceAdminStockTransfersByUuid']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/commerce/admin/stock/{variantUuid}/adjust': {
     parameters: {
       query?: never
@@ -2036,7 +2135,10 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Adjust variant stock */
+    /**
+     * Adjust variant stock
+     * @description Adjusts stock at `location_uuid` (omitted: the tenant default location). `quantity` is the variant's tenant-wide total afterwards; `location_uuid` is the resolved location and `location_quantity` its level afterwards. An untracked variant has no per-location levels, so its `location_quantity` is always 0 while `quantity` still reflects the adjustment. An unknown, another tenant's or an archived `location_uuid` is a 422 on `location_uuid`; a negative delta the location cannot cover is a 422 on `quantity`. `reason` must be a manual reason (built-in or configured); a system reason or an unknown one is a 422 on `reason`, and a direction-bound reason with a delta of the wrong sign a 422 on `delta`. `unit_cost` (a receipt cost, `>= 0`) is accepted only with `received` and is stored on the movement, never on the variant's `cost_price`. `note` is optional free text (trimmed, at most 255 characters). While `commerce.stock.adjustment_reasons` is invalid, every adjustment is refused with a 500 and nothing is written.
+     */
     post: operations['postCommerceAdminStockByVariantuuidAdjust']
     delete?: never
     options?: never
@@ -2129,6 +2231,26 @@ export interface paths {
     put?: never
     /** Bulk update variant prices */
     post: operations['postCommerceAdminVariantsBulkprice']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/admin/variants/lookup': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Look up variants by a scanned code
+     * @description Exact, case-sensitive barcode match within the tenant (at most 50 items); when no barcode matches, exact, case-sensitive SKU match. Returns `matched_on` (`barcode`, `sku` or null) and `items`; a miss is 200 with no items. Each item is `{variant_uuid, product_uuid, product_name, product_status, sku, barcode, price, currency, status, quantity, admin_draft_eligible, admin_draft_ineligible_reason}`; `quantity` is null for untracked stock. Variants of deleted products are not matched. Archived products and inactive variants are included but ineligible (`unavailable`). Items never include cost.
+     */
+    get: operations['getCommerceAdminVariantsLookup']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -2881,70 +3003,6 @@ export interface paths {
     patch?: never
     trace?: never
   }
-  '/payvia/invoices': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * List Invoices
-     * @description Lists invoices with optional filters, including JSON metadata filters. Requires authentication.
-     */
-    get: operations['getPayviaInvoices']
-    put?: never
-    /**
-     * Create Invoice
-     * @description Creates a generic invoice that can be reconciled with payments. Body: `amount` (required; invoice amount as an integer in the currency's minor unit, e.g. cents — 5000 for GHS 50.00), `currency` (currency code, e.g. GHS, USD), `user_uuid` (optional), `billing_plan_uuid` (optional), `payable_type` (optional logical type of the payable, e.g. subscription, order), `payable_id` (optional identifier of the payable), `number` (optional custom invoice number), `status` (draft,pending,paid,canceled,failed; defaults to pending), `due_at` (optional due date, Y-m-d H:i:s), `metadata` (additional metadata for the invoice). Requires the `admin` permission.
-     */
-    post: operations['postPayviaInvoices']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/payvia/invoices/cancel': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Cancel Invoice
-     * @description Marks an invoice as canceled. Body: `invoice_uuid` (required; invoice UUID to cancel). Requires the `admin` permission.
-     */
-    post: operations['postPayviaInvoicesCancel']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/payvia/invoices/mark-paid': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Mark Invoice as Paid
-     * @description Marks an invoice as paid and records the paid_at timestamp. Body: `invoice_uuid` (required; invoice UUID to mark as paid), `paid_at` (optional paid at datetime, Y-m-d H:i:s). Requires the `admin` permission.
-     */
-    post: operations['postPayviaInvoicesMarkpaid']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
   '/payvia/payments/confirm': {
     parameters: {
       query?: never
@@ -2959,70 +3017,6 @@ export interface paths {
      * @description Verifies a payment with a configured gateway (Paystack, Stripe, etc.) and upserts a record into the generic `payments` table. Body: `reference` (required; provider transaction reference), `gateway` (gateway key from `payvia.gateways` config, defaults to `payvia.default_gateway`), `payable_type` (optional logical type for the payable, e.g. subscription, order), `payable_id` (optional identifier of the payable in its domain), `metadata` (optional free-form JSON metadata to persist), `options` (optional gateway-specific options passed to the gateway driver). Requires authentication. The stored `user_uuid` is always derived from the authenticated session and is NOT caller-settable; supplying a `user_uuid` that differs from the session returns 422. When the reference has a payment intent of its own, the supplied `payable_type`/`payable_id` must be the pair that intent is bound to; attributing the reference to any other payable returns 409 and confirms nothing.
      */
     post: operations['postPayviaPaymentsConfirm']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/payvia/plans': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * List Billing Plans
-     * @description Lists billing plans with optional filters. Requires authentication.
-     */
-    get: operations['getPayviaPlans']
-    put?: never
-    /**
-     * Create Billing Plan
-     * @description Creates a generic billing plan record. Body: `name` (required), `amount` (required; unit price as an integer in the currency's minor unit, e.g. cents — 5000 for GHS 50.00), `description`, `currency` (currency code, e.g. GHS, USD), `interval` (billing interval: monthly|yearly|one_time), `trial_days` (optional trial days), `gateway` (optional provider gateway key, e.g. paystack), `gateway_product_id`, `gateway_price_id`, `metadata` (additional metadata for the plan), `status` (active|inactive). Requires the `admin` permission.
-     */
-    post: operations['postPayviaPlans']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/payvia/plans/disable': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Disable Billing Plan
-     * @description Marks a billing plan as inactive, preventing new subscriptions. Body: `plan_uuid` (required; plan UUID to disable). Requires the `admin` permission.
-     */
-    post: operations['postPayviaPlansDisable']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/payvia/plans/update': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Update Billing Plan
-     * @description Updates an existing billing plan by UUID. Body: `plan_uuid` (required; plan UUID to update), `name`, `description`, `amount` (unit price as an integer in the currency's minor unit, e.g. cents), `currency`, `interval`, `trial_days`, `gateway`, `gateway_product_id`, `gateway_price_id`, `metadata`, `status`. Requires the `admin` permission.
-     */
-    post: operations['postPayviaPlansUpdate']
     delete?: never
     options?: never
     head?: never
@@ -3044,666 +3038,6 @@ export interface paths {
      */
     post: operations['postPayviaWebhooksByGateway']
     delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/check-permission': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Check user permission
-     * @description Checks whether a user has a specific permission. Body: `user_uuid` (required), `permission` (required), `resource`, `context`. Requires the `users.view` permission.
-     */
-    post: operations['postRbacCheckpermission']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/permissions': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * List all permissions
-     * @description Retrieves a paginated list of permissions with optional filtering. Requires the `roles.view` permission.
-     */
-    get: operations['getRbacPermissions']
-    put?: never
-    /**
-     * Create new permission
-     * @description Creates a permission. Body: `name` (required), `slug` (required), `description`, `category`, `resource_type`, `metadata`. Requires the `system.config` permission.
-     */
-    post: operations['postRbacPermissions']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/permissions/batch-assign': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Batch assign permissions
-     * @description Assigns multiple permissions to a user. Body: `user_uuid` (required), `permissions` (required; array of {permission, resource, options}), `options`. Requires the `system.config` permission.
-     */
-    post: operations['postRbacPermissionsBatchassign']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/permissions/batch-revoke': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Batch revoke permissions
-     * @description Revokes multiple permissions from a user. Body: `user_uuid` (required), `permission_slugs` (required). Requires the `system.config` permission.
-     */
-    post: operations['postRbacPermissionsBatchrevoke']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/permissions/categories': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get permission categories
-     * @description Retrieves all available permission categories. Requires the `roles.view` permission.
-     */
-    get: operations['getRbacPermissionsCategories']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/permissions/cleanup-expired': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Cleanup expired permissions
-     * @description Removes all expired permission assignments. Requires the `system.config` permission.
-     */
-    post: operations['postRbacPermissionsCleanupexpired']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/permissions/resource-types': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get resource types
-     * @description Retrieves all available resource types. Requires the `roles.view` permission.
-     */
-    get: operations['getRbacPermissionsResourcetypes']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/permissions/stats': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get permission statistics
-     * @description Retrieves aggregate permission statistics (totals, system count, by-category and by-resource-type breakdowns, direct assignment count). Requires the `roles.view` permission.
-     */
-    get: operations['getRbacPermissionsStats']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/permissions/{uuid}': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get permission details
-     * @description Retrieves a permission with its assigned-user count. Requires the `roles.view` permission.
-     */
-    get: operations['getRbacPermissionsByUuid']
-    /**
-     * Update permission
-     * @description Updates a permission. Body: `name`, `description`, `category`, `metadata`. Requires the `system.config` permission.
-     */
-    put: operations['putRbacPermissionsByUuid']
-    post?: never
-    /**
-     * Delete permission
-     * @description Deletes a permission, optionally forcing deletion when still assigned. Requires the `system.config` permission.
-     */
-    delete: operations['deleteRbacPermissionsByUuid']
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/permissions/{uuid}/assign': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Assign permission to user
-     * @description Assigns the permission directly to a user. Body: `user_uuid` (required), `resource`, `expires_at`, `constraints`, `granted_by`. Requires the `system.config` permission.
-     */
-    post: operations['postRbacPermissionsByUuidAssign']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/permissions/{uuid}/revoke': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    post?: never
-    /**
-     * Revoke permission from user
-     * @description Revokes the permission from a user. Body: `user_uuid` (required). Requires the `system.config` permission.
-     */
-    delete: operations['deleteRbacPermissionsByUuidRevoke']
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/roles': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * List all roles
-     * @description Retrieves a paginated list of roles with optional filtering, or a hierarchical tree view when `tree=true`. Requires the `roles.view` permission.
-     */
-    get: operations['getRbacRoles']
-    put?: never
-    /**
-     * Create new role
-     * @description Creates a role. Body: `name` (required), `slug` (required), `description`, `parent_uuid`, `status`, `metadata`. Requires the `roles.create` permission.
-     */
-    post: operations['postRbacRoles']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/roles/bulk': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Bulk role operations
-     * @description Performs a bulk action across multiple roles. Body: `action` (required; one of delete, activate, deactivate), `role_ids` (required), `force`. Requires the `roles.edit` permission.
-     */
-    post: operations['postRbacRolesBulk']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/roles/stats': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get role statistics
-     * @description Retrieves aggregate role statistics (totals, active/system counts, by-level breakdown). Requires the `roles.view` permission.
-     */
-    get: operations['getRbacRolesStats']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/roles/{role_uuid}/assign-users': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Bulk assign role to users
-     * @description Assigns a role to multiple users. Body: `user_uuids` (required), `scope`, `expires_at`, `assigned_by`. Requires the `roles.assign` permission.
-     */
-    post: operations['postRbacRolesByRoleuuidAssignusers']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/roles/{role_uuid}/revoke-users': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    post?: never
-    /**
-     * Bulk revoke role from users
-     * @description Revokes a role from multiple users. Body: `user_uuids` (required). Requires the `roles.assign` permission.
-     */
-    delete: operations['deleteRbacRolesByRoleuuidRevokeusers']
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/roles/{uuid}': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get role details
-     * @description Retrieves a role with its hierarchy chain, child roles and assigned-user count. Requires the `roles.view` permission.
-     */
-    get: operations['getRbacRolesByUuid']
-    /**
-     * Update role
-     * @description Updates a role. Body: `name`, `description`, `parent_uuid`, `status`, `metadata`. Requires the `roles.edit` permission.
-     */
-    put: operations['putRbacRolesByUuid']
-    post?: never
-    /**
-     * Delete role
-     * @description Deletes a role, optionally forcing deletion when it has dependencies. Requires the `roles.delete` permission.
-     */
-    delete: operations['deleteRbacRolesByUuid']
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/roles/{uuid}/assign': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Assign role to user
-     * @description Assigns the role to a user. Body: `user_uuid` (required), `scope`, `expires_at`, `assigned_by`. Requires the `roles.assign` permission.
-     */
-    post: operations['postRbacRolesByUuidAssign']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/roles/{uuid}/permissions': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * List role permissions
-     * @description Retrieves the permission grants for a role. Requires the `roles.view` permission.
-     */
-    get: operations['getRbacRolesByUuidPermissions']
-    /**
-     * Replace role permissions
-     * @description Replaces the role's permissions with exactly the supplied set (grants the missing ones, revokes the rest). Body: `permission_uuids` (required array; empty clears all). Requires the `roles.edit` permission.
-     */
-    put: operations['putRbacRolesByUuidPermissions']
-    /**
-     * Assign permissions to role
-     * @description Grants one or more permissions to a role without removing existing grants. Body: `permission_uuids` (required array). Requires the `roles.edit` permission.
-     */
-    post: operations['postRbacRolesByUuidPermissions']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/roles/{uuid}/permissions/{permission_uuid}': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    post?: never
-    /**
-     * Revoke permission from role
-     * @description Removes a single permission grant from a role. Requires the `roles.edit` permission.
-     */
-    delete: operations['deleteRbacRolesByUuidPermissionsByPermissionuuid']
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/roles/{uuid}/revoke': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    post?: never
-    /**
-     * Revoke role from user
-     * @description Revokes the role from a user. Body: `user_uuid` (required). Requires the `roles.assign` permission.
-     */
-    delete: operations['deleteRbacRolesByUuidRevoke']
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/roles/{uuid}/users': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get users with role
-     * @description Retrieves a paginated list of users assigned to the role. Requires the `roles.view` permission.
-     */
-    get: operations['getRbacRolesByUuidUsers']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/user-roles/cleanup-expired': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Cleanup expired role assignments
-     * @description Removes all expired role assignments. Requires the `roles.assign` permission.
-     */
-    post: operations['postRbacUserrolesCleanupexpired']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/user-roles/stats': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get user-role statistics
-     * @description Retrieves statistics about user-role assignments (totals, active/expired counts, users-with-roles count). Requires the `roles.view` permission.
-     */
-    get: operations['getRbacUserrolesStats']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/users/{user_uuid}/access-overview': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get user access overview
-     * @description Retrieves a complete access overview for a user (roles + direct and effective permissions). Requires the `users.view` permission.
-     */
-    get: operations['getRbacUsersByUseruuidAccessoverview']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/users/{user_uuid}/check-role': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Check if user has role
-     * @description Checks whether a user has a specific role. Body: `role_slug` (required), `scope`. Requires the `users.view` permission.
-     */
-    post: operations['postRbacUsersByUseruuidCheckrole']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/users/{user_uuid}/effective-permissions': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get user effective permissions
-     * @description Retrieves all effective permissions for a user (direct + role-based). Requires the `users.view` permission.
-     */
-    get: operations['getRbacUsersByUseruuidEffectivepermissions']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/users/{user_uuid}/permissions': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get user direct permissions
-     * @description Retrieves all permissions directly assigned to a user (not from roles). Requires the `users.view` permission.
-     */
-    get: operations['getRbacUsersByUseruuidPermissions']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/users/{user_uuid}/role-history': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get user role history
-     * @description Retrieves a paginated role-assignment history for a user. Requires the `users.view` permission.
-     */
-    get: operations['getRbacUsersByUseruuidRolehistory']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/users/{user_uuid}/roles': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Get user roles
-     * @description Retrieves all roles assigned to a specific user. Requires the `users.view` permission.
-     */
-    get: operations['getRbacUsersByUseruuidRoles']
-    /**
-     * Replace user roles
-     * @description Replaces all of a user's roles with the specified set. Body: `role_uuids` (required), `scope`, `expires_at`, `assigned_by`. Requires the `roles.assign` permission.
-     */
-    put: operations['putRbacUsersByUseruuidRoles']
-    /**
-     * Assign roles to user
-     * @description Assigns multiple roles to a user. Body: `role_uuids` (required), `scope`, `expires_at`, `assigned_by`. Requires the `roles.assign` permission.
-     */
-    post: operations['postRbacUsersByUseruuidRoles']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/rbac/users/{user_uuid}/roles/{role_uuid}': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    post?: never
-    /**
-     * Revoke specific role from user
-     * @description Revokes a specific role from a user. Requires the `roles.assign` permission.
-     */
-    delete: operations['deleteRbacUsersByUseruuidRolesByRoleuuid']
     options?: never
     head?: never
     patch?: never
@@ -3828,94 +3162,6 @@ export interface paths {
     patch?: never
     trace?: never
   }
-  '/subscriptions/plans': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * List Subscription Plans
-     * @description Lists managed subscription plans ordered by sort order, then plan key. Requires the `subscriptions.plans.manage` permission.
-     */
-    get: operations['subscriptionsPlansIndex']
-    put?: never
-    /**
-     * Create Subscription Plan
-     * @description Creates a managed subscription plan. Entitlements must be a JSON object whose values are booleans, non-negative integers, or explicit null. Body: `plan_key` (required; unique key of lowercase letters, numbers, dot, underscore, hyphen), `display_name` (required), `description`, `entitlements` (required; entitlement map of bool|int>=0|null values), `provider_price_id`, `status` (required; one of draft, active, archived), `sort_order`, and a display price: `price_amount` (minor units), `price_currency` (ISO 4217) and `billing_interval` (day, week, month, year), all three or none. Requires the `subscriptions.plans.manage` permission.
-     */
-    post: operations['subscriptionsPlansStore']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/subscriptions/plans/import-config': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Import Config Plans
-     * @description Seeds the managed DB catalog from `config/subscriptions.php`. Existing DB rows are preserved unless `force` is true. Registered before keyed routes so `import-config` is never captured as a plan key. Body: `force` (overwrite existing DB rows from config), `status` (status for imported plans: draft|active|archived). Requires the `subscriptions.plans.manage` permission.
-     */
-    post: operations['subscriptionsPlansImportConfig']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/subscriptions/plans/{key}': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /**
-     * Show Subscription Plan
-     * @description Retrieves one managed subscription plan by plan key. Plan keys may contain dots, underscores, and hyphens. Requires the `subscriptions.plans.manage` permission.
-     */
-    get: operations['subscriptionsPlansShow']
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    /**
-     * Update Subscription Plan
-     * @description Updates a managed subscription plan. `plan_key` is immutable. Active and archived plans cannot transition back to draft. Edits to active plans take effect immediately. Body: `display_name`, `description` (new description or null), `entitlements` (replacement entitlement map of bool|int>=0|null values), `provider_price_id`, `status` (one of draft, active, archived), `sort_order`, `price_amount`, `price_currency`, `billing_interval` (a price is checked whole against the stored one). Requires the `subscriptions.plans.manage` permission.
-     */
-    patch: operations['subscriptionsPlansUpdate']
-    trace?: never
-  }
-  '/subscriptions/plans/{key}/archive': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /**
-     * Archive Subscription Plan
-     * @description Archives a managed subscription plan. Existing tenants on the plan keep resolving it, but the plan is no longer assignable to new tenants. Requires the `subscriptions.plans.manage` permission.
-     */
-    post: operations['subscriptionsPlansArchive']
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
   '/v1/2fa/disable': {
     parameters: {
       query?: never
@@ -3967,7 +3213,7 @@ export interface paths {
     put?: never
     /**
      * Verify Two-Factor Code
-     * @description Verifies the emailed PIN against a challenge_token. No auth header is required — the challenge_token authenticates the request. For a login challenge it completes login and returns the full session (identical to POST /auth/login); for an enrollment challenge it returns just {success, message}. Body: `challenge_token` (required), `code` (required, 6-digit PIN).
+     * @description Verifies the emailed PIN against a challenge_token. No auth header is required — the challenge_token authenticates the request. For a login challenge it completes login and returns the full session (identical to POST /auth/login); for an enrollment challenge it returns just {success, message}. Body: `challenge_token` (required), `code` (required, 6-digit PIN), `auth_transport` (optional: "cookie" completes a login with the browser-session cookies instead of tokens in the body, as on POST /auth/login).
      */
     post: operations['2faVerify']
     delete?: never
@@ -6771,258 +6017,6 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getApiSearch: {
-    parameters: {
-      query: {
-        /** @description Index name to search (without prefix) */
-        index: string
-        /** @description Search query string (empty string returns all documents) */
-        q?: string
-        /** @description Filter expression using Meilisearch syntax; combined with the server-side scope filter */
-        filter?: string
-        /** @description Attributes to get facet distribution for */
-        facets?: string
-        /** @description Attributes to sort by (format: attribute:direction) */
-        sort?: string
-        /** @description Maximum number of results to return (default: 20) */
-        limit?: number
-        /** @description Number of results to skip for pagination */
-        offset?: number
-        /** @description Configured retrievable attributes to include in results */
-        attributesToRetrieve?: string
-        /** @description Attributes to highlight matches in */
-        attributesToHighlight?: string
-      }
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Search results retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Missing index parameter */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Search permission or scope required */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Index not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Too Many Requests. */
-      429: {
-        headers: {
-          /** @description Seconds to wait before retrying. */
-          'Retry-After'?: number
-          /** @description Request quota for the current window. */
-          'X-RateLimit-Limit'?: number
-          /** @description Requests remaining in the current window. */
-          'X-RateLimit-Remaining'?: number
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getApiSearchAdminStatus: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Index status retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Admin privileges required */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getApiSearchByIndex: {
-    parameters: {
-      query?: {
-        /** @description Search query string (empty string returns all documents) */
-        q?: string
-        /** @description Filter expression using Meilisearch syntax; combined with the server-side scope filter */
-        filter?: string
-        /** @description Attributes to get facet distribution for */
-        facets?: string
-        /** @description Attributes to sort by (format: attribute:direction) */
-        sort?: string
-        /** @description Maximum number of results to return (default: 20) */
-        limit?: number
-        /** @description Number of results to skip for pagination */
-        offset?: number
-        /** @description Configured retrievable attributes to include in results */
-        attributesToRetrieve?: string
-        /** @description Attributes to highlight matches in */
-        attributesToHighlight?: string
-      }
-      header?: never
-      path: {
-        index: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Search results retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Authentication required */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Search permission or scope required */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Index not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Too Many Requests. */
-      429: {
-        headers: {
-          /** @description Seconds to wait before retrying. */
-          'Retry-After'?: number
-          /** @description Request quota for the current window. */
-          'X-RateLimit-Limit'?: number
-          /** @description Requests remaining in the current window. */
-          'X-RateLimit-Remaining'?: number
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
       }
       /** @description Unexpected server error. */
       500: {
@@ -10826,6 +9820,632 @@ export interface operations {
       }
     }
   }
+  getCommerceAdminLocations: {
+    parameters: {
+      query?: {
+        /** @description Filter by location status: active or archived. */
+        status?: 'active' | 'archived'
+        /** @description Page number. */
+        page?: number
+        /** @description Items per page, clamped to 100. */
+        per_page?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Stock locations retrieved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postCommerceAdminLocations: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "Jane",
+         *       "code": "example",
+         *       "kind": "example",
+         *       "address": "example"
+         *     }
+         */
+        'application/json': {
+          name: string
+          code: string
+          /** @enum {string} */
+          kind?: 'store' | 'warehouse' | 'other'
+          address?: unknown[] | null
+        }
+      }
+    }
+    responses: {
+      /** @description Successful response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Stock location created */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Validation failed (including a code already in use) */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  getCommerceAdminLocationsByUuid: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Stock location retrieved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Stock location not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  patchCommerceAdminLocationsByUuid: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          revision?: number
+          name?: string | null
+          code?: string | null
+          kind?: string | null
+          address?: unknown[] | null
+        }
+      }
+    }
+    responses: {
+      /** @description Stock location updated */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Stock location not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Stock location was modified by another request (stale revision) */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postCommerceAdminLocationsByUuidArchive: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Stock location archived */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Stock location not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The default location or a location holding stock cannot be archived */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postCommerceAdminLocationsByUuidDefault: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Default stock location changed */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Stock location not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description A location was modified by another request */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The location is archived */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postCommerceAdminLocationsByUuidUnarchive: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Stock location unarchived */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Stock location not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Stock location was modified by another request */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
   deleteCommerceAdminMediaByUuid: {
     parameters: {
       query?: never
@@ -11201,6 +10821,7 @@ export interface operations {
           email?: string | null
           phone?: string | null
           user_uuid?: string | null
+          stock_location_uuid?: string | null
         }
       }
     }
@@ -11381,9 +11002,11 @@ export interface operations {
           email?: string | null
           phone?: string | null
           user_uuid?: string | null
+          stock_location_uuid?: string | null
           addresses?: unknown[] | null
           shipping_method?: string | null
           discount_code?: string | null
+          manual_discount?: unknown[] | null
           expected_revision?: number | null
         }
       }
@@ -11655,6 +11278,7 @@ export interface operations {
           variant_uuid?: string
           quantity?: number
           addons?: unknown[] | null
+          manual_discount?: unknown[] | null
           expected_revision?: number | null
         }
       }
@@ -11856,6 +11480,7 @@ export interface operations {
         'application/json': {
           quantity?: number | null
           addons?: unknown[] | null
+          manual_discount?: unknown[] | null
           expected_revision?: number | null
         }
       }
@@ -13312,6 +12937,8 @@ export interface operations {
             currency?: string
             status?: string | null
             shipping_class_uuid?: string | null
+            cost_price?: number | null
+            barcode?: string | null
           }[]
           seller_uuid?: string | null
         }
@@ -15138,7 +14765,9 @@ export interface operations {
          *       "compare_at_price": 50,
          *       "currency": "example",
          *       "status": "example",
-         *       "shipping_class_uuid": "example"
+         *       "shipping_class_uuid": "example",
+         *       "cost_price": 50,
+         *       "barcode": "example"
          *     }
          */
         'application/json': {
@@ -15149,6 +14778,8 @@ export interface operations {
           currency: string
           status?: string | null
           shipping_class_uuid?: string | null
+          cost_price?: number | null
+          barcode?: string | null
         }
       }
     }
@@ -15667,6 +15298,8 @@ export interface operations {
         page?: number
         /** @description Items per page, clamped to 100. */
         per_page?: number
+        /** @description Restrict to one stock location: the threshold and status apply to that location's level quantity, and variants with no level row there are excluded. */
+        location_uuid?: string
       }
       header?: never
       path?: never
@@ -17788,6 +17421,286 @@ export interface operations {
       }
     }
   }
+  getCommerceAdminStockMovements: {
+    parameters: {
+      query?: {
+        /** @description Filter by variant uuid. */
+        variant_uuid?: string
+        /** @description Filter by stock location uuid. */
+        location_uuid?: string
+        /** @description Filter by movement reason, e.g. adjustment, transfer_out, transfer_in. */
+        reason?: string
+        /** @description Only movements on/after this date (Y-m-d, UTC), inclusive. */
+        from?: string
+        /** @description Only movements on/before this date (Y-m-d, UTC), inclusive. */
+        to?: string
+        /** @description When true, only write-off movements (built-in plus configured write-off reasons). */
+        write_off?: boolean
+        /** @description Page number. */
+        page?: number
+        /** @description Items per page, clamped to 100. */
+        per_page?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Stock movements retrieved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postCommerceAdminStockTransfers: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "from": "example",
+         *       "to": "example",
+         *       "idempotency_key": "example",
+         *       "lines": "example",
+         *       "reference": "example"
+         *     }
+         */
+        'application/json': {
+          from: string
+          to: string
+          idempotency_key: string
+          lines: unknown[]
+          reference?: string | null
+        }
+      }
+    }
+    responses: {
+      /** @description Replay of an already-applied transfer */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Stock transferred */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description The idempotency key was already used for a different transfer */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation failed (including an unknown from/to location), or insufficient stock at the source (with shortages) */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  getCommerceAdminStockTransfersByUuid: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Stock transfer retrieved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Stock transfer not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
   postCommerceAdminStockByVariantuuidAdjust: {
     parameters: {
       query?: never
@@ -17803,13 +17716,19 @@ export interface operations {
          * @example {
          *       "delta": 50,
          *       "reason": "example",
-         *       "reference_uuid": "example"
+         *       "reference_uuid": "example",
+         *       "location_uuid": "example",
+         *       "note": "example",
+         *       "unit_cost": 50
          *     }
          */
         'application/json': {
           delta: number
           reason?: string
           reference_uuid?: string | null
+          location_uuid?: string | null
+          note?: string | null
+          unit_cost?: number | null
         }
       }
     }
@@ -17855,7 +17774,7 @@ export interface operations {
           }
         }
       }
-      /** @description Validation failed */
+      /** @description Validation failed (reason, delta, unit_cost, note, or an unknown or archived location_uuid) */
       422: {
         headers: {
           [name: string]: unknown
@@ -18869,6 +18788,85 @@ export interface operations {
       }
     }
   }
+  getCommerceAdminVariantsLookup: {
+    parameters: {
+      query: {
+        /** @description The scanned code: matched exactly against barcode, then SKU. At most 64 characters once trimmed. */
+        code: string
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Lookup result */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
   patchCommerceAdminVariantsByUuid: {
     parameters: {
       query?: never
@@ -18888,6 +18886,8 @@ export interface operations {
           currency?: string | null
           status?: string | null
           shipping_class_uuid?: string | null
+          cost_price?: number | null
+          barcode?: string | null
         }
       }
     }
@@ -22058,299 +22058,6 @@ export interface operations {
       }
     }
   }
-  getPayviaInvoices: {
-    parameters: {
-      query?: {
-        /** @description Filter by invoice status (draft,pending,paid,canceled,failed) */
-        status?: string
-        /** @description Filter by user UUID */
-        user_uuid?: string
-        /** @description Filter by billing plan UUID */
-        billing_plan_uuid?: string
-        /** @description Filter by payable type */
-        payable_type?: string
-        /** @description Filter by payable id */
-        payable_id?: string
-        /** @description JSON key under metadata to filter by */
-        metadata_key?: string
-        /** @description Value the metadata key must contain */
-        metadata_value?: string
-        /** @description Page number for pagination (default: 1) */
-        page?: number
-        /** @description Number of items per page (default: 20, max: 100) */
-        per_page?: number
-      }
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Invoices retrieved */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postPayviaInvoices: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Successful response */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invoice created */
-      201: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden — requires admin */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postPayviaInvoicesCancel: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Invoice canceled */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden — requires admin */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invoice not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postPayviaInvoicesMarkpaid: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Invoice marked as paid */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden — requires admin */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invoice not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
   postPayviaPaymentsConfirm: {
     parameters: {
       query?: never
@@ -22434,287 +22141,6 @@ export interface operations {
       }
     }
   }
-  getPayviaPlans: {
-    parameters: {
-      query?: {
-        /** @description Filter by plan status (e.g. active, inactive) */
-        status?: string
-        /** @description Filter by billing interval */
-        interval?: string
-        /** @description Filter by currency code */
-        currency?: string
-      }
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Plans retrieved */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postPayviaPlans: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Successful response */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Plan created */
-      201: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden — requires admin */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postPayviaPlansDisable: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Plan disabled */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden — requires admin */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Plan not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postPayviaPlansUpdate: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Plan updated */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden — requires admin */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Plan not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
   postPayviaWebhooksByGateway: {
     parameters: {
       query?: never
@@ -22741,3399 +22167,6 @@ export interface operations {
         content?: never
       }
       /** @description Gateway not found or unsupported */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacCheckpermission: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody: {
-      content: {
-        /**
-         * @example {
-         *       "user_uuid": "example",
-         *       "permission": "example",
-         *       "resource": "example",
-         *       "context": "example"
-         *     }
-         */
-        'application/json': {
-          user_uuid: string
-          permission: string
-          resource?: string
-          context?: unknown[]
-        }
-      }
-    }
-    responses: {
-      /** @description Permission check completed */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacPermissions: {
-    parameters: {
-      query?: {
-        /** @description Page number for pagination (default: 1) */
-        page?: number
-        /** @description Number of items per page (default: 25) */
-        per_page?: number
-        /** @description Search term for permission name or slug */
-        search?: string
-        /** @description Filter by permission category */
-        category?: string
-        /** @description Filter by resource type */
-        resource_type?: string
-      }
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Permissions retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacPermissions: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody: {
-      content: {
-        /**
-         * @example {
-         *       "name": "Jane",
-         *       "slug": "example-slug",
-         *       "description": "A short description.",
-         *       "category": "example",
-         *       "resource_type": "example",
-         *       "metadata": "example"
-         *     }
-         */
-        'application/json': {
-          name: string
-          slug: string
-          description?: string | null
-          category?: string | null
-          resource_type?: string | null
-          metadata?: unknown[] | null
-        }
-      }
-    }
-    responses: {
-      /** @description Successful response */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Permission created successfully */
-      201: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Permission name or slug already exists */
-      409: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacPermissionsBatchassign: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody: {
-      content: {
-        /**
-         * @example {
-         *       "user_uuid": "example",
-         *       "permissions": "example",
-         *       "options": "example"
-         *     }
-         */
-        'application/json': {
-          user_uuid: string
-          permissions: unknown[]
-          options?: unknown[]
-        }
-      }
-    }
-    responses: {
-      /** @description Batch permission assignment completed */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacPermissionsBatchrevoke: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody: {
-      content: {
-        /**
-         * @example {
-         *       "user_uuid": "example",
-         *       "permission_slugs": "example"
-         *     }
-         */
-        'application/json': {
-          user_uuid: string
-          permission_slugs: string[]
-        }
-      }
-    }
-    responses: {
-      /** @description Batch permission revocation completed */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacPermissionsCategories: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Permission categories retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacPermissionsCleanupexpired: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Expired permissions cleaned up */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacPermissionsResourcetypes: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Resource types retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacPermissionsStats: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Permission statistics retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacPermissionsByUuid: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Permission details retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Permission not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  putRbacPermissionsByUuid: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: {
-      content: {
-        /**
-         * @example {
-         *       "name": "Jane",
-         *       "description": "A short description.",
-         *       "category": "example",
-         *       "metadata": "example"
-         *     }
-         */
-        'application/json': {
-          name?: string | null
-          description?: string | null
-          category?: string | null
-          metadata?: unknown[] | null
-        }
-      }
-    }
-    responses: {
-      /** @description Permission updated successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Permission not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  deleteRbacPermissionsByUuid: {
-    parameters: {
-      query?: {
-        /** @description Force delete even if assigned to users */
-        force?: boolean
-      }
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Permission deleted successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Cannot delete permission (still assigned) */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Permission not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacPermissionsByUuidAssign: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody: {
-      content: {
-        /**
-         * @example {
-         *       "user_uuid": "example",
-         *       "resource": "example",
-         *       "expires_at": "example",
-         *       "constraints": "example"
-         *     }
-         */
-        'application/json': {
-          user_uuid: string
-          resource?: string
-          expires_at?: string | null
-          constraints?: unknown[] | null
-        }
-      }
-    }
-    responses: {
-      /** @description Permission assigned successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Permission or user not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  deleteRbacPermissionsByUuidRevoke: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Permission revoked successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Permission or user not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacRoles: {
-    parameters: {
-      query?: {
-        /** @description Page number for pagination (default: 1) */
-        page?: number
-        /** @description Number of items per page (default: 25) */
-        per_page?: number
-        /** @description Search term for role name or slug */
-        search?: string
-        /** @description Filter by role status */
-        status?: 'active' | 'inactive'
-        /** @description Filter by role hierarchy level */
-        level?: number
-        /** @description Return roles as a hierarchical tree structure */
-        tree?: boolean
-        /** @description Include soft-deleted roles */
-        include_deleted?: boolean
-      }
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Roles retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacRoles: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody: {
-      content: {
-        /**
-         * @example {
-         *       "name": "Jane",
-         *       "slug": "example-slug",
-         *       "description": "A short description.",
-         *       "parent_uuid": "example",
-         *       "level": "example",
-         *       "status": "example",
-         *       "metadata": "example"
-         *     }
-         */
-        'application/json': {
-          name: string
-          slug: string
-          description?: string | null
-          parent_uuid?: string | null
-          level?: number | null
-          status?: string | null
-          metadata?: unknown[] | null
-        }
-      }
-    }
-    responses: {
-      /** @description Successful response */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role created successfully */
-      201: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format or validation errors */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role name or slug already exists */
-      409: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacRolesBulk: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody: {
-      content: {
-        /**
-         * @example {
-         *       "action": "example",
-         *       "role_ids": "example",
-         *       "force": true
-         *     }
-         */
-        'application/json': {
-          action: string
-          role_ids: string[]
-          force?: boolean
-        }
-      }
-    }
-    responses: {
-      /** @description Bulk operation completed */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacRolesStats: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Role statistics retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacRolesByRoleuuidAssignusers: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        role_uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: {
-      content: {
-        /**
-         * @example {
-         *       "user_uuids": "example",
-         *       "scope": "example",
-         *       "expires_at": "example"
-         *     }
-         */
-        'application/json': {
-          user_uuids?: string[]
-          scope?: unknown[]
-          expires_at?: string | null
-        }
-      }
-    }
-    responses: {
-      /** @description Bulk role assignment completed */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  deleteRbacRolesByRoleuuidRevokeusers: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        role_uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Bulk role revocation completed */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacRolesByUuid: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Role details retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  putRbacRolesByUuid: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: {
-      content: {
-        /**
-         * @example {
-         *       "name": "Jane",
-         *       "description": "A short description.",
-         *       "parent_uuid": "example",
-         *       "status": "example",
-         *       "metadata": "example"
-         *     }
-         */
-        'application/json': {
-          name?: string | null
-          description?: string | null
-          parent_uuid?: string | null
-          status?: string | null
-          metadata?: unknown[] | null
-        }
-      }
-    }
-    responses: {
-      /** @description Role updated successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format or validation errors */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  deleteRbacRolesByUuid: {
-    parameters: {
-      query?: {
-        /** @description Force delete even if assigned to users or has children */
-        force?: boolean
-      }
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Role deleted successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Cannot delete role (has dependencies) */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacRolesByUuidAssign: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody: {
-      content: {
-        /**
-         * @example {
-         *       "user_uuid": "example",
-         *       "scope": "example",
-         *       "expires_at": "example"
-         *     }
-         */
-        'application/json': {
-          user_uuid: string
-          scope?: unknown[]
-          expires_at?: string | null
-        }
-      }
-    }
-    responses: {
-      /** @description Role assigned successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role or user not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacRolesByUuidPermissions: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Role permissions retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  putRbacRolesByUuidPermissions: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: {
-      content: {
-        /**
-         * @example {
-         *       "permission_uuids": "example"
-         *     }
-         */
-        'application/json': {
-          permission_uuids?: string[]
-        }
-      }
-    }
-    responses: {
-      /** @description Role permissions updated successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacRolesByUuidPermissions: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: {
-      content: {
-        /**
-         * @example {
-         *       "permission_uuids": "example"
-         *     }
-         */
-        'application/json': {
-          permission_uuids?: string[]
-        }
-      }
-    }
-    responses: {
-      /** @description Permissions assigned to role successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  deleteRbacRolesByUuidPermissionsByPermissionuuid: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        uuid: string
-        permission_uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Permission revoked from role successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  deleteRbacRolesByUuidRevoke: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Role revoked successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role or user not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacRolesByUuidUsers: {
-    parameters: {
-      query?: {
-        /** @description Page number for pagination (default: 1) */
-        page?: number
-        /** @description Number of items per page (default: 25) */
-        per_page?: number
-      }
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Role users retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Role not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacUserrolesCleanupexpired: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Expired role assignments cleaned up */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacUserrolesStats: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description User-role statistics retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacUsersByUseruuidAccessoverview: {
-    parameters: {
-      query?: {
-        /** @description JSON-encoded scope filter */
-        scope?: string
-      }
-      header?: never
-      path: {
-        user_uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description User access overview retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacUsersByUseruuidCheckrole: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        user_uuid: string
-      }
-      cookie?: never
-    }
-    requestBody: {
-      content: {
-        /**
-         * @example {
-         *       "role_slug": "example",
-         *       "scope": "example"
-         *     }
-         */
-        'application/json': {
-          role_slug: string
-          scope?: unknown[]
-        }
-      }
-    }
-    responses: {
-      /** @description Role check completed */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacUsersByUseruuidEffectivepermissions: {
-    parameters: {
-      query?: {
-        /** @description JSON-encoded scope filter */
-        scope?: string
-      }
-      header?: never
-      path: {
-        user_uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description User effective permissions retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacUsersByUseruuidPermissions: {
-    parameters: {
-      query?: {
-        /** @description Return only active permissions (default: true) */
-        active_only?: boolean
-      }
-      header?: never
-      path: {
-        user_uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description User permissions retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacUsersByUseruuidRolehistory: {
-    parameters: {
-      query?: {
-        /** @description Page number for pagination (default: 1) */
-        page?: number
-        /** @description Number of items per page (default: 25) */
-        per_page?: number
-        /** @description Include deleted role assignments (default: true) */
-        include_deleted?: boolean
-      }
-      header?: never
-      path: {
-        user_uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description User role history retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  getRbacUsersByUseruuidRoles: {
-    parameters: {
-      query?: {
-        /** @description JSON-encoded scope filter */
-        scope?: string
-      }
-      header?: never
-      path: {
-        user_uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description User roles retrieved successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description User not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  putRbacUsersByUseruuidRoles: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        user_uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: {
-      content: {
-        /**
-         * @example {
-         *       "role_uuids": "example",
-         *       "scope": "example",
-         *       "expires_at": "example"
-         *     }
-         */
-        'application/json': {
-          role_uuids?: string[]
-          scope?: unknown[]
-          expires_at?: string | null
-        }
-      }
-    }
-    responses: {
-      /** @description User roles updated successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  postRbacUsersByUseruuidRoles: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        user_uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: {
-      content: {
-        /**
-         * @example {
-         *       "role_uuids": "example",
-         *       "scope": "example",
-         *       "expires_at": "example"
-         *     }
-         */
-        'application/json': {
-          role_uuids?: string[]
-          scope?: unknown[]
-          expires_at?: string | null
-        }
-      }
-    }
-    responses: {
-      /** @description Roles assigned successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Invalid request format */
-      400: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            /** @example false */
-            success: boolean
-            message: string
-            errors: {
-              [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  deleteRbacUsersByUseruuidRolesByRoleuuid: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        user_uuid: string
-        role_uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Role revoked successfully */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Permission denied */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description User or role not found */
       404: {
         headers: {
           [name: string]: unknown
@@ -26452,420 +22485,6 @@ export interface operations {
       }
     }
   }
-  subscriptionsPlansIndex: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Plans retrieved */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  subscriptionsPlansStore: {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Successful response */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Plan created */
-      201: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  subscriptionsPlansImportConfig: {
-    parameters: {
-      query?: {
-        /** @description Overwrite existing DB rows from config */
-        force?: boolean
-        /** @description Status for imported plans */
-        status?: 'draft' | 'active' | 'archived'
-      }
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Config plans imported */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  subscriptionsPlansShow: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        key: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Plan retrieved */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Plan not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  subscriptionsPlansUpdate: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        key: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Plan updated */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Plan not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Validation failed */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  subscriptionsPlansArchive: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        key: string
-      }
-      cookie?: never
-    }
-    requestBody?: never
-    responses: {
-      /** @description Plan archived */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Plan not found */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
   '2faDisable': {
     parameters: {
       query?: never
@@ -27054,7 +22673,13 @@ export interface operations {
       path?: never
       cookie?: never
     }
-    requestBody?: never
+    requestBody: {
+      content: {
+        'application/json': {
+          email?: string
+        }
+      }
+    }
     responses: {
       /** @description Password reset instructions sent to email */
       200: {
@@ -27142,6 +22767,7 @@ export interface operations {
           password?: string
           provider?: string | null
           remember?: boolean | null
+          auth_transport?: string | null
         }
       }
     }
@@ -27432,7 +23058,13 @@ export interface operations {
       path?: never
       cookie?: never
     }
-    requestBody?: never
+    requestBody: {
+      content: {
+        'application/json': {
+          email?: string
+        }
+      }
+    }
     responses: {
       /** @description OTP resent successfully */
       200: {
@@ -27490,7 +23122,14 @@ export interface operations {
       path?: never
       cookie?: never
     }
-    requestBody?: never
+    requestBody: {
+      content: {
+        'application/json': {
+          reset_token?: string
+          password?: string
+        }
+      }
+    }
     responses: {
       /** @description Password has been reset successfully */
       200: {
@@ -27711,7 +23350,13 @@ export interface operations {
       path?: never
       cookie?: never
     }
-    requestBody?: never
+    requestBody: {
+      content: {
+        'application/json': {
+          email?: string
+        }
+      }
+    }
     responses: {
       /** @description Verification code has been sent to your email */
       200: {
@@ -27769,7 +23414,15 @@ export interface operations {
       path?: never
       cookie?: never
     }
-    requestBody?: never
+    requestBody: {
+      content: {
+        'application/json': {
+          email?: string
+          otp?: string
+          purpose?: string | null
+        }
+      }
+    }
     responses: {
       /** @description OTP verified successfully */
       200: {

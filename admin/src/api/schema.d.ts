@@ -179,26 +179,6 @@ export interface paths {
     patch: operations['patchV1AdminApikeysByUuidScopes']
     trace?: never
   }
-  '/api-keys/{uuid}/tenant': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    /**
-     * Update an API key workspace binding
-     * @description Binds the key to one workspace, or unbinds it with a null tenant_uuid. Requires system.access and tenancy.manage.
-     */
-    patch: operations['patchV1AdminApikeysByUuidTenant']
-    trace?: never
-  }
   '/appearance/palette/brand/{id}': {
     parameters: {
       query?: never
@@ -1160,6 +1140,105 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/commerce/locations': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** List stock locations */
+    get: operations['thalloCommerceAdminLocationsIndex']
+    put?: never
+    /**
+     * Create a stock location
+     * @description A tenant's first location is always its default (Main / MAIN), created on demand; a location created here is never the default. Use the default endpoint to move it.
+     */
+    post: operations['thalloCommerceAdminLocationsStore']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/locations/{uuid}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get a stock location
+     * @description Includes `units_held`: the total units held at the location across every variant.
+     */
+    get: operations['thalloCommerceAdminLocationsShow']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    /** Update a stock location */
+    patch: operations['thalloCommerceAdminLocationsUpdate']
+    trace?: never
+  }
+  '/commerce/locations/{uuid}/archive': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Archive a stock location
+     * @description Refused (409) for the default location or a location still holding stock. An archived location rejects claims, adjustments, restocks and transfers into it.
+     */
+    post: operations['thalloCommerceAdminLocationsArchive']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/locations/{uuid}/default': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Make a stock location the default
+     * @description Moves the tenant default marker to this location in one revision-guarded unit. An archived location cannot become the default.
+     */
+    post: operations['thalloCommerceAdminLocationsDefault']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/locations/{uuid}/unarchive': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Unarchive a stock location */
+    post: operations['thalloCommerceAdminLocationsUnarchive']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/commerce/marketplace': {
     parameters: {
       query?: never
@@ -1968,7 +2047,10 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** Products report: ranked variant sales with line-attributed refunds over a date window */
+    /**
+     * Products report: ranked variant sales with line-attributed refunds over a date window
+     * @description Each item also carries cost from the order lines' cost snapshots: `cost_minor` is the known cost of units sold minus units refunded in the window (null when no unit has a known cost); `sold_quantity_without_cost` and `refunded_quantity_without_cost` count units whose cost is unknown (never treated as 0, never netted); `gross_margin_minor` is `revenue_minor` - `attributed_refunded_minor` - `cost_minor`, or null when either unknown count is above 0.
+     */
     get: operations['thalloCommerceAdminReportsProducts']
     put?: never
     post?: never
@@ -2245,6 +2327,63 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/commerce/stock/movements': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List stock movements
+     * @description Read-only stock movement history, newest first. Each row is `{uuid, variant_uuid, location_uuid, delta, reason, reference_uuid, unit_cost, note, created_at}`; `unit_cost` is the cost snapshot written with the movement (null when unknown) and `note` the manual-adjustment note. A transfer writes a `transfer_out` and a `transfer_in` row per line with `reference_uuid` = the transfer uuid. `write_off=1` returns only write-off reasons (built-in plus configured), combined with the other filters; while `commerce.stock.adjustment_reasons` is invalid that filter fails (500) and the unfiltered history still works.
+     */
+    get: operations['thalloCommerceAdminStockMovements']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/stock/transfers': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Transfer stock between locations
+     * @description Idempotent on `idempotency_key`: the first request moves the stock and returns 201; repeating it with the same body moves nothing and returns 200 with the same transfer; the same key with a different body is a 409. Only per-location levels move; variant totals never change. A line the source cannot cover is a 422 on `lines` whose `error.details.shortages` lists every short line as `{variant_uuid, requested, available}`; nothing is moved then. An unknown or another tenant's `from`/`to`, or an archived `to`, is a 422 on that field.
+     */
+    post: operations['thalloCommerceAdminStockTransfer']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/stock/transfers/{uuid}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Get a stock transfer */
+    get: operations['thalloCommerceAdminStockTransfersShow']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/commerce/stock/{variantUuid}/adjust': {
     parameters: {
       query?: never
@@ -2254,7 +2393,10 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Adjust variant stock */
+    /**
+     * Adjust variant stock
+     * @description Adjusts stock at `location_uuid` (omitted: the tenant default location). `quantity` is the variant's tenant-wide total afterwards; `location_uuid` is the resolved location and `location_quantity` its level afterwards. An untracked variant has no per-location levels, so its `location_quantity` is always 0 while `quantity` still reflects the adjustment. An unknown, another tenant's or an archived `location_uuid` is a 422 on `location_uuid`; a negative delta the location cannot cover is a 422 on `quantity`. `reason` must be a manual reason (built-in or configured); a system reason or an unknown one is a 422 on `reason`, and a direction-bound reason with a delta of the wrong sign a 422 on `delta`. `unit_cost` (a receipt cost, `>= 0`) is accepted only with `received` and is stored on the movement, never on the variant's `cost_price`. `note` is optional free text (trimmed, at most 255 characters). While `commerce.stock.adjustment_reasons` is invalid, every adjustment is refused with a 500 and nothing is written.
+     */
     post: operations['thalloCommerceAdminStockAdjust']
     delete?: never
     options?: never
@@ -2347,6 +2489,26 @@ export interface paths {
     put?: never
     /** Bulk update variant prices */
     post: operations['thalloCommerceAdminVariantsBulkPrice']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/variants/lookup': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Look up variants by a scanned code
+     * @description Exact, case-sensitive barcode match within the tenant (at most 50 items); when no barcode matches, exact, case-sensitive SKU match. Returns `matched_on` (`barcode`, `sku` or null) and `items`; a miss is 200 with no items. Each item is `{variant_uuid, product_uuid, product_name, product_status, sku, barcode, price, currency, status, quantity, admin_draft_eligible, admin_draft_ineligible_reason}`; `quantity` is null for untracked stock. Variants of deleted products are not matched. Archived products and inactive variants are included but ineligible (`unavailable`). Items never include cost.
+     */
+    get: operations['thalloCommerceAdminVariantsLookup']
+    put?: never
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -3416,6 +3578,178 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/rbac/permissions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List all permissions
+     * @description Retrieves a paginated list of permissions with optional filtering. Requires the `roles.view` permission.
+     */
+    get: operations['getV1AdminRbacPermissions']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/rbac/permissions/batch-assign': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Grant a user direct permissions
+     * @description Requires `users.edit`. Below the superuser, never yourself, only users below your own level, and only permissions you hold yourself.
+     */
+    post: operations['postV1AdminRbacPermissionsBatchassign']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/rbac/permissions/batch-revoke': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Revoke a user's direct permissions
+     * @description Requires `users.edit`. Below the superuser, never yourself and only users below your own level.
+     */
+    post: operations['postV1AdminRbacPermissionsBatchrevoke']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/rbac/roles': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List all roles
+     * @description Retrieves a paginated list of roles with optional filtering, or a hierarchical tree view when `tree=true`. Requires the `roles.view` permission.
+     */
+    get: operations['getV1AdminRbacRoles']
+    put?: never
+    /**
+     * Create a role
+     * @description Requires `roles.create`. Below the superuser, the level must be below your own and the parent a role you could change.
+     */
+    post: operations['postV1AdminRbacRoles']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/rbac/roles/{uuid}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Update a role
+     * @description Requires `roles.edit`. Below the superuser, only roles below your own level; the superuser role cannot be changed.
+     */
+    put: operations['putV1AdminRbacRolesByUuid']
+    post?: never
+    /**
+     * Delete a role
+     * @description Requires `roles.delete`. Below the superuser, only roles below your own level.
+     */
+    delete: operations['deleteV1AdminRbacRolesByUuid']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/rbac/roles/{uuid}/permissions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * List role permissions
+     * @description Retrieves the permission grants for a role. Requires the `roles.view` permission.
+     */
+    get: operations['getV1AdminRbacRolesByUuidPermissions']
+    /**
+     * Replace a role's permissions
+     * @description Requires `roles.edit`. Below the superuser, only roles below your own level, and only permissions you hold yourself can be added.
+     */
+    put: operations['putV1AdminRbacRolesByUuidPermissions']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/rbac/users/{user_uuid}/permissions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get user direct permissions
+     * @description Retrieves all permissions directly assigned to a user (not from roles). Requires the `users.view` permission.
+     */
+    get: operations['getV1AdminRbacUsersByUseruuidPermissions']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/rbac/users/{user_uuid}/roles': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Get user roles
+     * @description Retrieves all roles assigned to a specific user. Requires the `users.view` permission.
+     */
+    get: operations['getV1AdminRbacUsersByUseruuidRoles']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/redirects/{uuid}': {
     parameters: {
       query?: never
@@ -4244,13 +4578,13 @@ export interface paths {
     }
     /**
      * List webhook subscriptions
-     * @description Paginated list of webhook subscriptions. Optional `active=true` to return only active ones, plus `page` and `per_page` (max 100).
+     * @description Paginated. Optional `active=true`; `workspace`: empty for every subscription, `none` for unbound ones (all workspaces), or a workspace uuid for the subscriptions bound to it. Rows bound to a workspace carry `workspace` {uuid, name, status}.
      */
     get: operations['getV1AdminWebhooksSubscriptions']
     put?: never
     /**
      * Create a webhook subscription
-     * @description Subscribe an endpoint to events. Body: `url` (required, must be a valid URL — HTTPS when require_https is on), `events` (required, non-empty array; supports `*` and `prefix.*` wildcards), optional `metadata`. The signing `secret` is returned once.
+     * @description Body: `url`, `events` (non-empty), optional `metadata`, optional `workspace_uuid`. Without a workspace the subscription receives matching events from every workspace; with one, only events raised in it, and needs `tenancy.manage`. The workspace can never be changed. A raw `binding` is refused. The signing `secret` is returned once.
      */
     post: operations['postV1AdminWebhooksSubscriptions']
     delete?: never
@@ -4276,7 +4610,7 @@ export interface paths {
     head?: never
     /**
      * Update a webhook subscription
-     * @description Partial update. Body may include `url`, `events` (non-empty array), `is_active`, `metadata`; only supplied fields change.
+     * @description Partial update. Body may include `url`, `events` (non-empty array), `is_active`, `metadata`; only supplied fields change. `binding` is immutable: a body that includes it is refused (create a new subscription for a new owner).
      */
     patch: operations['patchV1AdminWebhooksSubscriptionsById']
     trace?: never
@@ -5751,6 +6085,7 @@ export interface operations {
                 owner_label?: string | null
                 tenant_uuid?: string | null
                 tenant_name?: string | null
+                tenant_pending?: boolean
                 scopes?: unknown[]
                 allowed_ips?: unknown[]
                 status?: string
@@ -5863,6 +6198,7 @@ export interface operations {
                 owner_label?: string | null
                 tenant_uuid?: string | null
                 tenant_name?: string | null
+                tenant_pending?: boolean
                 scopes?: unknown[]
                 allowed_ips?: unknown[]
                 status?: string
@@ -6073,6 +6409,7 @@ export interface operations {
                 owner_label?: string | null
                 tenant_uuid?: string | null
                 tenant_name?: string | null
+                tenant_pending?: boolean
                 scopes?: unknown[]
                 allowed_ips?: unknown[]
                 status?: string
@@ -6230,6 +6567,7 @@ export interface operations {
                 owner_label?: string | null
                 tenant_uuid?: string | null
                 tenant_name?: string | null
+                tenant_pending?: boolean
                 scopes?: unknown[]
                 allowed_ips?: unknown[]
                 status?: string
@@ -6305,145 +6643,6 @@ export interface operations {
             message: string
             errors: {
               [key: string]: string[]
-            }
-          }
-        }
-      }
-      /** @description Unexpected server error. */
-      500: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-    }
-  }
-  patchV1AdminApikeysByUuidTenant: {
-    parameters: {
-      query?: never
-      header?: never
-      path: {
-        uuid: string
-      }
-      cookie?: never
-    }
-    requestBody?: {
-      content: {
-        /**
-         * @example {
-         *       "tenant_uuid": "example"
-         *     }
-         */
-        'application/json': {
-          tenant_uuid?: string | null
-        }
-      }
-    }
-    responses: {
-      /** @description Updated key. */
-      200: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success: boolean
-            message: string
-            data: {
-              api_key?: {
-                uuid?: string
-                name?: string
-                key_prefix?: string
-                owner_uuid?: string
-                owner_label?: string | null
-                tenant_uuid?: string | null
-                tenant_name?: string | null
-                scopes?: unknown[]
-                allowed_ips?: unknown[]
-                status?: string
-                is_rotated?: boolean
-                expires_at?: string | null
-                revoked_at?: string | null
-                created_at?: string | null
-              }
-            }
-          }
-        }
-      }
-      /** @description Unauthenticated. */
-      401: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Forbidden. */
-      403: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description No such key. */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
-      }
-      /** @description Workspace not found. */
-      422: {
-        headers: {
-          [name: string]: unknown
-        }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
             }
           }
         }
@@ -6703,13 +6902,6 @@ export interface operations {
             }
           }
         }
-      }
-      /** @description No such slot. */
-      404: {
-        headers: {
-          [name: string]: unknown
-        }
-        content?: never
       }
       /** @description Unexpected server error. */
       500: {
@@ -13629,6 +13821,632 @@ export interface operations {
       }
     }
   }
+  thalloCommerceAdminLocationsIndex: {
+    parameters: {
+      query?: {
+        /** @description Filter by location status: active or archived. */
+        status?: 'active' | 'archived'
+        /** @description Page number. */
+        page?: number
+        /** @description Items per page, clamped to 100. */
+        per_page?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Stock locations retrieved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  thalloCommerceAdminLocationsStore: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "Jane",
+         *       "code": "example",
+         *       "kind": "example",
+         *       "address": "example"
+         *     }
+         */
+        'application/json': {
+          name: string
+          code: string
+          /** @enum {string} */
+          kind?: 'store' | 'warehouse' | 'other'
+          address?: unknown[] | null
+        }
+      }
+    }
+    responses: {
+      /** @description Successful response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Stock location created */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Validation failed (including a code already in use) */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  thalloCommerceAdminLocationsShow: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Stock location retrieved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Stock location not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  thalloCommerceAdminLocationsUpdate: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          revision?: number
+          name?: string | null
+          code?: string | null
+          kind?: string | null
+          address?: unknown[] | null
+        }
+      }
+    }
+    responses: {
+      /** @description Stock location updated */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Stock location not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Stock location was modified by another request (stale revision) */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  thalloCommerceAdminLocationsArchive: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Stock location archived */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Stock location not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The default location or a location holding stock cannot be archived */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  thalloCommerceAdminLocationsDefault: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Default stock location changed */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Stock location not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description A location was modified by another request */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The location is archived */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  thalloCommerceAdminLocationsUnarchive: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Stock location unarchived */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Stock location not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Stock location was modified by another request */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
   thalloCommerceAdminMarketplaceShow: {
     parameters: {
       query?: never
@@ -14418,6 +15236,7 @@ export interface operations {
           email?: string | null
           phone?: string | null
           user_uuid?: string | null
+          stock_location_uuid?: string | null
         }
       }
     }
@@ -14598,9 +15417,11 @@ export interface operations {
           email?: string | null
           phone?: string | null
           user_uuid?: string | null
+          stock_location_uuid?: string | null
           addresses?: unknown[] | null
           shipping_method?: string | null
           discount_code?: string | null
+          manual_discount?: unknown[] | null
           expected_revision?: number | null
         }
       }
@@ -14872,6 +15693,7 @@ export interface operations {
           variant_uuid?: string
           quantity?: number
           addons?: unknown[] | null
+          manual_discount?: unknown[] | null
           expected_revision?: number | null
         }
       }
@@ -15073,6 +15895,7 @@ export interface operations {
         'application/json': {
           quantity?: number | null
           addons?: unknown[] | null
+          manual_discount?: unknown[] | null
           expected_revision?: number | null
         }
       }
@@ -16880,6 +17703,8 @@ export interface operations {
             currency?: string
             status?: string | null
             shipping_class_uuid?: string | null
+            cost_price?: number | null
+            barcode?: string | null
           }[]
           seller_uuid?: string | null
         }
@@ -18919,7 +19744,9 @@ export interface operations {
          *       "compare_at_price": 50,
          *       "currency": "example",
          *       "status": "example",
-         *       "shipping_class_uuid": "example"
+         *       "shipping_class_uuid": "example",
+         *       "cost_price": 50,
+         *       "barcode": "example"
          *     }
          */
         'application/json': {
@@ -18930,6 +19757,8 @@ export interface operations {
           currency: string
           status?: string | null
           shipping_class_uuid?: string | null
+          cost_price?: number | null
+          barcode?: string | null
         }
       }
     }
@@ -19448,6 +20277,8 @@ export interface operations {
         page?: number
         /** @description Items per page, clamped to 100. */
         per_page?: number
+        /** @description Restrict to one stock location: the threshold and status apply to that location's level quantity, and variants with no level row there are excluded. */
+        location_uuid?: string
       }
       header?: never
       path?: never
@@ -21707,6 +22538,286 @@ export interface operations {
       }
     }
   }
+  thalloCommerceAdminStockMovements: {
+    parameters: {
+      query?: {
+        /** @description Filter by variant uuid. */
+        variant_uuid?: string
+        /** @description Filter by stock location uuid. */
+        location_uuid?: string
+        /** @description Filter by movement reason, e.g. adjustment, transfer_out, transfer_in. */
+        reason?: string
+        /** @description Only movements on/after this date (Y-m-d, UTC), inclusive. */
+        from?: string
+        /** @description Only movements on/before this date (Y-m-d, UTC), inclusive. */
+        to?: string
+        /** @description When true, only write-off movements (built-in plus configured write-off reasons). */
+        write_off?: boolean
+        /** @description Page number. */
+        page?: number
+        /** @description Items per page, clamped to 100. */
+        per_page?: number
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Stock movements retrieved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  thalloCommerceAdminStockTransfer: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "from": "example",
+         *       "to": "example",
+         *       "idempotency_key": "example",
+         *       "lines": "example",
+         *       "reference": "example"
+         *     }
+         */
+        'application/json': {
+          from: string
+          to: string
+          idempotency_key: string
+          lines: unknown[]
+          reference?: string | null
+        }
+      }
+    }
+    responses: {
+      /** @description Replay of an already-applied transfer */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Stock transferred */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description The idempotency key was already used for a different transfer */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation failed (including an unknown from/to location), or insufficient stock at the source (with shortages) */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  thalloCommerceAdminStockTransfersShow: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Stock transfer retrieved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Stock transfer not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
   thalloCommerceAdminStockAdjust: {
     parameters: {
       query?: never
@@ -21722,13 +22833,19 @@ export interface operations {
          * @example {
          *       "delta": 50,
          *       "reason": "example",
-         *       "reference_uuid": "example"
+         *       "reference_uuid": "example",
+         *       "location_uuid": "example",
+         *       "note": "example",
+         *       "unit_cost": 50
          *     }
          */
         'application/json': {
           delta: number
           reason?: string
           reference_uuid?: string | null
+          location_uuid?: string | null
+          note?: string | null
+          unit_cost?: number | null
         }
       }
     }
@@ -21774,7 +22891,7 @@ export interface operations {
           }
         }
       }
-      /** @description Validation failed */
+      /** @description Validation failed (reason, delta, unit_cost, note, or an unknown or archived location_uuid) */
       422: {
         headers: {
           [name: string]: unknown
@@ -22788,6 +23905,85 @@ export interface operations {
       }
     }
   }
+  thalloCommerceAdminVariantsLookup: {
+    parameters: {
+      query: {
+        /** @description The scanned code: matched exactly against barcode, then SKU. At most 64 characters once trimmed. */
+        code: string
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Lookup result */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
   thalloCommerceAdminVariantsUpdate: {
     parameters: {
       query?: never
@@ -22807,6 +24003,8 @@ export interface operations {
           currency?: string | null
           status?: string | null
           shipping_class_uuid?: string | null
+          cost_price?: number | null
+          barcode?: string | null
         }
       }
     }
@@ -29634,6 +30832,872 @@ export interface operations {
       }
     }
   }
+  getV1AdminRbacPermissions: {
+    parameters: {
+      query?: {
+        /** @description Page number for pagination (default: 1) */
+        page?: number
+        /** @description Number of items per page (default: 25) */
+        per_page?: number
+        /** @description Search term for permission name or slug */
+        search?: string
+        /** @description Filter by permission category */
+        category?: string
+        /** @description Filter by resource type */
+        resource_type?: string
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Permissions retrieved successfully */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postV1AdminRbacPermissionsBatchassign: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "user_uuid": "example",
+         *       "permissions": "example",
+         *       "options": "example"
+         *     }
+         */
+        'application/json': {
+          user_uuid: string
+          permissions: unknown[]
+          options?: unknown[]
+        }
+      }
+    }
+    responses: {
+      /** @description Permissions granted. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed for this user or permission. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @example false */
+            success: boolean
+            message: string
+            errors: {
+              [key: string]: string[]
+            }
+          }
+        }
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postV1AdminRbacPermissionsBatchrevoke: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "user_uuid": "example",
+         *       "permission_slugs": "example"
+         *     }
+         */
+        'application/json': {
+          user_uuid: string
+          permission_slugs: string[]
+        }
+      }
+    }
+    responses: {
+      /** @description Permissions revoked. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed for this user. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @example false */
+            success: boolean
+            message: string
+            errors: {
+              [key: string]: string[]
+            }
+          }
+        }
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  getV1AdminRbacRoles: {
+    parameters: {
+      query?: {
+        /** @description Page number for pagination (default: 1) */
+        page?: number
+        /** @description Number of items per page (default: 25) */
+        per_page?: number
+        /** @description Search term for role name or slug */
+        search?: string
+        /** @description Filter by role status */
+        status?: 'active' | 'inactive'
+        /** @description Filter by role hierarchy level */
+        level?: number
+        /** @description Return roles as a hierarchical tree structure */
+        tree?: boolean
+        /** @description Include soft-deleted roles */
+        include_deleted?: boolean
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Roles retrieved successfully */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postV1AdminRbacRoles: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        /**
+         * @example {
+         *       "name": "Jane",
+         *       "slug": "example-slug",
+         *       "description": "A short description.",
+         *       "parent_uuid": "example",
+         *       "level": "example",
+         *       "status": "example",
+         *       "metadata": "example"
+         *     }
+         */
+        'application/json': {
+          name: string
+          slug: string
+          description?: string | null
+          parent_uuid?: string | null
+          level?: number | null
+          status?: string | null
+          metadata?: unknown[] | null
+        }
+      }
+    }
+    responses: {
+      /** @description Successful response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Role created. */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed for your level. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @example false */
+            success: boolean
+            message: string
+            errors: {
+              [key: string]: string[]
+            }
+          }
+        }
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  putV1AdminRbacRolesByUuid: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: {
+      content: {
+        /**
+         * @example {
+         *       "name": "Jane",
+         *       "description": "A short description.",
+         *       "parent_uuid": "example",
+         *       "status": "example",
+         *       "metadata": "example"
+         *     }
+         */
+        'application/json': {
+          name?: string | null
+          description?: string | null
+          parent_uuid?: string | null
+          status?: string | null
+          metadata?: unknown[] | null
+        }
+      }
+    }
+    responses: {
+      /** @description Role updated. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed for your level. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @example false */
+            success: boolean
+            message: string
+            errors: {
+              [key: string]: string[]
+            }
+          }
+        }
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  deleteV1AdminRbacRolesByUuid: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Role deleted. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed for your level. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  getV1AdminRbacRolesByUuidPermissions: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Role permissions retrieved successfully */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Role not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  putV1AdminRbacRolesByUuidPermissions: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: {
+      content: {
+        /**
+         * @example {
+         *       "permission_uuids": "example"
+         *     }
+         */
+        'application/json': {
+          permission_uuids?: string[]
+        }
+      }
+    }
+    responses: {
+      /** @description Role permissions replaced. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed for your level, or a permission you do not hold. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description An unknown permission. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  getV1AdminRbacUsersByUseruuidPermissions: {
+    parameters: {
+      query?: {
+        /** @description Return only active permissions (default: true) */
+        active_only?: boolean
+      }
+      header?: never
+      path: {
+        user_uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description User permissions retrieved successfully */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  getV1AdminRbacUsersByUseruuidRoles: {
+    parameters: {
+      query?: {
+        /** @description JSON-encoded scope filter */
+        scope?: string
+      }
+      header?: never
+      path: {
+        user_uuid: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description User roles retrieved successfully */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Permission denied */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description User not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
   deleteV1AdminRedirectsByUuid: {
     parameters: {
       query?: never
@@ -31641,17 +33705,7 @@ export interface operations {
         headers: {
           [name: string]: unknown
         }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
+        content?: never
       }
       /** @description A missing name, a block a page save would refuse, one its region does not take, or one its layout does not. */
       422: {
@@ -31719,17 +33773,7 @@ export interface operations {
         headers: {
           [name: string]: unknown
         }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
+        content?: never
       }
       /** @description No such saved section. */
       404: {
@@ -31812,17 +33856,7 @@ export interface operations {
         headers: {
           [name: string]: unknown
         }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
-        }
+        content?: never
       }
       /** @description No such saved section. */
       404: {
@@ -32557,7 +34591,7 @@ export interface operations {
           theme_neutral_custom?: string | null
           /** @description Dark-mode base family under Custom; enum-validated in the controller. */
           theme_dark_base?: string | null
-          /** @description The brand colour list (custom palette spec §2.3): `{"base": <revision>, "colors": [{"id"?, "name", "hex"}, …]}` in display order; a colour without an id is new; `base` is the stored revision the list was edited from (a stale one is a 409). Removing a colour is Clear's. */
+          /** @description The brand colour list (custom palette spec §2.3): `{"base": <revision>, */
           theme_brand_colors?: string | null
           /** @description Where the admin is, when hosted elsewhere; '' means this site's own, at /admin. */
           admin_url?: string | null
@@ -34954,6 +36988,8 @@ export interface operations {
       query?: {
         /** @description When true, return only active subscriptions. */
         active?: boolean
+        /** @description `none`, or a workspace uuid. */
+        workspace?: string
         /** @description Page number (default 1). */
         page?: number
         /** @description Items per page (default 25, max 100). */
@@ -35052,6 +37088,7 @@ export interface operations {
           url?: string
           events?: unknown[]
           metadata?: unknown[] | null
+          workspace_uuid?: string | null
         }
       }
     }
@@ -35078,6 +37115,10 @@ export interface operations {
               events?: unknown[]
               is_active?: boolean
               metadata?: unknown[] | null
+              binding?: {
+                type?: string
+                id?: string
+              } | null
               created_at?: string | null
               updated_at?: string | null
               secret?: string
@@ -35109,22 +37150,19 @@ export interface operations {
           }
         }
       }
-      /** @description Forbidden. */
+      /** @description Binding to a workspace needs tenancy.manage. */
       403: {
         headers: {
           [name: string]: unknown
         }
-        content: {
-          'application/json': {
-            success?: boolean
-            message?: string
-            error?: {
-              code?: number
-              timestamp?: string
-              request_id?: string
-            }
-          }
+        content?: never
+      }
+      /** @description A raw binding, or an unknown or inactive workspace, or workspaces are off. */
+      422: {
+        headers: {
+          [name: string]: unknown
         }
+        content?: never
       }
       /** @description Unexpected server error. */
       500: {
@@ -35156,7 +37194,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description Subscription. */
+      /** @description Subscription, with `workspace` when bound to one. */
       200: {
         headers: {
           [name: string]: unknown
@@ -35171,6 +37209,15 @@ export interface operations {
               events?: unknown[]
               is_active?: boolean
               metadata?: unknown[] | null
+              binding?: {
+                type?: string
+                id?: string
+              } | null
+              workspace?: {
+                uuid?: string
+                name?: string | null
+                status?: string
+              } | null
               created_at?: string | null
               updated_at?: string | null
             }
@@ -35350,6 +37397,10 @@ export interface operations {
               events?: unknown[]
               is_active?: boolean
               metadata?: unknown[] | null
+              binding?: {
+                type?: string
+                id?: string
+              } | null
               created_at?: string | null
               updated_at?: string | null
             }
@@ -35399,6 +37450,13 @@ export interface operations {
       }
       /** @description No such subscription. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The body tries to change the binding. */
+      422: {
         headers: {
           [name: string]: unknown
         }
@@ -37230,6 +39288,22 @@ export interface operations {
               code?: number
               timestamp?: string
               request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            /** @example false */
+            success: boolean
+            message: string
+            errors: {
+              [key: string]: string[]
             }
           }
         }
