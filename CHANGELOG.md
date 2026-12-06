@@ -28,6 +28,12 @@ as the next release, never a mutated tag.
   level. Anyone else changes only roles below their own level, grants only permissions they hold,
   and never changes their own access. The `/rbac` routes are off. Refusals are 403s, recorded in
   the audit log.
+- **APIs Thallo does not use are off.** Generic table access at `/v1/data/{table}`, Meilisearch's
+  `/api/search`, Payvia's `/payvia/plans` and `/payvia/invoices`, and the subscriptions engine's
+  own `/subscriptions/plans` are no longer registered. They answered to a permission check alone,
+  outside Thallo's workspace and capability rules.
+- **`RENDER_DB_TEMPLATES=false` removes the template editor's routes on a site with a cached route
+  table.** The routes were kept until the route cache was cleared.
 
 ### Fixed
 - **A new install runs `thallo:provision` again.** With this framework, an extension that fails
@@ -70,6 +76,10 @@ as the next release, never a mutated tag.
   `/v1/admin/rbac` (roles, a role's permissions, permissions, a user's roles and direct
   permissions), which applies the rules above. To restore the unrestricted routes, set
   `AEGIS_ROUTES_ENABLED=true`.
+- **`/v1/data/{table}`, `/api/search`, `/payvia/plans` and `/payvia/invoices` are off.** To serve
+  one again, set `RESOURCE_ROUTES_ENABLED`, `MEILISEARCH_ROUTES_ENABLED` or
+  `PAYVIA_BILLING_ROUTES_ENABLED` to `true`. The subscriptions engine's `/subscriptions/plans`
+  stays off; manage plans at `/v1/admin/subscriptions/plans`.
 - `LOG_MAX_SIZE` and the `weekly` and `size` rotation strategies are no longer read: logs rotate
   `daily` or `monthly`. App errors are written to `error-*.log`.
 
