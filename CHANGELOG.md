@@ -19,6 +19,16 @@ as the next release, never a mutated tag.
 - **Account emails name the site as `APP_NAME`.** Verification and password-reset subjects said
   "Glueful Application" when nothing named the site; they now use `APP_NAME` from `.env`.
 
+### Security
+- **Administrators can no longer raise their own access through the roles API.** The roles screen
+  called the RBAC extension's `/rbac` routes, which checked only that the caller could edit roles.
+  An administrator could give the administrator role `system.config`, remove the superuser's role,
+  change their own roles and create roles above their own level. Roles and permissions now change
+  through `/v1/admin/rbac`, where only the superuser changes roles at or above an administrator's
+  level. Anyone else changes only roles below their own level, grants only permissions they hold,
+  and never changes their own access. The `/rbac` routes are off. Refusals are 403s, recorded in
+  the audit log.
+
 ### Fixed
 - **A new install runs `thallo:provision` again.** With this framework, an extension that fails
   while starting up stops the whole app, and the email extension failed when `APP_KEY` was empty,
@@ -56,6 +66,10 @@ as the next release, never a mutated tag.
 - `queue:scheduler run` now exits non-zero when any scheduled job fails, so a cron monitor that
   alerts on the exit code reports those failures. In production the Health page shows "Database
   error" or "Cache error" without the detail, which goes to the framework log.
+- **The `/rbac` routes are off.** A script or integration that calls them must move to
+  `/v1/admin/rbac` (roles, a role's permissions, permissions, a user's roles and direct
+  permissions), which applies the rules above. To restore the unrestricted routes, set
+  `AEGIS_ROUTES_ENABLED=true`.
 - `LOG_MAX_SIZE` and the `weekly` and `size` rotation strategies are no longer read: logs rotate
   `daily` or `monthly`. App errors are written to `error-*.log`.
 
