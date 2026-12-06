@@ -63,7 +63,11 @@ The install shares:
   update notice, and the payment gateway credentials.
 - **One merchant account.** Every workspace settles through the install's single gateway account.
   See [known limitations](../limitations.md).
-- **API keys.** A key belongs to the install and is bound to one workspace.
+- **API keys.** A key belongs to the install. One created for a workspace works in that workspace
+  only: on another workspace's host, or with an `X-Tenant-Id` naming another, it is refused (403).
+  It stops working while the workspace is inactive or once its owner is no longer a member, unless
+  the owner holds `tenancy.access_any`. The workspace is fixed when the key is created; deleting the
+  workspace revokes its keys. The collections API accepts only keys bound to a workspace.
 
 ## How a request finds its workspace
 
