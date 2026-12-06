@@ -5,7 +5,11 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
-## [Unreleased]
+## [1.0.0-beta.112] - 2026-12-06 — Developer Preview
+
+A security release. Administrators lose the ways they could raise their own access, public APIs
+Thallo does not use are off, and API keys and webhooks can belong to one workspace. Administrators
+can now manage webhooks, and a new install runs `thallo:provision` again.
 
 ### Changed
 - **Requires glueful/framework 1.106 and the current extensions:** aegis 1.17, audit 1.5,
@@ -60,10 +64,6 @@ as the next release, never a mutated tag.
   key keeps it, and deleting a workspace revokes its keys.
 
 ### Fixed
-- **An API key bound to a workspace works on admin routes without `X-Tenant-Id`.** With
-  workspaces resolved by host, such a request failed with a server error when the key's owner
-  belonged to another workspace first; it now runs in the key's workspace, and a header naming
-  another workspace is refused (403).
 - **A new install runs `thallo:provision` again.** With this framework, an extension that fails
   while starting up stops the whole app, and the email extension failed when `APP_KEY` was empty,
   so a fresh install could not run the command that generates the key. email-notification 1.15.1
@@ -89,7 +89,8 @@ as the next release, never a mutated tag.
 ### Upgrade Notes
 - `composer update glueful/thallo-core -W && php glueful thallo:provision`, then
   `php glueful queue:restart`. Provision runs the new migrations: Commerce's stock locations, cost
-  and barcode columns, and the API-key and webhook binding columns. Commerce's stock-locations
+  and barcode columns, the API-key and webhook binding columns, and the webhook permissions
+  for administrators, workspace managers and superusers. Commerce's stock-locations
   migration backfills stock levels, so run it with no stock being written (not as a rolling
   deploy).
 - **Set `APP_NAME` to the site's name** in `.env`, or account emails say "Thallo".

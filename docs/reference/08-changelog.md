@@ -10,6 +10,127 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [1.0.0-beta.112] - 2026-12-06 — Developer Preview
+
+A security release. Administrators lose the ways they could raise their own access, public APIs
+Thallo does not use are off, and API keys and webhooks can belong to one workspace. Administrators
+can now manage webhooks, and a new install runs `thallo:provision` again.
+
+### Changed
+- **Requires glueful/framework 1.106 and the current extensions:** aegis 1.17, audit 1.5,
+  commerce 1.18.1, email-notification 1.15.1, i18n 1.3, import-export 1.3, media 1.2.1,
+  meilisearch 2.1, payvia 2.11, subscriptions 2.6.1, tenancy 2.6 and users 2.7. The update brings
+  their fixes, below.
+- **A stock adjustment's reason is picked from a list.** Commerce now accepts only its listed
+  reasons (Received from supplier, Damaged, Expired, Lost, Count correction and the rest), each
+  for an addition or a removal, so the product editor offers the ones that fit the change instead
+  of a free-text field that a typed reason would fail.
+- **Administrators can manage webhooks.** Developers › Webhooks now needs the new
+  `webhooks.view` and `webhooks.manage` permissions instead of `system.config`, which only the
+  superuser held and which also opens the extension manager. Administrators, workspace managers
+  and superusers get both. With workspaces on, a workspace's owners and admins hold them there, and
+  anyone without `tenancy.manage` sees, changes, tests and retries only the webhooks of the
+  workspace they are working in; a webhook they create belongs to that workspace.
+- **Account emails name the site as `APP_NAME`.** Verification and password-reset subjects said
+  "Glueful Application" when nothing named the site; they now use `APP_NAME` from `.env`.
+
+### Security
+- **Administrators can no longer raise their own access through the roles API.** The roles screen
+  called the RBAC extension's `/rbac` routes, which checked only that the caller could edit roles.
+  An administrator could give the administrator role `system.config`, remove the superuser's role,
+  change their own roles and create roles above their own level. Roles and permissions now change
+  through `/v1/admin/rbac`, where only the superuser changes roles at or above an administrator's
+  level. Anyone else changes only roles below their own level, grants only permissions they hold,
+  and never changes their own access. The `/rbac` routes are off. Refusals are 403s, recorded in
+  the audit log.
+- **APIs Thallo does not use are off.** Generic table access at `/v1/data/{table}`, Meilisearch's
+  `/api/search`, Payvia's `/payvia/plans` and `/payvia/invoices`, and the subscriptions engine's
+  own `/subscriptions/plans` are no longer registered. They answered to a permission check alone,
+  outside Thallo's workspace and capability rules.
+- **`RENDER_DB_TEMPLATES=false` removes the template editor's routes on a site with a cached route
+  table.** The routes were kept until the route cache was cleared.
+- **A webhook can be limited to one workspace.** Developers › Webhooks gains a Workspace choice:
+  "All workspaces" (the default, and every existing webhook) receives matching events from every
+  workspace; a chosen workspace receives only events raised in it, including queued and retried
+  deliveries. The workspace is set when the webhook is created and can't be changed. Choosing one
+  needs `tenancy.manage` and an active workspace. Creating a webhook no longer accepts a raw
+  `binding`, which skipped those checks; send `workspace_uuid`. The list filters by workspace and
+  shows a deleted workspace as deleted, with its identifier.
+- **The framework's `/v1/webhooks` API is off, and no webhook or API key can be bound to a missing
+  or inactive workspace.** That API managed the same webhooks as the admin but took a raw binding
+  without Thallo's checks. Binding a webhook or key now needs an existing, active workspace
+  however it is created (framework 1.106, tenancy 2.6).
+- **An API key bound to a workspace works only in that workspace.** Content delivery, search and
+  the collections API now check a key's workspace as the admin API does. Another workspace's host,
+  or an `X-Tenant-Id` naming another workspace, is refused (403). A key stops working while its
+  workspace is inactive, or once its owner is no longer a member of it, unless the owner holds
+  `tenancy.access_any`. With workspaces on, the collections API refuses a key that is not bound to
+  a workspace. A key's workspace is set when the key is created and can't be changed; rotating a
+  key keeps it, and deleting a workspace revokes its keys.
+
+### Fixed
+- **A new install runs `thallo:provision` again.** With this framework, an extension that fails
+  while starting up stops the whole app, and the email extension failed when `APP_KEY` was empty,
+  so a fresh install could not run the command that generates the key. email-notification 1.15.1
+  needs the key only to save or read the SMTP password.
+- **A new install's docs sync recovery and cleanup run.** Provision registers both scheduled
+  tasks in the same run that generates `APP_KEY`, but it registered them before it could use the
+  new key, so they were stored unsigned and the scheduler refused them on every run until the next
+  provision. Provision now uses the keys it just wrote for the rest of the run.
+- **A cart holding a product that was archived or deleted opens without it.** The cart, the
+  mini-cart and checkout failed with an error for every shopper holding that product; the line is
+  now removed and the cart and checkout pages say an item is no longer available.
+- **The route table is compiled once, not on every request.** The table saved after each boot
+  was keyed differently from the one the next boot looked for, so none was ever reused.
+- **Editing a user to an email or username another account has says so.** It fell through to the
+  database and failed without the field message.
+- **Large images get their thumbnails and resized copies.** Images over 2048 px wide or tall were
+  refused by the resizer, so they had no library thumbnail and no smaller copies for the site.
+- **Paystack webhooks are checked against their signed timestamp.** With a `whsec_` signing
+  secret in Settings › Payments, a webhook replayed more than five minutes later is refused, and a
+  restricted `rk_` key no longer breaks webhook checks. A retry after Paystack's "reference not
+  found" no longer fails every later attempt.
+
+### Upgrade Notes
+- `composer update glueful/thallo-core -W && php glueful thallo:provision`, then
+  `php glueful queue:restart`. Provision runs the new migrations: Commerce's stock locations, cost
+  and barcode columns, the API-key and webhook binding columns, and the webhook permissions
+  for administrators, workspace managers and superusers. Commerce's stock-locations
+  migration backfills stock levels, so run it with no stock being written (not as a rolling
+  deploy).
+- **Set `APP_NAME` to the site's name** in `.env`, or account emails say "Thallo".
+- **Workspace plans set with dates and no payment provider now lapse on those dates.** A plan
+  whose trial or period end has passed drops to the default plan at once. Thallo's own plan
+  assignment writes no dates; to keep the old behaviour while you check, set
+  `SUBSCRIPTIONS_LAPSE_UNBILLED_PERIODS=false`.
+- `queue:scheduler run` now exits non-zero when any scheduled job fails, so a cron monitor that
+  alerts on the exit code reports those failures. In production the Health page shows "Database
+  error" or "Cache error" without the detail, which goes to the framework log.
+- **The `/rbac` routes are off.** A script or integration that calls them must move to
+  `/v1/admin/rbac` (roles, a role's permissions, permissions, a user's roles and direct
+  permissions), which applies the rules above. To restore the unrestricted routes, set
+  `AEGIS_ROUTES_ENABLED=true`.
+- **`/v1/data/{table}`, `/api/search`, `/payvia/plans` and `/payvia/invoices` are off.** To serve
+  one again, set `RESOURCE_ROUTES_ENABLED`, `MEILISEARCH_ROUTES_ENABLED` or
+  `PAYVIA_BILLING_ROUTES_ENABLED` to `true`. The subscriptions engine's `/subscriptions/plans`
+  stays off; manage plans at `/v1/admin/subscriptions/plans`.
+- **`/v1/webhooks` is off.** A script that manages webhooks through it must move to
+  `/v1/admin/webhooks`, or set `WEBHOOKS_ROUTES_ENABLED=true`. Webhooks are sent either way.
+- **Existing webhooks stay on "All workspaces".** For one that serves a single workspace, create a
+  new webhook for that workspace, then disable or delete the old one: otherwise both keep receiving
+  that workspace's events.
+- **API keys bound to a workspace need `thallo:provision` before they work again.** Until provision
+  copies each key's workspace onto the key, a key bound to a workspace is refused by content
+  delivery, search and the collections API (the admin API is unaffected). Provision reports each
+  key it could not copy, with the reason (its workspace was deleted, say); create a new key for
+  that workspace and revoke the old one.
+- **A key's workspace can no longer be changed** (`PATCH /v1/admin/api-keys/{uuid}/tenant` is
+  gone). Create a new key for the other workspace, then revoke the old one.
+- **Check workspace API keys owned by people who have left the workspace.** Such a key now stops
+  working unless its owner holds `tenancy.access_any` (superusers and workspace managers).
+- `LOG_MAX_SIZE` and the `weekly` and `size` rotation strategies are no longer read: logs rotate
+  `daily` or `monthly`. App errors are written to `error-*.log`.
+
 ## [1.0.0-beta.111] - 2026-11-25 — Developer Preview
 
 Documentation from GitHub moves to the docs pages list, and Release no longer stops a sync that is
