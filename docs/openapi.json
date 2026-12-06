@@ -87785,19 +87785,10 @@
                         }
                     },
                     {
-                        "name": "binding_type",
+                        "name": "workspace",
                         "in": "query",
                         "required": false,
-                        "description": "Only subscriptions bound to this binding type.",
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "name": "binding_id",
-                        "in": "query",
-                        "required": false,
-                        "description": "Only subscriptions bound to this binding id.",
+                        "description": "`none`, or a workspace uuid.",
                         "schema": {
                             "type": "string"
                         }
@@ -87826,7 +87817,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Paginated list of webhook subscriptions. Optional `active=true` to return only active ones, `binding_type` \/ `binding_id` to return only subscriptions with that binding, plus `page` and `per_page` (max 100).",
+                "description": "Paginated. Optional `active=true`; `workspace`: empty for every subscription, `none` for unbound ones (all workspaces), or a workspace uuid for the subscriptions bound to it. Rows bound to a workspace carry `workspace` {uuid, name, status}.",
                 "responses": {
                     "200": {
                         "description": "Subscriptions page.",
@@ -87989,7 +87980,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Subscribe an endpoint to events. Body: `url` (required, must be a valid URL \u2014 HTTPS when require_https is on), `events` (required, non-empty array; supports `*` and `prefix.*` wildcards), optional `metadata`, optional `binding` (`{type, id}`; the subscription then receives only events raised in that binding, and the binding can never be changed). The signing `secret` is returned once.",
+                "description": "Body: `url`, `events` (non-empty), optional `metadata`, optional `workspace_uuid`. Without a workspace the subscription receives matching events from every workspace; with one, only events raised in it, and needs `tenancy.manage`. The workspace can never be changed. A raw `binding` is refused. The signing `secret` is returned once.",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -88011,19 +88002,11 @@
                                         ],
                                         "items": {}
                                     },
-                                    "binding": {
+                                    "workspace_uuid": {
                                         "type": [
-                                            "object",
+                                            "string",
                                             "null"
-                                        ],
-                                        "properties": {
-                                            "type": {
-                                                "type": "string"
-                                            },
-                                            "id": {
-                                                "type": "string"
-                                            }
-                                        }
+                                        ]
                                     }
                                 }
                             }
@@ -88067,36 +88050,7 @@
                         }
                     },
                     "403": {
-                        "description": "Forbidden.",
-                        "content": {
-                            "application\/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "error": {
-                                            "type": "object",
-                                            "properties": {
-                                                "code": {
-                                                    "type": "integer"
-                                                },
-                                                "timestamp": {
-                                                    "type": "string"
-                                                },
-                                                "request_id": {
-                                                    "type": "string"
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        "description": "Binding to a workspace needs tenancy.manage."
                     },
                     "500": {
                         "description": "Unexpected server error.",
@@ -88208,10 +88162,10 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid URL, events or binding."
+                        "description": "Invalid URL or events."
                     },
                     "422": {
-                        "description": "The binding type is not being enforced."
+                        "description": "A raw binding, or an unknown or inactive workspace, or workspaces are off."
                     }
                 }
             }
@@ -88241,7 +88195,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Subscription.",
+                        "description": "Subscription, with `workspace` when bound to one.",
                         "content": {
                             "application\/json": {
                                 "schema": {
@@ -88286,6 +88240,26 @@
                                                             "type": "string"
                                                         },
                                                         "id": {
+                                                            "type": "string"
+                                                        }
+                                                    }
+                                                },
+                                                "workspace": {
+                                                    "type": [
+                                                        "object",
+                                                        "null"
+                                                    ],
+                                                    "properties": {
+                                                        "uuid": {
+                                                            "type": "string"
+                                                        },
+                                                        "name": {
+                                                            "type": [
+                                                                "string",
+                                                                "null"
+                                                            ]
+                                                        },
+                                                        "status": {
                                                             "type": "string"
                                                         }
                                                     }

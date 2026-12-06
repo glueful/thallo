@@ -3,6 +3,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import {
   useWebhookMutations,
   useSubscriptionStats,
+  webhookScope,
   WEBHOOK_EVENTS,
   WEBHOOK_EVENT_PATTERNS,
   type WebhookSubscription,
@@ -19,6 +20,7 @@ const { success, error: notifyError } = useNotify()
 const { data: stats } = useSubscriptionStats(() => props.item.uuid)
 
 const eventItems: string[] = [...WEBHOOK_EVENT_PATTERNS, ...WEBHOOK_EVENTS]
+const scope = computed(() => webhookScope(props.item))
 
 const form = reactive({ url: '', is_active: true })
 const events = ref<string[]>([])
@@ -94,6 +96,25 @@ async function confirmDelete() {
         Endpoint URL
       </label>
       <UInput v-model="form.url" class="w-full" />
+    </div>
+
+    <!-- Workspace (fixed at creation) -->
+    <div>
+      <span class="mb-1 block text-xs font-semibold uppercase tracking-wide text-muted">
+        Workspace
+      </span>
+      <p class="text-sm" :class="scope.tone === 'warning' ? 'text-warning' : 'text-default'">
+        {{ scope.label }}
+      </p>
+      <p class="mt-1 text-xs text-muted">
+        {{
+          scope.tone === 'all'
+            ? 'Receives matching events from every workspace.'
+            : 'Receives only events raised in this workspace.'
+        }}
+        A webhook’s workspace can’t be changed: create a new webhook for another workspace, then
+        delete or pause this one.
+      </p>
     </div>
 
     <!-- Events -->
