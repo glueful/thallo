@@ -31,6 +31,8 @@ import {
   useCommerceProductMutations,
   type CommerceProduct,
   type CommerceVariant,
+  type StockAdjustReason,
+  stockAdjustReasonItems,
 } from '@/queries/commerceCatalog'
 import {
   useProductStock,
@@ -279,8 +281,13 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
 
 const adjustOpen = ref(false)
 const adjustDelta = ref<number | null>(null)
-const adjustReason = ref('adjustment')
+const adjustReason = ref<StockAdjustReason>('adjustment')
 const adjustError = ref<string | null>(null)
+// Only the reasons that fit the change's direction; one that stops fitting falls back.
+const adjustReasonItems = computed(() => stockAdjustReasonItems(adjustDelta.value))
+watch(adjustReasonItems, (items) => {
+  if (!items.some((i) => i.value === adjustReason.value)) adjustReason.value = 'adjustment'
+})
 
 function toggleAdjust(): void {
   adjustOpen.value = !adjustOpen.value
@@ -298,7 +305,7 @@ async function applyAdjust(): Promise<void> {
     await stockAdjust.mutateAsync({
       variantUuid: v.uuid,
       productUuid: props.product.uuid,
-      input: { delta, reason: adjustReason.value || 'adjustment' },
+      input: { delta, reason: adjustReason.value },
     })
     await coordinator?.afterMutation()
     success('Stock adjusted', 'Quantity updated.')
@@ -425,7 +432,12 @@ async function applyAdjust(): Promise<void> {
             />
           </UFormField>
           <UFormField label="Reason">
-            <UInput v-model="adjustReason" class="w-full" data-test="pricing-adjust-reason" />
+            <USelect
+              v-model="adjustReason"
+              :items="adjustReasonItems"
+              class="w-full"
+              data-test="pricing-adjust-reason"
+            />
           </UFormField>
           <div class="col-span-2 flex gap-2">
             <UButton

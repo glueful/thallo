@@ -9,7 +9,6 @@ vi.mock('@/queries/apiKeys', async (importOriginal) => ({
   useApiKeyMutations: () => ({
     rotate: { mutateAsync: vi.fn(), isLoading: ref(false) },
     revoke: { mutateAsync: vi.fn(), isLoading: ref(false) },
-    updateTenant: { mutateAsync: vi.fn(), isLoading: ref(false) },
     updateScopes: { mutateAsync: updateScopes, isLoading: ref(false) },
   }),
 }))

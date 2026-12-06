@@ -561,8 +561,11 @@ final class PlatformPayviaOverrideTest extends AppTestCase
         }
 
         $body = (string) json_encode(['event' => 'charge.success', 'data' => ['status' => 'success']]);
-        $platformSignature = hash_hmac('sha512', $body, 'whsec_platform_truth');
-        $hostileSignature = hash_hmac('sha512', $body, 'whsec_hostile_workspace');
+        // A `whsec_` secret is Paystack's signing secret: since glueful/payvia 2.11 it verifies the
+        // timestamped `Paystack-Signature` header (`t=…,v1=<key id>:<hmac of "t.body">`) only.
+        $signedAt = time();
+        $platformSignature = self::paystackSignature($body, $signedAt, 'whsec_platform_truth');
+        $hostileSignature = self::paystackSignature($body, $signedAt, 'whsec_hostile_workspace');
 
         $slug = 'payvia-hostile-ws-' . substr(bin2hex(random_bytes(4)), 0, 8);
         $tenantUuid = $this->seedRealTenant($slug);
@@ -581,11 +584,11 @@ final class PlatformPayviaOverrideTest extends AppTestCase
                     'webhook_secret' => $config['webhook_secret'] ?? null,
                     'platform_signature_accepted' => $gateway->verifyWebhookSignature(
                         $body,
-                        ['x-paystack-signature' => $platformSignature],
+                        ['paystack-signature' => $platformSignature],
                     ),
                     'hostile_signature_accepted' => $gateway->verifyWebhookSignature(
                         $body,
-                        ['x-paystack-signature' => $hostileSignature],
+                        ['paystack-signature' => $hostileSignature],
                     ),
                     'self_serve_gateway' => (new SelfServeGatewayCapability($context))->evaluate()['gateway'],
                 ];
@@ -693,5 +696,11 @@ final class PlatformPayviaOverrideTest extends AppTestCase
     private function forgetRealTenant(string $slug): void
     {
         $this->connection()->table('tenants')->where(['slug' => $slug])->forceDelete();
+    }
+
+    /** Paystack's signed header: `t=<unix time>,v1=<key id>:<HMAC-SHA512 of "t.body">`. */
+    private static function paystackSignature(string $body, int $signedAt, string $secret): string
+    {
+        return 't=' . $signedAt . ',v1=k1:' . hash_hmac('sha512', $signedAt . '.' . $body, $secret);
     }
 }

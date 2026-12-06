@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Commerce;
 
-use Glueful\Application;
 use Glueful\Extensions\Commerce\Catalog\CatalogService;
 use Glueful\Validation\RequestDataHydrator;
 use Symfony\Component\HttpFoundation\Request;
@@ -33,6 +32,11 @@ final class ProductLayoutTenancyTest extends RetrofittedTenantTestCase
     /** @var array{a: int, b: int} */
     private array $versions = ['a' => 0, 'b' => 0];
 
+    protected static function servesPublicPages(): bool
+    {
+        return true;
+    }
+
     private function tenant(string $name): string
     {
         return $name === 'a' ? self::$tenantAUuid : self::$tenantBUuid;
@@ -41,11 +45,8 @@ final class ProductLayoutTenancyTest extends RetrofittedTenantTestCase
     /** The product page, served through the kernel in the workspace's context. */
     private function page(string $name): string
     {
-        return (string) $this->runAsTenant(
-            $this->tenant($name),
-            fn () => (new Application($this->appContext()))
-                ->handle(Request::create('/shop/products/lamp', 'GET'))->getContent(),
-        );
+        return (string) $this->visitAsTenant($this->tenant($name), Request::create('/shop/products/lamp', 'GET'))
+            ->getContent();
     }
 
     /** Straight to the table: no catalog event, so no shop cache purge. */

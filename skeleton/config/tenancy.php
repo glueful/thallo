@@ -21,6 +21,7 @@ return [
             'tenant.members.manage', 'tenant.domains.manage', 'tenant.roles.manage',
             'collections.manage', 'collections.schema.manage', 'collections.data.manage',
             'commerce.view', 'commerce.manage', 'billing.manage',
+            'webhooks.view', 'webhooks.manage',
         ],
         'admin' => [
             'content.view', 'content.create', 'content.edit', 'content.publish',
@@ -28,7 +29,7 @@ return [
             'seo.manage', 'templates.manage', 'styles.manage', 'analytics.read', 'workflow.review',
             'workflow.bypass',
             'collections.manage', 'collections.schema.manage', 'collections.data.manage',
-            'commerce.view', 'commerce.manage',
+            'commerce.view', 'commerce.manage', 'webhooks.view', 'webhooks.manage',
         ],
         'member' => ['content.view', 'content.create', 'content.edit'],
         'viewer' => ['content.view'],

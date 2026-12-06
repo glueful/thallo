@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useSubscriptionList, type WebhookSubscription } from '@/queries/webhooks'
+import { computed, ref, watch } from 'vue'
+import {
+  useSubscriptionList,
+  webhookScope,
+  type WebhookSubscription,
+  type WebhookWorkspaceFilter,
+} from '@/queries/webhooks'
+import { useAllTenants } from '@/queries/tenants'
+import { useTenancyAccessStore } from '@/stores/tenancyAccess'
 import WebhookCreateModal from './WebhookCreateModal.vue'
 import WebhookSecretModal from './WebhookSecretModal.vue'
 
@@ -14,7 +21,25 @@ const page = ref(1)
 const perPage = ref(30)
 const activeOnly = ref(false)
 
-const { data, status: loadStatus } = useSubscriptionList(page, perPage, activeOnly)
+// Workspace filter: every subscription, unbound ones ("All workspaces" only), or one workspace's.
+// Reka UI's ComboboxItem forbids an empty-string value, so "All subscriptions" uses a sentinel.
+const access = useTenancyAccessStore()
+const tenants = useAllTenants(() => access.access.manage_platform)
+const EVERY = '__every__'
+const workspaceFilter = ref<string>(EVERY)
+const workspaceFilterItems = computed(() => [
+  { label: 'All subscriptions', value: EVERY },
+  { label: 'All workspaces only', value: 'none' },
+  ...(tenants.data.value ?? []).map((tenant) => ({ label: tenant.name, value: tenant.uuid })),
+])
+const workspaceQuery = computed<WebhookWorkspaceFilter>(() =>
+  workspaceFilter.value === EVERY ? '' : workspaceFilter.value,
+)
+watch(workspaceFilter, () => {
+  page.value = 1
+})
+
+const { data, status: loadStatus } = useSubscriptionList(page, perPage, activeOnly, workspaceQuery)
 const items = computed(() => data.value?.subscriptions ?? [])
 const total = computed(() => data.value?.total ?? 0)
 const totalPages = computed(() => data.value?.total_pages ?? 1)
@@ -54,6 +79,15 @@ function host(url: string): string {
       />
     </div>
 
+    <USelectMenu
+      v-if="access.access.manage_platform"
+      v-model="workspaceFilter"
+      :items="workspaceFilterItems"
+      value-key="value"
+      size="sm"
+      class="w-full"
+      aria-label="Filter by workspace"
+    />
     <USwitch v-model="activeOnly" label="Active only" size="sm" />
 
     <div class="min-h-0 flex-1 overflow-y-auto">
@@ -81,7 +115,10 @@ function host(url: string): string {
           <div class="min-w-0 flex-1">
             <p class="truncate text-sm font-medium text-default">{{ host(s.url) }}</p>
             <p class="truncate text-xs text-muted">
-              {{ s.events.length }} event{{ s.events.length === 1 ? '' : 's' }}
+              {{ s.events.length }} event{{ s.events.length === 1 ? '' : 's' }} ·
+              <span :class="webhookScope(s).tone === 'warning' ? 'text-warning' : ''">{{
+                webhookScope(s).label
+              }}</span>
             </p>
           </div>
           <UBadge

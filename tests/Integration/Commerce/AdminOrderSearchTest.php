@@ -441,7 +441,7 @@ final class AdminOrderSearchTest extends AppTestCase
         self::assertIsArray($decoded);
         self::assertTrue($decoded['success'] ?? false);
         self::assertCount(1, $decoded['data']);
-        self::assertEqualsCanonicalizing(OrderProjection::FIELDS, array_keys($decoded['data'][0]));
+        self::assertEqualsCanonicalizing(self::projectionFields(), array_keys($decoded['data'][0]));
         self::assertArrayHasKey('total', $decoded);
         self::assertArrayHasKey('current_page', $decoded);
         self::assertArrayHasKey('per_page', $decoded);
@@ -665,5 +665,11 @@ final class AdminOrderSearchTest extends AppTestCase
     private function provider(): AegisPermissionProvider
     {
         return $this->container()->get(AegisPermissionProvider::class);
+    }
+
+    /** @return list<string> the admin order projection's keys: its columns and the fields derived from them */
+    private static function projectionFields(): array
+    {
+        return [...OrderProjection::FIELDS, ...OrderProjection::DERIVED_FIELDS];
     }
 }

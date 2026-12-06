@@ -89,6 +89,18 @@ the capabilities a workspace role can hold.
 | `commerce.view` | Reading the commerce settings, the commerce emails, the marketplace, a product's link to an entry, order search and export, and an order's payments. |
 | `commerce.manage` | Linking and unlinking a product and an entry, writing the commerce settings and emails, activating and deactivating the marketplace and setting its commission and master account, completing a sale, and sending a payment link. |
 
+### Developers
+
+| Permission | Opens |
+|---|---|
+| `webhooks.view` | **Developers › Webhooks**: the webhooks, one webhook's delivery stats, and the delivery log with each delivery's payload and response. |
+| `webhooks.manage` | Creating, changing, pausing, testing and deleting a webhook, rotating its signing secret, and retrying a delivery. |
+
+A workspace's `owner` and `admin` hold both. With workspaces on, an account without
+`tenancy.manage` works only with the webhooks of the workspace it is working in: it sees only
+those, a webhook it creates belongs to that workspace, and **All workspaces** webhooks are left to
+`tenancy.manage` holders.
+
 ## Permissions outside the catalogue
 
 These come from the framework, from the extensions, and from Thallo's own migrations. They are not
@@ -96,7 +108,7 @@ part of the catalogue above, so a workspace role cannot hold them: they are inst
 
 | Permission | Opens |
 |---|---|
-| `system.access` | Extensions — listing, the Packagist catalogue, a package's readme, enable, disable and install. API keys. Webhook subscriptions and deliveries. The capability switchboard. **Utilities**: health, the cache and clearing it, scheduled tasks and running one. |
+| `system.access` | Extensions — listing, the Packagist catalogue, a package's readme, enable, disable and install. API keys. The capability switchboard. **Utilities**: health, the cache and clearing it, scheduled tasks and running one. |
 | `system.config` | Defining permissions themselves: creating, changing and deleting a permission, and clearing expired ones. |
 | `users.view` | The user list and one account's record, its roles, its direct permissions, its effective permissions, its access overview and its role history. |
 | `users.create` | Creating an account. |
@@ -135,10 +147,11 @@ $ php glueful permissions:list
 
 ## Permissions that imply others
 
-One permission in the catalogue implies another: `commerce.manage` satisfies `commerce.view`. A
-route that asks for `commerce.view` therefore passes for an account that holds only
-`commerce.manage`. Nothing else implies anything, and the implication is expanded before the check,
-so it holds for workspace roles and API-key scopes as well.
+Two permissions in the catalogue imply another: `commerce.manage` satisfies `commerce.view`, and
+`webhooks.manage` satisfies `webhooks.view`. A route that asks for `commerce.view` therefore passes
+for an account that holds only `commerce.manage`. Nothing else implies anything, and the
+implication is expanded before the check, so it holds for workspace roles and API-key scopes as
+well.
 
 The other relations that look like implication are not. `content.manage` does not carry
 `content.view`: a role that manages content types but holds no `content.view` cannot list them.
@@ -150,7 +163,7 @@ Five install-wide roles are seeded, each with a level. The level decides who may
 | Role | Slug | Level | Holds |
 |---|---|---|---|
 | Superuser | `superuser` | 100 | Every permission on the install. |
-| Workspace Manager | `workspace_manager` | 90 | `tenancy.manage` and `tenancy.access_any`, and nothing else. |
+| Workspace Manager | `workspace_manager` | 90 | `tenancy.manage`, `tenancy.access_any`, `webhooks.view` and `webhooks.manage`, and nothing else. |
 | Administrator | `administrator` | 80 | Every permission except `system.config`, `tenancy.manage` and `tenancy.access_any`. |
 | Editor | `editor` | 50 | `content.view`, `content.create`, `content.edit`, `content.publish`. |
 | User | `user` | 10 | `content.view`. |

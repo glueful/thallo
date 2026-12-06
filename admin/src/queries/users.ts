@@ -55,7 +55,7 @@ export async function fetchUsers(params: {
   const q = new URLSearchParams({ page: String(params.page), per_page: String(params.perPage) })
   if (params.search) q.set('search', params.search)
   // Flat framework pagination envelope: rows are `data`, the meta is at the response root
-  // (current_page/per_page/total/…), via Response::successWithMeta() — same shape as /rbac/*.
+  // (current_page/per_page/total/…), via Response::successWithMeta() — same shape as the rbac lists.
   const json = await authFetch(`/v1/users?${q.toString()}`)
   const rows = Array.isArray(json.data) ? (json.data as UserRow[]) : []
   return {

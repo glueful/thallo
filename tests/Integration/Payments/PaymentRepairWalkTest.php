@@ -64,7 +64,10 @@ final class PaymentRepairWalkTest extends RetrofitHarnessTestCase
                 $old->register($contributor);
             }
         }
-        self::assertSame([CommerceAdoptionContributor::ID], array_map(static fn ($c): string => $c->id(), $old->all()));
+        self::assertSame(
+            [CommerceAdoptionContributor::ID, \Thallo\Tenancy\ApiKeyBinding\ApiKeyAdoptionContributor::ID],
+            array_map(static fn ($c): string => $c->id(), $old->all()),
+        );
         $default = $this->confirmWith($boot1, $old);
         self::assertSame('', $this->tenantOf($boot1, 'payment_intents', $seed['intent']), 'payments stayed behind');
         $boot2 = $this->finalizeToOn();
