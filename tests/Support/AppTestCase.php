@@ -133,6 +133,11 @@ abstract class AppTestCase extends TestCase
         // secondary-boot test happened to re-register the provider first.
         self::restoreSharedPermissionProviderIfCleared();
 
+        // A secondary boot (bootAppWithConfigOverride) re-points RequestUserContext's process-static
+        // context at itself, so a later session-token request looks its session up in that app's
+        // cache, finds none and is refused ("Authentication required"). Point it back.
+        \Glueful\Http\RequestUserContext::setContext(self::$app);
+
         // An adoption leaves payments' tables refusing tenant '' rows; a class that died before its
         // own cleanup must not turn every later single-store payment into a constraint violation.
         PaymentTenantConstraints::drop(self::$app->getContainer()->get(Connection::class));

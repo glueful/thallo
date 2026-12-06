@@ -34,6 +34,13 @@ as the next release, never a mutated tag.
   outside Thallo's workspace and capability rules.
 - **`RENDER_DB_TEMPLATES=false` removes the template editor's routes on a site with a cached route
   table.** The routes were kept until the route cache was cleared.
+- **A webhook can be limited to one workspace.** Developers › Webhooks gains a Workspace choice:
+  "All workspaces" (the default, and every existing webhook) receives matching events from every
+  workspace; a chosen workspace receives only events raised in it, including queued and retried
+  deliveries. The workspace is set when the webhook is created and can't be changed. Choosing one
+  needs `tenancy.manage` and an active workspace. Creating a webhook no longer accepts a raw
+  `binding`, which skipped those checks; send `workspace_uuid`. The list filters by workspace and
+  shows a deleted workspace as deleted, with its identifier.
 
 ### Fixed
 - **A new install runs `thallo:provision` again.** With this framework, an extension that fails
@@ -80,6 +87,9 @@ as the next release, never a mutated tag.
   one again, set `RESOURCE_ROUTES_ENABLED`, `MEILISEARCH_ROUTES_ENABLED` or
   `PAYVIA_BILLING_ROUTES_ENABLED` to `true`. The subscriptions engine's `/subscriptions/plans`
   stays off; manage plans at `/v1/admin/subscriptions/plans`.
+- **Existing webhooks stay on "All workspaces".** For one that serves a single workspace, create a
+  new webhook for that workspace, then disable or delete the old one: otherwise both keep receiving
+  that workspace's events.
 - `LOG_MAX_SIZE` and the `weekly` and `size` rotation strategies are no longer read: logs rotate
   `daily` or `monthly`. App errors are written to `error-*.log`.
 
