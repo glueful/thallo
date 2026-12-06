@@ -123,7 +123,7 @@ final class TemplatePolicy
     ];
 
     /**
-     * EXACT node classes known safe — enumerated from the installed Twig 3.27
+     * EXACT node classes known safe — enumerated from the installed Twig 3.27, extended for 3.28 and 3.29–3.31 below
      * (vendor/twig/twig/src/Node), reviewed individually. NO namespace-level allow.
      *
      * Deliberately absent (each is a decision, not an oversight):
@@ -168,6 +168,12 @@ final class TemplatePolicy
         \Twig\Node\CaptureNode::class,
         \Twig\Node\ImportNode::class,
         \Twig\Node\MacroNode::class,
+        // Twig 3.29 moved macros into a per-template registry: MacrosNode holds the template's
+        // MacroNodes (it accepts nothing else), and MacroDeclarationNode is the childless
+        // ConfigNode marking where a macro was declared in the body. Both reviewed; no new
+        // construct, only a new home for the macros already sanctioned above.
+        \Twig\Node\MacrosNode::class,
+        \Twig\Node\MacroDeclarationNode::class,
         // Expressions (top level)
         \Twig\Node\Expression\ConstantExpression::class,
         \Twig\Node\Expression\ArrayExpression::class,
@@ -189,6 +195,9 @@ final class TemplatePolicy
         \Twig\Node\Expression\Variable\LocalVariable::class,
         \Twig\Node\Expression\Variable\TemplateVariable::class,
         \Twig\Node\Expression\Variable\AssignTemplateVariable::class,
+        // Twig 3.29's replacements for the two above, for the `{% import _self as m %}` alias.
+        \Twig\Node\Expression\Variable\MacroVariable::class,
+        \Twig\Node\Expression\Variable\AssignMacroVariable::class,
         // Unary (NO SpreadUnary)
         \Twig\Node\Expression\Unary\NegUnary::class,
         \Twig\Node\Expression\Unary\NotUnary::class,
@@ -237,8 +246,14 @@ final class TemplatePolicy
         // claim_priority_image() used as bare conditions by the shipped default theme).
         // Pure boolean coercion (with a Markup->string cast) — no code execution, no I/O.
         \Twig\Node\Expression\Test\TrueTest::class,
+        // Twig 3.29–3.31: the node class of the `iterable`, `sequence` and `mapping` tests (all in
+        // TESTS). A TestExpression subclass, so TemplateLinter still checks the test's name.
+        \Twig\Node\Expression\Test\NonStringCoercingInputTest::class,
         // Filters (NO RawFilter)
         \Twig\Node\Expression\Filter\DefaultFilter::class,
+        // Twig 3.29–3.31: the node class of `escape`/`e`, including the autoescape Twig adds to every
+        // print. A FilterExpression subclass, so TemplateLinter still checks the filter's name.
+        \Twig\Node\Expression\Filter\EscapeFilter::class,
         // Ternary
         \Twig\Node\Expression\Ternary\ConditionalTernary::class,
     ];

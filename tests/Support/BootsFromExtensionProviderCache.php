@@ -74,8 +74,14 @@ trait BootsFromExtensionProviderCache
         try {
             // Any config override works here — this helper is only used for the boot machinery it
             // wraps (RouteManifest / loaded-route / route-cache resets). The extensions list is
-            // written back UNCHANGED so this is the ordinary, fully-enabled boot.
-            $base = (array) require $root . '/config/extensions.php';
+            // written back UNCHANGED so this is the ordinary, fully-enabled boot. UNCHANGED means the
+            // testing overlay's list (base ∪ the dogfood tier 2), which the cache above was resolved
+            // from: the base config/extensions.php leaves Commerce, Payvia and Meilisearch out, so
+            // the container would lose their services while the cached list still boots them (a boot
+            // failure since glueful/framework 1.99 stops on a throw in an extension's boot()).
+            $overlay = $root . '/config/testing/extensions.php';
+            $listFile = is_file($overlay) ? $overlay : $root . '/config/extensions.php';
+            $base = (array) require $listFile;
 
             return self::bootAppWithConfigOverride('extensions', ['enabled' => (array) $base['enabled']]);
         } finally {

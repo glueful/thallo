@@ -243,17 +243,20 @@ final class PlatformPaymentsRegressionTest extends AppTestCase
         $this->seedHostileLegacyRow(self::WEBHOOK_KEY, $hostileWebhookSecret, secret: true);
 
         $body = (string) json_encode(['event' => 'charge.success', 'data' => ['status' => 'success']]);
-        $platformSignature = hash_hmac('sha512', $body, $platformWebhookSecret);
-        $hostileSignature = hash_hmac('sha512', $body, $hostileWebhookSecret);
+        // A `whsec_` secret is Paystack's signing secret: since glueful/payvia 2.11 it verifies the
+        // timestamped `Paystack-Signature` header (`t=…,v1=<key id>:<hmac of "t.body">`) only.
+        $signedAt = time();
+        $platformSignature = self::paystackSignature($body, $signedAt, $platformWebhookSecret);
+        $hostileSignature = self::paystackSignature($body, $signedAt, $hostileWebhookSecret);
 
         $gateway = $this->container()->get(GatewayManager::class)->webhookGateway(self::GATEWAY);
 
         self::assertTrue(
-            $gateway->verifyWebhookSignature($body, ['x-paystack-signature' => $platformSignature]),
+            $gateway->verifyWebhookSignature($body, ['paystack-signature' => $platformSignature]),
             'the platform webhook secret must verify under no ambient tenant context',
         );
         self::assertFalse(
-            $gateway->verifyWebhookSignature($body, ['x-paystack-signature' => $hostileSignature]),
+            $gateway->verifyWebhookSignature($body, ['paystack-signature' => $hostileSignature]),
             'a hostile legacy row must never be able to sign an accepted webhook',
         );
     }
@@ -545,5 +548,11 @@ final class PlatformPaymentsRegressionTest extends AppTestCase
         $response = $controller->checkout($request);
 
         return ['response' => $response, 'double' => $double];
+    }
+
+    /** Paystack's signed header: `t=<unix time>,v1=<key id>:<HMAC-SHA512 of "t.body">`. */
+    private static function paystackSignature(string $body, int $signedAt, string $secret): string
+    {
+        return 't=' . $signedAt . ',v1=k1:' . hash_hmac('sha512', $signedAt . '.' . $body, $secret);
     }
 }

@@ -187,6 +187,51 @@ final class ShopCheckoutPageTest extends AppTestCase
         self::assertStringContainsString('value="nojs-place-key-0000000000000001"', $html);
     }
 
+    /**
+     * glueful/commerce 1.17.1 refuses an archived product's cart line at checkout. The refusal is a
+     * 422 the page shows; re-rendering the page must not fail on that same line again.
+     */
+    public function testPlacingWithAnArchivedProductsLineRendersThePageNotAnError(): void
+    {
+        $variant = $this->seedVariant();
+        $cartToken = $this->addToCart($variant);
+        $product = $this->connection()->table('commerce_variants')->where('uuid', '=', $variant)->first();
+        self::assertIsArray($product);
+        $this->connection()->table('commerce_products')
+            ->where('uuid', '=', (string) $product['product_uuid'])->update(['status' => 'archived']);
+
+        $page = $this->handle(Request::create('/checkout', 'GET', [], [CartCookie::NAME => $cartToken]));
+        self::assertSame(200, $page->getStatusCode(), (string) $page->getContent());
+        self::assertStringNotContainsString('Checkout page product', (string) $page->getContent());
+
+        $variant = $this->seedVariant();
+        $cartToken = $this->addToCart($variant);
+        $product = $this->connection()->table('commerce_variants')->where('uuid', '=', $variant)->first();
+        self::assertIsArray($product);
+        $this->connection()->table('commerce_products')
+            ->where('uuid', '=', (string) $product['product_uuid'])->update(['status' => 'archived']);
+
+        $placed = $this->handle(Request::create(
+            '/_shop/checkout/place',
+            'POST',
+            [
+                'idempotency_key' => 'archived-line-key-00000000000001',
+                'email' => 'shopper@example.test',
+                'addresses' => ['shipping' => [
+                    'name' => 'A Shopper', 'line1' => '1 Main St', 'city' => 'Austin',
+                    'state' => 'TX', 'postcode' => '78701', 'country' => 'US',
+                ]],
+            ],
+            [CartCookie::NAME => $cartToken],
+            [],
+            $this->csrfServer(),
+        ));
+
+        self::assertSame(422, $placed->getStatusCode(), (string) $placed->getContent());
+        self::assertStringContainsString('no longer available', (string) $placed->getContent());
+        self::assertStringContainsString('<html', (string) $placed->getContent());
+    }
+
     // ------------------------------------------------------------------
     // Optional shopper identity: prefill + ownership stamping (controller-level — the
     // post-auth `user` attribute is what auth:optional sets; kernel cookie minting is the
