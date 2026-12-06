@@ -134,17 +134,25 @@ abstract class RetrofittedTenantTestCase extends RetrofitHarnessTestCase
      */
     protected function visitAsTenant(string $tenantUuid, Request $request): Response
     {
-        self::assertTrue(static::servesPublicPages(), static::class . ' must override servesPublicPages()');
-        // Full resolution is ready once the install's default hosts are verified on the default
-        // workspace ({@see \Thallo\Tenancy\Resolution\ThalloFullResolutionReadiness}).
-        $this->ensureDomain(self::$defaultTenantUuid, self::DEFAULT_HOST);
-        $this->container()->get(SystemFlags::class)->put('tenancy.resolution', 'full');
+        $this->armFullResolution();
 
         $host = $this->ensureDomain($tenantUuid, 'ws-' . strtolower($tenantUuid) . '.example');
         $request->headers->set('HOST', $host);
         $request->server->set('HTTP_HOST', $host);
 
         return (new Application($this->appContext()))->handle($request);
+    }
+
+    /**
+     * Full resolution, as a multi-workspace install runs: public requests find their workspace by
+     * host, admin requests by `X-Tenant-Id`. Ready once the install's default hosts are verified on
+     * the default workspace ({@see \Thallo\Tenancy\Resolution\ThalloFullResolutionReadiness}).
+     */
+    protected function armFullResolution(): void
+    {
+        self::assertTrue(static::servesPublicPages(), static::class . ' must override servesPublicPages()');
+        $this->ensureDomain(self::$defaultTenantUuid, self::DEFAULT_HOST);
+        $this->container()->get(SystemFlags::class)->put('tenancy.resolution', 'full');
     }
 
     private function ensureDomain(string $tenantUuid, string $host): string

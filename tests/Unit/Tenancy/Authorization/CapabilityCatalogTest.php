@@ -85,4 +85,20 @@ final class CapabilityCatalogTest extends AppTestCase
             'a.one' => ['label' => 'A', 'group' => 'G', 'platform_only' => false, 'implies' => ['a.ghost']],
         ], 'a.one');
     }
+
+    public function testWebhooksAreAGrantableWorkspaceCapabilityHeldByOwnersAndAdmins(): void
+    {
+        $catalog = new CapabilityCatalog();
+        self::assertTrue($catalog->isGrantable('webhooks.view'));
+        self::assertTrue($catalog->isGrantable('webhooks.manage'));
+        self::assertSame(['webhooks.view', 'webhooks.manage'], $catalog->satisfiersFor('webhooks.view'));
+
+        $matrix = (array) config($this->appContext(), 'tenancy.role_matrix', []);
+        foreach (['owner', 'admin'] as $role) {
+            self::assertContains('webhooks.manage', (array) $matrix[$role], $role);
+        }
+        foreach (['member', 'viewer'] as $role) {
+            self::assertNotContains('webhooks.view', (array) $matrix[$role], $role);
+        }
+    }
 }

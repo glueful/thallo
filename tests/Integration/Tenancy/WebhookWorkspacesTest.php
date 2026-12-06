@@ -48,6 +48,18 @@ final class WebhookWorkspacesTest extends RetrofittedTenantTestCase
     /** @var list<string> */
     private array $users = [];
 
+    /** The admin's webhook routes are bound to the selected workspace, as on a multi-workspace site. */
+    protected static function servesPublicPages(): bool
+    {
+        return true;
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->armFullResolution();
+    }
+
     /** @var list<string> request URLs the mocked HTTP client saw */
     private array $sent = [];
 
@@ -60,6 +72,7 @@ final class WebhookWorkspacesTest extends RetrofittedTenantTestCase
             $db->getPDO()->exec("DELETE FROM queue_jobs WHERE queue = 'webhooks'");
             foreach ($this->users as $uuid) {
                 $db->table('api_keys')->where('user_uuid', '=', $uuid)->delete();
+                $db->table('tenant_memberships')->where('user_uuid', '=', $uuid)->delete();
                 $db->table('user_permissions')->where('user_uuid', '=', $uuid)->delete();
                 $db->table('user_roles')->where('user_uuid', '=', $uuid)->delete();
                 $db->table('users')->where('uuid', '=', $uuid)->delete();
@@ -199,18 +212,118 @@ final class WebhookWorkspacesTest extends RetrofittedTenantTestCase
         self::assertSame(0, $this->subscriptionCount());
     }
 
-    public function testBindingToAWorkspaceNeedsTenancyManage(): void
+    public function testAnAdministratorWorksOnlyWithTheirWorkspacesWebhooks(): void
     {
-        $key = $this->keyFor($this->makeUser('administrator', ['system.config']));
+        $admin = $this->makeUser('administrator');
+        $this->membership(self::$tenantAUuid, $admin);
+        $key = $this->keyFor($admin);
+        [$a, $b, $all] = $this->subscribeAll();
 
-        $unbound = $this->call('POST', self::BASE, $key, ['url' => self::URL_ALL, 'events' => ['entry.*']]);
-        $bound = $this->call('POST', self::BASE, $key, [
-            'url' => self::URL_A, 'events' => ['entry.*'], 'workspace_uuid' => self::$tenantAUuid,
+        $listed = fn (string $query): array => array_map(
+            static fn (array $row): string => (string) $row['uuid'],
+            $this->data($this->call('GET', self::BASE . $query, $key))['subscriptions'],
+        );
+        self::assertSame([$a->uuid], $listed(''));
+        self::assertSame([$a->uuid], $listed('?workspace=none'), 'the filter cannot widen the scope');
+        self::assertSame([$a->uuid], $listed('?workspace=' . self::$tenantBUuid));
+        self::assertSame(200, $this->call('GET', self::BASE . '/' . $a->uuid, $key)->getStatusCode());
+
+        foreach ([$b, $all] as $other) {
+            $base = self::BASE . '/' . $other->uuid;
+            foreach (
+                [
+                    ['GET', $base, null], ['GET', $base . '/stats', null],
+                    ['PATCH', $base, ['is_active' => false]], ['POST', $base . '/rotate-secret', null],
+                    ['POST', $base . '/test', null], ['DELETE', $base, null],
+                ] as [$method, $path, $body]
+            ) {
+                self::assertSame(404, $this->call($method, $path, $key, $body)->getStatusCode(), "$method $path");
+            }
+        }
+        self::assertSame(3, $this->subscriptionCount(), 'nothing outside the workspace was deleted');
+
+        // Another workspace can't be picked: not a member (admin_tenant_binding), nor named in a body.
+        self::assertSame(403, $this->call('GET', self::BASE, $key, null, self::$tenantBUuid)->getStatusCode());
+        $named = $this->call('POST', self::BASE, $key, [
+            'url' => self::URL_B, 'events' => ['entry.*'], 'workspace_uuid' => self::$tenantBUuid,
         ]);
+        self::assertSame(403, $named->getStatusCode(), (string) $named->getContent());
+    }
 
-        self::assertSame(201, $unbound->getStatusCode(), 'sanity: this user can create subscriptions');
-        self::assertSame(403, $bound->getStatusCode(), (string) $bound->getContent());
-        self::assertSame(1, $this->subscriptionCount());
+    public function testAWebhookAnAdministratorCreatesBelongsToTheirWorkspace(): void
+    {
+        $admin = $this->makeUser('administrator');
+        $this->membership(self::$tenantAUuid, $admin);
+        $key = $this->keyFor($admin);
+
+        $created = $this->call('POST', self::BASE, $key, ['url' => self::URL_A, 'events' => ['entry.*']]);
+
+        self::assertSame(201, $created->getStatusCode(), (string) $created->getContent());
+        $data = $this->data($created);
+        self::assertSame(['type' => 'tenant', 'id' => self::$tenantAUuid], $data['binding']);
+        self::assertIsString($data['secret']);
+    }
+
+    public function testAnAdministratorSeesOnlyTheirWorkspacesDeliveries(): void
+    {
+        $admin = $this->makeUser('administrator');
+        $this->membership(self::$tenantAUuid, $admin);
+        $key = $this->keyFor($admin);
+        [$a, $b] = $this->subscribeAll();
+        $dispatcher = $this->container()->get(WebhookDispatcher::class);
+        $this->runAsTenant(self::$tenantAUuid, fn () => $dispatcher->dispatch('entry.published', ['n' => 1]));
+        $this->runAsTenant(self::$tenantBUuid, fn () => $dispatcher->dispatch('entry.published', ['n' => 2]));
+        $bySubscription = [];
+        foreach ($this->deliveriesFor('entry.published') as $delivery) {
+            $bySubscription[(int) $delivery->subscription_id][] = (string) $delivery->uuid;
+        }
+
+        $listed = fn (string $query): array => array_map(
+            static fn (array $row): string => (string) $row['uuid'],
+            $this->data($this->call('GET', '/v1/admin/webhooks/deliveries' . $query, $key))['deliveries'],
+        );
+        self::assertSame($bySubscription[(int) $a->id], $listed(''));
+        self::assertSame([], $listed('?subscription=' . $b->uuid));
+
+        $theirs = $bySubscription[(int) $a->id][0];
+        $others = $bySubscription[(int) $b->id][0];
+        self::assertSame(200, $this->call('GET', '/v1/admin/webhooks/deliveries/' . $theirs, $key)->getStatusCode());
+        self::assertSame(404, $this->call('GET', '/v1/admin/webhooks/deliveries/' . $others, $key)->getStatusCode());
+        self::assertSame(
+            404,
+            $this->call('POST', '/v1/admin/webhooks/deliveries/' . $others . '/retry', $key)->getStatusCode(),
+        );
+
+        // A superuser still sees every workspace's deliveries.
+        $super = $this->keyFor($this->makeUser('superuser'));
+        $all = $this->data($this->call('GET', '/v1/admin/webhooks/deliveries', $super))['deliveries'];
+        self::assertCount(count($bySubscription, COUNT_RECURSIVE) - count($bySubscription), $all);
+    }
+
+    public function testAdministratorsHoldTheWebhookPermissionsButNotSystemConfig(): void
+    {
+        $admin = $this->makeUser('administrator');
+        $permissions = \Glueful\Permissions\PermissionManager::getInstance(null, $this->appContext());
+
+        self::assertTrue($permissions->can($admin, 'webhooks.view', 'system'));
+        self::assertTrue($permissions->can($admin, 'webhooks.manage', 'system'));
+        // system.config still guards the framework's extension manager.
+        self::assertFalse($permissions->can($admin, 'system.config.edit', 'system'));
+        self::assertFalse($permissions->can($admin, 'system.config', 'system'));
+    }
+
+    public function testAPlainWorkspaceMemberCannotReachTheWebhooks(): void
+    {
+        $editor = $this->makeUser('editor');
+        $this->membership(self::$tenantAUuid, $editor, 'member');
+        $key = $this->keyFor($editor);
+
+        self::assertContains($this->call('GET', self::BASE, $key)->getStatusCode(), [401, 403]);
+        self::assertContains(
+            $this->call('POST', self::BASE, $key, ['url' => self::URL_A, 'events' => ['entry.*']])->getStatusCode(),
+            [401, 403],
+        );
+        self::assertSame(0, $this->subscriptionCount());
     }
 
     public function testAnUnknownOrInactiveWorkspaceIsAFieldError(): void
@@ -375,6 +488,21 @@ final class WebhookWorkspacesTest extends RetrofittedTenantTestCase
         return (int) $this->runAsSystem(fn () => WebhookSubscription::query($this->appContext())->count());
     }
 
+    /** An active membership; `admin` (the workspace role) holds webhooks.view and webhooks.manage. */
+    private function membership(string $tenant, string $user, string $role = 'admin'): void
+    {
+        $now = gmdate('Y-m-d H:i:s');
+        $this->runAsSystem(fn () => $this->connection()->table('tenant_memberships')->insert([
+            'uuid' => Utils::generateNanoID(12),
+            'tenant_uuid' => $tenant,
+            'user_uuid' => $user,
+            'role' => $role,
+            'status' => 'active',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]));
+    }
+
     /** @param list<string> $directPermissions */
     private function makeUser(string $role, array $directPermissions = []): string
     {
@@ -413,10 +541,22 @@ final class WebhookWorkspacesTest extends RetrofittedTenantTestCase
         return 'session:' . $session['access_token'];
     }
 
-    /** @param array<string, mixed>|null $body */
-    private function call(string $method, string $path, string $key, ?array $body = null): Response
-    {
-        return $this->send($this->request($method, $path, $key, $body));
+    /**
+     * As the admin sends it: in the workspace picked in the sidebar (`X-Tenant-Id`), A by default.
+     *
+     * @param array<string, mixed>|null $body
+     */
+    private function call(
+        string $method,
+        string $path,
+        string $key,
+        ?array $body = null,
+        ?string $workspace = null,
+    ): Response {
+        $request = $this->request($method, $path, $key, $body);
+        $request->headers->set('X-Tenant-Id', $workspace ?? self::$tenantAUuid);
+
+        return $this->send($request);
     }
 
     /** Handles and terminates `$request`, as the server does: a request's workspace pin ends with it. */
