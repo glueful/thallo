@@ -18,7 +18,6 @@ use Thallo\Contracts\Capability\CapabilityRegistry;
 use Thallo\Subscriptions\Bridge\AdminBillingPlanCheckoutUrlResolver;
 use Thallo\Subscriptions\Checkout\PayviaCheckoutGateway;
 use Thallo\Subscriptions\Engine\EngineGateway;
-use Thallo\Subscriptions\Http\EngineNativeRoutesDenied;
 use Thallo\Subscriptions\Http\MetaController;
 use Thallo\Subscriptions\Http\PlansController;
 use Thallo\Subscriptions\Http\SelfBillingController;
@@ -44,19 +43,15 @@ use function app;
  * degradation. Left alone, granting one workspace admin `subscriptions.plans.manage` would let them
  * edit the GLOBAL plan catalog -- precisely what spec §3 forbids.
  *
- * Ruling: in Thallo those native routes are NOT reachable below platform authority. They are made to
- * behave as ABSENT (404, byte-identical to `Router::dispatch()`'s own unmatched-route response), which
- * matches capability-off semantics; the only plan-administration surface in this app is
- * `/v1/admin/subscriptions/plans` ({@see PlansController}), which carries the full platform gate.
+ * Ruling: in Thallo those native routes are not registered at all (404, matching capability-off
+ * semantics); the only plan-administration surface in this app is `/v1/admin/subscriptions/plans`
+ * ({@see PlansController}), which carries the full platform gate.
  *
  * Mechanism: {@see EnginePreemptionServiceProvider} -- a dedicated, pre-extension-tier provider in
- * this pack that loads the engine's own route file AHEAD of the engine, behind
- * {@see \Thallo\Subscriptions\Http\EngineNativeRoutesDenied} and, in the same pass, re-pins
- * `SubjectResolverInterface` to this pack's own resolver. It is separate from this provider, and
- * does its work in `boot()` rather than `register()`, for reasons that are load-bearing rather than
- * stylistic -- see that class's docblock (production boots from the extension-provider cache, where
- * NO provider's `register()` runs at all, while this provider must `loadAfter()` the engine and so
- * can never win a `boot()`-time race with it).
+ * this pack that overrides the engine's route switch `subscriptions.routes.plans` off and re-pins
+ * `SubjectResolverInterface` to this pack's own resolver. It is separate from this provider because
+ * this one must `loadAfter()` the engine and so can never win a `boot()`-time race with it: see that
+ * class's docblock.
  */
 final class SubscriptionsIntegrationServiceProvider extends ServiceProvider implements
     DeclaresLoadOrder,
@@ -111,9 +106,7 @@ final class SubscriptionsIntegrationServiceProvider extends ServiceProvider impl
             // Bound under its OWN id, never `SubjectResolverInterface`: the DSL merge cannot win
             // that id from this provider (the engine is ordered first and `$defs += $compiled` is
             // first-wins), so the interface is re-pinned on the runtime container by
-            // {@see EnginePreemptionServiceProvider::rebindSubjectResolver()} instead -- from
-            // boot(), because no provider's register() runs on the cached boots production
-            // requires.
+            // {@see EnginePreemptionServiceProvider::rebindSubjectResolver()} instead.
             ThalloSubjectResolver::class => [
                 'class' => ThalloSubjectResolver::class,
                 'shared' => true,
@@ -214,19 +207,6 @@ final class SubscriptionsIntegrationServiceProvider extends ServiceProvider impl
                 'factory' => [self::class, 'makeSubscriptionsPurgeHandler'],
                 'shared'  => true,
                 'alias'   => ['thallo.subscriptions.purge_handler'],
-            ],
-            // Final-wave fix A: the route-middleware guard {@see EnginePreemptionServiceProvider}
-            // mounts the engine's OWN native plan routes behind. Bound HERE rather than on that
-            // provider deliberately -- `ContainerFactory::loadExtensionDefinitions()` resolves
-            // provider defs through `ProviderClassResolver` on EVERY boot, independently of
-            // `ExtensionManager`'s discovery mode, so this binding exists even on the cached boots
-            // where no `register()` runs. Its alias id is this pack's own (never the engine's
-            // `subscriptions_plans_manage`), so no cross-provider def merge can lose it.
-            EngineNativeRoutesDenied::class => [
-                'class' => EngineNativeRoutesDenied::class,
-                'shared' => true,
-                'autowire' => true,
-                'alias' => [EngineNativeRoutesDenied::ALIAS],
             ],
             // Task 18 (Phase C, spec §5.4): the pricing-blocks -> billing deep-link bridge,
             // bound under the CONTRACT id (never this pack's own class id) so thallo-render's

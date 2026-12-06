@@ -939,6 +939,9 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
     {
         // Package configs are NOT auto-loaded — merge the pack's tree under 'render'.
         $this->mergeConfig('render', require __DIR__ . '/../config/render.php');
+        // RENDER_DB_TEMPLATES is a route switch: the template admin routes follow it through a
+        // cached route table (a plain `if` kept serving the table compiled under the old value).
+        $this->declareRouteSwitch('render.db_templates', true);
     }
 
     public function capabilities(): array
@@ -988,9 +991,10 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
 
             // DB-edited templates (spec §5/§7): admin routes + purge listener only
             // when the feature is on — the kill-switch removes every
-            // template-mutation pathway.
+            // template-mutation pathway. The routes file gates itself on the
+            // `render.db_templates` route switch.
+            $this->loadRoutesFrom(__DIR__ . '/../routes/admin-routes.php');
             if ((bool) config($context, 'render.db_templates', true)) {
-                $this->loadRoutesFrom(__DIR__ . '/../routes/admin-routes.php');
                 $events->addListener(
                     TemplateUpdated::class,
                     [app($context, PurgeRenderCacheOnTemplateUpdate::class), 'onTemplateUpdated'],
