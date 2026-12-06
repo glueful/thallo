@@ -1,13 +1,16 @@
 import { useMutation, useQuery, useQueryCache } from '@pinia/colada'
 import { toValue, type MaybeRefOrGetter } from 'vue'
 import { authFetch } from '@/api/authFetch'
+import { runtimeConfig } from '@/runtime/config'
 
-// RBAC via the glueful/aegis extension (/rbac/*). Responses aren't typed in the spec, so the shapes
-// are pinned loosely (uuid + the fields the UI shows). The /rbac/roles and /rbac/permissions lists
+// Roles and permissions through Thallo's /v1/admin/rbac routes: reads are glueful/aegis's own
+// controllers, writes pass Thallo's escalation rules first (aegis's raw routes are off). Responses
+// keep aegis's shapes, pinned loosely (uuid + the fields the UI shows). The roles and permissions lists
 // are paginated server-side (default 25/page); we request a large page so the assignment modals and
 // the client-paginated tables both see the full set. Role↔permission assignment uses the aegis
 // 1.9.0 endpoints (see useRolePermissions / useRolePermissionMutations below).
 const LIST_PER_PAGE = 200
+const base = () => `${runtimeConfig.apiBase}/rbac`
 
 export interface Role {
   uuid: string
@@ -49,49 +52,15 @@ function asArray<T>(data: unknown, ...keys: string[]): T[] {
 
 const qkRoles = () => ['rbac', 'roles'] as const
 const qkPermissions = () => ['rbac', 'permissions'] as const
-const qkUserRoles = (userUuid: string) => ['rbac', 'user-roles', userUuid] as const
 
 // ── Roles ──
 export async function fetchRoles(): Promise<Role[]> {
-  const json = await authFetch(`/rbac/roles?per_page=${LIST_PER_PAGE}`)
+  const json = await authFetch(`${base()}/roles?per_page=${LIST_PER_PAGE}`)
   return asArray<Role>(json.data, 'data', 'roles')
 }
 
 export function useRoles() {
   return useQuery({ key: qkRoles(), query: fetchRoles })
-}
-
-// Server-paginated list for the roles table — the backend owns page/total (no client slicing).
-// Key is prefixed with qkRoles() so role mutations' invalidate({ key: ['rbac','roles'] }) (a prefix
-// match) refreshes it too.
-export interface RbacPage<T> {
-  data: T[]
-  total: number
-  current_page: number
-  per_page: number
-}
-
-async function fetchPage<T>(
-  path: string,
-  keys: string[],
-  page: number,
-  perPage: number,
-): Promise<RbacPage<T>> {
-  const q = new URLSearchParams({ page: String(page), per_page: String(perPage) })
-  const json = await authFetch(`${path}?${q.toString()}`)
-  return {
-    data: asArray<T>(json.data, ...keys),
-    total: Number(json.total ?? 0),
-    current_page: Number(json.current_page ?? page),
-    per_page: Number(json.per_page ?? perPage),
-  }
-}
-
-export function useRolesPage(page: MaybeRefOrGetter<number>, perPage: MaybeRefOrGetter<number>) {
-  return useQuery({
-    key: () => ['rbac', 'roles', 'page', toValue(page), toValue(perPage)],
-    query: () => fetchPage<Role>('/rbac/roles', ['data', 'roles'], toValue(page), toValue(perPage)),
-  })
 }
 
 export function useRoleMutations() {
@@ -100,12 +69,12 @@ export function useRoleMutations() {
 
   const create = useMutation({
     mutation: (input: CreateRoleInput) =>
-      authFetch('/rbac/roles', { method: 'POST', body: JSON.stringify(input) }),
+      authFetch(`${base()}/roles`, { method: 'POST', body: JSON.stringify(input) }),
     onSettled: invalidate,
   })
   const update = useMutation({
     mutation: (vars: { uuid: string; input: UpdateRoleInput }) =>
-      authFetch(`/rbac/roles/${encodeURIComponent(vars.uuid)}`, {
+      authFetch(`${base()}/roles/${encodeURIComponent(vars.uuid)}`, {
         method: 'PUT',
         body: JSON.stringify(vars.input),
       }),
@@ -113,7 +82,7 @@ export function useRoleMutations() {
   })
   const remove = useMutation({
     mutation: (uuid: string) =>
-      authFetch(`/rbac/roles/${encodeURIComponent(uuid)}`, { method: 'DELETE' }),
+      authFetch(`${base()}/roles/${encodeURIComponent(uuid)}`, { method: 'DELETE' }),
     onSettled: invalidate,
   })
 
@@ -122,7 +91,7 @@ export function useRoleMutations() {
 
 // ── Permissions (read-only) ──
 export async function fetchPermissions(): Promise<Permission[]> {
-  const json = await authFetch(`/rbac/permissions?per_page=${LIST_PER_PAGE}`)
+  const json = await authFetch(`${base()}/permissions?per_page=${LIST_PER_PAGE}`)
   return asArray<Permission>(json.data, 'data', 'permissions')
 }
 
@@ -130,62 +99,14 @@ export function usePermissions() {
   return useQuery({ key: qkPermissions(), query: fetchPermissions })
 }
 
-// Server-paginated list for the permissions table.
-export function usePermissionsPage(
-  page: MaybeRefOrGetter<number>,
-  perPage: MaybeRefOrGetter<number>,
-) {
-  return useQuery({
-    key: () => ['rbac', 'permissions', 'page', toValue(page), toValue(perPage)],
-    query: () =>
-      fetchPage<Permission>(
-        '/rbac/permissions',
-        ['data', 'permissions'],
-        toValue(page),
-        toValue(perPage),
-      ),
-  })
-}
-
 // ── A user's roles ──
 // Each item is `{ role: {...}, assignment: {...} }` (the grant + the role it points at), so unwrap
 // the nested `role`; fall back to the item itself if a flat shape is ever returned.
 export async function fetchUserRoles(userUuid: string): Promise<Role[]> {
-  const json = await authFetch(`/rbac/users/${encodeURIComponent(userUuid)}/roles`)
+  const json = await authFetch(`${base()}/users/${encodeURIComponent(userUuid)}/roles`)
   return asArray<{ role?: Role } & Partial<Role>>(json.data, 'data', 'roles')
     .map((item) => (item.role ?? item) as Role)
     .filter((r) => typeof r?.uuid === 'string' && r.uuid !== '')
-}
-
-export function useUserRoles(userUuid: MaybeRefOrGetter<string>) {
-  return useQuery({
-    key: () => qkUserRoles(toValue(userUuid)),
-    query: () => fetchUserRoles(toValue(userUuid)),
-  })
-}
-
-export function useUserRoleMutations(userUuid: string) {
-  const cache = useQueryCache()
-  const invalidate = () => cache.invalidateQueries({ key: qkUserRoles(userUuid) })
-
-  const assign = useMutation({
-    mutation: (roleUuid: string) =>
-      authFetch(`/rbac/users/${encodeURIComponent(userUuid)}/roles`, {
-        method: 'POST',
-        body: JSON.stringify({ role_uuids: [roleUuid] }),
-      }),
-    onSettled: invalidate,
-  })
-  const revoke = useMutation({
-    mutation: (roleUuid: string) =>
-      authFetch(
-        `/rbac/users/${encodeURIComponent(userUuid)}/roles/${encodeURIComponent(roleUuid)}`,
-        { method: 'DELETE' },
-      ),
-    onSettled: invalidate,
-  })
-
-  return { assign, revoke }
 }
 
 // ── A role's permissions (aegis 1.9.0+) ──
@@ -198,7 +119,7 @@ interface RolePermissionGrant {
 
 /** The UUIDs of the permissions currently granted to a role. */
 export async function fetchRolePermissionUuids(roleUuid: string): Promise<string[]> {
-  const json = await authFetch(`/rbac/roles/${encodeURIComponent(roleUuid)}/permissions`)
+  const json = await authFetch(`${base()}/roles/${encodeURIComponent(roleUuid)}/permissions`)
   return asArray<RolePermissionGrant>(json.data, 'permissions', 'data')
     .map((g) => String(g.permission_uuid ?? ''))
     .filter((u) => u !== '')
@@ -216,7 +137,7 @@ export function useRolePermissionMutations(roleUuid: string) {
   // PUT replaces the role's grants with exactly the supplied set (the sync endpoint).
   const replace = useMutation({
     mutation: (permissionUuids: string[]) =>
-      authFetch(`/rbac/roles/${encodeURIComponent(roleUuid)}/permissions`, {
+      authFetch(`${base()}/roles/${encodeURIComponent(roleUuid)}/permissions`, {
         method: 'PUT',
         body: JSON.stringify({ permission_uuids: permissionUuids }),
       }),
@@ -239,7 +160,7 @@ interface UserDirectPermission {
 
 /** The slugs of the permissions granted DIRECTLY to a user (role-derived perms are excluded). */
 export async function fetchUserPermissionSlugs(userUuid: string): Promise<string[]> {
-  const json = await authFetch(`/rbac/users/${encodeURIComponent(userUuid)}/permissions`)
+  const json = await authFetch(`${base()}/users/${encodeURIComponent(userUuid)}/permissions`)
   return asArray<UserDirectPermission>(json.data, 'data', 'permissions')
     .map((g) => String(g.permission?.slug ?? ''))
     .filter((s) => s !== '')
@@ -288,7 +209,7 @@ export function useUserPermissionMutations(userUuid: string) {
   const save = useMutation({
     mutation: async (vars: { add: string[]; remove: string[] }) => {
       if (vars.add.length > 0) {
-        await authFetch('/rbac/permissions/batch-assign', {
+        await authFetch(`${base()}/permissions/batch-assign`, {
           method: 'POST',
           body: JSON.stringify({
             user_uuid: userUuid,
@@ -297,7 +218,7 @@ export function useUserPermissionMutations(userUuid: string) {
         })
       }
       if (vars.remove.length > 0) {
-        await authFetch('/rbac/permissions/batch-revoke', {
+        await authFetch(`${base()}/permissions/batch-revoke`, {
           method: 'POST',
           body: JSON.stringify({ user_uuid: userUuid, permission_slugs: vars.remove }),
         })

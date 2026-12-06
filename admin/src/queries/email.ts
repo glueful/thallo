@@ -1,9 +1,9 @@
 import { authFetch } from '@/api/authFetch'
 
 // Email admin API (glueful/email-notification extension). Extension routes are
-// ROOT-MOUNTED (loadRoutesFrom applies no API prefix — the /rbac/* precedent),
-// so paths are literal /email/... — NOT under runtimeConfig.apiBase. No OpenAPI
-// attributes upstream, so this rides authFetch like queries/rbac.ts.
+// ROOT-MOUNTED (loadRoutesFrom applies no API prefix), so paths are literal
+// /email/... — NOT under runtimeConfig.apiBase. No OpenAPI attributes upstream,
+// so this rides authFetch like queries/rbac.ts.
 
 export interface EmailTransportSettings {
   default: string
