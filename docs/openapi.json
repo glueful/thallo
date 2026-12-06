@@ -31682,6 +31682,9 @@
                                                                 "null"
                                                             ]
                                                         },
+                                                        "tenant_pending": {
+                                                            "type": "boolean"
+                                                        },
                                                         "scopes": {
                                                             "type": "array",
                                                             "items": {}
@@ -31806,6 +31809,9 @@
                                                                 "string",
                                                                 "null"
                                                             ]
+                                                        },
+                                                        "tenant_pending": {
+                                                            "type": "boolean"
                                                         },
                                                         "scopes": {
                                                             "type": "array",
@@ -32236,6 +32242,9 @@
                                                                 "null"
                                                             ]
                                                         },
+                                                        "tenant_pending": {
+                                                            "type": "boolean"
+                                                        },
                                                         "scopes": {
                                                             "type": "array",
                                                             "items": {}
@@ -32577,6 +32586,9 @@
                                                                 "null"
                                                             ]
                                                         },
+                                                        "tenant_pending": {
+                                                            "type": "boolean"
+                                                        },
                                                         "scopes": {
                                                             "type": "array",
                                                             "items": {}
@@ -32748,310 +32760,6 @@
                                         "message",
                                         "errors"
                                     ]
-                                }
-                            }
-                        }
-                    },
-                    "404": {
-                        "description": "No such key.",
-                        "content": {
-                            "application\/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "error": {
-                                            "type": "object",
-                                            "properties": {
-                                                "code": {
-                                                    "type": "integer"
-                                                },
-                                                "timestamp": {
-                                                    "type": "string"
-                                                },
-                                                "request_id": {
-                                                    "type": "string"
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "\/v1\/admin\/api-keys\/{uuid}\/tenant": {
-            "patch": {
-                "operationId": "patchV1AdminApikeysByUuidTenant",
-                "summary": "Update an API key workspace binding",
-                "tags": [
-                    "API Keys"
-                ],
-                "parameters": [
-                    {
-                        "name": "uuid",
-                        "in": "path",
-                        "required": true,
-                        "description": "",
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ],
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Binds the key to one workspace, or unbinds it with a null tenant_uuid. Requires system.access and tenancy.manage.",
-                "requestBody": {
-                    "required": false,
-                    "content": {
-                        "application\/json": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {
-                                    "tenant_uuid": {
-                                        "type": [
-                                            "string",
-                                            "null"
-                                        ]
-                                    }
-                                }
-                            },
-                            "example": {
-                                "tenant_uuid": "example"
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "Updated key.",
-                        "content": {
-                            "application\/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "data": {
-                                            "type": "object",
-                                            "properties": {
-                                                "api_key": {
-                                                    "type": "object",
-                                                    "properties": {
-                                                        "uuid": {
-                                                            "type": "string"
-                                                        },
-                                                        "name": {
-                                                            "type": "string"
-                                                        },
-                                                        "key_prefix": {
-                                                            "type": "string"
-                                                        },
-                                                        "owner_uuid": {
-                                                            "type": "string"
-                                                        },
-                                                        "owner_label": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "tenant_uuid": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "tenant_name": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "scopes": {
-                                                            "type": "array",
-                                                            "items": {}
-                                                        },
-                                                        "allowed_ips": {
-                                                            "type": "array",
-                                                            "items": {}
-                                                        },
-                                                        "status": {
-                                                            "type": "string"
-                                                        },
-                                                        "is_rotated": {
-                                                            "type": "boolean"
-                                                        },
-                                                        "expires_at": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "revoked_at": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        },
-                                                        "created_at": {
-                                                            "type": [
-                                                                "string",
-                                                                "null"
-                                                            ]
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    },
-                                    "required": [
-                                        "success",
-                                        "message",
-                                        "data"
-                                    ]
-                                }
-                            }
-                        }
-                    },
-                    "401": {
-                        "description": "Unauthenticated.",
-                        "content": {
-                            "application\/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "error": {
-                                            "type": "object",
-                                            "properties": {
-                                                "code": {
-                                                    "type": "integer"
-                                                },
-                                                "timestamp": {
-                                                    "type": "string"
-                                                },
-                                                "request_id": {
-                                                    "type": "string"
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "Forbidden.",
-                        "content": {
-                            "application\/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "error": {
-                                            "type": "object",
-                                            "properties": {
-                                                "code": {
-                                                    "type": "integer"
-                                                },
-                                                "timestamp": {
-                                                    "type": "string"
-                                                },
-                                                "request_id": {
-                                                    "type": "string"
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    "500": {
-                        "description": "Unexpected server error.",
-                        "content": {
-                            "application\/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "error": {
-                                            "type": "object",
-                                            "properties": {
-                                                "code": {
-                                                    "type": "integer"
-                                                },
-                                                "timestamp": {
-                                                    "type": "string"
-                                                },
-                                                "request_id": {
-                                                    "type": "string"
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "Workspace not found.",
-                        "content": {
-                            "application\/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "error": {
-                                            "type": "object",
-                                            "properties": {
-                                                "code": {
-                                                    "type": "integer"
-                                                },
-                                                "timestamp": {
-                                                    "type": "string"
-                                                },
-                                                "request_id": {
-                                                    "type": "string"
-                                                }
-                                            }
-                                        }
-                                    }
                                 }
                             }
                         }

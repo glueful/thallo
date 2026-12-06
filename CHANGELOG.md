@@ -45,6 +45,13 @@ as the next release, never a mutated tag.
   or inactive workspace.** That API managed the same webhooks as the admin but took a raw binding
   without Thallo's checks. Binding a webhook or key now needs an existing, active workspace
   however it is created (framework 1.106, tenancy 2.6).
+- **An API key bound to a workspace works only in that workspace.** Content delivery, search and
+  the collections API now check a key's workspace as the admin API does. Another workspace's host,
+  or an `X-Tenant-Id` naming another workspace, is refused (403). A key stops working while its
+  workspace is inactive, or once its owner is no longer a member of it, unless the owner holds
+  `tenancy.access_any`. With workspaces on, the collections API refuses a key that is not bound to
+  a workspace. A key's workspace is set when the key is created and can't be changed; rotating a
+  key keeps it, and deleting a workspace revokes its keys.
 
 ### Fixed
 - **A new install runs `thallo:provision` again.** With this framework, an extension that fails
@@ -96,6 +103,15 @@ as the next release, never a mutated tag.
 - **Existing webhooks stay on "All workspaces".** For one that serves a single workspace, create a
   new webhook for that workspace, then disable or delete the old one: otherwise both keep receiving
   that workspace's events.
+- **API keys bound to a workspace need `thallo:provision` before they work again.** Until provision
+  copies each key's workspace onto the key, a key bound to a workspace is refused by content
+  delivery, search and the collections API (the admin API is unaffected). Provision reports each
+  key it could not copy, with the reason (its workspace was deleted, say); create a new key for
+  that workspace and revoke the old one.
+- **A key's workspace can no longer be changed** (`PATCH /v1/admin/api-keys/{uuid}/tenant` is
+  gone). Create a new key for the other workspace, then revoke the old one.
+- **Check workspace API keys owned by people who have left the workspace.** Such a key now stops
+  working unless its owner holds `tenancy.access_any` (superusers and workspace managers).
 - `LOG_MAX_SIZE` and the `weekly` and `size` rotation strategies are no longer read: logs rotate
   `daily` or `monthly`. App errors are written to `error-*.log`.
 
