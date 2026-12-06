@@ -2793,7 +2793,8 @@ describe('VariantsPanel', () => {
 
     await wrapper.find('[data-test="stock-adjust"]').trigger('click')
     await wrapper.find('[data-test="stock-adjust-delta"]').setValue('-3')
-    await wrapper.find('[data-test="stock-adjust-reason"]').setValue('damaged')
+    selectByTestId(wrapper, 'stock-adjust-reason').vm.$emit('update:modelValue', 'damaged')
+    await flushPromises()
     await wrapper.find('[data-test="stock-adjust-apply"]').trigger('click')
     await flushPromises()
 
@@ -2801,6 +2802,41 @@ describe('VariantsPanel', () => {
       variantUuid: 'v1',
       productUuid: 'p1',
       input: { delta: -3, reason: 'damaged' },
+    })
+  })
+
+  // glueful/commerce 1.17.0 accepts only its listed reasons, each bound to a direction: a
+  // free-text reason, or a removal reason on an addition, is a 422.
+  it('offers only the reasons that fit the direction of the change, and resets one that stops fitting', async () => {
+    stockAdjustMock.mockResolvedValue({ variant_uuid: 'v1', quantity: 12 })
+    const p = product({ uuid: 'p1', variants: [variant({ uuid: 'v1' })] })
+    const wrapper = mountPanel(p)
+
+    await wrapper.find('[data-test="stock-adjust"]').trigger('click')
+    await wrapper.find('[data-test="stock-adjust-delta"]').setValue('-3')
+    const values = () =>
+      (
+        wrapper
+          .findAllComponents({ name: 'Select' })
+          .find((c) => c.find('[data-test="stock-adjust-reason"]').exists())!
+          .props('items') as Array<{ value: string }>
+      ).map((i) => i.value)
+    expect(values()).toContain('damaged')
+    expect(values()).not.toContain('received')
+
+    selectByTestId(wrapper, 'stock-adjust-reason').vm.$emit('update:modelValue', 'damaged')
+    await flushPromises()
+    await wrapper.find('[data-test="stock-adjust-delta"]').setValue('5')
+    await flushPromises()
+    expect(values()).toContain('received')
+    expect(values()).not.toContain('damaged')
+
+    await wrapper.find('[data-test="stock-adjust-apply"]').trigger('click')
+    await flushPromises()
+    expect(stockAdjustMock).toHaveBeenCalledWith({
+      variantUuid: 'v1',
+      productUuid: 'p1',
+      input: { delta: 5, reason: 'adjustment' },
     })
   })
 
@@ -3159,13 +3195,15 @@ describe('PricingStockCard', () => {
     }
     await wrapper.find('[data-test="pricing-adjust-toggle"]').trigger('click')
     await wrapper.find('[data-test="pricing-adjust-delta"]').setValue('-3')
+    selectByTestId(wrapper, 'pricing-adjust-reason').vm.$emit('update:modelValue', 'expired')
+    await flushPromises()
     await wrapper.find('[data-test="pricing-adjust-apply"]').trigger('click')
     await flushPromises()
 
     expect(stockAdjustMock).toHaveBeenCalledWith({
       variantUuid: 'v1',
       productUuid: 'p1',
-      input: { delta: -3, reason: 'adjustment' },
+      input: { delta: -3, reason: 'expired' },
     })
     expect(afterMutationSpy).toHaveBeenCalledTimes(1)
     expect(wrapper.find('[data-test="pricing-quantity"]').text()).toContain('7')

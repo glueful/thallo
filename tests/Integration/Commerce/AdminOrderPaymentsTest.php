@@ -248,11 +248,12 @@ final class AdminOrderPaymentsTest extends AppTestCase
 
         self::assertSame(404, $draftResponse->getStatusCode(), (string) $draftResponse->getContent());
         self::assertSame(404, $unknownResponse->getStatusCode(), (string) $unknownResponse->getContent());
-        // Byte-identical EXCEPT the envelope's per-request timestamp: the two requests can
-        // straddle a second boundary, and that clock tick is not an existence oracle.
+        // Byte-identical EXCEPT the envelope's per-request timestamp and request id: the two
+        // requests can straddle a second boundary, and each gets its own id; neither is an
+        // existence oracle.
         $withoutClock = static fn (string $body): string => (string) preg_replace(
-            '/"timestamp":"[^"]*"/',
-            '"timestamp":"<clock>"',
+            ['/"timestamp":"[^"]*"/', '/"request_id":"[^"]*"/'],
+            ['"timestamp":"<clock>"', '"request_id":"<id>"'],
             $body,
         );
         self::assertSame(

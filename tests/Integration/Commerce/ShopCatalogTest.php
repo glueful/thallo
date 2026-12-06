@@ -163,22 +163,19 @@ final class ShopCatalogTest extends AppTestCase
         $this->flags()->forget('tenancy.schema_state');
         $this->flags()->forget('tenancy.default_tenant_uuid');
 
-        // The framework swallows extension-boot throwables (it logs "Extensions boot failed" and
-        // continues), so a misconfigured prefix does NOT abort boot(). The pack resolves
-        // ShopUrlGenerator eagerly in its boot() to validate the prefix; the RuntimeException that
-        // validation raises therefore surfaces the moment ShopUrlGenerator is resolved (during that
-        // eager pass, and on every shop route). Assert on THAT resolution — and keep the assertions
-        // OUTSIDE the catch: `self::fail()`/`assert*()` raise an AssertionFailedError, which extends
-        // RuntimeException, so a `catch (\RuntimeException)` around them would swallow the failure and
-        // let the test pass vacuously (the bug this rewrite fixes).
+        // The pack resolves ShopUrlGenerator eagerly in its boot() to validate the prefix. Since
+        // glueful/framework 1.99 a throw in an extension's boot() stops the boot (wrapped as "Extension
+        // provider … failed during boot(): …"), so a misconfigured prefix is refused right there;
+        // resolving ShopUrlGenerator afterwards is kept so either point of refusal counts. Keep the
+        // assertions OUTSIDE the catch: `self::fail()`/`assert*()` raise an AssertionFailedError, which
+        // extends RuntimeException, so a `catch (\RuntimeException)` around them would swallow the
+        // failure and let the test pass vacuously.
         $caught = null;
         try {
             $context = self::bootAppWithConfigOverride('thallo-commerce', ['shop_prefix' => $badPrefix]);
-            try {
-                $context->getContainer()->get(ShopUrlGenerator::class);
-            } catch (\RuntimeException $e) {
-                $caught = $e;
-            }
+            $context->getContainer()->get(ShopUrlGenerator::class);
+        } catch (\RuntimeException $e) {
+            $caught = $e;
         } finally {
             self::resetSharedRepositoryConnection();
         }

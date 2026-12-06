@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Tenancy;
 
-use Glueful\Application;
 use Glueful\Validation\RequestDataHydrator;
 use Symfony\Component\HttpFoundation\Request;
 use Thallo\Core\Content\Blocks\StarterBlockTypeSeeder;
@@ -28,6 +27,11 @@ use Thallo\Core\Tests\Support\RetrofittedTenantTestCase;
  */
 final class ListingLayoutTenancyTest extends RetrofittedTenantTestCase
 {
+    protected static function servesPublicPages(): bool
+    {
+        return true;
+    }
+
     private function tenant(string $name): string
     {
         return $name === 'a' ? self::$tenantAUuid : self::$tenantBUuid;
@@ -36,10 +40,7 @@ final class ListingLayoutTenancyTest extends RetrofittedTenantTestCase
     /** The post listing, served through the kernel in the workspace's context. */
     private function page(string $name): string
     {
-        return (string) $this->runAsTenant(
-            $this->tenant($name),
-            fn () => (new Application($this->appContext()))->handle(Request::create('/post', 'GET'))->getContent(),
-        );
+        return (string) $this->visitAsTenant($this->tenant($name), Request::create('/post', 'GET'))->getContent();
     }
 
     /** The workspace's post type, listed; block types seeded as provisioning does. */

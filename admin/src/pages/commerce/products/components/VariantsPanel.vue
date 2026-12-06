@@ -22,7 +22,7 @@
 // from the real `products.children.index` read, a proper picker, and full C3 conflict-review
 // wiring. This panel no longer imports `setChildren` or knows about grouped-product children at
 // all.
-import { computed, inject, reactive, ref, useTemplateRef } from 'vue'
+import { computed, inject, reactive, ref, useTemplateRef, watch } from 'vue'
 import * as z from 'zod'
 import type { Form, FormSubmitEvent } from '@nuxt/ui'
 import {
@@ -30,6 +30,8 @@ import {
   PRODUCT_STATUSES,
   type CommerceProduct,
   type CommerceVariant,
+  type StockAdjustReason,
+  stockAdjustReasonItems,
 } from '@/queries/commerceCatalog'
 import type { VariantStock } from '@/queries/commerceProductSections'
 import {
@@ -305,8 +307,13 @@ async function applyBulkPrice() {
 
 const adjustingUuid = ref<string | null>(null)
 const stockDelta = ref<number | null>(null)
-const stockReason = ref('adjustment')
+const stockReason = ref<StockAdjustReason>('adjustment')
 const stockFormError = ref<string | null>(null)
+// Only the reasons that fit the change's direction; one that stops fitting falls back.
+const stockReasonItems = computed(() => stockAdjustReasonItems(stockDelta.value))
+watch(stockReasonItems, (items) => {
+  if (!items.some((i) => i.value === stockReason.value)) stockReason.value = 'adjustment'
+})
 
 function toggleStockAdjust(uuid: string) {
   if (adjustingUuid.value === uuid) {
@@ -328,7 +335,7 @@ async function applyStockAdjust() {
     const result = await stockAdjust.mutateAsync({
       variantUuid: uuid,
       productUuid: props.product.uuid,
-      input: { delta, reason: stockReason.value || 'adjustment' },
+      input: { delta, reason: stockReason.value },
     })
     await coordinator?.afterMutation()
     success('Stock adjusted', `Quantity is now ${result.quantity}.`)
@@ -580,7 +587,12 @@ async function applyStockAdjust() {
             />
           </UFormField>
           <UFormField label="Reason">
-            <UInput v-model="stockReason" class="w-full" data-test="stock-adjust-reason" />
+            <USelect
+              v-model="stockReason"
+              :items="stockReasonItems"
+              class="w-full"
+              data-test="stock-adjust-reason"
+            />
           </UFormField>
           <div class="col-span-2 flex items-end gap-2 sm:col-span-2">
             <UButton

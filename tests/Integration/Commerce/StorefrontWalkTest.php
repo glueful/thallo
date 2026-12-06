@@ -171,7 +171,7 @@ final class StorefrontWalkTest extends AppTestCase
 
         // -- stock, via InventoryService::adjust --
         $this->container()->get(InventoryService::class)
-            ->adjust($this->appContext(), $variantUuid, 50, 'walk-restock');
+            ->adjust($this->appContext(), $variantUuid, 50, 'received');
         $this->assertProductDetailCacheWasPurged('walk-product');
         self::assertSame(200, $this->getProductDetailResponse('walk-product')->getStatusCode());
 

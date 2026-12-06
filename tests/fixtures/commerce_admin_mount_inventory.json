@@ -108,6 +108,34 @@
         "mode": "manage"
     },
     {
+        "key": "locations.archive",
+        "mode": "manage"
+    },
+    {
+        "key": "locations.default",
+        "mode": "manage"
+    },
+    {
+        "key": "locations.index",
+        "mode": "view"
+    },
+    {
+        "key": "locations.show",
+        "mode": "view"
+    },
+    {
+        "key": "locations.store",
+        "mode": "manage"
+    },
+    {
+        "key": "locations.unarchive",
+        "mode": "manage"
+    },
+    {
+        "key": "locations.update",
+        "mode": "manage"
+    },
+    {
         "key": "media.detach",
         "mode": "manage"
     },
@@ -420,6 +448,18 @@
         "mode": "manage"
     },
     {
+        "key": "stock.movements",
+        "mode": "view"
+    },
+    {
+        "key": "stock.transfer",
+        "mode": "manage"
+    },
+    {
+        "key": "stock.transfers.show",
+        "mode": "view"
+    },
+    {
         "key": "tags.destroy",
         "mode": "manage"
     },
@@ -469,6 +509,10 @@
     },
     {
         "key": "variants.downloads.index",
+        "mode": "view"
+    },
+    {
+        "key": "variants.lookup",
         "mode": "view"
     },
     {

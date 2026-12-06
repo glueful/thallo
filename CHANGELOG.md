@@ -5,6 +5,52 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [Unreleased]
+
+### Changed
+- **Requires glueful/framework 1.105.6 and the current extensions:** aegis 1.17, audit 1.5,
+  commerce 1.18.1, email-notification 1.15, i18n 1.3, import-export 1.3, media 1.2.1,
+  meilisearch 2.1, payvia 2.11, subscriptions 2.6.1, tenancy 2.5 and users 2.7. The update brings
+  their fixes, below.
+- **A stock adjustment's reason is picked from a list.** Commerce now accepts only its listed
+  reasons (Received from supplier, Damaged, Expired, Lost, Count correction and the rest), each
+  for an addition or a removal, so the product editor offers the ones that fit the change instead
+  of a free-text field that a typed reason would fail.
+- **Account emails name the site as `APP_NAME`.** Verification and password-reset subjects said
+  "Glueful Application" when nothing named the site; they now use `APP_NAME` from `.env`.
+
+### Fixed
+- **A cart holding a product that was archived or deleted opens without it.** The cart, the
+  mini-cart and checkout failed with an error for every shopper holding that product; the line is
+  now removed and the cart and checkout pages say an item is no longer available.
+- **The route table is compiled once, not on every request.** The table saved after each boot
+  was keyed differently from the one the next boot looked for, so none was ever reused.
+- **Editing a user to an email or username another account has says so.** It fell through to the
+  database and failed without the field message.
+- **Large images get their thumbnails and resized copies.** Images over 2048 px wide or tall were
+  refused by the resizer, so they had no library thumbnail and no smaller copies for the site.
+- **Paystack webhooks are checked against their signed timestamp.** With a `whsec_` signing
+  secret in Settings › Payments, a webhook replayed more than five minutes later is refused, and a
+  restricted `rk_` key no longer breaks webhook checks. A retry after Paystack's "reference not
+  found" no longer fails every later attempt.
+
+### Upgrade Notes
+- `composer update glueful/thallo-core -W && php glueful thallo:provision`, then
+  `php glueful queue:restart`. Provision runs the new migrations: Commerce's stock locations, cost
+  and barcode columns, and the API-key and webhook binding columns. Commerce's stock-locations
+  migration backfills stock levels, so run it with no stock being written (not as a rolling
+  deploy).
+- **Set `APP_NAME` to the site's name** in `.env`, or account emails say "Thallo".
+- **Workspace plans set with dates and no payment provider now lapse on those dates.** A plan
+  whose trial or period end has passed drops to the default plan at once. Thallo's own plan
+  assignment writes no dates; to keep the old behaviour while you check, set
+  `SUBSCRIPTIONS_LAPSE_UNBILLED_PERIODS=false`.
+- `queue:scheduler run` now exits non-zero when any scheduled job fails, so a cron monitor that
+  alerts on the exit code reports those failures. In production the Health page shows "Database
+  error" or "Cache error" without the detail, which goes to the framework log.
+- `LOG_MAX_SIZE` and the `weekly` and `size` rotation strategies are no longer read: logs rotate
+  `daily` or `monthly`. App errors are written to `error-*.log`.
+
 ## [1.0.0-beta.111] - 2026-11-25 — Developer Preview
 
 Documentation from GitHub moves to the docs pages list, and Release no longer stops a sync that is
