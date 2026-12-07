@@ -277,8 +277,7 @@ final class CostPrivacySurfacesTest extends AppTestCase
         array $body = [],
         array $server = [],
         int|array $status = 200,
-    ): array
-    {
+    ): array {
         $response = $this->handle(Request::create(
             $path,
             $method,
