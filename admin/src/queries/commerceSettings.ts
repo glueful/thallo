@@ -849,6 +849,7 @@ export interface StoreSettings {
 export const STORE_SETTING_KEYS = [
   'commerce.currency',
   'commerce.tax.flat_rate_bps',
+  'commerce.tax.prices_include_tax',
   'commerce.orders.number_format',
   'commerce.orders.expiry_minutes',
   'commerce.cart.ttl_days',
@@ -890,6 +891,7 @@ function isInvoicePaperPreset(value: unknown): value is InvoicePaperPreset {
  * carry-over: the original blanket `string | number | null` made a toggle's `true`/`false`
  * unrepresentable here — InvoicesPanel is the first save-side consumer of these three keys). */
 export type InvoiceToggleSettingKey =
+  | 'commerce.tax.prices_include_tax'
   | 'commerce.invoice.show_sku'
   | 'commerce.invoice.show_addresses'
   | 'commerce.invoice.show_tax_id'

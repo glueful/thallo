@@ -328,6 +328,7 @@ to override them. The storefront rendering and blocks are a Thallo pack, configu
 |---|---|---|
 | `COMMERCE_CURRENCY` | `USD` | The store's currency. |
 | `COMMERCE_TAX_BPS` | `0` | Flat tax rate in basis points. |
+| `COMMERCE_TAX_PRICES_INCLUDE_TAX` | `false` | Whether the prices you enter include tax. Each workspace can change it in Store settings › Prices include tax. |
 | `COMMERCE_ORDER_NUMBER_FORMAT` | `ORD-{seq}` | |
 | `COMMERCE_ORDER_EXPIRY_MINUTES` | `60` | Before a pending-payment order is stale. |
 | `COMMERCE_ORDER_DRAFT_PURGE_DAYS` | `30` | Before a cancelled draft order is hard-deleted by the expiry sweep. Clamped to 1–365; there is no value that disables it. |

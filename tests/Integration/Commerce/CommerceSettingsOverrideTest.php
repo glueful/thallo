@@ -59,6 +59,22 @@ final class CommerceSettingsOverrideTest extends AppTestCase
         self::assertSame('USD', CommerceSettings::currency($context));
     }
 
+    public function testPricesIncludeTaxIsServedFromTheStore(): void
+    {
+        $context = $this->appContext();
+
+        $this->putSetting('commerce.tax.prices_include_tax', '1');
+        self::assertSame(
+            '1',
+            $this->container()->get(CommerceSettingsOverride::class)
+                ->value($context, 'commerce.tax.prices_include_tax'),
+        );
+        self::assertTrue(CommerceSettings::pricesIncludeTax($context));
+
+        $this->container()->get(SettingsStore::class)->forget('commerce.tax.prices_include_tax');
+        self::assertFalse(CommerceSettings::pricesIncludeTax($context));
+    }
+
     public function testResolverIsBoundThroughThePackFactory(): void
     {
         $resolver = $this->container()->get(CommerceSettingsOverride::class);
