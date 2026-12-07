@@ -12,7 +12,8 @@ as the next release, never a mutated tag.
   fixed discounts and shipping rates you enter include tax, which checkout takes out instead of
   adding (a 12.00 item at 20% costs 12.00, 2.00 of it tax). Off unless
   `COMMERCE_TAX_PRICES_INCLUDE_TAX` says otherwise; turning it on doesn't change product prices,
-  so check them. Past orders keep the mode they were placed under.
+  so check them. Past orders keep the mode they were placed under. Cart and checkout show the
+  tax a total includes instead of adding a Tax line.
 
 ## [1.0.0-beta.112] - 2026-12-06 — Developer Preview
 

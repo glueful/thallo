@@ -1246,6 +1246,77 @@ final class ShopJsRuntimeTest extends AppTestCase
         $this->runNodeHarness($node, $this->checkoutPageHarness($this->shopJs()), 'checkout_page');
     }
 
+    public function testCheckoutQuoteShowsTheTaxATaxInclusiveTotalIncludes(): void
+    {
+        // Tax-inclusive prices plan Task 2: every quote carries its price mode; with tax included
+        // the Tax row hides and "Includes X tax" shows, and a later exclusive quote restores it.
+        $node = $this->findNode();
+        if ($node === null) {
+            self::markTestSkipped('node not available to evaluate shop.js');
+        }
+
+        $this->runNodeHarness($node, $this->harnessPrelude($this->shopJs()) . "\n\n" . <<<'JS'
+        (async function taxIncluded() {
+          var doc = new Doc();
+          var updateBtn = el('button', { type: 'submit', 'data-shop-checkout-update': '' });
+          var form = el('form', { action: '/checkout', 'data-shop-checkout-form': '' }, [updateBtn]);
+          form.requestSubmit = function () {};
+          var taxRegion = el('dd', { 'data-shop-quote-tax': '' });
+          var taxRow = el('div', { 'data-shop-quote-tax-row': '' }, [taxRegion]);
+          var includedAmount = el('span', { 'data-shop-quote-tax-included-amount': '' });
+          var included = el('p', { 'data-shop-quote-tax-included': '' }, [includedAmount]);
+          included.hidden = true;
+          var totalRegion = el('dd', { 'data-shop-quote-total': '' });
+          var page = el('section', { 'data-shop-checkout-page': '' }, [taxRow, totalRegion, included, form]);
+          doc.body.appendChild(page);
+
+          var calls = [];
+          var queue = [];
+          var win = { document: doc, location: { href: '' }, fetch: makeFetch(queue, calls), FormData: FakeFormData };
+          await loadPage(win, doc);
+
+          function quote(inclusive, tax, taxFormatted, grandFormatted) {
+            return {
+              totals: { subtotal: 1200, discount_total: 0, shipping_total: 0, tax_total: tax, grand_total: 1200 },
+              totals_formatted: {
+                subtotal: '12.00', discount_total: '0.00', shipping_total: '0.00',
+                tax_total: taxFormatted, grand_total: grandFormatted,
+              },
+              currency: 'USD',
+              prices_include_tax: inclusive,
+              shipping_options: [],
+            };
+          }
+
+          function submit() {
+            var listeners = form._listeners['submit'] || [];
+            var evt = { type: 'submit', target: form, submitter: updateBtn, defaultPrevented: false,
+              preventDefault: function () { this.defaultPrevented = true; } };
+            for (var i = 0; i < listeners.length; i++) { listeners[i](evt); }
+          }
+
+          queue.push({ ok: true, status: 200, data: quote(true, 200, '2.00', '12.00') });
+          submit();
+          await flush();
+          assert(taxRow.hidden === true, 'inclusive: the Tax row hides');
+          assert(included.hidden === false, 'inclusive: the includes-tax line shows');
+          assert(includedAmount.textContent === '2.00 USD', 'inclusive: the included tax amount is patched');
+          assert(totalRegion.textContent === '12.00 USD', 'inclusive: the total is the gross price');
+
+          form.removeAttribute('data-shop-pending');
+          updateBtn.disabled = false;
+          queue.push({ ok: true, status: 200, data: quote(false, 240, '2.40', '14.40') });
+          submit();
+          await flush();
+          assert(taxRow.hidden === false, 'exclusive: the Tax row is back');
+          assert(included.hidden === true, 'exclusive: the includes-tax line hides');
+          assert(taxRegion.textContent === '2.40 USD', 'exclusive: the tax row is patched');
+
+          console.log('ALL_PASS');
+        })().catch(function (e) { fail(String(e && e.stack || e)); });
+        JS, 'checkout_tax_included');
+    }
+
     public function testSecondScriptExecutionIsANoOp(): void
     {
         $src = $this->shopJs();
