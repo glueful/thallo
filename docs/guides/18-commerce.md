@@ -55,7 +55,8 @@ OK marketplace: "Marketplace is disabled (supported default)."
 
 Open **Commerce › Settings**, **Store** tab. **Currency** is an ISO 4217 code (`USD` unless you
 set `COMMERCE_CURRENCY`) and every variant price must match it, so set it before you price
-anything. The rest of the tab: **Tax rate (%)** (0 by default), **Order number format**
+anything. The rest of the tab: **Tax rate (%)** (0 by default), **Prices include tax** (off;
+see below), **Order number format**
 (`ORD-{seq}`), **Order payment window (minutes)** (60), **Cart lifetime (days)** (30),
 **Low-stock threshold**, **Download link lifetime (seconds)**, and **Store name**, **Tax ID** and
 **Business address**, which print on invoices and order emails. Press **Save settings**.
@@ -63,6 +64,35 @@ anything. The rest of the tab: **Tax rate (%)** (0 by default), **Order number f
 The **Store pages** card above it lists the four public paths — **Shop**, **Wishlist**, **Cart**,
 **Checkout** — and is read-only. The other tabs are **Invoices & receipts**, **Emails**,
 **Marketplace**, **Shipping zones**, **Shipping classes** and **Tax rates**.
+
+## Prices that include tax
+
+By default the prices you enter leave tax out, and checkout adds it: a 12.00 item at a 20% rate
+costs 14.40. Turn on **Prices include tax** on the **Store** tab and the prices you enter — product
+prices, fixed discounts and shipping rates — already hold the tax. Checkout takes the tax out of
+the price instead of adding it, so the same item costs 12.00, of which 2.00 is tax. Each workspace
+chooses for itself; `COMMERCE_TAX_PRICES_INCLUDE_TAX` sets the default for workspaces that have
+not saved a choice.
+
+Turning it on does not change any price you have entered. Prices typed without tax now count as
+including it, so every one of them drops by the tax rate: check your prices straight after you
+switch. The product form says which kind of price it wants — **Price (incl. tax)** or **Price
+(excl. tax)**.
+
+With the switch on:
+
+- Product pages, the shop's cards and the Featured product block say "incl. tax" after each price,
+  as long as the store charges tax (a tax rate above 0, or at least one entry under **Tax rates**).
+  The product's structured data says the price includes VAT.
+- The cart says its total includes tax, and checkout shows "Includes X tax" under the total
+  instead of a **Tax** line.
+- Cached shop pages and pages with a product grid follow the switch, and a change to the tax rate,
+  at once.
+
+Each order keeps the mode it was placed under. An order placed with tax included shows "Includes
+tax" below its total, on the order page and on the invoice; orders placed before the switch show a
+**Tax** line, as they always did. A draft order keeps the mode it was last priced in until you
+change it or press **Recalculate**.
 
 ## Enter your gateway keys
 
