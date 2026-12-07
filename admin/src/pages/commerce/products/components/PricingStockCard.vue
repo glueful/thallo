@@ -230,6 +230,9 @@ const formRef = useTemplateRef<Form<Schema>>('formRef')
 // Guards the server-state reset from being misread as a user edit — same `syncingFromProduct`
 // pattern as ProductForm.vue's own file-level note.
 let syncingFromProduct = false
+// The barcode the form was filled from: a save sends the barcode only when it differs from this,
+// so a refetch while the form is dirty can't make an untouched field overwrite another change.
+const hydratedBarcode = ref<string | null>(null)
 
 // `exponent` is a watch source too: hydration needs it, and meta may settle after the product —
 // the second firing then hydrates (still guarded by `dirty`, so it never clobbers user edits).
@@ -240,6 +243,7 @@ watch(
     if (!v || exp === null || dirty.value) return
     syncingFromProduct = true
     Object.assign(state, fromVariant(v, exp))
+    hydratedBarcode.value = v.barcode
     void nextTick(() => {
       syncingFromProduct = false
     })
@@ -289,7 +293,7 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
           compare_at_price: compareAt,
           cost: event.data.cost,
           barcode: event.data.barcode,
-          initialBarcode: v.barcode,
+          initialBarcode: hydratedBarcode.value,
         },
         costOptions.value,
       ),

@@ -231,11 +231,12 @@ export function parseCostInput(input: string, exponent: number | null): number |
   return Number(minor)
 }
 
-export const BARCODE_ERROR = 'Use up to 64 letters, digits or symbols.'
+export const BARCODE_ERROR = 'Use up to 64 letters, digits or symbols, with no spaces.'
 
-/** A barcode is 1–64 printable ASCII characters; blank clears it. Returns the message to show. */
+/** A barcode is 1–64 printable ASCII characters, no spaces (Commerce's `VariantFieldRules`); blank
+ * clears it. Returns the message to show. */
 export function barcodeError(input: string): string | null {
-  return /^[\x20-\x7E]{0,64}$/.test(input.trim()) ? null : BARCODE_ERROR
+  return /^[\x21-\x7E]{0,64}$/.test(input.trim()) ? null : BARCODE_ERROR
 }
 
 export interface CostPayloadOptions {

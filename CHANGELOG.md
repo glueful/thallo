@@ -13,6 +13,12 @@ as the next release, never a mutated tag.
   That file is your own copy, so the update leaves it alone. Until you add them, workspace owners
   and admins don't see costs. Settings › Workspaces › Diagnostics lists the roles that can manage
   commerce without them.
+- **API keys and custom roles that read or set costs need the new permissions.** Until now any
+  key or role with commerce access could see costs, and one that could manage commerce could set
+  them. After updating, an API key needs `commerce.costs.view` (and `commerce.costs.edit` to set
+  costs) in its scopes, and a custom role needs View costs / Edit costs under Roles & Permissions;
+  without them cost fields drop out of responses and cost changes are refused. Superusers and
+  administrators get both automatically.
 
 ### Added
 - **View costs and Edit costs permissions.** Who can see and set product costs is now its own
@@ -30,7 +36,7 @@ as the next release, never a mutated tag.
 
 ### Changed
 - **Requires glueful/commerce 1.19.** Orders now record each line's sales after discounts and
-  excluding tax, and costs follow staff permissions. Updating runs one database migration.
+  excluding tax, and costs follow staff permissions. Updating runs two database migrations.
 
 ## [1.0.0-beta.113] - 2026-12-07 — Developer Preview
 

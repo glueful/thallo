@@ -121,6 +121,9 @@ describe('cost and barcode input rules', () => {
     expect(barcodeError('x'.repeat(65))).not.toBeNull()
     expect(barcodeError('4006\u0007381')).not.toBeNull()
     expect(barcodeError('café')).not.toBeNull()
+    // Commerce refuses spaces inside a barcode; the form says so before it submits.
+    expect(barcodeError('123 456')).not.toBeNull()
+    expect(barcodeError(' 123456 ')).toBeNull()
   })
 })
 
