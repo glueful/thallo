@@ -6,6 +6,7 @@ namespace Thallo\Core\Tests\Integration\Shop;
 
 use Glueful\Cache\CacheStore;
 use Glueful\Extensions\Commerce\Catalog\CatalogService;
+use Glueful\Extensions\Commerce\Tax\TaxRateService;
 use Symfony\Component\HttpFoundation\Request;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Support\AppTestCase;
@@ -167,6 +168,24 @@ final class ShopInclTaxNoteTest extends AppTestCase
             'priceSpecification',
             $this->structuredData($this->html('/shop/products/free-lamp'))['offers'],
         );
+    }
+
+    public function testAStoreTaxedThroughTheRateTableSaysInclTax(): void
+    {
+        $uuid = $this->seedProduct('rate-lamp', 1200);
+        $this->container()->get(TaxRateService::class)->create($this->appContext(), [
+            'country' => 'GB', 'rate_bps' => 2000, 'label' => 'VAT',
+        ]);
+        $this->setTax(0, true);
+
+        $page = $this->html('/shop/products/rate-lamp');
+        self::assertStringContainsString(
+            '<span class="shop-product__price-current">$12.00</span> ' . self::NOTE,
+            $page,
+        );
+        $offers = $this->structuredData($page)['offers'];
+        self::assertTrue($offers['priceSpecification']['valueAddedTaxIncluded'] ?? false);
+        self::assertTrue($this->wishlistNote($uuid));
     }
 
     public function testStructuredDataStatesWhetherTaxIsIncluded(): void
