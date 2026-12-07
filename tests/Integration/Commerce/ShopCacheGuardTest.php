@@ -8,6 +8,7 @@ use Glueful\Cache\CacheStore;
 use Glueful\Extensions\Commerce\Tenancy\CommerceTenantResolution;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Thallo\Commerce\Shop\PriceDisplayGuard;
 use Thallo\Commerce\Shop\ShopPageCache;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Render\Cache\RenderCacheHints;
@@ -33,6 +34,7 @@ final class ShopCacheGuardTest extends AppTestCase
     {
         $this->cache()->deletePattern('shop:*');
         $this->cache()->delete(self::GEN);
+        $this->cache()->delete(PriceDisplayGuard::key(self::TENANT));
         $this->flags()->forget('tenancy.schema_state');
         $this->flags()->forget('tenancy.default_tenant_uuid');
         parent::tearDown();
@@ -146,7 +148,7 @@ final class ShopCacheGuardTest extends AppTestCase
         self::assertNull($this->cache()->get($this->key()));
     }
 
-    public function testAPageWithoutGuardsServesWithNoExtraRead(): void
+    public function testAPageWithoutAGridReadsOnlyItsEntryAndThePriceGuard(): void
     {
         $plain = static fn (Request $r): Response => new Response('plain', 200, ['Content-Type' => 'text/html']);
         $this->middleware()->handle($this->get(), $plain);
@@ -162,6 +164,8 @@ final class ShopCacheGuardTest extends AppTestCase
         $mustHit = static fn () => throw new \LogicException('must be a hit');
         $hit = $this->middleware($spy)->handle($this->get(), $mustHit);
         self::assertSame('plain', $hit->getContent());
-        self::assertSame([$this->key()], $reads, 'the entry read only — no guard reads for a page without a grid');
+        // Every shop page prints prices, so its one guard read is the price display token
+        // (tax-inclusive prices); a page without a grid reads no catalog generation.
+        self::assertSame([$this->key(), PriceDisplayGuard::key(self::TENANT)], $reads);
     }
 }
