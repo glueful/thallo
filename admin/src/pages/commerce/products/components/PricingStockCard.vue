@@ -33,6 +33,11 @@ import {
   type CommerceVariant,
   type StockAdjustReason,
   stockAdjustReasonItems,
+  BARCODE_ERROR,
+  barcodeError,
+  buildStockAdjustPayload,
+  buildVariantPayload,
+  parseCostInput,
 } from '@/queries/commerceCatalog'
 import {
   useProductStock,
@@ -87,6 +92,10 @@ function money(minor: number): string {
 const { data: moneyMeta } = useCommerceMeta()
 const exponent = computed<number | null>(() => moneyMeta.value?.currency_exponent ?? null)
 const currencyCode = computed(() => moneyMeta.value?.currency ?? '')
+// View costs shows the cost field; Edit costs makes it editable and lets saves carry it.
+const canViewCost = computed(() => moneyMeta.value?.can_view_costs === true)
+const canEditCost = computed(() => props.canManage && moneyMeta.value?.can_edit_costs === true)
+const costOptions = computed(() => ({ canEditCost: canEditCost.value, exponent: exponent.value }))
 // Tax-inclusive prices: what a price typed here means in this workspace.
 const pricesIncludeTax = usePricesIncludeTax()
 const priceLabel = computed(() => priceFieldLabel(pricesIncludeTax.value))
@@ -193,6 +202,13 @@ const schema = z.object({
       (v) => v.trim() === '' || parseMajor(v) !== null,
       'Original price must be a valid amount, or blank.',
     ),
+  cost: z
+    .string()
+    .refine(
+      (v) => !canEditCost.value || parseCostInput(v, exponent.value) !== 'invalid',
+      'Enter a valid cost, e.g. 3.00, or leave it empty.',
+    ),
+  barcode: z.string().refine((v) => barcodeError(v) === null, BARCODE_ERROR),
 })
 type Schema = z.output<typeof schema>
 
@@ -202,10 +218,12 @@ function fromVariant(v: CommerceVariant, exp: number) {
     price: minorToMajorInputString(v.price, exp),
     compareAtPriceInput:
       v.compare_at_price === null ? '' : minorToMajorInputString(v.compare_at_price, exp),
+    cost: typeof v.cost_price === 'number' ? minorToMajorInputString(v.cost_price, exp) : '',
+    barcode: v.barcode ?? '',
   }
 }
 
-const state = reactive({ sku: '', price: '', compareAtPriceInput: '' })
+const state = reactive({ sku: '', price: '', compareAtPriceInput: '', cost: '', barcode: '' })
 const formError = ref<string | null>(null)
 const formRef = useTemplateRef<Form<Schema>>('formRef')
 
@@ -259,15 +277,22 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
     await updateVariant.mutateAsync({
       uuid: v.uuid,
       productUuid: props.product.uuid,
-      input: {
-        sku: event.data.sku,
-        price: priceMinor,
-        // ALWAYS present on updates: a blank field sends an explicit null, which the backend
-        // binds as SQL NULL (clears an existing compare-at/sale price). Omitting the key would
-        // leave the old value silently untouched behind a "saved" toast — C7 review Critical.
-        // (CREATE paths correctly omit-when-blank: nothing to clear on a new variant.)
-        compare_at_price: compareAt,
-      },
+      // Cost and barcode go through the one builder that decides whether cost may be sent.
+      input: buildVariantPayload(
+        {
+          sku: event.data.sku,
+          price: priceMinor,
+          // ALWAYS present on updates: a blank field sends an explicit null, which the backend
+          // binds as SQL NULL (clears an existing compare-at/sale price). Omitting the key would
+          // leave the old value silently untouched behind a "saved" toast — C7 review Critical.
+          // (CREATE paths correctly omit-when-blank: nothing to clear on a new variant.)
+          compare_at_price: compareAt,
+          cost: event.data.cost,
+          barcode: event.data.barcode,
+          initialBarcode: v.barcode,
+        },
+        costOptions.value,
+      ),
     })
     saveSucceeded()
     await coordinator?.afterMutation()
@@ -287,6 +312,9 @@ async function onSubmit(event: FormSubmitEvent<Schema>): Promise<void> {
 const adjustOpen = ref(false)
 const adjustDelta = ref<number | null>(null)
 const adjustReason = ref<StockAdjustReason>('adjustment')
+// What each unit received cost — offered only on a `received` adjustment, and only with Edit costs.
+const adjustUnitCost = ref('')
+const showAdjustUnitCost = computed(() => canEditCost.value && adjustReason.value === 'received')
 const adjustError = ref<string | null>(null)
 // Only the reasons that fit the change's direction; one that stops fitting falls back.
 const adjustReasonItems = computed(() => stockAdjustReasonItems(adjustDelta.value))
@@ -298,6 +326,7 @@ function toggleAdjust(): void {
   adjustOpen.value = !adjustOpen.value
   adjustDelta.value = null
   adjustReason.value = 'adjustment'
+  adjustUnitCost.value = ''
   adjustError.value = null
 }
 
@@ -305,12 +334,22 @@ async function applyAdjust(): Promise<void> {
   const v = singleVariant.value
   const delta = adjustDelta.value
   if (!v || delta === null || !Number.isInteger(delta) || delta === 0) return
+  if (
+    showAdjustUnitCost.value &&
+    parseCostInput(adjustUnitCost.value, exponent.value) === 'invalid'
+  ) {
+    adjustError.value = 'Enter a valid unit cost, e.g. 1.20, or leave it empty.'
+    return
+  }
   adjustError.value = null
   try {
     await stockAdjust.mutateAsync({
       variantUuid: v.uuid,
       productUuid: props.product.uuid,
-      input: { delta, reason: adjustReason.value },
+      input: buildStockAdjustPayload(
+        { delta, reason: adjustReason.value, unitCost: adjustUnitCost.value },
+        costOptions.value,
+      ),
     })
     await coordinator?.afterMutation()
     success('Stock adjusted', 'Quantity updated.')
@@ -379,6 +418,30 @@ async function applyAdjust(): Promise<void> {
               data-test="pricing-compare-at-input"
             />
           </UFormField>
+          <UFormField
+            v-if="canViewCost"
+            label="Cost"
+            name="cost"
+            help="What one unit costs you. Leave empty if unknown."
+          >
+            <UInput
+              v-model="state.cost"
+              inputmode="decimal"
+              :placeholder="amountPlaceholder"
+              class="w-full"
+              :disabled="!canEditCost"
+              data-test="variant-cost"
+            />
+          </UFormField>
+          <UFormField label="Barcode" name="barcode">
+            <UInput
+              v-model="state.barcode"
+              class="w-full"
+              :disabled="!canManage"
+              placeholder="Optional"
+              data-test="variant-barcode"
+            />
+          </UFormField>
         </div>
         <div class="flex items-center gap-3">
           <UButton
@@ -442,6 +505,20 @@ async function applyAdjust(): Promise<void> {
               :items="adjustReasonItems"
               class="w-full"
               data-test="pricing-adjust-reason"
+            />
+          </UFormField>
+          <UFormField
+            v-if="showAdjustUnitCost"
+            label="Unit cost"
+            help="What each unit received cost you. Leave empty if unknown."
+            class="col-span-2"
+          >
+            <UInput
+              v-model="adjustUnitCost"
+              inputmode="decimal"
+              :placeholder="amountPlaceholder"
+              class="w-full"
+              data-test="pricing-adjust-unit-cost"
             />
           </UFormField>
           <div class="col-span-2 flex gap-2">

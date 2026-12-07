@@ -213,6 +213,7 @@ function variant(overrides: Partial<CommerceVariant> = {}): CommerceVariant {
     status: 'active',
     position: 0,
     option_values: {},
+    barcode: null,
     ...overrides,
   }
 }

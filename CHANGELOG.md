@@ -22,6 +22,11 @@ as the next release, never a mutated tag.
   every product, order, stock and report response with cost fields removed, and any change that
   includes a cost, clearing one included, is refused. Thallo's own commerce routes apply the same
   rule. Inside a workspace, the workspace role decides.
+- **Cost and barcode on product variants.** **Pricing & stock** has a **Cost** field (what one
+  unit costs you; empty means unknown) and a **Barcode** field (up to 64 letters, digits or
+  symbols). Receiving stock with **Received from supplier** can record a **Unit cost**. Without
+  View costs the cost field isn't shown; with View costs but not Edit costs it's read-only, and
+  saving a price or SKU never sends a cost.
 
 ### Changed
 - **Requires glueful/commerce 1.19.** Orders now record each line's sales after discounts and

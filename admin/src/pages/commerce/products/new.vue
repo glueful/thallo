@@ -14,7 +14,11 @@
 // route always wins over the dynamic product page.
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useCommerceProductMutations, PRODUCT_TYPES } from '@/queries/commerceCatalog'
+import {
+  useCommerceProductMutations,
+  buildVariantPayload,
+  PRODUCT_TYPES,
+} from '@/queries/commerceCatalog'
 import { useCommerceMeta } from '@/queries/commerceMeta'
 import { formatMoney, parseMajorAmountToMinorUnits } from '@/composables/useMoney'
 import { toApiError } from '@/api/errors'
@@ -135,13 +139,21 @@ async function createDraft(): Promise<void> {
       status: 'draft',
       // SKU defaults to the (unique) slug; a missing price is an honest $0.00 draft — both
       // refined in the editor this page lands in.
+      // The first variant goes through the one builder that decides whether cost may be sent;
+      // this page collects no cost, so none is.
       variants: purchasable.value
         ? [
-            {
-              sku: derivedSlug.value,
-              price: parsed.value.priceMinor ?? 0,
-              currency: currency.value,
-            },
+            buildVariantPayload(
+              {
+                sku: derivedSlug.value,
+                price: parsed.value.priceMinor ?? 0,
+                currency: currency.value,
+              },
+              {
+                canEditCost: meta.value?.can_edit_costs === true,
+                exponent: meta.value?.currency_exponent ?? null,
+              },
+            ),
           ]
         : [],
       ...(state.type === 'external'

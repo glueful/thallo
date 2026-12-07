@@ -22,6 +22,11 @@ final class CostPrivacyGuardTest extends TestCase
     /** Repo-relative paths, or glob patterns, allowed to name a cost field. */
     private const ALLOWED = [
         'packages/thallo-commerce/src/Authorization/ThalloCostAccessPolicy.php',
+        // Variant cost and barcode fields (cost, barcode and scanning plan, Task 5): the payload
+        // builders and the two forms that use them.
+        'admin/src/queries/commerceCatalog.ts',
+        'admin/src/pages/commerce/products/components/PricingStockCard.vue',
+        'admin/src/pages/commerce/products/components/VariantsPanel.vue',
         // Generated OpenAPI types.
         'admin/src/api/*schema.d.ts',
     ];
