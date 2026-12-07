@@ -5,6 +5,21 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [1.0.0-beta.113] - 2026-12-07 — Developer Preview
+
+Prices can include tax. Each workspace chooses whether the prices it enters include tax, and the
+storefront, checkout, orders and invoices say so.
+
+### Added
+- **Prices can include tax, per workspace.** Store settings › Prices include tax: the prices,
+  fixed discounts and shipping rates you enter include tax, which checkout takes out instead of
+  adding (a 12.00 item at 20% costs 12.00, 2.00 of it tax). Off unless
+  `COMMERCE_TAX_PRICES_INCLUDE_TAX` says otherwise; turning it on doesn't change product prices,
+  so check them. Past orders keep the mode they were placed under. Cart and checkout show the
+  tax a total includes instead of adding a Tax line. Product prices say "incl. tax". Orders,
+  drafts and invoices placed that way show the tax they include, and the product form's price
+  fields say whether they include tax.
+
 ## [1.0.0-beta.112] - 2026-12-06 — Developer Preview
 
 A security release. Administrators lose the ways they could raise their own access, public APIs

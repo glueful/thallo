@@ -40,6 +40,7 @@ function invoice(overrides: Partial<CommerceInvoiceData> = {}): CommerceInvoiceD
       currency: 'USD',
       currency_exponent: 2,
       status: 'paid',
+      prices_include_tax: false,
     },
     lines: [
       {
@@ -338,6 +339,37 @@ describe('InvoiceDocument', () => {
     expect(row.text()).toContain('original')
   })
 
+  // Tax-inclusive prices: the printed invoice follows the order's own stored mode.
+  it('prints an inclusive order\'s tax as "Includes tax" outside the summed rows', async () => {
+    const { default: InvoiceDocument } =
+      await import('@/pages/commerce/orders/components/InvoiceDocument.vue')
+    const base = invoice()
+    const inclusive = mount(InvoiceDocument, {
+      props: {
+        invoice: invoice({
+          order: { ...base.order, prices_include_tax: true },
+          totals: { ...base.totals, tax_minor: 417 },
+        }),
+        preset: 'a4',
+        ...baseDocumentProps,
+      },
+    })
+    expect(inclusive.find('[data-test="invoice-total-tax"]').exists()).toBe(false)
+    const included = inclusive.find('[data-test="invoice-total-tax-included"]')
+    expect(included.text()).toContain('Includes tax')
+    expect(included.text()).toContain('$4.17')
+
+    const exclusive = mount(InvoiceDocument, {
+      props: {
+        invoice: invoice({ totals: { ...base.totals, tax_minor: 400 } }),
+        preset: 'a4',
+        ...baseDocumentProps,
+      },
+    })
+    expect(exclusive.find('[data-test="invoice-total-tax"]').text()).toBe('$4.00')
+    expect(exclusive.find('[data-test="invoice-total-tax-included"]').exists()).toBe(false)
+  })
+
   it('renders JPY amounts with no decimal places (currency_exponent 0)', async () => {
     const { default: InvoiceDocument } =
       await import('@/pages/commerce/orders/components/InvoiceDocument.vue')
@@ -350,6 +382,7 @@ describe('InvoiceDocument', () => {
             currency: 'JPY',
             currency_exponent: 0,
             status: 'paid',
+            prices_include_tax: false,
           },
           lines: [
             {

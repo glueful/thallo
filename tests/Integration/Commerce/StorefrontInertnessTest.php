@@ -367,7 +367,7 @@ final class StorefrontInertnessTest extends AppTestCase
         // NOT reserved on the disabled boot is exactly the fact that lets the catch-all proceed
         // to a normal render for it. That the catch-all really does render such a page when the
         // reserved-path guard passes is already proven end-to-end, capability ENABLED, by
-        // {@see ShopCatalogTest::testBuilderPageAtShopPrefixCannotShadowTheCatalogIndexWhenCapabilityEnabled}
+        // {@see \Thallo\Core\Tests\Integration\Shop\ShopCatalogTest::testBuilderPageAtShopPrefixCannotShadowTheCatalogIndexWhenCapabilityEnabled}
         // and the ordinary Render suite tests that render builder pages through the same
         // catch-all every day; nothing in `CommerceIntegrationServiceProvider::boot()`'s
         // capability-gated branch touches the reserved-path registry, so disabling the

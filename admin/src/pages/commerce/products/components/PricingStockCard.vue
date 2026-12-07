@@ -45,6 +45,8 @@ import {
   parseMajorAmountToMinorUnits,
 } from '@/composables/useMoney'
 import { useCommerceMeta } from '@/queries/commerceMeta'
+import { usePricesIncludeTax } from '@/queries/commerceSettings'
+import { priceFieldLabel } from '@/utils/taxRow'
 import { useNotify } from '@/composables/useNotify'
 import { toApiError } from '@/api/errors'
 import { useSectionState, type SectionState } from '@/composables/useSectionState'
@@ -85,6 +87,9 @@ function money(minor: number): string {
 const { data: moneyMeta } = useCommerceMeta()
 const exponent = computed<number | null>(() => moneyMeta.value?.currency_exponent ?? null)
 const currencyCode = computed(() => moneyMeta.value?.currency ?? '')
+// Tax-inclusive prices: what a price typed here means in this workspace.
+const pricesIncludeTax = usePricesIncludeTax()
+const priceLabel = computed(() => priceFieldLabel(pricesIncludeTax.value))
 const amountPlaceholder = computed(() => {
   const exp = exponent.value
   return exp === null || exp === 0 ? '0' : `0.${'0'.repeat(exp)}`
@@ -350,7 +355,7 @@ async function applyAdjust(): Promise<void> {
               data-test="pricing-sku-input"
             />
           </UFormField>
-          <UFormField label="Price" name="price" required :help="currencyCode || undefined">
+          <UFormField :label="priceLabel" name="price" required :help="currencyCode || undefined">
             <UInput
               v-model="state.price"
               inputmode="decimal"

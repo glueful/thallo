@@ -40,6 +40,8 @@ import {
   parseMajorAmountToMinorUnits,
 } from '@/composables/useMoney'
 import { useCommerceMeta } from '@/queries/commerceMeta'
+import { usePricesIncludeTax } from '@/queries/commerceSettings'
+import { priceFieldLabel } from '@/utils/taxRow'
 import { toApiError } from '@/api/errors'
 import { useNotify } from '@/composables/useNotify'
 import { ProductRevisionCoordinatorKey } from '@/composables/useProductRevisionCoordinator'
@@ -68,6 +70,9 @@ const coordinator = inject(ProductRevisionCoordinatorKey, null)
 const { data: moneyMeta } = useCommerceMeta()
 const exponent = computed<number | null>(() => moneyMeta.value?.currency_exponent ?? null)
 const currencyHelp = computed(() => moneyMeta.value?.currency ?? undefined)
+// Tax-inclusive prices: what a price typed here means in this workspace.
+const pricesIncludeTax = usePricesIncludeTax()
+const priceLabel = computed(() => priceFieldLabel(pricesIncludeTax.value))
 const amountPlaceholder = computed(() => {
   const exp = exponent.value
   return exp === null || exp === 0 ? '0' : `0.${'0'.repeat(exp)}`
@@ -388,7 +393,7 @@ async function applyStockAdjust() {
         <UFormField label="SKU" name="sku" required>
           <UInput v-model="addState.sku" class="w-full" data-test="variant-sku-input" />
         </UFormField>
-        <UFormField label="Price" name="price" required :help="currencyHelp">
+        <UFormField :label="priceLabel" name="price" required :help="currencyHelp">
           <UInput
             v-model="addState.price"
             inputmode="decimal"
@@ -527,7 +532,7 @@ async function applyStockAdjust() {
           <UFormField label="SKU" name="sku" required>
             <UInput v-model="editState.sku" class="w-full" data-test="variant-edit-sku-input" />
           </UFormField>
-          <UFormField label="Price" name="price" required :help="currencyHelp">
+          <UFormField :label="priceLabel" name="price" required :help="currencyHelp">
             <UInput
               v-model="editState.price"
               inputmode="decimal"

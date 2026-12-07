@@ -73,6 +73,9 @@ export interface CommerceDraft {
   tax_total: number
   grand_total: number
   refunded_total: number
+  /** Tax-inclusive prices: the mode the stored totals were priced under — it changes only when
+   * the draft is repriced, so the workspace words tax by THIS, never the current setting. */
+  prices_include_tax: boolean
   discount_code: string | null
   shipping_method: string | null
   addresses: CommerceOrderAddresses | null
@@ -106,6 +109,9 @@ export interface CommerceFinalizedOrder {
   tax_total: number
   grand_total: number
   refunded_total: number
+  /** Tax-inclusive prices: the mode the stored totals were priced under — it changes only when
+   * the draft is repriced, so the workspace words tax by THIS, never the current setting. */
+  prices_include_tax: boolean
   discount_code: string | null
   shipping_method: string | null
   addresses: CommerceOrderAddresses | null
@@ -162,6 +168,7 @@ function normalizeCommonOrderFields(raw: Record<string, unknown>) {
     tax_total: num(raw.tax_total),
     grand_total: num(raw.grand_total),
     refunded_total: num(raw.refunded_total),
+    prices_include_tax: raw.prices_include_tax === true,
     discount_code: typeof raw.discount_code === 'string' ? raw.discount_code : null,
     shipping_method: typeof raw.shipping_method === 'string' ? raw.shipping_method : null,
     addresses: normalizeAddresses(raw.addresses),

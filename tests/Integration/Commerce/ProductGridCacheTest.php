@@ -12,6 +12,7 @@ use Glueful\Extensions\Commerce\Events\StorefrontCatalogChanged;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Thallo\Commerce\Shop\CatalogGeneration;
+use Thallo\Commerce\Shop\PriceDisplayGuard;
 use Thallo\Core\Content\Repositories\ContentTypeRepository;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\ListingPageSeed;
@@ -69,6 +70,7 @@ final class ProductGridCacheTest extends AppTestCase
         $this->cache()->deletePattern('render:*');
         $this->cache()->deletePattern('shop:*');
         $this->cache()->delete(CatalogGeneration::key(self::TENANT));
+        $this->cache()->delete(PriceDisplayGuard::key(self::TENANT));
         $this->clearCatalog();
         parent::tearDown();
     }
@@ -185,6 +187,10 @@ final class ProductGridCacheTest extends AppTestCase
         $extension->productGridView([]);
         $hints = $extension->drainCacheHints();
         self::assertFalse($hints->uncacheable, 'two grids that agree keep the page cacheable');
-        self::assertCount(1, $hints->guards, 'one value per guard key');
+        // One value per guard key: the catalog generation, and the price display token the cards'
+        // prices read (tax-inclusive prices).
+        $keys = array_keys($hints->guards);
+        sort($keys);
+        self::assertSame([CatalogGeneration::key(self::TENANT), PriceDisplayGuard::key(self::TENANT)], $keys);
     }
 }

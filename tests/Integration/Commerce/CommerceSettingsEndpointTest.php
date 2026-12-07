@@ -7,6 +7,7 @@ namespace Thallo\Core\Tests\Integration\Commerce;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Glueful\Extensions\Commerce\Catalog\VariantRepository;
+use Glueful\Extensions\Commerce\Support\CommerceSettings;
 use Glueful\Extensions\Commerce\Tenancy\CommerceTenantResolution;
 use Glueful\Http\Response;
 use Glueful\Validation\ValidationException;
@@ -125,7 +126,57 @@ final class CommerceSettingsEndpointTest extends AppTestCase
             'ttl below bound' => ['commerce.cart.ttl_days', 0],
             'threshold above bound' => ['commerce.reports.low_stock_threshold', 1001],
             'non-numeric int field' => ['commerce.cart.ttl_days', 'lots'],
+            'prices include tax not a flag' => ['commerce.tax.prices_include_tax', 'yes'],
+            'prices include tax not 0 or 1' => ['commerce.tax.prices_include_tax', 2],
         ];
+    }
+
+    public function testPricesIncludeTaxRoundTripsAsABoolean(): void
+    {
+        $data = $this->data($this->controller()->show(Request::create('/x')));
+        self::assertFalse($data['settings']['commerce.tax.prices_include_tax']['value']);
+        self::assertFalse($data['settings']['commerce.tax.prices_include_tax']['default']);
+
+        $data = $this->data($this->put(['commerce.tax.prices_include_tax' => true]));
+        self::assertTrue($data['settings']['commerce.tax.prices_include_tax']['value']);
+        self::assertTrue($data['settings']['commerce.tax.prices_include_tax']['overridden']);
+        self::assertTrue(CommerceSettings::pricesIncludeTax($this->appContext()));
+    }
+
+    public function testStoredFalseOverridesAnEnvironmentDefaultOfTrue(): void
+    {
+        $this->setTaxIncludedEnv('true');
+        try {
+            $data = $this->data($this->put(['commerce.tax.prices_include_tax' => false]));
+            self::assertFalse($data['settings']['commerce.tax.prices_include_tax']['value']);
+            self::assertTrue($data['settings']['commerce.tax.prices_include_tax']['default']);
+            self::assertFalse(CommerceSettings::pricesIncludeTax($this->appContext()));
+
+            $data = $this->data($this->put(['commerce.tax.prices_include_tax' => null]));
+            self::assertTrue($data['settings']['commerce.tax.prices_include_tax']['value']);
+            self::assertTrue(CommerceSettings::pricesIncludeTax($this->appContext()));
+        } finally {
+            $this->setTaxIncludedEnv(null);
+        }
+    }
+
+    /** The environment default, as an operator sets it in .env. */
+    private function setTaxIncludedEnv(?string $value): void
+    {
+        $name = 'COMMERCE_TAX_PRICES_INCLUDE_TAX';
+        if ($value === null) {
+            unset($_ENV[$name], $_SERVER[$name]);
+            putenv($name);
+        } else {
+            $_ENV[$name] = $_SERVER[$name] = $value;
+            putenv($name . '=' . $value);
+        }
+        // Commerce merges its config defaults, env() included, once at boot; re-merge them as a
+        // boot with this environment would.
+        $this->appContext()->mergeConfigDefaults(
+            'commerce',
+            require dirname(__DIR__, 3) . '/vendor/glueful/commerce/config/commerce.php',
+        );
     }
 
     public function testBoundsAreInclusive(): void

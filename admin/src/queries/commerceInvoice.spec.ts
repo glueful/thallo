@@ -109,6 +109,8 @@ describe('commerce invoice-data query layer', () => {
       currency: 'USD',
       currency_exponent: 2,
       status: 'paid',
+      // Absent from this payload: an order priced before tax-inclusive prices existed.
+      prices_include_tax: false,
     })
     expect(invoice.lines).toEqual([
       {
@@ -221,5 +223,24 @@ describe('commerce invoice-data query layer', () => {
     const commerceInvoice = await import('@/queries/commerceInvoice')
     expect(typeof commerceInvoice.fetchOrderInvoiceData).toBe('function')
     expect(typeof commerceInvoice.useOrderInvoiceData).toBe('function')
+  })
+
+  it("carries the order's stored prices_include_tax, false for a payload predating it", async () => {
+    const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>
+    const order = {
+      number: 'ORD-INC',
+      dates: { placed_at: null, created_at: null, updated_at: null },
+      currency: 'USD',
+      currency_exponent: 2,
+      status: 'paid',
+    }
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(invoiceDataBody({ order: { ...order, prices_include_tax: true } })),
+    )
+    fetchMock.mockResolvedValueOnce(jsonResponse(invoiceDataBody({ order })))
+
+    const { fetchOrderInvoiceData } = await import('@/queries/commerceInvoice')
+    expect((await fetchOrderInvoiceData('o1')).order.prices_include_tax).toBe(true)
+    expect((await fetchOrderInvoiceData('o1')).order.prices_include_tax).toBe(false)
   })
 })

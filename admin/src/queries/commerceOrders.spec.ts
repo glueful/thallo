@@ -932,4 +932,25 @@ describe('commerce orders query layer', () => {
   // Invoice data (`GET /commerce/orders/{uuid}/invoice-data`) query/type tests moved to
   // `commerceInvoice.spec.ts` in Task 8 — the implementation now lives in `commerceInvoice.ts`,
   // the one module both the order-detail modal and the printable invoice page import.
+
+  // ── Tax-inclusive prices: the order's own frozen mode, true only when the wire says so ───────
+
+  it("carries the order's stored prices_include_tax, false when absent or not a boolean", async () => {
+    const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>
+    const { fetchOrder } = await import('@/queries/commerceOrders')
+    for (const [wire, expected] of [
+      [true, true],
+      [false, false],
+      [undefined, false],
+      ['1', false],
+    ] as const) {
+      fetchMock.mockResolvedValueOnce(
+        jsonResponse({
+          success: true,
+          data: { uuid: 'o1', currency: 'USD', prices_include_tax: wire, lines: [], events: [] },
+        }),
+      )
+      expect((await fetchOrder('o1')).prices_include_tax).toBe(expected)
+    }
+  })
 })
