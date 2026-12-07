@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import DomainVerifyInstructions from '@/components/tenancy/DomainVerifyInstructions.vue'
 import EnablementPanel from '@/components/tenancy/EnablementPanel.vue'
+import DiagnoseReport from '@/components/tenancy/DiagnoseReport.vue'
 import { TENANT_ROLES } from '@/queries/tenantMembers'
 
 const UButton = { template: '<button><slot /></button>' }
@@ -17,6 +18,24 @@ describe('tenancy components', () => {
     })
     expect(wrapper.text()).toContain('_thallo-verify.example.com')
     expect(wrapper.text()).toContain('token123')
+  })
+
+  it('shows which workspace roles cannot see costs', () => {
+    const message =
+      "Workspace roles admin can manage commerce but can't see costs. If they should, add " +
+      'commerce.costs.view (and commerce.costs.edit) to them in config/tenancy.php.'
+    const wrapper = mount(DiagnoseReport, {
+      props: {
+        report: {
+          ok: true,
+          sections: { cost_permissions: { status: 'info', detail: { roles: ['admin'], message } } },
+        },
+      },
+      global: { stubs: { UButton, UBadge } },
+    })
+    const section = wrapper.get('[data-testid="diagnose-section-cost_permissions"]')
+    expect(section.text()).toContain(message)
+    expect(section.text()).not.toContain('"roles"')
   })
 
   it('offers exactly the ratified membership roles', () => {

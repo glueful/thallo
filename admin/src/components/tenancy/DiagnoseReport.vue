@@ -4,6 +4,15 @@ import type { DiagnoseReport } from '@/queries/tenancyDiagnose'
 defineProps<{ report?: DiagnoseReport | null; busy?: boolean }>()
 defineEmits<{ run: [] }>()
 
+/** A section whose detail carries a `message` reads as that sentence, not as raw JSON. */
+function detailText(detail: unknown): unknown {
+  if (typeof detail === 'object' && detail !== null && 'message' in detail) {
+    const message = (detail as { message: unknown }).message
+    if (typeof message === 'string') return message
+  }
+  return detail
+}
+
 function color(status: string): 'success' | 'warning' | 'error' | 'neutral' {
   if (status === 'ok') return 'success'
   if (status === 'warn') return 'warning'
@@ -43,7 +52,7 @@ function color(status: string): 'success' | 'warning' | 'error' | 'neutral' {
         <div class="min-w-0">
           <p class="font-medium capitalize">{{ String(key).replace(/_/g, ' ') }}</p>
           <pre class="mt-1 whitespace-pre-wrap break-words text-xs text-muted font-sans">{{
-            section.detail
+            detailText(section.detail)
           }}</pre>
         </div>
         <UBadge :color="color(section.status)" variant="subtle">{{ section.status }}</UBadge>

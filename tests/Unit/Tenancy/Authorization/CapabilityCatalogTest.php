@@ -61,6 +61,26 @@ final class CapabilityCatalogTest extends AppTestCase
         self::assertSame(['commerce.manage'], $catalog->satisfiersFor('commerce.manage'));
     }
 
+    public function testCostEditImpliesCostView(): void
+    {
+        $catalog = new CapabilityCatalog();
+        self::assertSame('View costs', $catalog->all()['commerce.costs.view']['label']);
+        self::assertSame('Edit costs', $catalog->all()['commerce.costs.edit']['label']);
+        self::assertSame(
+            ['commerce.costs.view', 'commerce.costs.edit'],
+            $catalog->satisfiersFor('commerce.costs.view'),
+        );
+        self::assertSame(['commerce.costs.edit'], $catalog->satisfiersFor('commerce.costs.edit'));
+    }
+
+    public function testCommerceManageImpliesNeitherCostCapability(): void
+    {
+        $catalog = new CapabilityCatalog();
+        self::assertNotContains('commerce.manage', $catalog->satisfiersFor('commerce.costs.view'));
+        self::assertNotContains('commerce.view', $catalog->satisfiersFor('commerce.costs.view'));
+        self::assertNotContains('commerce.costs.view', $catalog->satisfiersFor('commerce.view'));
+    }
+
     public function testSatisfiersForAnUnknownPermissionIsIdentity(): void
     {
         $catalog = new CapabilityCatalog();
