@@ -2,7 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { mount, flushPromises, RouterLinkStub } from '@vue/test-utils'
 import { defineComponent, h, ref, type Component } from 'vue'
-import type { CommerceProduct, CommerceVariant } from '@/queries/commerceCatalog'
+import {
+  BARCODE_ERROR,
+  type CommerceProduct,
+  type CommerceVariant,
+} from '@/queries/commerceCatalog'
 import type { SectionEnvelope, VariantStock } from '@/queries/commerceProductSections'
 import { createDirtyRegistry } from '@/composables/useSectionState'
 import { useProductRevisionCoordinator } from '@/composables/useProductRevisionCoordinator'
@@ -212,9 +216,22 @@ describe('PricingStockCard cost and barcode', () => {
       await wrapper.find('[data-test="variant-barcode"]').setValue(bad)
       await wrapper.find('form').trigger('submit')
       await flushPromises()
-      expect(wrapper.text()).toContain('Use up to 64 letters, digits or symbols.')
+      expect(wrapper.text()).toContain(BARCODE_ERROR)
     }
     expect(updateVariantMock).not.toHaveBeenCalled()
+  })
+
+  it('never overwrites a barcode changed elsewhere while the form is dirty', async () => {
+    const wrapper = mountCard(variant({ barcode: 'X' }))
+    await flushPromises()
+    await wrapper.find('[data-test="pricing-price-input"]').setValue('25.00')
+    // Someone else changes the barcode; the product refetches while this form is dirty.
+    await wrapper.setProps({ product: product([variant({ barcode: 'Y' })]) } as never)
+    await flushPromises()
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(body(updateVariantMock)).not.toHaveProperty('barcode')
   })
 
   it('sends a receipt unit cost only for an editor', async () => {

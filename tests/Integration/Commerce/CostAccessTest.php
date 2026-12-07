@@ -266,6 +266,9 @@ final class CostAccessTest extends AppTestCase
                 'variants' => [['sku' => 'cost-new-1', 'price' => 900, 'currency' => 'USD', 'option_values' => [],
                     'cost_price' => 100]],
             ]],
+            'bulk price change with a cost' => ['POST', '/variants/bulk-price', [
+                'items' => [['uuid' => $this->variantUuid, 'price' => 1300, 'cost_price' => 100]],
+            ]],
             'receive stock with unit cost' => ['POST', '/stock/' . $this->variantUuid . '/adjust', [
                 'delta' => 5, 'reason' => 'received', 'unit_cost' => self::COST,
             ]],
