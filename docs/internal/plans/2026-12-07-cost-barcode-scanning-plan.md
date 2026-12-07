@@ -1,5 +1,11 @@
 # Cost, barcode and scanning — Implementation Plan
 
+> Amended 2026-12-07 after plan review: the cost-permission notice moved to core and reaches
+> operators through the tenancy diagnostics contract (Task 2); `commerce_cost_access` is attached
+> after each route's permission middleware, and the order is tested (Task 3); workspace
+> authorization proofs (Task 3); form submissions proven through mounted components (Task 5);
+> `cost_price` typing distinguishes hidden from unknown (Task 5).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Staff record variant cost and barcode, and only staff with "View costs" and "Edit costs" can see and change costs. The plan also stages scanning, refund line attribution and dashboard margin behind the Commerce releases they need.
@@ -34,6 +40,9 @@ Part B tasks are written now but may not start until their gate in the table bel
   upgrade note tells operators to add the two slugs, as the `workflow.bypass` note did
   (CHANGELOG.md:2276). A deliberate restriction therefore stays in place. Until an operator adds
   the slugs, their workspace owners and admins can't see costs, which fails closed.
+- **Package boundary.** `packages/thallo-commerce` never references `Thallo\Core\`. That is
+  enforced by `tests/Integration/Commerce/InertnessTest.php`. Cross-package information goes
+  through `packages/thallo-contracts`.
 - **Commerce meta flags.** `can_view_costs` and `can_edit_costs`, where `can_edit_costs` means
   edit and view.
 - **Cost semantics.**
@@ -131,17 +140,31 @@ never compensates with wording or client-side estimates.
   `is_system` true), then grant to `superuser` and `administrator`. `down()` removes the rows and
   their grants.
 - Modify: `config/tenancy.php`, `skeleton/config/tenancy.php` (`owner` and `admin` lists)
-- Modify: `packages/thallo-commerce/src/Diagnostics/CommerceIntegrationDiagnostics.php` (new section)
+- Modify: `packages/thallo-contracts/src/Tenancy/RolePolicyDiagnostics.php`. Add
+  `costCapabilityGaps(): list<string>`, the workspace role slugs that hold `commerce.manage` but
+  not `commerce.costs.view` in the configured role matrix.
+- Modify: `core/src/Content/Authorization/RolePolicyDiagnostics.php`. Implement it from
+  `RoleMatrix::capabilities()`, read-only. Inject `RoleMatrix` through its
+  `CoreServiceProvider` definition (line 2494).
+- Modify: `packages/thallo-tenancy/src/Enablement/TenancyDiagnostics.php`. Add a `cost_permissions`
+  section, reached through the existing `?RolePolicyDiagnostics $rolePolicy`.
+- Modify: `admin/src/queries/tenancyDiagnose.ts` and `admin/src/pages/settings/workspaces/index.vue`,
+  only if the page doesn't already render every section generically, including `status: 'info'`.
 - Modify: `CHANGELOG.md` (bullet plus upgrade note)
-- Test: `tests/Unit/Content/Authorization/CapabilityCatalogTest.php` (or the existing catalog
-  test), new `tests/Integration/Commerce/CostPermissionsTest.php`, and the diagnostics test
-  beside the existing one
+- Test: the catalog test, new `tests/Integration/Commerce/CostPermissionsTest.php`, the existing
+  `TenancyDiagnostics` test, and the workspaces page spec
 
 **Interfaces:**
 - Produces: the capability slugs `commerce.costs.view` / `commerce.costs.edit`, holding the
   constraints above.
-- Produces: the diagnostics section `cost_permissions`. It has `status: 'ok' | 'notice'` and lists
-  each workspace role that holds `commerce.manage` but not `commerce.costs.view`.
+- Produces: `RolePolicyDiagnostics::costCapabilityGaps(): list<string>` (contracts).
+- Produces: the tenancy report section `cost_permissions`. It is
+  `{status: 'ok', detail: []}`, or `{status: 'info', detail: {roles: list<string>, message: string}}`.
+  It is `info`, not `warn`, because a restriction may be deliberate.
+
+**Where operators see it:** Settings › Workspaces, which renders `GET /tenancy/diagnose`, and
+`php glueful thallo:tenancy:diagnose`. Both come from the same `TenancyDiagnostics::report()`.
+`CommerceIntegrationDiagnostics` is not touched.
 
 - [ ] **Step 1: Failing tests.**
   - `testCostEditImpliesCostView`: `commerce.costs.edit` implies `commerce.costs.view`.
@@ -151,21 +174,23 @@ never compensates with wording or client-side estimates.
   - `testNewInstallOwnerAndAdminHoldCostSlugs`: `RoleMatrix` built from the repo's
     `config/tenancy.php` allows both for `owner` and `admin`, and neither for `member` or
     `viewer`. A second assertion reads `skeleton/config/tenancy.php` and requires the same lists.
-  - `testDiagnosticsNoticeWhenAManageRoleLacksCostSlugs`: a config override gives `admin`
-    `commerce.manage` without the cost slugs. The section is `notice` and names `admin`. The
-    config is unchanged afterwards.
-  - `testNoNoticeWhenTheOperatorGrantedThem`: repo config gives `ok`.
-- [ ] **Step 2:** run them. Expected: FAIL (unknown capability, no migration, no section).
-- [ ] **Step 3: Implement.**
-  - The catalog entries.
-  - Migration 018.
-  - Both config files.
-  - The diagnostics section. It reads `RoleMatrix::capabilities()` and never writes. Its
-    message: "Workspace roles {roles} can manage commerce but can't see costs. If they should,
-    add `commerce.costs.view` (and `commerce.costs.edit`) to them in config/tenancy.php."
-- [ ] **Step 4:** run the tests. Expected: PASS. Also run any policy-manifest or catalog snapshot
-  test. If a hash fixture pins the catalog, regenerate it with the manifest command and say so in
-  the commit.
+  - `testCostCapabilityGapsNameRolesWithManageButNoCostView`: a config override gives `admin`
+    `commerce.manage` without the cost slugs. The result is `['admin']`. Repo config gives `[]`.
+  - `testTenancyReportShowsCostPermissionsInfo`: with that override, `report()['cost_permissions']`
+    has status `info`, its roles are `['admin']`, and its message is exactly "Workspace roles
+    admin can manage commerce but can't see costs. If they should, add commerce.costs.view (and
+    commerce.costs.edit) to them in config/tenancy.php." The config is unchanged afterwards.
+  - Workspaces page spec: a report with that section renders the message on Settings ›
+    Workspaces.
+  - `InertnessTest` stays green (run it in Step 4).
+- [ ] **Step 2:** run them. Expected: FAIL (unknown capability, no migration, no method or
+  section).
+- [ ] **Step 3: Implement.** The catalog entries, migration 018, both config files, the contract
+  method, its core implementation, the tenancy section, and the page change if needed.
+- [ ] **Step 4:** run the tests, `InertnessTest`, and the workspaces spec plus
+  `pnpm type-check` if the admin changed. Expected: PASS. Also run any policy-manifest or catalog
+  snapshot test. If a hash fixture pins the catalog, regenerate it with the manifest command and
+  say so in the commit.
 - [ ] **Step 5: Commit** `feat(permissions): View costs and Edit costs`. The CHANGELOG
   `[Unreleased]` entry has two parts.
   - A bullet: new permissions "View costs" and "Edit costs". Superusers, administrators, and
@@ -173,7 +198,7 @@ never compensates with wording or client-side estimates.
   - An upgrade note: "**Add `'commerce.costs.view'` and `'commerce.costs.edit'` to the `owner`
     and `admin` lists in your `config/tenancy.php`** if you run workspaces and those roles should
     see and set costs. That file is your own copy. Until you do, workspace owners and admins
-    don't see costs. Setup diagnostics lists roles that can manage commerce without them."
+    don't see costs. Settings › Workspaces lists roles that can manage commerce without them."
 
 ### Task 3: Bind the policy; filter Thallo's own commerce routes; denied-path tests
 
@@ -182,8 +207,11 @@ never compensates with wording or client-side estimates.
 - Modify: `packages/thallo-commerce/src/CommerceIntegrationServiceProvider.php`. Bind it under the
   contract id Commerce documents (read `CommerceServiceProvider` 1.19 for the id).
 - Modify: `packages/thallo-commerce/src/Http/CommerceMetaController.php` (two flags)
-- Modify: `packages/thallo-commerce/routes/admin-routes.php`. Append `commerce_cost_access` last
-  in the group's middleware.
+- Modify: `packages/thallo-commerce/routes/admin-routes.php`. The router adds each route's own
+  `->middleware('content_permission:…')` after the group stack. So `commerce_cost_access` is
+  attached on each route after its permission middleware, never in the group array. Use a small
+  local closure in the routes file, applied to every route in the group. A route added later
+  without it fails the order test below.
 - Modify: `CHANGELOG.md`
 - Test: new `tests/Integration/Commerce/CostAccessTest.php`; the existing meta endpoint test
 
@@ -214,8 +242,25 @@ never compensates with wording or client-side estimates.
     - `testDeniedUserCannotReceiveStockWithUnitCost`: POST stock adjust `{reason: received, unit_cost: 300}`.
   - `testManageWithoutCostEditCanStillUpdatePrice` (M): PATCH `{price: 1500}` returns 200.
   - `testEditorSetsAndClearsCost` (E): PATCH 500 gives 500; PATCH `null` gives null.
-  - `testThalloCommerceRoutesCarryCostAccess`: every route named `thallo.commerce.admin.*` on the
-    live router has `commerce_cost_access` as its last middleware.
+  - `testThalloCommerceRoutesCarryCostAccess`: for every route named `thallo.commerce.admin.*`,
+    read the live router's resolved middleware list, the order the pipeline runs it in. The last
+    element is `commerce_cost_access`. The element before it is that route's `content_permission:…`
+    entry. Then prove it works: as M, call a Thallo route that returns commerce rows (order
+    search or complete-sale) and walk it for cost keys.
+  - Workspace authorization (`tests/Integration/Tenancy/WorkspaceCostAccessTest.php`, extending
+    `RetrofittedTenantTestCase`; opt-in like the other retrofit suites):
+    - `testSameUserSeesAndEditsCostInAButNotB`: user U is `admin` in workspace A and `member` in
+      B. In A, meta has `can_view_costs` and `can_edit_costs` true, product show has
+      `cost_price`, and PATCH `{cost_price: 500}` returns 200. In B, both flags are false, the
+      read has no cost key, and the PATCH returns 403 with the value unchanged.
+    - `testWorkspaceRevokeOverrideDeniesCost`: U is `admin` in both, and B has a
+      `tenant_role_overrides` revoke for `commerce.costs.view`. The same assertions hold for B.
+    - `testOldRoleMatrixStaysDeniedDespiteGlobalAdministratorGrant`: the config override is a
+      pre-1.19 `role_matrix` without the cost slugs, and U also holds the global Aegis
+      `administrator` role, which has the cost permissions through migration 018. Inside a
+      workspace where U is `admin`, flags are false, reads carry no cost, and writes return 403.
+      If the authority does let a global grant through inside a workspace, stop and report: that
+      is a design question, not something to patch in the test.
   - Meta: M gives `can_view_costs` false and `can_edit_costs` false; V gives true/false; E gives
     true/true; a superuser gives true/true.
 - [ ] **Step 2:** run. Expected: FAIL. With the default `AllowAllCostAccess`, M reads cost and
@@ -277,8 +322,9 @@ never compensates with wording or client-side estimates.
 
 **Files:**
 - Modify: `admin/src/queries/commerceCatalog.ts`.
-  - `CommerceVariant` gains `cost_price: number | null` (optional on the wire, because it is
-    stripped without view) and `barcode: string | null`.
+  - `CommerceVariant` gains `cost_price?: number | null`. It has three states: `undefined` means
+    hidden (stripped, no view), `null` means unknown, a number is known and may be `0`. It also
+    gains `barcode: string | null`.
   - `ProductVariantInput` and `UpdateVariantInput` gain optional `cost_price?: number | null` and
     `barcode?: string`.
   - `StockAdjustInput` gains `unit_cost?: number | null` and `note?: string`. The normalizer reads
@@ -288,7 +334,9 @@ never compensates with wording or client-side estimates.
   `VariantsPanel.vue` (fields, the stock-receipt unit cost)
 - Modify: `docs/guides/18-commerce.md` (a "Costs and barcodes" section with the permissions)
 - Modify: `CHANGELOG.md`
-- Test: new `admin/src/__tests__/commerceVariantCost.spec.ts`; extend `src/queries/commerceMeta.spec.ts`
+- Test: new `admin/src/__tests__/commerceVariantCost.spec.ts` (builder);
+  new `admin/src/__tests__/commerceVariantCostForms.spec.ts` (mounted components, outgoing
+  requests); extend `src/queries/commerceMeta.spec.ts`
 
 **Interfaces:**
 - Consumes: meta `can_view_costs` / `can_edit_costs` (Task 3).
@@ -309,6 +357,23 @@ never compensates with wording or client-side estimates.
   - Barcode validation: 65 characters, or a non-printable character, shows an inline error and
     doesn't submit.
   - The meta normalizer reads both flags, defaulting to `false` when absent.
+  - The variant normalizer keeps the three cost states: a missing key gives `undefined`, `null`
+    gives `null`, and `0` gives `0`.
+  - Mounted forms, in `commerceVariantCostForms.spec.ts`. Mount the real components and capture
+    the outgoing request bodies with the existing API-client mock used by
+    `src/__tests__/commerceProducts.spec.ts`:
+    - **`PricingStockCard`, view-only user (V), variant loaded with `cost_price: 300`.** Change
+      only the price and save. The PATCH body has `price` and no `cost_price` key. The cost shows
+      as read-only "3.00".
+    - **`PricingStockCard`, no view (M), variant without the key.** Save a price change. No
+      `cost_price` key is sent and no cost field is rendered.
+    - **`VariantsPanel` add-variant form.** As V, the POST body has no `cost_price`. As E with
+      cost "2.50", it sends `cost_price: 250`.
+    - **`VariantsPanel` edit-variant form.** As V, an edit of the SKU sends no `cost_price`. As
+      E, clearing the cost sends `cost_price: null`.
+    - **Stock receipt dialog, reason `received`.** As V, the body has no `unit_cost`. As E with
+      "1.20", it sends `unit_cost: 120`. A non-receipt reason never sends `unit_cost`.
+    - **Product create form with a first variant.** As V, no `cost_price` anywhere in the body.
 - [ ] **Step 2:** `pnpm vitest run src/__tests__/commerceVariantCost.spec.ts src/queries/commerceMeta.spec.ts`.
   Expected: FAIL.
 - [ ] **Step 3:** implement. Labels: "Cost" with help "What one unit costs you. Leave empty if
