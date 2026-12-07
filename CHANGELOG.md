@@ -18,6 +18,10 @@ as the next release, never a mutated tag.
 - **View costs and Edit costs permissions.** Who can see and set product costs is now its own
   permission, separate from managing commerce. Superusers, administrators, and workspace owners
   and admins hold both by default; editing costs needs viewing them.
+- **Costs follow those permissions everywhere in the admin API.** Staff without View costs get
+  every product, order, stock and report response with cost fields removed, and any change that
+  includes a cost, clearing one included, is refused. Thallo's own commerce routes apply the same
+  rule. Inside a workspace, the workspace role decides.
 
 ### Changed
 - **Requires glueful/commerce 1.19.** Orders now record each line's sales after discounts and

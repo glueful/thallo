@@ -98,7 +98,11 @@ final class PaymentLinkSendTest extends AppTestCase
 
         /** @var list<string> $middleware */
         $middleware = $route['middleware'];
-        self::assertSame('content_permission:commerce.manage', end($middleware));
+        // The manage check, then Commerce's cost filter last (cost, barcode and scanning design §5).
+        self::assertSame(
+            ['content_permission:commerce.manage', 'commerce_cost_access'],
+            array_slice($middleware, -2),
+        );
         self::assertContains('auth', $middleware);
         self::assertContains('admin_tenant_binding', $middleware);
         self::assertContains('tenant_bootstrap', $middleware);
