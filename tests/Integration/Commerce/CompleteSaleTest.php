@@ -679,7 +679,8 @@ final class CompleteSaleTest extends AppTestCase
 
     /**
      * TWO real, wholly independent subprocesses call complete-sale on the SAME order with NO
-     * parent-controlled winner — mirroring {@see ShopCheckoutRaceTest}'s second race shape (and
+     * parent-controlled winner — mirroring
+     * {@see \Thallo\Core\Tests\Integration\Shop\ShopCheckoutRaceTest}'s second race shape (and
      * its `launchRaceChild()`/`collectRaceChild()` harness). Which process the OS schedules onto
      * the row first is nondeterministic, so every assertion is winner-agnostic. The whole suite
      * runs on real PostgreSQL (phpunit.xml pins `DB_DRIVER=pgsql`), so — exactly like

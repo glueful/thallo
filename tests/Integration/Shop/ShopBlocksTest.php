@@ -27,8 +27,8 @@ use Thallo\Tenancy\System\SystemFlags;
  * Task 11 (storefront-rendering spec §5.2/§10) + storefront-v1 Task 8 (spec §5): the 5 shop
  * block types (`wishlist-link` joined the four originals) + their templates + fingerprinted
  * asset serving, plus the structural parity gate between `_product_card.twig` and shop.js's
- * `buildProductCard()`. {@see \Thallo\Core\Tests\Integration\Commerce\ShopJsRuntimeTest} covers
- * `shop.js`'s executable JS contract; {@see \Thallo\Core\Tests\Integration\Commerce\ShopBlockTypeProvisioningTest}
+ * `buildProductCard()`. {@see \Thallo\Core\Tests\Integration\Shop\ShopJsRuntimeTest} covers
+ * `shop.js`'s executable JS contract; {@see \Thallo\Core\Tests\Integration\Shop\ShopBlockTypeProvisioningTest}
  * covers the DEV_LINK-gated fresh-tenant provisioning + `thallo:tenant:sync` adoption (mirrors
  * the ProductStoryStarterTest/ProductStoryStarterTenancyTest split for the identical reason: none
  * of the coverage here needs a real multi-tenant retrofit harness).

@@ -12,7 +12,7 @@ use Thallo\Tenancy\Contracts\TenantSeedRepair;
 
 /**
  * Task 11 (storefront-rendering spec §5.2/§10) — the tenant-provisioning/sync half of the 4
- * starter shop block types; {@see \Thallo\Core\Tests\Integration\Commerce\ShopBlocksTest} covers the
+ * starter shop block types; {@see \Thallo\Core\Tests\Integration\Shop\ShopBlocksTest} covers the
  * capability gate, boot() write-safety, schema/definition shape, and everything else that needs
  * no real multi-tenant retrofit harness. Mirrors
  * {@see \Thallo\Core\Tests\Integration\Commerce\ProductStoryStarterTenancyTest}'s identical split for the
