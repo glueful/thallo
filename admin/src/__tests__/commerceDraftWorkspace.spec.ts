@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setActivePinia, createPinia } from 'pinia'
 import { mount, flushPromises } from '@vue/test-utils'
-import { ref, toValue, nextTick } from 'vue'
+import { computed, ref, toValue, nextTick } from 'vue'
 import { ApiError } from '@/api/errors'
 import type { CommerceDraft, CommerceFinalizedOrder } from '@/queries/commerceDrafts'
 import type { CommerceProduct, CommerceVariant } from '@/queries/commerceCatalog'
@@ -117,11 +117,26 @@ vi.mock('@/queries/users', async (importOriginal) => {
 })
 
 const zonesPage = ref({ zones: [] as never[], total: 0, current_page: 1, per_page: 100 })
+// The workspace's CURRENT "Prices include tax" setting — null (not loaded) unless a test switches
+// it on to prove a draft is worded by its own stored mode, never by this.
+const storePricesIncludeTax = ref<boolean | null>(null)
 vi.mock('@/queries/commerceSettings', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/queries/commerceSettings')>()
   return {
     ...actual,
     useCommerceShippingZones: () => ({ data: zonesPage, status: ref('success') }),
+    usePricesIncludeTax: () => computed(() => storePricesIncludeTax.value),
+    useStoreSettings: () => ({
+      data: computed(() =>
+        storePricesIncludeTax.value === null
+          ? undefined
+          : {
+              settings: {
+                'commerce.tax.prices_include_tax': { value: storePricesIncludeTax.value },
+              },
+            },
+      ),
+    }),
   }
 })
 
@@ -348,6 +363,26 @@ describe('tax-inclusive prices', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="draft-total-tax"]').text()).toContain('Includes tax')
     expect(wrapper.find('[data-test="draft-total-tax"]').text()).toContain('$4.00')
+  })
+
+  it('words a draft priced before the store switched by its own mode', async () => {
+    storePricesIncludeTax.value = true
+    try {
+      routeState.query = { draft: 'd1' }
+      draftData.value = draft({
+        uuid: 'd1',
+        tax_total: 240,
+        grand_total: 1440,
+        prices_include_tax: false,
+      })
+      const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+      await flushPromises()
+      const tax = wrapper.find('[data-test="draft-total-tax"]').text()
+      expect(tax).toContain('$2.40')
+      expect(tax).not.toContain('Includes')
+    } finally {
+      storePricesIncludeTax.value = null
+    }
   })
 
   it('never reads the current store setting', () => {
