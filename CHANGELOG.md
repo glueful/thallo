@@ -5,6 +5,12 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [Unreleased]
+
+### Changed
+- **Requires glueful/commerce 1.19.** Orders now record each line's sales after discounts and
+  excluding tax, and costs follow staff permissions. Updating runs one database migration.
+
 ## [1.0.0-beta.113] - 2026-12-07 — Developer Preview
 
 Prices can include tax. Each workspace chooses whether the prices it enters include tax, and the
