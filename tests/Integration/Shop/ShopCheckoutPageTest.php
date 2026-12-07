@@ -231,6 +231,31 @@ final class ShopCheckoutPageTest extends AppTestCase
         self::assertStringContainsString('Shipping is calculated from your address; prices include tax.', $html);
     }
 
+    /** A <dl> holds only dt/dd groups: the checkout's notes sit after its totals list, not inside it. */
+    public function testCheckoutNotesSitOutsideTheTotalsList(): void
+    {
+        $cartToken = $this->addToCart($this->seedVariant());
+        $this->setTax(2000, true);
+
+        $unquoted = (string) $this->handle(Request::create('/checkout', 'GET', [], [CartCookie::NAME => $cartToken]))
+            ->getContent();
+        $quoted = (string) $this->quotePage($cartToken, [
+            'idempotency_key' => 'tax-included-key-000000000000002',
+            'email' => 'tax@example.com',
+            'addresses' => ['shipping' => ['country' => 'US']],
+        ])->getContent();
+
+        foreach (['unquoted' => $unquoted, 'quoted' => $quoted] as $state => $html) {
+            self::assertSame(
+                1,
+                preg_match('#<dl class="shop-checkout__totals"[^>]*>(.*?)</dl>#s', $html, $totals),
+                $state,
+            );
+            self::assertStringNotContainsString('<p', $totals[1], $state . ': no <p> inside the totals <dl>');
+            self::assertStringContainsString('shop-checkout__totals-note', $html, $state);
+        }
+    }
+
     public function testTheCartSaysItsTotalIncludesTax(): void
     {
         $cartToken = $this->addToCart($this->seedVariant());
