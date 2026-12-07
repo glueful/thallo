@@ -33,9 +33,9 @@ use Thallo\Contracts\Delivery\CanonicalPublicOriginResolver;
  * `GET /checkout/pay/return|cancel/{linkUuid}/{signature}`.
  *
  * The suite runs in the harness's default sentinel tenancy mode (tenant `''`), exactly like
- * {@see AdminOrderPaymentsTest}, so every seeded order/link uses the tenant Commerce actually
- * resolves; the cross-tenant row is deliberately seeded under a DIFFERENT tenant so its
- * perfectly-valid token must still collapse into the one generic 404.
+ * {@see \Thallo\Core\Tests\Integration\Commerce\AdminOrderPaymentsTest}, so every seeded order/link
+ * uses the tenant Commerce actually resolves; the cross-tenant row is deliberately seeded under a
+ * DIFFERENT tenant so its perfectly-valid token must still collapse into the one generic 404.
  *
  * Two drivers, mirroring this directory's established convention:
  *  - route-level posture, the landing state matrix, headers, the 404 triple and the receipts run

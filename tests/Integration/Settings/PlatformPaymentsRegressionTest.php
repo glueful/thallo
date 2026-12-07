@@ -61,7 +61,7 @@ use Thallo\Tenancy\System\SystemFlags;
  *
  * Ambient "workspace context" for the two checkout consumers is Thallo's own single-store mode:
  * a persisted `tenancy.default_tenant_uuid` — the SAME flag
- * {@see \Thallo\Core\Tests\Integration\Commerce\ShopCheckoutTest} and
+ * {@see \Thallo\Core\Tests\Integration\Shop\ShopCheckoutTest} and
  * {@see \Thallo\Core\Tests\Integration\Subscriptions\SelfServeCheckoutTruthTableTest} already drive their
  * own checkouts through, and the flag {@see \Thallo\Tenancy\Tenant\SingleStoreTenant::resolve()}
  * (subscriptions) actually consults in this app. This file deliberately does NOT also set
