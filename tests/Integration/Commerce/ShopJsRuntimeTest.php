@@ -247,6 +247,11 @@ final class ShopJsRuntimeTest extends AppTestCase
         }
         Doc.prototype.getElementById = function (id) { return findById(this.body, id); };
         Doc.prototype.createElement = function (tag) { return new Element(tag); };
+        Doc.prototype.createTextNode = function (text) {
+          var node = new Element('#text');
+          node.textContent = text;
+          return node;
+        };
         Doc.prototype.addEventListener = function (type, fn) {
           (this._listeners[type] = this._listeners[type] || []).push(fn);
         };
@@ -1244,6 +1249,95 @@ final class ShopJsRuntimeTest extends AppTestCase
         }
 
         $this->runNodeHarness($node, $this->checkoutPageHarness($this->shopJs()), 'checkout_page');
+    }
+
+    public function testBrowserBuiltPricesSayInclTaxWhenTheProductCarriesTheNote(): void
+    {
+        // Tax-inclusive prices plan Task 3: Featured product and wishlist cards are built in the
+        // browser from JSON; a product whose JSON carries `incl_tax_note` gets the note after its
+        // price, one without does not. The buy button's note sits outside the price span, so a
+        // quantity or variant change keeps it.
+        $node = $this->findNode();
+        if ($node === null) {
+            self::markTestSkipped('node not available to evaluate shop.js');
+        }
+
+        $this->runNodeHarness($node, $this->harnessPrelude($this->shopJs()) . "\n\n" . <<<'JS'
+        function notes(root) {
+          return root.querySelectorAll('.shop-price__tax-note');
+        }
+
+        (async function inclTax() {
+          var doc = new Doc();
+          doc.documentElement.lang = 'en-US';
+          var withBody = el('div', { 'data-shop-featured-body': '' });
+          var withShell = el('div', {
+            'data-shop-block': 'featured-product', 'data-product-slug': 'vat-lamp',
+          }, [withBody]);
+          var plainBody = el('div', { 'data-shop-featured-body': '' });
+          var plainShell = el('div', {
+            'data-shop-block': 'featured-product', 'data-product-slug': 'ex-lamp',
+          }, [plainBody]);
+          doc.body.appendChild(withShell);
+          doc.body.appendChild(plainShell);
+
+          var minus = el('button', { type: 'button', 'data-shop-qty-minus': '' });
+          var plus = el('button', { type: 'button', 'data-shop-qty-plus': '' });
+          var qty = el('input', { type: 'number', name: 'quantity', min: '1', max: '99', step: '1', value: '1' });
+          var price = el('span', { 'data-shop-buy-price': '' });
+          price.textContent = '$12.00';
+          var buyNote = el('span');
+          buyNote.className = 'shop-price__tax-note';
+          buyNote.textContent = 'incl. tax';
+          var submit = el('button', { type: 'submit' }, [price, buyNote]);
+          var optA = el('option', { value: 'varianta0001', 'data-price-minor': '1200' });
+          var optB = el('option', { value: 'variantb0001', 'data-price-minor': '1500' });
+          var select = el('select', { name: 'variant_uuid' }, [optA, optB]);
+          select.value = 'varianta0001';
+          var form = el('form', {
+            action: '/_shop/cart/add', 'data-shop-buy': '', 'data-currency': 'USD', 'data-currency-exponent': '2',
+          }, [select, minus, qty, plus, submit]);
+          doc.body.appendChild(form);
+
+          var product = function (slug, note) {
+            return { product: {
+              uuid: slug, name: slug, url: '/shop/products/' + slug, price_formatted: '$12.00', currency: 'USD',
+              incl_tax_note: note,
+            } };
+          };
+          var calls = [];
+          var queue = [
+            { ok: true, status: 200, data: product('vat-lamp', true) },
+            { ok: true, status: 200, data: product('ex-lamp', false) },
+          ];
+          var win = { document: doc, location: { href: '' }, fetch: makeFetch(queue, calls), FormData: FakeFormData };
+          loadShopJs(win, doc);
+          await flush();
+
+          assert(notes(withBody).length === 1, 'featured: a product with the note says incl. tax');
+          assert(notes(withBody)[0].textContent === 'incl. tax', 'featured: the note reads "incl. tax"');
+          assert(notes(plainBody).length === 0, 'featured: a product without the note has none');
+
+          var card = { uuid: 'card00000001', name: 'Card', url: '/shop/products/card', cover_url: null, rating: null,
+            price_formatted: '$12.00', compare_at_formatted: null, category_name: null, cart_mode: 'options',
+            direct_variant_uuid: null, incl_tax_note: true };
+          assert(notes(win.thalloShop.buildProductCard(card)).length === 1,
+            'wishlist card: the note follows the price');
+          card.incl_tax_note = false;
+          assert(notes(win.thalloShop.buildProductCard(card)).length === 0, 'wishlist card: no note without it');
+
+          (plus._listeners['click'] || [])[0]({});
+          assert(price.textContent.indexOf('24') !== -1, 'buy: the quantity change rewrote the price');
+          select.value = 'variantb0001';
+          (select._listeners['change'] || [])[0]({});
+          assert(price.textContent.indexOf('30') !== -1, 'buy: the variant change rewrote the price');
+          assert(notes(form).length === 1 && buyNote.parentNode === submit, 'buy: the note survives both changes');
+
+          console.log('incl tax OK');
+        })()
+        .then(function () { console.log('ALL_PASS'); })
+        .catch(function (e) { console.error('FAIL: uncaught ' + (e && e.stack ? e.stack : e)); process.exit(1); });
+        JS, 'incl_tax');
     }
 
     public function testCheckoutQuoteShowsTheTaxATaxInclusiveTotalIncludes(): void

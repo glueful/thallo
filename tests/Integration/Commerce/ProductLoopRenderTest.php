@@ -319,4 +319,19 @@ final class ProductLoopRenderTest extends AppTestCase
         self::assertStringContainsString('id="first-tile"', $html);
         self::assertStringNotContainsString('&quot;first-tile&quot;', $html);
     }
+
+    /** Tax-inclusive prices: a card whose product carries the note says "incl. tax" after its price. */
+    public function testACardPriceSaysInclTaxWhenTheProductCarriesTheNote(): void
+    {
+        $loop = self::block('loop', 'product_loop', ['card' => self::card()]);
+        $products = array_map(static fn (array $item): array => ['inclTaxNote' => true] + $item, $this->products());
+        $first = self::cards($this->render('none', $loop, ['products' => $products]))[0];
+        self::assertStringContainsString(
+            '<span class="shop-grid__price-current">$24.00</span> <span class="shop-price__tax-note">incl. tax</span>',
+            $first->ownerDocument->saveHTML($first),
+        );
+
+        $plain = self::cards($this->render('none', $loop, ['products' => $this->products()]))[0];
+        self::assertStringNotContainsString('shop-price__tax-note', $plain->ownerDocument->saveHTML($plain));
+    }
 }

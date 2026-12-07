@@ -46,6 +46,8 @@ final class ShopWishlistEndpointTest extends AppTestCase
         'category_name',
         'cart_mode',
         'direct_variant_uuid',
+        // Tax-inclusive prices: whether "incl. tax" follows the price.
+        'incl_tax_note',
     ];
 
     private static int $seq = 0;
