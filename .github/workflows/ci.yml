@@ -30,7 +30,8 @@ env:
   INTEGRATION_SHARD_A: >-
     tests/Integration/Render
     tests/Integration/Collections
-  # ~247s alone
+  # ~150s alone (2026-12-07). The storefront tests (Shop*) left Commerce for shard I when B reached
+  # 317s locally on a fresh database, over the ~3 minute guideline.
   INTEGRATION_SHARD_B: >-
     tests/Integration/Commerce
     tests/Integration/Payments
@@ -85,6 +86,9 @@ env:
   # Search it took F to ~184s locally, over the ~3 minute guideline, so it runs on its own.
   INTEGRATION_SHARD_H: >-
     tests/Integration/DocsSync
+  # The storefront tests, split from B (2026-12-07): the shop pages, cart, checkout and their cache.
+  INTEGRATION_SHARD_I: >-
+    tests/Integration/Shop
 
 # One run per commit (2026-10-09): pushes to dev are tested; a dev -> main PR shows those checks
 # (they are the head commit's), so only a PR from a fork runs here again, and a merge or a tag
@@ -102,7 +106,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [lint-unit, integration-a, integration-b, integration-c, integration-d, integration-e, integration-f, integration-g, integration-h, tenancy-harness]
+        shard: [lint-unit, integration-a, integration-b, integration-c, integration-d, integration-e, integration-f, integration-g, integration-h, integration-i, tenancy-harness]
 
     services:
       postgres:
@@ -202,7 +206,7 @@ jobs:
       # silently stops running new directories. Fails loudly with the unassigned names.
       - name: Shard coverage guard
         run: |
-          covered=$(printf '%s %s %s %s %s %s %s %s' "$INTEGRATION_SHARD_A" "$INTEGRATION_SHARD_B" "$INTEGRATION_SHARD_C" "$INTEGRATION_SHARD_D" "$INTEGRATION_SHARD_E" "$INTEGRATION_SHARD_F" "$INTEGRATION_SHARD_G" "$INTEGRATION_SHARD_H" | tr ' ' '\n' | sed '/^$/d; s#^tests/Integration/##' | sort)
+          covered=$(printf '%s %s %s %s %s %s %s %s %s' "$INTEGRATION_SHARD_A" "$INTEGRATION_SHARD_B" "$INTEGRATION_SHARD_C" "$INTEGRATION_SHARD_D" "$INTEGRATION_SHARD_E" "$INTEGRATION_SHARD_F" "$INTEGRATION_SHARD_G" "$INTEGRATION_SHARD_H" "$INTEGRATION_SHARD_I" | tr ' ' '\n' | sed '/^$/d; s#^tests/Integration/##' | sort)
           actual=$(ls tests/Integration | sort)
           twice=$(echo "$covered" | uniq -d)
           if [ -n "$twice" ]; then
@@ -282,6 +286,9 @@ jobs:
               ;;
             integration-h)
               timeout --signal=KILL 900 vendor/bin/phpunit $INTEGRATION_SHARD_H
+              ;;
+            integration-i)
+              timeout --signal=KILL 900 vendor/bin/phpunit $INTEGRATION_SHARD_I
               ;;
             tenancy-harness)
               # The workspace-isolation suites, opt-in elsewhere (THALLO_TENANCY_DEV_LINK=1): real

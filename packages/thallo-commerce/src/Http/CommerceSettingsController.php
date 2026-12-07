@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Commerce\Http;
 
 use Glueful\Bootstrap\ApplicationContext;
+use Glueful\Cache\CacheStore;
 use Glueful\Extensions\Commerce\Catalog\VariantRepository;
 use Glueful\Extensions\Commerce\Orders\OrderRepository;
 use Glueful\Extensions\Commerce\Support\CommerceSettings;
@@ -16,6 +17,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Thallo\Commerce\Settings\CommerceSettingsStore;
 use Thallo\Commerce\Settings\InvoiceLogoResolver;
 use Thallo\Commerce\Settings\SettingsStoreCommerceOverride;
+use Thallo\Commerce\Shop\PriceDisplayGuard;
 use Thallo\Commerce\Shop\ShopUrlGenerator;
 
 /**
@@ -45,6 +47,7 @@ final class CommerceSettingsController
 
     /** Boolean-typed editable keys (Task 6): validated/read as real booleans, stored as '1'|'0'. */
     private const BOOLEAN_KEYS = [
+        'commerce.tax.prices_include_tax',
         'commerce.invoice.show_sku',
         'commerce.invoice.show_addresses',
         'commerce.invoice.show_tax_id',
@@ -148,6 +151,7 @@ final class CommerceSettingsController
         }
 
         $currencyBefore = CommerceSettings::currency($this->context);
+        $priceDisplayBefore = $this->priceDisplay();
 
         $store = $this->store();
         foreach ($forgets as $key) {
@@ -169,7 +173,28 @@ final class CommerceSettingsController
             );
         }
 
+        // Tax-inclusive prices: a write that changes how prices are shown replaces the workspace's
+        // price-display guard, so no cached page keeps the old mode (store-settings writes purge nothing).
+        if ($this->priceDisplay() !== $priceDisplayBefore) {
+            $cache = $this->context->getContainer()->get(CacheStore::class);
+            (new PriceDisplayGuard($cache))->bump($this->tenants->tenantUuid($this->context));
+        }
+
         return $this->show($request);
+    }
+
+    /**
+     * What a shown price depends on: whether prices include tax, and the flat tax rate (whether the
+     * store charges tax decides the "incl. tax" note).
+     *
+     * @return array{0: bool, 1: int}
+     */
+    private function priceDisplay(): array
+    {
+        return [
+            CommerceSettings::pricesIncludeTax($this->context),
+            CommerceSettings::taxFlatRateBps($this->context),
+        ];
     }
 
     /** Validates one field per spec §3.1, returning the canonical STRING to store. */
@@ -290,6 +315,7 @@ final class CommerceSettingsController
         return match ($key) {
             'commerce.currency' => CommerceSettings::currency($this->context),
             'commerce.tax.flat_rate_bps' => CommerceSettings::taxFlatRateBps($this->context),
+            'commerce.tax.prices_include_tax' => $this->boolEffective($key, false),
             'commerce.orders.number_format' => CommerceSettings::orderNumberFormat($this->context),
             'commerce.orders.expiry_minutes' => CommerceSettings::orderExpiryMinutes($this->context),
             'commerce.cart.ttl_days' => CommerceSettings::cartTtlDays($this->context),
@@ -321,6 +347,7 @@ final class CommerceSettingsController
             'commerce.currency' => (string) config($this->context, $key, 'USD'),
             'commerce.orders.number_format' => (string) config($this->context, $key, 'ORD-{seq}'),
             'commerce.tax.flat_rate_bps' => (int) config($this->context, $key, 0),
+            'commerce.tax.prices_include_tax' => $this->configBool($key, false),
             'commerce.orders.expiry_minutes' => (int) config($this->context, $key, 60),
             'commerce.cart.ttl_days' => (int) config($this->context, $key, 30),
             'commerce.reports.low_stock_threshold' => (int) config($this->context, $key, 2),

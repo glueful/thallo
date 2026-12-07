@@ -26,6 +26,7 @@ import {
 } from '@/queries/commerceDrafts'
 import { useCommerceMeta } from '@/queries/commerceMeta'
 import { useMoney } from '@/composables/useMoney'
+import { taxRowLabel } from '@/utils/taxRow'
 import { toApiError, apiErrorDetails } from '@/api/errors'
 import DraftCustomerCard from './components/DraftCustomerCard.vue'
 import DraftFulfillmentCard from './components/DraftFulfillmentCard.vue'
@@ -347,6 +348,11 @@ async function finalize() {
               <div class="text-sm">
                 <p class="text-muted">Estimated total (recalculate for the latest pricing)</p>
                 <p class="text-lg font-semibold text-default">{{ money(draft.grand_total) }}</p>
+                <!-- Tax-inclusive prices: worded by the draft's own stored mode, which changes only
+                     when the draft is repriced — never by the current store setting. -->
+                <p class="text-muted" data-test="draft-total-tax">
+                  {{ taxRowLabel(draft.prices_include_tax) }} {{ money(draft.tax_total) }}
+                </p>
               </div>
               <UButton
                 color="neutral"

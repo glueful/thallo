@@ -48,8 +48,13 @@ final class ProductFieldBlocksRenderTest extends AppTestCase
      * @param array<string,mixed> $overrides product row fields
      * @return array<string,mixed> a frame context as ShopProductPage builds it
      */
-    private function frame(array $variants, array $overrides = [], bool $media = true, bool $addon = false): array
-    {
+    private function frame(
+        array $variants,
+        array $overrides = [],
+        bool $media = true,
+        bool $addon = false,
+        bool $inclTaxNote = false,
+    ): array {
         $urls = $this->container()->get(ShopUrlGenerator::class);
         $product = $overrides + [
             'uuid' => 'produuid0001', 'slug' => 'linen-lamp', 'name' => 'Linen table lamp', 'type' => 'physical',
@@ -61,7 +66,15 @@ final class ProductFieldBlocksRenderTest extends AppTestCase
             ['url' => '/media/alt.png', 'alt' => 'From above'],
         ] : [];
         $addToCart = AddToCartViewModel::build($product, $variants, $addon, $urls, 'USD');
-        $vm = ProductViewModel::fromRow($product, $variants, $gallery[0]['url'] ?? null, $urls, $addToCart, $gallery);
+        $vm = ProductViewModel::fromRow(
+            $product,
+            $variants,
+            $gallery[0]['url'] ?? null,
+            $urls,
+            $addToCart,
+            $gallery,
+            inclTaxNote: $inclTaxNote,
+        );
         return [
             'product' => $vm,
             'breadcrumb_category' => $media ? ['slug' => 'lighting', 'name' => 'Lighting'] : null,
@@ -211,6 +224,30 @@ final class ProductFieldBlocksRenderTest extends AppTestCase
                     $html,
                     "{$scope} {$where}",
                 );
+            }
+        }
+    }
+
+    /**
+     * Tax-inclusive prices: a product that carries the "incl. tax" note shows it after the Price
+     * block's price and the Buy box's button price, outside the span shop.js rewrites; one that
+     * does not is unchanged.
+     */
+    public function testPriceAndBuyBlocksSayInclTaxWhenTheProductCarriesTheNote(): void
+    {
+        $note = '<span class="shop-price__tax-note">incl. tax</span>';
+        $with = $this->frame(self::simple(), inclTaxNote: true);
+        foreach ($this->render('none', self::block('product_price'), $with) as $where => $html) {
+            self::assertStringContainsString('shop-product__price-current">$89.00</span> ' . $note, $html, $where);
+        }
+        foreach ($this->render('none', self::block('product_buy'), $with) as $where => $html) {
+            self::assertStringContainsString('<span data-shop-buy-price>$89.00</span> ' . $note, $html, $where);
+        }
+
+        $without = $this->frame(self::simple());
+        foreach (['product_price', 'product_buy'] as $slug) {
+            foreach ($this->render('none', self::block($slug), $without) as $where => $html) {
+                self::assertStringNotContainsString('shop-price__tax-note', $html, "{$slug} {$where}");
             }
         }
     }

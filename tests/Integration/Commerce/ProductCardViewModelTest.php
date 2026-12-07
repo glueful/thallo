@@ -19,7 +19,7 @@ use Thallo\Commerce\Shop\ViewModels\ProductViewModel;
  *
  *  1. `toArray()` emits EXACTLY the Global-Constraints allowlist —
  *     `{uuid, name, url, cover_url, rating, price_formatted, compare_at_formatted,
- *     category_name, cart_mode, direct_variant_uuid}` — asserted via `array_keys`
+ *     category_name, cart_mode, direct_variant_uuid, incl_tax_note}` — asserted via `array_keys`
  *     equality, so any future field added upstream can never leak through this
  *     projection unnoticed (the closed-projection guard).
  *
@@ -42,6 +42,8 @@ final class ProductCardViewModelTest extends TestCase
         'category_name',
         'cart_mode',
         'direct_variant_uuid',
+        // Tax-inclusive prices: whether "incl. tax" follows the price.
+        'incl_tax_note',
     ];
 
     private function urls(): ShopUrlGenerator
