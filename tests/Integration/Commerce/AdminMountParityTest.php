@@ -134,10 +134,17 @@ final class AdminMountParityTest extends AppTestCase
                 : 'content_permission:commerce.manage';
             /** @var list<string> $middleware */
             $middleware = $route['middleware'];
+            // Commerce 1.19 appends its cost filter LAST on every admin mount, after the
+            // mode's permission requirement, so a mount cannot leave it out.
+            self::assertSame(
+                'commerce_cost_access',
+                $middleware[count($middleware) - 1] ?? null,
+                "route '{$name}' middleware must end in commerce_cost_access",
+            );
             self::assertSame(
                 $expectedPermission,
-                end($middleware),
-                "route '{$name}' middleware must end in the mode-{$mode} permission requirement",
+                $middleware[count($middleware) - 2] ?? null,
+                "route '{$name}' must carry the mode-{$mode} permission requirement just before the cost filter",
             );
             self::assertContains('auth', $middleware, "route '{$name}' must carry the base auth middleware");
             self::assertContains(
