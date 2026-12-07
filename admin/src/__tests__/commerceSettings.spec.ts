@@ -1631,6 +1631,7 @@ function storeSettings(
     settings: {
       'commerce.currency': { value: 'USD', default: 'USD', overridden: false },
       'commerce.tax.flat_rate_bps': { value: 0, default: 0, overridden: false },
+      'commerce.tax.prices_include_tax': { value: false, default: false, overridden: false },
       'commerce.orders.number_format': {
         value: 'ORD-{seq}',
         default: 'ORD-{seq}',
@@ -1740,6 +1741,57 @@ describe('StorePanel', () => {
     expect(body['commerce.cart.ttl_days']).toBeNull()
     // Currency rides uppercased.
     expect(body['commerce.currency']).toBe('USD')
+  })
+
+  it('shows the "Prices include tax" switch with its warning', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Prices include tax')
+    expect(wrapper.text()).toContain(
+      "Prices you enter include tax. Turning this on doesn't change your product prices; check them afterwards.",
+    )
+    expect(wrapper.find('[data-test="store-prices-include-tax"]').exists()).toBe(true)
+  })
+
+  it('hydrates and saves "Prices include tax" as a boolean', async () => {
+    storeSettingsData.value = storeSettings({
+      settings: {
+        'commerce.tax.prices_include_tax': { value: true, default: false, overridden: true },
+      } as never,
+    })
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    switchRootByTestId(wrapper, 'store-prices-include-tax').vm.$emit('update:modelValue', false)
+    await wrapper.find('[data-test="store-settings-save"]').trigger('click')
+    await flushPromises()
+
+    expect(saveStoreSettingsMock.mock.calls[0]![0]['commerce.tax.prices_include_tax']).toBe(false)
+  })
+
+  it('leaves "Prices include tax" out of the save when it is unchanged', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    await wrapper.find('[data-test="store-tax-input"]').setValue('7.5')
+    await wrapper.find('[data-test="store-settings-save"]').trigger('click')
+    await flushPromises()
+
+    expect(saveStoreSettingsMock.mock.calls[0]![0]).not.toHaveProperty(
+      'commerce.tax.prices_include_tax',
+    )
+  })
+
+  it('saves "Prices include tax" as true when switched on', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+
+    switchRootByTestId(wrapper, 'store-prices-include-tax').vm.$emit('update:modelValue', true)
+    await wrapper.find('[data-test="store-settings-save"]').trigger('click')
+    await flushPromises()
+
+    expect(saveStoreSettingsMock.mock.calls[0]![0]['commerce.tax.prices_include_tax']).toBe(true)
   })
 
   it('maps a server field 422 onto the field', async () => {

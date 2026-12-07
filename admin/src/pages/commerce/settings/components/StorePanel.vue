@@ -26,6 +26,7 @@ const save = useSaveStoreSettings()
 const form = reactive({
   currency: '',
   taxPercent: '',
+  pricesIncludeTax: false,
   numberFormat: '',
   expiryMinutes: '',
   cartTtlDays: '',
@@ -45,6 +46,7 @@ function hydrate(): void {
   form.currency = String(s.settings['commerce.currency']?.value ?? '')
   // bps → percent for humans: 750 bps reads as "7.5".
   form.taxPercent = String(Number(s.settings['commerce.tax.flat_rate_bps']?.value ?? 0) / 100)
+  form.pricesIncludeTax = s.settings['commerce.tax.prices_include_tax']?.value === true
   form.numberFormat = String(s.settings['commerce.orders.number_format']?.value ?? '')
   form.expiryMinutes = String(s.settings['commerce.orders.expiry_minutes']?.value ?? '')
   form.cartTtlDays = String(s.settings['commerce.cart.ttl_days']?.value ?? '')
@@ -166,6 +168,14 @@ async function submit(): Promise<void> {
     'commerce.seller.address': form.sellerAddress.trim() === '' ? null : form.sellerAddress.trim(),
     'commerce.seller.tax_id': form.sellerTaxId.trim() === '' ? null : form.sellerTaxId.trim(),
   }
+  // Sent only when changed: an untouched switch must not pin the environment default as a stored
+  // per-workspace value.
+  if (
+    form.pricesIncludeTax !==
+    (settings.value?.settings['commerce.tax.prices_include_tax']?.value === true)
+  ) {
+    body['commerce.tax.prices_include_tax'] = form.pricesIncludeTax
+  }
 
   try {
     await save.mutateAsync(body)
@@ -182,7 +192,7 @@ async function submit(): Promise<void> {
 }
 
 /** Per-field reset: clear the draft; the save sends null for blank fields (= back to default). */
-function resetField(field: keyof typeof form): void {
+function resetField(field: Exclude<keyof typeof form, 'pricesIncludeTax'>): void {
   form[field] = ''
 }
 </script>
@@ -240,6 +250,17 @@ function resetField(field: keyof typeof form): void {
           class="w-full"
           :disabled="!canManage"
           data-test="store-tax-input"
+        />
+      </UFormField>
+
+      <UFormField
+        label="Prices include tax"
+        help="Prices you enter include tax. Turning this on doesn't change your product prices; check them afterwards."
+      >
+        <USwitch
+          v-model="form.pricesIncludeTax"
+          :disabled="!canManage"
+          data-test="store-prices-include-tax"
         />
       </UFormField>
 
