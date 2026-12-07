@@ -6,20 +6,24 @@ namespace Thallo\Core\Tests\Integration\Commerce;
 
 use Glueful\Bootstrap\ApplicationContext;
 use Glueful\Cache\CacheStore;
+use Glueful\Cache\Drivers\ArrayCacheDriver;
 use Glueful\Extensions\Commerce\Catalog\CatalogService;
 use Glueful\Extensions\Commerce\Tenancy\CommerceTenantResolution;
+use Psr\Container\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Thallo\Commerce\Http\CommerceSettingsController;
 use Thallo\Commerce\Shop\CatalogGeneration;
 use Thallo\Commerce\Shop\PriceDisplayGuard;
 use Thallo\Commerce\Shop\ShopPageCache;
+use Thallo\Commerce\Shop\ShopTaxDisplay;
 use Thallo\Core\Content\Repositories\ContentTypeRepository;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\ListingPageSeed;
 use Thallo\Core\Tests\Support\SyncsBlockStyleDeclarations;
 use Thallo\Render\Cache\RenderCacheHints;
+use Thallo\Render\RenderContextExtension;
 use Thallo\Tenancy\System\SystemFlags;
 
 /**
@@ -243,6 +247,74 @@ final class PriceDisplayCacheTest extends AppTestCase
             'newer mode',
             $middleware->handle(Request::create('/shop', 'GET'), $render('newer mode'))->getContent(),
         );
+    }
+
+    /** A cache that answers everything except the price-display token (a read failing for that key). */
+    private function cacheBlindToThePriceToken(): CacheStore
+    {
+        return new class () extends ArrayCacheDriver {
+            public function get(string $key, mixed $default = null): mixed
+            {
+                return str_starts_with($key, PriceDisplayGuard::key('')) ? $default : parent::get($key, $default);
+            }
+
+            public function setNx(string $key, mixed $value, int $ttl = 3600): bool
+            {
+                return str_starts_with($key, PriceDisplayGuard::key('')) ? false : parent::setNx($key, $value, $ttl);
+            }
+        };
+    }
+
+    public function testAShopPageIsNotStoredWhenThePriceTokenCannotBeRead(): void
+    {
+        $middleware = new ShopPageCache(
+            $this->cacheBlindToThePriceToken(),
+            $this->container()->get(CommerceTenantResolution::class),
+            'default',
+            static fn (): string => 'fp',
+            true,
+            3600,
+            $this->appContext(),
+        );
+        $render = static fn (string $body): \Closure => static function (Request $request) use ($body): Response {
+            $request->attributes->set(RenderCacheHints::ATTRIBUTE, new RenderCacheHints());
+            return new Response($body, 200, ['Content-Type' => 'text/html; charset=UTF-8']);
+        };
+
+        self::assertSame('first', $middleware->handle(Request::create('/shop', 'GET'), $render('first'))->getContent());
+        self::assertSame(
+            'second',
+            $middleware->handle(Request::create('/shop', 'GET'), $render('second'))->getContent(),
+            'served, never stored: no entry without a price guard',
+        );
+    }
+
+    public function testARenderThatCannotReadThePriceTokenIsUncacheable(): void
+    {
+        $real = $this->container();
+        $blind = $this->cacheBlindToThePriceToken();
+        $context = new ApplicationContext($this->appContext()->getBasePath(), 'testing');
+        $context->setContainer(new class ($real, $blind) implements ContainerInterface {
+            public function __construct(private ContainerInterface $real, private CacheStore $blind)
+            {
+            }
+
+            public function get(string $id): mixed
+            {
+                return $id === CacheStore::class ? $this->blind : $this->real->get($id);
+            }
+
+            public function has(string $id): bool
+            {
+                return $this->real->has($id);
+            }
+        });
+        $extension = $real->get(RenderContextExtension::class);
+        $extension->resetTags();
+
+        (new ShopTaxDisplay($context))->pricesIncludeTax();
+
+        self::assertTrue($extension->drainCacheHints()->uncacheable, 'no token, no cached render');
     }
 
     public function testTheSwitchInWorkspaceAKeepsWorkspaceBsCache(): void
