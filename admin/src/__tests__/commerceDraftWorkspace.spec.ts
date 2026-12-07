@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { setActivePinia, createPinia } from 'pinia'
 import { mount, flushPromises } from '@vue/test-utils'
 import { ref, toValue, nextTick } from 'vue'
@@ -153,6 +155,7 @@ function draft(overrides: Partial<CommerceDraft> = {}): CommerceDraft {
     tax_total: 0,
     grand_total: 0,
     refunded_total: 0,
+    prices_include_tax: false,
     discount_code: null,
     shipping_method: null,
     addresses: null,
@@ -317,6 +320,42 @@ describe('route custody', () => {
 })
 
 // ── Custody clearing on finalize/cancel (task brief, binding) ──────────────────────────────────
+
+describe('tax-inclusive prices', () => {
+  // The draft's flag describes the totals stored on it; the current store setting never decides
+  // the wording (the workspace does not read it at all).
+  it("words the draft's tax by the draft's own mode", async () => {
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({
+      uuid: 'd1',
+      tax_total: 240,
+      grand_total: 1440,
+      prices_include_tax: false,
+    })
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    const tax = wrapper.find('[data-test="draft-total-tax"]').text()
+    expect(tax).toContain('Tax')
+    expect(tax).toContain('$2.40')
+    expect(tax).not.toContain('Includes')
+
+    draftData.value = draft({
+      uuid: 'd1',
+      tax_total: 400,
+      grand_total: 2400,
+      prices_include_tax: true,
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-test="draft-total-tax"]').text()).toContain('Includes tax')
+    expect(wrapper.find('[data-test="draft-total-tax"]').text()).toContain('$4.00')
+  })
+
+  it('never reads the current store setting', () => {
+    const source = readFileSync(join(__dirname, '../pages/commerce/orders/create.vue'), 'utf8')
+    expect(source).not.toContain('useStoreSettings')
+    expect(source).not.toContain('usePricesIncludeTax')
+  })
+})
 
 describe('custody clearing on finalize/cancel', () => {
   it('finalize success clears every idempotency key minted for this draft, then navigates to the order detail', async () => {

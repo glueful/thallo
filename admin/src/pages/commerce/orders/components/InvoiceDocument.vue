@@ -4,6 +4,7 @@ import type { CommerceInvoiceData } from '@/queries/commerceInvoice'
 import type { CommerceOrderLineAddon } from '@/queries/commerceOrders'
 import type { InvoicePaperPreset } from '@/queries/commerceSettings'
 import { formatMoney } from '@/composables/useMoney'
+import { taxRowLabel } from '@/utils/taxRow'
 
 // Orders-invoices-receipts spec §1.3/§2.3: the ONE printable document, parameterized by `preset`.
 // Everything rendered unconditionally here is the untoggleable core (order identity/date/status,
@@ -190,8 +191,10 @@ function addressLines(address: Record<string, unknown>): string[] {
         <span>Shipping</span>
         <span data-test="invoice-total-shipping">{{ money(invoice.totals.shipping_minor) }}</span>
       </div>
-      <div>
-        <span>Tax</span>
+      <!-- Tax-inclusive prices: the order's own stored mode — an inclusive total already holds its
+           tax, printed below the total rather than as a summed line. -->
+      <div v-if="!invoice.order.prices_include_tax">
+        <span>{{ taxRowLabel(false) }}</span>
         <span data-test="invoice-total-tax">{{ money(invoice.totals.tax_minor) }}</span>
       </div>
       <div>
@@ -201,6 +204,10 @@ function addressLines(address: Record<string, unknown>): string[] {
       <div class="invoice-total-grand">
         <span>Total</span>
         <span data-test="invoice-total-grand">{{ money(invoice.totals.grand_minor) }}</span>
+      </div>
+      <div v-if="invoice.order.prices_include_tax" data-test="invoice-total-tax-included">
+        <span>{{ taxRowLabel(true) }}</span>
+        <span>{{ money(invoice.totals.tax_minor) }}</span>
       </div>
     </section>
 
