@@ -86,8 +86,9 @@ With the switch on:
   The product's structured data says the price includes VAT.
 - The cart says its total includes tax, and checkout shows "Includes X tax" under the total
   instead of a **Tax** line.
-- Cached shop pages and pages with a product grid follow the switch, and a change to the tax rate,
-  at once.
+- Cached shop pages and pages with a product grid follow the switch, and a change to the store's
+  tax rate, at once. Adding or removing entries under **Tax rates** shows on cached pages within
+  the cache lifetime (an hour by default).
 
 Each order keeps the mode it was placed under. An order placed with tax included shows "Includes
 tax" below its total, on the order page and on the invoice; orders placed before the switch show a
