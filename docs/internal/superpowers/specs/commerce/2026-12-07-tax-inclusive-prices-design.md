@@ -1,6 +1,6 @@
 # Tax-inclusive prices, per workspace — design
 
-Status: agreed in chat 2026-12-07. Phase 3, feature 1, of the framework 1.106 / extensions update plan.
+Status: agreed in chat 2026-12-07; amended after plan review the same day (cache, stored modes in the admin, price inventory, default wording). Phase 3, feature 1, of the framework 1.106 / extensions update plan.
 
 ## Intent
 
@@ -47,7 +47,7 @@ switch and make every screen that shows money say which kind of price it is.
 - Admin Store settings (`admin/src/pages/commerce/settings/components/StorePanel.vue`): a switch
   "Prices include tax" under the tax rate, with: "Prices you enter include tax. Turning this on
   doesn't change your product prices; check them afterwards."
-- Off by default for every workspace, new ones included.
+- `false` unless configured otherwise through the environment (`COMMERCE_TAX_PRICES_INCLUDE_TAX`); a stored per-workspace value always wins, `false` included.
 
 ### Storefront (packages/thallo-commerce)
 - **Checkout** (`templates/shop/checkout.twig`, `assets/shop.js`): the quote response gains
@@ -57,21 +57,29 @@ switch and make every screen that shows money say which kind of price it is.
   address is quoted, the note reads "Shipping is calculated from your address; prices include tax."
 - **Cart** (`templates/shop/cart.twig`): the cart has no tax amount before an address, so with
   the switch on the Total row says "includes tax" without an amount.
-- **Product pages** (`_product_buy.twig`, `blocks/product_price.twig`, cards): an "incl. tax" note
+- **Product pages** (the main price in `product.twig`, `_product_buy.twig`, `blocks/product_price.twig`, cards, Featured product, and the prices `shop.js` builds for Featured product, wishlist cards and variant/quantity updates): an "incl. tax" note
   after the price when the switch is on and the store charges tax (a non-zero flat rate or at
   least one tax rate). Structured data (`_product_structured_data.twig`) states
   `valueAddedTaxIncluded` accordingly.
 
+### Cached pages
+- Store-settings writes don't purge cached pages. A per-workspace price-display guard (a cache
+  token, bumped when the price mode or tax rate changes) is registered by every render that
+  prints a price, on shop pages and on ordinary pages with product blocks, and read before the
+  setting, so no cached page, old ETag or in-flight render outlives a switch.
+
 ### Admin
+- Orders, drafts and invoices show their own stored `prices_include_tax`; Thallo's response
+  normalizers carry it through. A draft's flag describes its stored totals, so there is no
+  fallback to the current setting.
 - **Order detail and invoice** (`orders/[uuid]/index.vue`, `orders/components/InvoiceDocument.vue`):
   for an order with `prices_include_tax`, the tax row becomes "Includes tax X" set apart from
   the summed rows. Other orders unchanged.
-- **Draft orders** (`orders/create.vue`, `orders/drafts.vue`): the same wording, from the mode the
-  draft is priced under.
+- **Draft orders** (`orders/create.vue`, `orders/drafts.vue`): the same wording, from the draft's
+  stored mode, which changes only when the draft is recalculated.
 - **Product form price fields**: "Price (incl. tax)" or "Price (excl. tax)" from the current
   workspace's setting.
-- **Order emails**: if Thallo renders their totals, the same wording; commerce-owned templates are
-  out of scope.
+- **Order emails**: out of scope; commerce's templates show no additive tax breakdown.
 
 ### Docs and changelog
 - `docs/guides/18-commerce.md`: a "Prices that include tax" section (what it does, check your
@@ -91,4 +99,3 @@ switch and make every screen that shows money say which kind of price it is.
 
 - Exact markup and CSS class names for the "includes tax" notes (follow the existing totals rows).
 - How the product templates learn "the store charges tax" (one view-model flag, computed once).
-- Whether draft responses already carry the mode; if not, read the current setting.
