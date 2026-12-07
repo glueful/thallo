@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Commerce;
 
+use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Glueful\Extensions\Commerce\Catalog\CatalogService;
 use Glueful\Extensions\Users\Repositories\UserRepository;
@@ -41,6 +42,7 @@ final class ShopCheckoutPageTest extends AppTestCase
     protected function tearDown(): void
     {
         $this->truncateCommerceCatalog();
+        $this->forgetTaxSettings();
         foreach ($this->createdUserUuids as $uuid) {
             $this->connection()->table('users')->where('uuid', '=', $uuid)->forceDelete();
         }
@@ -154,6 +156,94 @@ final class ShopCheckoutPageTest extends AppTestCase
             json_decode((string) $page->getContent(), true),
             'one shared projector: the page render and the endpoint may never fork',
         );
+    }
+
+    // ------------------------------------------------------------------
+    // Tax-inclusive prices (tax-inclusive prices plan Task 2)
+    // ------------------------------------------------------------------
+
+    public function testQuoteCarriesThePriceMode(): void
+    {
+        $cartToken = $this->addToCart($this->seedVariant());
+        $this->setTax(2000, false);
+
+        $off = $this->quoteJson($cartToken);
+        self::assertFalse($off['prices_include_tax']);
+        self::assertSame(200, $off['totals']['tax_total']);
+        self::assertSame(1200, $off['totals']['grand_total']);
+
+        $this->setTax(2000, true);
+        $on = $this->quoteJson($cartToken);
+        self::assertTrue($on['prices_include_tax']);
+        self::assertSame(167, $on['totals']['tax_total']);
+        self::assertSame(1000, $on['totals']['grand_total']);
+    }
+
+    public function testQuoteFlagFollowsTheSettingBetweenQuotes(): void
+    {
+        $cartToken = $this->addToCart($this->seedVariant());
+        $this->setTax(2000, true);
+        self::assertTrue($this->quoteJson($cartToken)['prices_include_tax']);
+
+        $this->setTax(2000, false);
+        $second = $this->quoteJson($cartToken);
+        self::assertFalse($second['prices_include_tax']);
+        self::assertSame(1200, $second['totals']['grand_total']);
+    }
+
+    public function testServerRenderedQuoteShowsIncludesTax(): void
+    {
+        $cartToken = $this->addToCart($this->seedVariant());
+        $body = [
+            'idempotency_key' => 'tax-included-key-000000000000001',
+            'email' => 'tax@example.com',
+            'addresses' => ['shipping' => ['country' => 'US']],
+        ];
+
+        $this->setTax(2000, true);
+        $html = (string) $this->quotePage($cartToken, $body)->getContent();
+        self::assertMatchesRegularExpression('/data-shop-quote-tax-row hidden/', $html);
+        self::assertStringContainsString(
+            'Includes <span data-shop-quote-tax-included-amount>1.67 USD</span> tax',
+            $html,
+        );
+        self::assertMatchesRegularExpression('/data-shop-quote-tax-included>/', $html);
+
+        $this->setTax(2000, false);
+        $html = (string) $this->quotePage($cartToken, $body)->getContent();
+        self::assertMatchesRegularExpression('/data-shop-quote-tax-row>/', $html);
+        self::assertStringContainsString('data-shop-quote-tax>2.00 USD', $html);
+        self::assertMatchesRegularExpression('/data-shop-quote-tax-included hidden/', $html);
+    }
+
+    public function testUnquotedCheckoutNoteNamesTheMode(): void
+    {
+        $cartToken = $this->addToCart($this->seedVariant());
+
+        $this->setTax(2000, false);
+        $html = (string) $this->handle(Request::create('/checkout', 'GET', [], [CartCookie::NAME => $cartToken]))
+            ->getContent();
+        self::assertStringContainsString('Shipping and tax are calculated from your address.', $html);
+
+        $this->setTax(2000, true);
+        $html = (string) $this->handle(Request::create('/checkout', 'GET', [], [CartCookie::NAME => $cartToken]))
+            ->getContent();
+        self::assertStringContainsString('Shipping is calculated from your address; prices include tax.', $html);
+    }
+
+    public function testTheCartSaysItsTotalIncludesTax(): void
+    {
+        $cartToken = $this->addToCart($this->seedVariant());
+
+        $this->setTax(2000, true);
+        $html = (string) $this->handle(Request::create('/cart', 'GET', [], [CartCookie::NAME => $cartToken]))
+            ->getContent();
+        self::assertStringContainsString('<p class="shop-cart__totals-note">Includes tax</p>', $html);
+
+        $this->setTax(2000, false);
+        $html = (string) $this->handle(Request::create('/cart', 'GET', [], [CartCookie::NAME => $cartToken]))
+            ->getContent();
+        self::assertStringNotContainsString('Includes tax', $html);
     }
 
     // ------------------------------------------------------------------
@@ -284,6 +374,37 @@ final class ShopCheckoutPageTest extends AppTestCase
     // ------------------------------------------------------------------
 
     /** @param array<string,mixed> $body @param array<string,string> $extraServer */
+    private function setTax(int $bps, bool $included): void
+    {
+        $this->container()->get(SettingsStore::class)->putMany([
+            'commerce.tax.flat_rate_bps' => (string) $bps,
+            'commerce.tax.prices_include_tax' => $included ? '1' : '0',
+        ]);
+    }
+
+    private function forgetTaxSettings(): void
+    {
+        $store = $this->container()->get(SettingsStore::class);
+        $store->forget('commerce.tax.flat_rate_bps');
+        $store->forget('commerce.tax.prices_include_tax');
+    }
+
+    /** @return array<string,mixed> */
+    private function quoteJson(string $cartToken): array
+    {
+        $response = $this->handle(Request::create(
+            '/_shop/checkout/quote',
+            'POST',
+            ['email' => 'tax@example.com', 'addresses' => ['shipping' => ['country' => 'US']]],
+            [CartCookie::NAME => $cartToken],
+            [],
+            $this->csrfServer() + ['HTTP_ACCEPT' => 'application/json'],
+        ));
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+
+        return (array) json_decode((string) $response->getContent(), true);
+    }
+
     private function quotePage(?string $cartToken, array $body, array $extraServer = []): Response
     {
         $cookies = $cartToken !== null ? [CartCookie::NAME => $cartToken] : [];
