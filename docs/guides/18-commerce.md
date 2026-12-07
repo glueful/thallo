@@ -136,6 +136,29 @@ authoritative for price, stock and orders; the entry only enriches. The **Produc
 type ships for this, with a localised **headline**, a rich-text **summary** and a blocks body. A
 product with no linked entry renders from Commerce data alone.
 
+## Costs and barcodes
+
+Each variant in **Pricing & stock** has a **Barcode** and a **Cost**: what one unit costs you, in
+the store currency. Leave the cost empty if you don't know it; `0` means the unit cost you
+nothing. A barcode is up to 64 letters, digits or symbols; empty it and save to remove it. When
+you receive stock with the reason **Received from supplier**, a **Unit cost** field records what
+each unit received cost.
+
+Costs follow two permissions, separate from managing commerce:
+
+- **View costs** (`commerce.costs.view`) shows the cost field, read-only, and puts costs in admin
+  responses. Without it the field isn't there, and every product, order, stock and report
+  response leaves cost out.
+- **Edit costs** (`commerce.costs.edit`) makes the field editable and allows saving a cost,
+  clearing one included. It needs View costs.
+
+Superusers and administrators hold both. In a workspace the workspace role decides: owners and
+admins hold both by default, other roles need them added. On an install whose
+`config/tenancy.php` predates these permissions, add both to the `owner` and `admin` lists —
+**Settings › Workspaces › Diagnostics** lists the roles that can manage commerce without them.
+Cost never appears on the storefront, in order emails or invoices, in the order export, or in
+webhooks.
+
 ## Put the shop on the site
 
 The storefront routes exist as soon as the capability is on — nothing to create:

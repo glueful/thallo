@@ -48,6 +48,32 @@ describe('commerce meta query', () => {
     expect(meta.email_available).toBe(true)
   })
 
+  it('reads the cost permission flags', async () => {
+    const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>
+    fetchMock.mockResolvedValue(
+      jsonResponse({ success: true, data: { can_view_costs: true, can_edit_costs: true } }),
+    )
+    const { fetchCommerceMeta } = await import('./commerceMeta')
+    const meta = await fetchCommerceMeta()
+
+    expect(meta.can_view_costs).toBe(true)
+    expect(meta.can_edit_costs).toBe(true)
+  })
+
+  it('defaults the cost flags to false, and never edit without view', async () => {
+    const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>
+    fetchMock.mockResolvedValueOnce(jsonResponse({ success: true, data: { currency: 'USD' } }))
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ success: true, data: { can_view_costs: false, can_edit_costs: true } }),
+    )
+    const { fetchCommerceMeta } = await import('./commerceMeta')
+
+    const absent = await fetchCommerceMeta()
+    expect(absent.can_view_costs).toBe(false)
+    expect(absent.can_edit_costs).toBe(false)
+    expect((await fetchCommerceMeta()).can_edit_costs).toBe(false)
+  })
+
   it('defaults email_available to false when the key is absent or not a boolean', async () => {
     const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>
     fetchMock.mockResolvedValue(jsonResponse({ success: true, data: { currency: 'USD' } }))
