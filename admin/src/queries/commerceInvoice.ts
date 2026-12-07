@@ -58,6 +58,9 @@ export interface CommerceInvoiceData {
      * with THIS value, never the live store's current exponent (`useCommerceMeta()`). */
     currency_exponent: number
     status: string | null
+    /** Tax-inclusive prices: the order's own frozen mode — when true, `totals.tax_minor` is already
+     * inside `totals.grand_minor`. False for a payload predating the field. */
+    prices_include_tax: boolean
   }
   lines: CommerceInvoiceLine[]
   totals: {
@@ -128,6 +131,7 @@ function normalizeInvoiceData(raw: Record<string, unknown>): CommerceInvoiceData
       currency_exponent:
         typeof orderInfo.currency_exponent === 'number' ? orderInfo.currency_exponent : 2,
       status: typeof orderInfo.status === 'string' ? orderInfo.status : null,
+      prices_include_tax: orderInfo.prices_include_tax === true,
     },
     lines: lines.map((l) => normalizeInvoiceLine(l as Record<string, unknown>)),
     totals: {

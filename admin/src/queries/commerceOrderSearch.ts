@@ -111,6 +111,7 @@ function normalizeSearchOrder(raw: Record<string, unknown>): CommerceOrder {
     tax_total: typeof raw.tax_total === 'number' ? raw.tax_total : 0,
     grand_total: typeof raw.grand_total === 'number' ? raw.grand_total : 0,
     refunded_total: typeof raw.refunded_total === 'number' ? raw.refunded_total : 0,
+    prices_include_tax: raw.prices_include_tax === true,
     discount_code: typeof raw.discount_code === 'string' ? raw.discount_code : null,
     shipping_method: typeof raw.shipping_method === 'string' ? raw.shipping_method : null,
     addresses: null,

@@ -19,6 +19,7 @@ import { useCompleteSaleMutation, type CompleteSaleResult } from '@/queries/comm
 import { useOrderInvoiceData } from '@/queries/commerceInvoice'
 import { useCommerceMeta } from '@/queries/commerceMeta'
 import { useMoney } from '@/composables/useMoney'
+import { taxRowLabel } from '@/utils/taxRow'
 import { useNotify } from '@/composables/useNotify'
 import { toApiError } from '@/api/errors'
 import OrderActions from '../components/OrderActions.vue'
@@ -554,8 +555,12 @@ const billingDisplay = computed(() => {
               <dd class="text-right" data-test="order-total-shipping">
                 {{ money(order.shipping_total) }}
               </dd>
-              <dt class="text-muted">Tax</dt>
-              <dd class="text-right" data-test="order-total-tax">{{ money(order.tax_total) }}</dd>
+              <!-- Tax-inclusive prices: the order's own stored mode decides — an inclusive total
+                   already holds its tax, so it is shown below the total, never summed into it. -->
+              <template v-if="!order.prices_include_tax">
+                <dt class="text-muted">{{ taxRowLabel(false) }}</dt>
+                <dd class="text-right" data-test="order-total-tax">{{ money(order.tax_total) }}</dd>
+              </template>
               <dt class="text-muted">Refunded</dt>
               <dd class="text-right" data-test="order-total-refunded">
                 {{ money(order.refunded_total) }}
@@ -564,6 +569,14 @@ const billingDisplay = computed(() => {
               <dd class="text-right font-medium text-default" data-test="order-total-grand">
                 {{ money(order.grand_total) }}
               </dd>
+              <div
+                v-if="order.prices_include_tax"
+                class="col-span-2 flex justify-between text-muted"
+                data-test="order-total-tax-included"
+              >
+                <dt>{{ taxRowLabel(true) }}</dt>
+                <dd>{{ money(order.tax_total) }}</dd>
+              </div>
             </dl>
           </UCard>
 
@@ -818,10 +831,12 @@ const billingDisplay = computed(() => {
                 <dd class="text-right" data-test="order-invoice-total-shipping">
                   {{ money(invoice.totals.shipping_minor) }}
                 </dd>
-                <dt class="text-muted">Tax</dt>
-                <dd class="text-right" data-test="order-invoice-total-tax">
-                  {{ money(invoice.totals.tax_minor) }}
-                </dd>
+                <template v-if="!invoice.order.prices_include_tax">
+                  <dt class="text-muted">{{ taxRowLabel(false) }}</dt>
+                  <dd class="text-right" data-test="order-invoice-total-tax">
+                    {{ money(invoice.totals.tax_minor) }}
+                  </dd>
+                </template>
                 <dt class="text-muted">Refunded</dt>
                 <dd class="text-right" data-test="order-invoice-total-refunded">
                   {{ money(invoice.totals.refunded_minor) }}
@@ -833,6 +848,14 @@ const billingDisplay = computed(() => {
                 >
                   {{ money(invoice.totals.grand_minor) }}
                 </dd>
+                <div
+                  v-if="invoice.order.prices_include_tax"
+                  class="col-span-2 flex justify-between text-muted"
+                  data-test="order-invoice-total-tax-included"
+                >
+                  <dt>{{ taxRowLabel(true) }}</dt>
+                  <dd>{{ money(invoice.totals.tax_minor) }}</dd>
+                </div>
               </dl>
 
               <div v-if="invoice.refunds.length > 0">

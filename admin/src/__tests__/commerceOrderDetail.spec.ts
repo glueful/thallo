@@ -135,6 +135,7 @@ function order(overrides: Partial<CommerceOrder> = {}): CommerceOrder {
     tax_total: 400,
     grand_total: 5900,
     refunded_total: 0,
+    prices_include_tax: false,
     discount_code: null,
     shipping_method: 'standard',
     addresses: null,
@@ -194,6 +195,7 @@ function invoiceDataFixture(overrides: Partial<CommerceInvoiceData> = {}): Comme
       currency: 'USD',
       currency_exponent: 2,
       status: 'paid',
+      prices_include_tax: false,
     },
     lines: [
       {
@@ -378,6 +380,43 @@ describe('commerce order detail page', () => {
     expect(wrapper.find('[data-test="order-total-tax"]').text()).toContain('$8.00')
     expect(wrapper.find('[data-test="order-total-refunded"]').text()).toContain('$1.00')
     expect(wrapper.find('[data-test="order-total-grand"]').text()).toContain('$994.00')
+  })
+
+  // Tax-inclusive prices: the order's own stored mode decides the wording — "Includes tax" set
+  // apart below the total, never a Tax line summed into it. The page never reads the current store
+  // setting, so a store that has since switched still shows each order as it was placed.
+  it('shows an inclusive order\'s tax as "Includes tax" outside the summed rows', async () => {
+    singleOrder.value = order({ tax_total: 200, grand_total: 1200, prices_include_tax: true })
+    const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="order-total-tax"]').exists()).toBe(false)
+    const included = wrapper.find('[data-test="order-total-tax-included"]')
+    expect(included.text()).toContain('Includes tax')
+    expect(included.text()).toContain('$2.00')
+  })
+
+  it('shows an exclusive order\'s tax as a "Tax" row, as before', async () => {
+    singleOrder.value = order({ tax_total: 400, prices_include_tax: false })
+    const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="order-total-tax"]').text()).toContain('$4.00')
+    expect(
+      wrapper.find('[data-test="order-total-tax"]').element.previousElementSibling?.textContent,
+    ).toBe('Tax')
+    expect(wrapper.find('[data-test="order-total-tax-included"]').exists()).toBe(false)
+  })
+
+  it('never reads the current store setting', () => {
+    for (const file of [
+      '../pages/commerce/orders/[uuid]/index.vue',
+      '../pages/commerce/orders/components/InvoiceDocument.vue',
+    ]) {
+      const source = readFileSync(join(__dirname, file), 'utf8')
+      expect(source).not.toContain('useStoreSettings')
+      expect(source).not.toContain('usePricesIncludeTax')
+    }
   })
 
   it('shows the customer email and a guest indicator when there is no linked account', async () => {
@@ -2098,6 +2137,23 @@ describe('order invoice data', () => {
     await wrapper.find('[data-test="order-invoice"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-test="order-invoice-error"]').exists()).toBe(true)
+  })
+
+  it('shows an inclusive invoice\'s tax as "Includes tax" outside the summed rows', async () => {
+    invoiceData.value = invoiceDataFixture({
+      order: { ...invoiceDataFixture().order, prices_include_tax: true },
+      totals: { ...invoiceDataFixture().totals, tax_minor: 417, grand_minor: 2500 },
+    })
+    const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+    await flushPromises()
+    await openOverflow(wrapper)
+    await wrapper.find('[data-test="order-invoice"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="order-invoice-total-tax"]').exists()).toBe(false)
+    const included = wrapper.find('[data-test="order-invoice-total-tax-included"]')
+    expect(included.text()).toContain('Includes tax')
+    expect(included.text()).toContain('$4.17')
   })
 
   it('renders seller, order, line items, totals, and refunds with exact money strings', async () => {

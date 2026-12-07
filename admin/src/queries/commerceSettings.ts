@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryCache } from '@pinia/colada'
-import { computed, toValue, type MaybeRefOrGetter } from 'vue'
+import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue'
 import { client } from '@/api/client'
 import { ApiError, toApiError } from '@/api/errors'
 import { qk } from './keys'
@@ -952,6 +952,16 @@ export async function saveStoreSettings(body: StoreSettingsSave): Promise<StoreS
 
 export function useStoreSettings() {
   return useQuery({ key: qk.commerceStoreSettings(), query: fetchStoreSettings })
+}
+
+/** Tax-inclusive prices: whether the workspace's prices include tax — null until the store
+ * settings load (or when they cannot be read), so a caller can fall back to neutral wording. */
+export function usePricesIncludeTax(): ComputedRef<boolean | null> {
+  const { data } = useStoreSettings()
+  return computed(() => {
+    const entry = data.value?.settings['commerce.tax.prices_include_tax']
+    return entry === undefined ? null : entry.value === true
+  })
 }
 
 // ── Invoice & receipt branding — typed selector (orders-invoices-receipts spec, Task 8) ────────

@@ -51,6 +51,13 @@ vi.mock('@/queries/commerceMeta', () => ({
   useCommerceMeta: () => ({ data: metaData }),
 }))
 
+// Tax-inclusive prices: the price fields name the workspace's price mode (null while unknown).
+const pricesIncludeTax = ref<boolean | null>(null)
+vi.mock('@/queries/commerceSettings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/queries/commerceSettings')>()),
+  usePricesIncludeTax: () => pricesIncludeTax,
+}))
+
 // Task C1's media section read, mocked the same shape-preserving way as the rest of this file's
 // query mocks: `mediaSectionRefetchMock`'s default implementation always resolves with whatever
 // `mediaSectionData`/`mediaSectionStatus` currently hold — a Colada `refetch()` calling `DataState`.
@@ -2587,6 +2594,14 @@ describe('VariantsPanel', () => {
     expect(wrapper.find('[data-test="variant-price"]').exists()).toBe(true)
   })
 
+  it("names the add-variant price field by the workspace's price mode", async () => {
+    pricesIncludeTax.value = true
+    const wrapper = mountPanel(product({ uuid: 'p1', variants: [] }))
+    await wrapper.find('[data-test="variant-add"]').trigger('click')
+    expect(wrapper.find('#variant-add-form').text()).toContain('Price (incl. tax)')
+    pricesIncludeTax.value = null
+  })
+
   it('creates a variant from the add-variant form', async () => {
     createVariantMock.mockResolvedValue(variant({ uuid: 'v2', sku: 'SKU-2' }))
     const p = product({ uuid: 'p1', variants: [] })
@@ -3006,6 +3021,24 @@ describe('PricingStockCard', () => {
   function mountCard(p: CommerceProduct, canManage = true) {
     return mountWithEditorContext(PricingStockCard, { product: p, canManage })
   }
+
+  it("names the price field by the workspace's price mode", async () => {
+    const p = product({ uuid: 'p1', variants: [variant({ uuid: 'v1' })] })
+    for (const [mode, label] of [
+      [true, 'Price (incl. tax)'],
+      [false, 'Price (excl. tax)'],
+      [null, 'Price'],
+    ] as const) {
+      pricesIncludeTax.value = mode
+      const { wrapper } = mountCard(p)
+      await flushPromises()
+      const compact = wrapper.find('[data-test="pricing-compact"]').text()
+      expect(compact).toContain(label)
+      if (mode !== null) expect(compact).not.toContain(mode ? 'excl. tax' : 'incl. tax')
+      wrapper.unmount()
+    }
+    pricesIncludeTax.value = null
+  })
 
   // ── Disclosure branches (spec §5.3) ─────────────────────────────────────────────────────────
 
