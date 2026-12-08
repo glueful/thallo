@@ -172,6 +172,14 @@ note. A sale links to its order; a refund restock opens the refund's order when 
 spoiled, lost, theft and internal use. With View costs, each row also shows the unit cost recorded
 with the change (— when it wasn't known).
 
+**Commerce › Stock history** lists every change across the store, with each product and SKU
+(a variant deleted since shows as "Deleted variant"). Filter by dates, by reason, or to write-offs
+only. Dates are calendar days in UTC, so a change near midnight may fall on a different day than
+your local clock shows; the list opens on the last 30 days. Above the list, **All write-offs in
+this period** totals the write-offs in the same dates by reason; the reason filter narrows only
+the list. With View costs it also shows their value: "at least" when some units had no recorded
+cost, and "Value unknown" when none did.
+
 Seeing stock history needs View commerce.
 
 ## Put the shop on the site
