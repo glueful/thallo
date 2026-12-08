@@ -275,7 +275,7 @@ async function confirmUnlink() {
 
     <template v-else>
       <a
-        v-if="isProductMode && productLinkData"
+        v-if="isProductMode && productLinkData?.storefront_url"
         :href="productLinkData.storefront_url"
         target="_blank"
         rel="noopener noreferrer"
