@@ -16,7 +16,7 @@
 - Dates: inclusive UTC calendar days (`Y-m-d`). "Last 30 days" = today's UTC date and the previous 29 UTC dates. "Today" comes from the current UTC time, never the browser's local date; picked dates are sent exactly as picked. History and summary use the same `from`/`to`.
 - Cost fields `unit_cost`, `cost_minor`, `quantity_without_cost`: a missing key means hidden (no column), `null` means unknown ("—"), a number is known (0 is a real zero).
 - `refund_restock` references are refund uuids: never build an order URL from them; resolve via `fetchRefund()`; a 404 shows "Refund" with no link. `order`/`release` references are order uuids. Any other reason: no link.
-- Read access: View commerce or Manage commerce (`can_view` from `/commerce/meta`); adjusting stays Manage commerce.
+- Read access: View commerce or Manage commerce, enforced by the endpoints and on the page; `/commerce/meta` itself answers 403 without it. Adjusting stays Manage commerce. Navigation keeps its existing behaviour (capability-gated only); no sidebar changes.
 - Copy: summary title "All write-offs in this period"; empty summary "No write-offs in this period"; "at least $X"; "Value unknown"; "N units had no recorded cost"; "Deleted variant"; filter labels "From (UTC)", "To (UTC)"; toggle "Write-offs only"; field "Note".
 - Note: at most 255 characters after trimming; blank is left out.
 - Thallo rules: a CHANGELOG bullet under `[Unreleased]` rides in the same commit as its change; `export PATH=/Applications/MAMP/bin/php/php8.4.17/bin:$PATH` first; gates one at a time, attached; admin gate `pnpm type-check`; format touched admin files only (`npx oxfmt` with a zsh array); phpcs judged by exit code; no commit trailers; never push; after the test DB is used, `$S/bin/composer test:reset-db && $S/bin/composer test:migrate`.
@@ -26,7 +26,7 @@
 1. A browser east of UTC just after local midnight (local date one ahead of UTC) opens the page: the default range ends on the UTC date, not the local one. Pinned in Task 3 (`utcToday` tests).
 2. "Load more" in flight when the user changes a filter or opens another variant: the late page is dropped, never appended to the new list. Pinned in Task 4.
 3. A movement whose variant was deleted (`product_uuid`, `product_name`, `sku` all null): row reads "Deleted variant", no link, no crash. Pinned in Task 7.
-4. A refund-restock row whose refund the user can't read (404): shows "Refund" with no link and no error toast. Pinned in Task 6.
+4. A refund-restock row whose refund the user can't read (403 or 404): shows "Refund" with no link and no error toast; a server or network failure stays distinguishable and retryable. Pinned in Tasks 3 and 6.
 5. Write-offs where every unit is uncosted vs. costed at zero: "Value unknown" vs. "$0.00". Pinned in Task 3 (`writeOffValue`) and Task 7.
 
 ---
@@ -52,20 +52,21 @@
 - Modify: `packages/thallo-commerce/src/Http/AdminMountAllowlist.php` (add `'stock.write_offs'` after `'stock.movements'`), the mount inventory fixture `tests/fixtures/commerce_admin_mount_inventory.json`
 - Create: `tests/Integration/Commerce/StockHistoryApiTest.php`
 - Modify: `tests/Integration/Commerce/CostAccessTest.php` (`costBearingReads()` gains `'stock write-offs' => '/stock/write-offs'`)
-- Modify: `admin/src/api/schema.d.ts` (splice the movements and write-offs operations; see memory: `CACHE_DRIVER=array` for `docs:openapi`, then hand-splice only these two)
+- Modify: `docs/openapi.json` (the source: update the movements operation's row schema to 1.20's shape and add the write-offs operation; `CACHE_DRIVER=array` for `docs:openapi`, then hand-splice only these two operations into the source)
+- Regenerate: `admin/src/api/schema.d.ts` via `pnpm gen:api` (never edited by hand, or the next generation drops the endpoint or restores the old row shape)
 
 **Interfaces:**
 - Produces: `GET /v1/admin/commerce/stock/write-offs` under `content_permission:commerce.view,commerce.manage`.
 
-- [ ] **Step 1: Write the failing tests** in `StockHistoryApiTest` (API-key setup copied from `CostAccessTest::keyFor`; seed one product with two variants, movements: `received +10` cost 100, `damaged −2`, `lost −1` with no cost snapshot, `order −1` on a second workspace's variant):
+- [ ] **Step 1: Write the failing tests** in `StockHistoryApiTest` (API-key setup copied from `CostAccessTest::keyFor`; seed one product with two variants in workspace A, movements: `received +10` cost 100, `damaged −2`, `lost −1` with no cost snapshot; in workspace B a variant with `damaged −7` at unit cost 913 and a `theft −5` with no cost, distinctive numbers that would show in A's totals if tenant filtering broke):
   - `testMovementRowsNameWhatMoved`: a row has `product_uuid`, `product_name`, `sku` of the seeded variant.
   - `testWriteOffsTotalByReason`: `GET /stock/write-offs` with a viewer+costs key → `damaged.quantity === 2`, `lost.quantity_without_cost === 1`, grand total quantity 3.
   - `testWriteOffsNeedViewCommerce`: a key without `commerce.view`/`commerce.manage` → 403 on both endpoints.
-  - `testWorkspacesNeverSeeEachOthersMovements`: workspace A's key sees none of workspace B's rows on movements, and B's write-offs never count in A's totals (model on `ProductLayoutTenancyTest`).
+  - `testWorkspacesNeverSeeEachOthersMovements`: workspace A's key sees none of workspace B's rows on movements (no B variant uuid in any row, `write_off=1` included); A's write-offs summary has `damaged.quantity === 2`, `theft.quantity === 0`, total quantity 3, `damaged.cost_minor` excludes 7 × 913, and `quantity_without_cost` excludes B's 5; B's key sees its own 7 and 5 (model on `ProductLayoutTenancyTest`).
 - [ ] **Step 2:** Run it. Expected: write-offs tests FAIL with 404 (route not mounted); `CostAccessTest::testDeniedReadsCarryNoCostKeyAtAnyDepth` FAIL on 'stock write-offs' 404.
 - [ ] **Step 3:** Add `'stock.write_offs'` to the allowlist and the fixture.
 - [ ] **Step 4:** Run `StockHistoryApiTest`, `CostAccessTest`, `AdminMountParityTest`. Expected: PASS; the write-offs response without View costs carries no `cost_minor`/`quantity_without_cost` at any depth.
-- [ ] **Step 5:** Regenerate and splice the two OpenAPI operations; `pnpm type-check`. Expected: 0.
+- [ ] **Step 5:** Update the two operations in `docs/openapi.json`, then `cd admin && pnpm gen:api`. Expected: `schema.d.ts` gains `/commerce/stock/write-offs` and the movement row's `product_uuid`/`product_name`/`sku`, with no other diff; `pnpm type-check` 0.
 - [ ] **Step 6:** Commit with Task 1's files if Task 1 was held: `feat(commerce): mount stock write-offs, require glueful/commerce 1.22`. Reset the test DB.
 
 ### Task 3: Admin stock data module
@@ -76,6 +77,7 @@
 
 **Interfaces:**
 - Produces (all exported from `commerceStock.ts`):
+  - `type ReferenceResolution = { state: 'order'; orderUuid: string } | { state: 'denied' } | { state: 'failed'; retry: () => Promise<ReferenceResolution> }` and `resolveRefundOrder(refundUuid: string): Promise<ReferenceResolution>` — 403 and 404 → `denied`; network errors and 5xx → `failed`
   - `interface StockMovement { uuid; variant_uuid; product_uuid: string|null; product_name: string|null; sku: string|null; location_uuid: string|null; delta: number; reason: string; reference_uuid: string|null; note: string|null; created_at: string; unit_cost?: number|null }`
   - `interface WriteOffLine { reason: string; movement_count: number; quantity: number; cost_minor?: number|null; quantity_without_cost?: number }` and `interface WriteOffSummary { reasons: WriteOffLine[]; total: WriteOffLine }` (map the exact 1.20 wire shape; read it from the published source)
   - `interface StockFilters { variant_uuid?: string; reason?: string; write_off?: boolean; from?: string; to?: string }`
@@ -84,6 +86,7 @@
   - `stockReasonLabel(reason: string): string` — system labels `order`→"Sale", `release`→"Released", `refund_restock`→"Refund restock", `transfer_in`→"Transfer in", `transfer_out`→"Transfer out"; built-ins from `STOCK_ADJUST_REASONS`; anything else humanized (`shelf_damage`→"Shelf damage").
   - `movementReference(m: StockMovement): { kind: 'order'; orderUuid: string } | { kind: 'refund'; refundUuid: string } | { kind: 'none' }`
   - `utcToday(now?: Date): string` and `lastDaysUtc(days: number, now?: Date): { from: string; to: string }`
+  - `formatMovementTime(createdAt: string): string` — parses `Y-m-d H:i:s` (or an ISO string with an explicit zone) as UTC and returns `Y-m-d HH:mm UTC`
   - `writeOffValue(line: WriteOffLine): { state: 'hidden' } | { state: 'known'; minor: number } | { state: 'at_least'; minor: number; missing: number } | { state: 'unknown'; missing: number }`
   - keys: `qk.commerceStockMovements(filters)` = `['commerce-stock-movements', filters]`, `qk.commerceStockWriteOffs(filters)` = `['commerce-stock-write-offs', filters]`
 
@@ -93,6 +96,8 @@
   - `stockReasonLabel('order') === 'Sale'`, `('damaged') === 'Damaged'`, `('shelf_damage') === 'Shelf damage'`.
   - `movementReference`: `order`/`release` with a reference → order; `refund_restock` → refund (never order); `damaged` with a reference → none; any reason with `reference_uuid: null` → none.
   - `utcToday(new Date('2026-12-08T23:59:59Z')) === '2026-12-08'`, `utcToday(new Date('2026-12-09T00:00:00Z')) === '2026-12-09'`, and with `process.env.TZ` set to `Pacific/Auckland` (local date already 2026-12-09) `utcToday(new Date('2026-12-08T12:30:00Z')) === '2026-12-08'`; `lastDaysUtc(30, new Date('2026-12-08T00:10:00Z'))` → `{from: '2026-11-09', to: '2026-12-08'}`.
+  - `resolveRefundOrder`: 200 → order with its `order_uuid`; 403 → denied; 404 → denied; 500 → failed, and its `retry()` calls the endpoint again; a rejected fetch (network) → failed.
+  - `formatMovementTime('2026-12-08 23:30:00')` (the database's bare timestamp, no zone suffix) with `TZ=America/New_York` → `'2026-12-08 23:30 UTC'`: the string is read as UTC by construction, never through `new Date(bareString)` (which a browser parses as local time). Same input with `TZ=Pacific/Auckland` gives the same output. Add `formatMovementTime(createdAt: string): string` to the Produces list.
   - `writeOffValue`: no `cost_minor` key → hidden; `{quantity: 3, cost_minor: 0, quantity_without_cost: 0}` → known 0; `{quantity: 3, cost_minor: 500, quantity_without_cost: 1}` → at_least 500 missing 1; `{quantity: 3, cost_minor: 0, quantity_without_cost: 3}` → unknown missing 3.
 - [ ] **Step 2:** `pnpm vitest run src/queries/commerceStock.spec.ts`. Expected: FAIL, module not found.
 - [ ] **Step 3:** Implement. Date helpers use `toISOString().slice(0, 10)` on UTC arithmetic (`Date.UTC`), never `getDate()`.
@@ -112,10 +117,11 @@
 - [ ] **Step 1: Write the failing tests:**
   - changing `filters` resets `rows` to page 1's rows.
   - stale guard: start `loadMore()` for filters A (deferred promise), switch to filters B, resolve A's page 2 → `rows` hold only B's rows.
+  - stale guard on reload: page 2 pending for filters A → an adjustment invalidates history → page 1 reloads for the same filters A → the old page 2 resolves → it is discarded; `rows` equal the reloaded page 1 and the next `loadMore()` asks for page 2 again.
   - `enabled: false` → no fetch.
   - after `stockAdjust` settles, both prefixes are invalidated (invalidation spec), and `useStockHistory` reloads from page 1 on invalidation.
 - [ ] **Step 2:** Run. Expected: FAIL.
-- [ ] **Step 3:** Implement: each request captures a selection token (the serialized filters plus a counter bumped on every reset); a response is applied only if its token is current. Page 1 rides `useQuery` on `qk.commerceStockMovements(filters)` so invalidation reloads it; later pages are appended by `loadMore`.
+- [ ] **Step 3:** Implement: each request captures a selection token (the serialized filters plus a counter); a response is applied only if its token is current. The counter advances and pagination state (page, appended rows) resets whenever a page-1 load **starts**, whether from a filter change, an invalidation or `reload()`, not only on filter change. Page 1 rides `useQuery` on `qk.commerceStockMovements(filters)` so invalidation reloads it; later pages are appended by `loadMore`.
 - [ ] **Step 4:** Run the two specs. Expected: PASS; type-check 0.
 - [ ] **Step 5:** Commit: `feat(admin): paginated stock history with stale-response guard`.
 
@@ -145,15 +151,15 @@
 - Modify: `tests/Unit/Commerce/CostPrivacyGuardTest.php` `ALLOWED` (add `admin/src/queries/commerceStock.ts` and `StockHistoryList.vue` if they name a cost key)
 
 **Interfaces:**
-- Consumes: `useStockHistory`, `stockReasonLabel`, `movementReference`, `fetchRefund` (commerceOrders.ts), `useCommerceMeta().can_view/can_view_costs`.
+- Consumes: `useStockHistory`, `stockReasonLabel`, `movementReference`, `resolveRefundOrder`, `formatMovementTime`, `useCommerceMeta().can_view/can_view_costs`.
 - Produces: `StockHistoryList` props `{ rows: StockMovement[]; showProduct: boolean; showCost: boolean; hasMore: boolean; loading: boolean }`, emits `load-more`.
 
 - [ ] **Step 1: Write the failing tests:**
   - slideover requests `variant_uuid=<uuid>`; rows show "+10", "−2", reason label, note.
   - "Write-offs only" toggle refetches with `write_off=1` from page 1.
   - cost column: absent without `can_view_costs`; with it, `null` shows "—" and `0` shows the formatted zero.
-  - references: `order` row links to `/commerce/orders/<uuid>`; `refund_restock` row shows "Refund", never an `/commerce/orders/<refund uuid>` href; clicking it calls `fetchRefund(<refund uuid>)` and then links to `/commerce/orders/<order_uuid>`; a 404 leaves "Refund" unlinked with no toast.
-  - History action hidden when `can_view` is false.
+  - references: `order` row links to `/commerce/orders/<uuid>`; `refund_restock` row shows "Refund", never an `/commerce/orders/<refund uuid>` href; clicking it calls `resolveRefundOrder(<refund uuid>)` and then links to `/commerce/orders/<order_uuid>`; a 403 or 404 leaves "Refund" unlinked with no toast; a 500 or network failure shows "Couldn't load this refund." with a **Retry** that calls the endpoint again and links on success.
+  - History action hidden when `useCommerceMeta()` fails with a 403 (no `can_view` to read): the product page itself is already unreachable for such a user, so this pins only that the action never renders without a successful meta.
 - [ ] **Step 2:** Run. Expected: FAIL.
 - [ ] **Step 3:** Implement. Row timestamps print the UTC date and time with a "UTC" suffix from `created_at`.
 - [ ] **Step 4:** Run spec + `CostPrivacyGuardTest`; type-check; format touched files.
@@ -172,13 +178,13 @@
 
 - [ ] **Step 1: Write the failing tests:**
   - nav: Stock history follows Products when `thallo.commerce` is visible (gating spec updated).
-  - direct access: the route meta is `requiresAuth` + `requiresCapability: thallo.commerce`; with `can_view: false` the page renders "You don't have permission to view stock history." and makes no movements or write-offs request.
+  - direct access: the route meta is `requiresAuth` + `requiresCapability: thallo.commerce`. Mount the page over the real `useCommerceMeta()` query layer with `fetch` stubbed so `/commerce/meta` answers **403** (what Thallo's `content_permission:commerce.view,commerce.manage` returns): the page renders "You don't have permission to view stock history." and the fetch stub records no `/stock/movements` and no `/stock/write-offs` request. A meta 500 shows a retryable error, not the permission message, and also makes no history request. A 200 with `can_view: false` (defensive) behaves like the 403.
   - default range: with the clock at `2026-12-09T00:30:00Z` the From/To inputs read 2026-11-10 / 2026-12-09 and both requests carry those exact bounds; picking 2026-12-01 sends `from=2026-12-01` to both.
   - reason filter changes only the list request; the summary is titled "All write-offs in this period".
   - summary: zero reasons hidden; all zero → "No write-offs in this period"; value states known / "at least $5.00" + "1 unit had no recorded cost" (plural "3 units had no recorded cost") / "Value unknown" + the missing count; no value column without View costs.
   - a row with null product fields reads "Deleted variant", unlinked; a named row links to `/commerce/products/<product_uuid>`.
 - [ ] **Step 2:** Run. Expected: FAIL.
-- [ ] **Step 3:** Implement the page (filters bar, summary, `StockHistoryList` with `showProduct`), reading `can_view` before enabling either query.
+- [ ] **Step 3:** Implement the page (filters bar, summary, `StockHistoryList` with `showProduct`). Both queries are enabled only once meta has succeeded with `can_view: true`; a meta error is classified by status (403 → permission message, anything else → retryable error).
 - [ ] **Step 4:** Run spec, gating spec, full admin suite, type-check; format touched files.
 - [ ] **Step 5:** CHANGELOG Added: "**Stock history page.** **Commerce › Stock history** lists every stock change across the store by date (UTC), reason or write-offs only, with a summary of all write-offs in the period by reason; with View costs it shows their value, or what's known of it." Guide. Commit: `feat(admin): store-wide stock history page`.
 
