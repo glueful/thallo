@@ -5,7 +5,9 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
-## [Unreleased]
+## [1.0.0-beta.115] - 2026-12-08 — Developer Preview
+
+Commerce works for a workspace that doesn't have a web address yet.
 
 ### Fixed
 - **Commerce no longer fails for a workspace without a web address.** Until a workspace had a
