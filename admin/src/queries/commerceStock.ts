@@ -263,12 +263,15 @@ export function useStockHistory(
   const extra = ref<StockMovement[]>([])
   const nextPage = ref(2)
   const loadingMore = ref(false)
+  /** The last "Load more" failed (the button retries it). */
+  const loadMoreFailed = ref(false)
 
   function startSelection(): void {
     token += 1
     extra.value = []
     nextPage.value = 2
     loadingMore.value = false
+    loadMoreFailed.value = false
   }
 
   const selection = computed(() => ({ ...toValue(filters) }))
@@ -310,6 +313,10 @@ export function useStockHistory(
       const seen = new Set(rows.value.map((r) => r.uuid))
       extra.value = [...extra.value, ...result.items.filter((r) => !seen.has(r.uuid))]
       nextPage.value = pageNumber + 1
+      loadMoreFailed.value = false
+    } catch {
+      // A failure for a selection that is no longer current is not this list's to report.
+      if (mine === token) loadMoreFailed.value = true
     } finally {
       if (mine === token) loadingMore.value = false
     }
@@ -319,7 +326,7 @@ export function useStockHistory(
     await query.refetch()
   }
 
-  return { rows, total, hasMore, loading, error: query.error, loadMore, reload }
+  return { rows, total, hasMore, loading, error: query.error, loadMoreFailed, loadMore, reload }
 }
 
 /** Write-off totals for the same date range (and variant) as the history. The summary endpoint has

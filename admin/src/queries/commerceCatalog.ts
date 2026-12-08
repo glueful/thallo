@@ -4,6 +4,7 @@ import { client } from '@/api/client'
 import { ApiError, toApiError } from '@/api/errors'
 import { qk, COMMERCE_PRODUCT_SECTIONS } from './keys'
 import { parseMajorAmountToMinorUnits } from '@/composables/useMoney'
+import { invalidateStockHistory } from './stockHistoryCache'
 
 // Closed vocabularies mirrored from the backend (Glueful\Extensions\Commerce\Catalog\ProductStatus /
 // ProductType) — kept here as the single frontend declaration for filters, selects and badges.
@@ -1679,8 +1680,7 @@ export function useCommerceProductMutations() {
       onSettled: (_d, _e, vars) => {
         invalidateProductAndSections(vars.productUuid)
         // Every stock history list and write-offs summary (stock history plan, Task 4).
-        void cache.invalidateQueries({ key: ['commerce-stock-movements'] })
-        void cache.invalidateQueries({ key: ['commerce-stock-write-offs'] })
+        invalidateStockHistory(cache)
       },
     }),
     // Task 10c: media mutations, same invalidation reasoning as variants/children/stock above —

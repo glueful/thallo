@@ -243,6 +243,31 @@ describe('Stock history page filters and summary', () => {
     expect(w.find('[data-test="write-off-damaged"]').text()).not.toContain('$')
   })
 
+  it('on a failed history shows only the error, and Retry loads it again', async () => {
+    routes.movements = { status: 500, body: { success: false, message: 'Boom' } }
+    const w = await page()
+    await settled(() => expect(w.find('[data-test="stock-history-retry"]').exists()).toBe(true))
+    expect(w.text()).toContain('Couldn’t load the stock history.')
+    expect(w.find('[data-test="stock-history-empty"]').exists()).toBe(false)
+
+    routes.movements = ok({ data: [movementRow()], total: 1 })
+    await w.find('[data-test="stock-history-retry"]').trigger('click')
+    await settled(() => expect(w.findAll('[data-test="stock-history-row"]')).toHaveLength(1))
+    expect(w.find('[data-test="stock-history-retry"]').exists()).toBe(false)
+  })
+
+  it('on a failed summary offers Retry', async () => {
+    routes.writeOffs = { status: 500, body: { success: false, message: 'Boom' } }
+    const w = await page()
+    await settled(() => expect(w.find('[data-test="write-off-summary-retry"]').exists()).toBe(true))
+
+    routes.writeOffs = ok({
+      data: { reasons: [line('damaged', 2, [400, 0])], totals: line('total', 2, [400, 0]) },
+    })
+    await w.find('[data-test="write-off-summary-retry"]').trigger('click')
+    await settled(() => expect(w.find('[data-test="write-off-damaged"]').exists()).toBe(true))
+  })
+
   it('says so when nothing was written off', async () => {
     routes.writeOffs = ok({
       data: {

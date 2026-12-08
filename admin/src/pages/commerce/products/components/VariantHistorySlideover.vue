@@ -45,13 +45,24 @@ const history = useStockHistory(
           variant="subtle"
           title="Couldn’t load the stock history."
           data-test="stock-history-error"
-        />
+        >
+          <template #actions>
+            <UButton
+              size="xs"
+              label="Retry"
+              data-test="stock-history-retry"
+              @click="history.reload()"
+            />
+          </template>
+        </UAlert>
         <StockHistoryList
           :rows="history.rows.value"
           :show-product="false"
           :show-cost="showCost"
           :has-more="history.hasMore.value"
           :loading="history.loading.value"
+          :failed="history.error.value !== null"
+          :load-more-failed="history.loadMoreFailed.value"
           @load-more="history.loadMore()"
         />
       </div>

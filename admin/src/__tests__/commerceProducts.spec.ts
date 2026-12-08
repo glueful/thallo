@@ -208,6 +208,7 @@ const productsPage = ref<ProductListPage | undefined>(undefined)
 const productsStatus = ref<'pending' | 'error' | 'success'>('success')
 const singleProduct = ref<CommerceProduct | undefined>(undefined)
 const singleStatus = ref<'pending' | 'error' | 'success'>('success')
+const singleError = ref<unknown>(null)
 const createMock = vi.hoisted(() => vi.fn())
 const updateMock = vi.hoisted(() => vi.fn())
 const removeMock = vi.hoisted(() => vi.fn())
@@ -274,7 +275,7 @@ vi.mock('@/queries/commerceCatalog', async (importOriginal) => {
   return {
     ...actual,
     useCommerceProducts: () => ({ data: productsPage, status: productsStatus }),
-    useCommerceProduct: () => ({ data: singleProduct, status: singleStatus }),
+    useCommerceProduct: () => ({ data: singleProduct, status: singleStatus, error: singleError }),
     useCommerceProductMutations: () => ({
       create: { mutateAsync: createMock, isLoading: ref(false) },
       update: { mutateAsync: updateMock, isLoading: ref(false) },
@@ -633,6 +634,7 @@ beforeEach(() => {
   productsStatus.value = 'success'
   singleProduct.value = undefined
   singleStatus.value = 'success'
+  singleError.value = null
   createMock.mockReset()
   updateMock.mockReset()
   removeMock.mockReset()
@@ -1706,6 +1708,30 @@ describe('commerce product detail page', () => {
   beforeEach(() => {
     routeState.params = { uuid: 'p1' }
     document.body.innerHTML = ''
+  })
+
+  it('says a deleted product no longer exists instead of asking to try again', async () => {
+    singleProduct.value = undefined
+    singleStatus.value = 'error'
+    singleError.value = new ApiError('Resource not found.', 404, {}, null)
+    const wrapper = mount(ProductDetail, { global: { stubs: detailStubs } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="product-detail-missing"]').text()).toContain(
+      'This product no longer exists',
+    )
+    expect(wrapper.find('[data-test="product-detail-error"]').exists()).toBe(false)
+  })
+
+  it('still offers try-again for any other failure', async () => {
+    singleProduct.value = undefined
+    singleStatus.value = 'error'
+    singleError.value = new ApiError('Boom', 500, {}, null)
+    const wrapper = mount(ProductDetail, { global: { stubs: detailStubs } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="product-detail-error"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="product-detail-missing"]').exists()).toBe(false)
   })
 
   it('renders every always-on section card, plus the section nav, for a physical/active product', async () => {

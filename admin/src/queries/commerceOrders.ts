@@ -3,6 +3,7 @@ import { toValue, type MaybeRefOrGetter } from 'vue'
 import { client } from '@/api/client'
 import { ApiError, apiErrorDetails, toApiError } from '@/api/errors'
 import { qk } from './keys'
+import { invalidateStockHistory } from './stockHistoryCache'
 
 // Closed vocabularies mirrored from the backend (Glueful\Extensions\Commerce\Orders\
 // OrderStateMachine / FulfillmentStatus) — the single frontend declaration for filters and
@@ -779,7 +780,11 @@ export function useCommerceOrderMutations() {
         typeof vars === 'string'
           ? cancelOrder(vars)
           : cancelOrder(vars.uuid, vars.acceptLatePaymentRisk === true),
-      onSettled: (_d, _e, vars) => invalidate(typeof vars === 'string' ? vars : vars.uuid),
+      onSettled: (_d, _e, vars) => {
+        invalidate(typeof vars === 'string' ? vars : vars.uuid)
+        // Cancelling releases reserved stock: a "Released" row in stock history.
+        invalidateStockHistory(cache)
+      },
     }),
     markPaid: useMutation({
       mutation: (uuid: string) => markOrderPaid(uuid),
@@ -800,7 +805,11 @@ export function useCommerceOrderMutations() {
     refund: useMutation({
       mutation: (vars: { uuid: string; input: CreateRefundInput; idempotencyKey: string }) =>
         createRefund(vars.uuid, vars.input, vars.idempotencyKey),
-      onSettled: (_d, _e, vars) => invalidateRefund(vars.uuid),
+      onSettled: (_d, _e, vars) => {
+        invalidateRefund(vars.uuid)
+        // A restocking refund adds a "Refund restock" row to stock history.
+        invalidateStockHistory(cache)
+      },
     }),
     addNote: useMutation({
       mutation: (vars: { uuid: string; input: CreateOrderNoteInput }) =>
