@@ -1667,7 +1667,12 @@ export function useCommerceProductMutations() {
     stockAdjust: useMutation({
       mutation: (vars: { variantUuid: string; productUuid: string; input: StockAdjustInput }) =>
         adjustVariantStock(vars.variantUuid, vars.input),
-      onSettled: (_d, _e, vars) => invalidateProductAndSections(vars.productUuid),
+      onSettled: (_d, _e, vars) => {
+        invalidateProductAndSections(vars.productUuid)
+        // Every stock history list and write-offs summary (stock history plan, Task 4).
+        void cache.invalidateQueries({ key: ['commerce-stock-movements'] })
+        void cache.invalidateQueries({ key: ['commerce-stock-write-offs'] })
+      },
     }),
     // Task 10c: media mutations, same invalidation reasoning as variants/children/stock above —
     // every one of these vars carries the owning `productUuid` explicitly.

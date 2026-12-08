@@ -206,7 +206,7 @@ describe('useCommerceProductMutations invalidation', () => {
     ])
   })
 
-  it('stockAdjust invalidates the owning product and its six sections', async () => {
+  it('stockAdjust invalidates the owning product, its six sections, and all stock history', async () => {
     const { mutations, qk } = await bundle()
     mutations.stockAdjust.onSettled?.(undefined, undefined, {
       variantUuid: 'var00000001',
@@ -214,9 +214,13 @@ describe('useCommerceProductMutations invalidation', () => {
       input: { delta: -5, reason: 'damaged' },
     })
 
+    // Stock history plan, Task 4: an adjustment refreshes every history list and write-offs
+    // summary (the bare prefixes match every selection).
     expect(cacheInvalidate.mock.calls).toEqual([
       [{ key: qk.commerceProduct('prod00000001') }],
       ...(await sectionCalls('prod00000001')),
+      [{ key: ['commerce-stock-movements'] }],
+      [{ key: ['commerce-stock-write-offs'] }],
     ])
   })
 

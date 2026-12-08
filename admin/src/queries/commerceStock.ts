@@ -1,7 +1,10 @@
+import { useQuery } from '@pinia/colada'
+import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { client } from '@/api/client'
 import { ApiError, toApiError } from '@/api/errors'
 import { STOCK_ADJUST_REASONS } from './commerceCatalog'
 import { fetchRefund } from './commerceOrders'
+import { qk } from './keys'
 
 // Stock history and write-offs (stock history design; glueful/commerce 1.20). Everything here is
 // read through Commerce's admin endpoints, so View commerce and the cost-stripping checks apply.
@@ -240,4 +243,91 @@ export function writeOffValue(line: WriteOffLine): WriteOffValue {
   if (missing <= 0) return { state: 'known', minor: line.cost_minor }
   if (missing >= line.quantity) return { state: 'unknown', missing }
   return { state: 'at_least', minor: line.cost_minor, missing }
+}
+
+/**
+ * Paginated stock history for one selection of filters. Page 1 is a query keyed by the filters,
+ * so invalidating the `'commerce-stock-movements'` prefix (an adjustment does) reloads it; later
+ * pages are appended by `loadMore()`.
+ *
+ * Every page-1 load that STARTS (a filter change, an invalidation, `reload()`) advances a selection
+ * token and drops the appended pages. A `loadMore()` response is applied only while its token is
+ * still current, so a late page from a previous selection, or from before a reload of the same
+ * selection, is never appended.
+ */
+export function useStockHistory(
+  filters: MaybeRefOrGetter<StockFilters>,
+  options: { enabled?: MaybeRefOrGetter<boolean> } = {},
+) {
+  let token = 0
+  const extra = ref<StockMovement[]>([])
+  const nextPage = ref(2)
+  const loadingMore = ref(false)
+
+  function startSelection(): void {
+    token += 1
+    extra.value = []
+    nextPage.value = 2
+    loadingMore.value = false
+  }
+
+  const selection = computed(() => ({ ...toValue(filters) }))
+
+  const query = useQuery({
+    key: () => qk.commerceStockMovements(selection.value),
+    query: () => {
+      startSelection()
+      return fetchStockMovements(selection.value, 1)
+    },
+    enabled: () => toValue(options.enabled ?? true),
+  })
+
+  // A cached selection may be served without its query running: start over on any key change too.
+  watch(
+    () => JSON.stringify(selection.value),
+    () => startSelection(),
+  )
+
+  const rows = computed(() => [...(query.data.value?.items ?? []), ...extra.value])
+  const total = computed(() => query.data.value?.total ?? 0)
+  const hasMore = computed(() => query.data.value !== undefined && rows.value.length < total.value)
+  const loading = computed(() => query.asyncStatus.value === 'loading' || loadingMore.value)
+
+  async function loadMore(): Promise<void> {
+    if (!hasMore.value || loadingMore.value) return
+    const mine = token
+    const pageNumber = nextPage.value
+    loadingMore.value = true
+    try {
+      const result = await fetchStockMovements(selection.value, pageNumber)
+      if (mine !== token) return
+      extra.value = [...extra.value, ...result.items]
+      nextPage.value = pageNumber + 1
+    } finally {
+      if (mine === token) loadingMore.value = false
+    }
+  }
+
+  async function reload(): Promise<void> {
+    await query.refetch()
+  }
+
+  return { rows, total, hasMore, loading, error: query.error, loadMore, reload }
+}
+
+/** Write-off totals for the same date range (and variant) as the history. The summary endpoint has
+ * no reason filter: the reason filter narrows only the list. */
+export function useWriteOffSummary(
+  filters: MaybeRefOrGetter<StockFilters>,
+  options: { enabled?: MaybeRefOrGetter<boolean> } = {},
+) {
+  const selection = computed(() => {
+    const { variant_uuid, from, to } = toValue(filters)
+    return { variant_uuid, from, to }
+  })
+  return useQuery({
+    key: () => qk.commerceStockWriteOffs(selection.value),
+    query: () => fetchWriteOffs(selection.value),
+    enabled: () => toValue(options.enabled ?? true),
+  })
 }
