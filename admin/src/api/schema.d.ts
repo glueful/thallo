@@ -4165,7 +4165,7 @@ export interface paths {
     }
     /**
      * List scheduled tasks
-     * @description The recurring jobs from config/schedule.php — name, cron schedule, computed next run, configured enabled state, handler, and queue. Requires `system.access`.
+     * @description The recurring jobs from config/schedule.php — name, cron schedule, computed next run, configured enabled state, handler, and queue — with each task's stable id, latest recorded success and failure, the error while it is failing, and the shell command that re-runs it. `id` and `rerun_command` are null for a task the scheduler does not run or that shares its id with another. When the outcomes can't be read the tasks are still listed, without them, and `outcomes_unavailable` is true. Requires `system.access`.
      */
     get: operations['getV1AdminScheduledtasks']
     put?: never
@@ -34038,7 +34038,22 @@ export interface operations {
             success: boolean
             message: string
             data: {
-              tasks?: unknown[]
+              tasks?: {
+                name?: string
+                description?: string
+                schedule?: string
+                next_run?: string | null
+                enabled?: boolean
+                handler_class?: string
+                queue?: string
+                id?: string | null
+                last_success_at?: string | null
+                last_failure_at?: string | null
+                failing?: boolean
+                last_error?: string | null
+                rerun_command?: string | null
+              }[]
+              outcomes_unavailable?: boolean
             }
           }
         }

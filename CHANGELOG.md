@@ -24,6 +24,8 @@ as the next release, never a mutated tag.
 - **Health warns when a scheduled task is failing.** It names the task with its error and when it
   last failed and succeeded, and clears on the task's next success. A check that can't be read now
   raises the overall status to a warning instead of reading healthy.
+- Utilities › Scheduled Tasks shows each task's last success and last failure, the error while it
+  is failing, and the command that re-runs it. Run now says it doesn't clear a failure.
 - **Manual discounts on orders.** On the new order page, give a discount on any item or on the
   whole order, as an amount off or a percentage, with a reason. Item discounts come first, then
   any discount code, then the order discount; shipping is never reduced. Each item shows its total

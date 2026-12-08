@@ -81860,7 +81860,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "The recurring jobs from config\/schedule.php \u2014 name, cron schedule, computed next run, configured enabled state, handler, and queue. Requires `system.access`.",
+                "description": "The recurring jobs from config\/schedule.php \u2014 name, cron schedule, computed next run, configured enabled state, handler, and queue \u2014 with each task's stable id, latest recorded success and failure, the error while it is failing, and the shell command that re-runs it. `id` and `rerun_command` are null for a task the scheduler does not run or that shares its id with another. When the outcomes can't be read the tasks are still listed, without them, and `outcomes_unavailable` is true. Requires `system.access`.",
                 "responses": {
                     "200": {
                         "description": "Scheduled tasks.",
@@ -81880,7 +81880,71 @@
                                             "properties": {
                                                 "tasks": {
                                                     "type": "array",
-                                                    "items": {}
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "name": {
+                                                                "type": "string"
+                                                            },
+                                                            "description": {
+                                                                "type": "string"
+                                                            },
+                                                            "schedule": {
+                                                                "type": "string"
+                                                            },
+                                                            "next_run": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "enabled": {
+                                                                "type": "boolean"
+                                                            },
+                                                            "handler_class": {
+                                                                "type": "string"
+                                                            },
+                                                            "queue": {
+                                                                "type": "string"
+                                                            },
+                                                            "id": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "last_success_at": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "last_failure_at": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "failing": {
+                                                                "type": "boolean"
+                                                            },
+                                                            "last_error": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "rerun_command": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                "outcomes_unavailable": {
+                                                    "type": "boolean"
                                                 }
                                             }
                                         }
