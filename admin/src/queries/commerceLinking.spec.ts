@@ -48,6 +48,21 @@ describe('commerce linking query layer', () => {
     })
   })
 
+  it('keeps storefront_url null when the store has no public address yet', async () => {
+    ;(globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+      jsonResponse({
+        success: true,
+        message: 'Success',
+        data: { product_uuid: 'p1', storefront_url: null, link: null },
+      }),
+    )
+
+    const { fetchProductLink } = await import('@/queries/commerceLinking')
+    const projection = await fetchProductLink('p1')
+
+    expect(projection).toEqual({ product_uuid: 'p1', storefront_url: null, link: null })
+  })
+
   it('parses the projection with the link row when linked', async () => {
     ;(globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
       jsonResponse({
