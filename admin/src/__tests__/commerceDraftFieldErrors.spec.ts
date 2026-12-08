@@ -52,6 +52,7 @@ function draft(overrides: Partial<CommerceDraft> = {}): CommerceDraft {
     refunded_total: 0,
     prices_include_tax: false,
     discount_code: null,
+    manual_discount: null,
     shipping_method: null,
     addresses: null,
     placed_at: null,

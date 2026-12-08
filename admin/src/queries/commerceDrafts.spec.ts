@@ -37,4 +37,39 @@ describe('commerce drafts query layer', () => {
     expect((await fetchDraft('d1')).prices_include_tax).toBe(true)
     expect((await fetchDraft('d1')).prices_include_tax).toBe(false)
   })
+
+  // Manual draft discounts: the order's and each line's instruction, and each line's total
+  // discount; a missing discount stays null and a missing line total is 0.
+  it('carries manual discounts and line discount amounts', async () => {
+    const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>
+    const md = {
+      type: 'percentage',
+      value: 1000,
+      reason: 'Damaged box',
+      actor_uuid: 'u1',
+      actor_name: 'Ama Mensah',
+      at: '2026-12-08 14:02:00',
+    }
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        success: true,
+        data: {
+          uuid: 'd1',
+          status: 'draft',
+          currency: 'USD',
+          draft_revision: 3,
+          manual_discount: md,
+          lines: [{ uuid: 'l1', manual_discount: md, discount_amount: 200 }, { uuid: 'l2' }],
+        },
+      }),
+    )
+
+    const { fetchDraft } = await import('@/queries/commerceDrafts')
+    const draft = await fetchDraft('d1')
+    expect(draft.manual_discount).toEqual(md)
+    expect(draft.lines[0]!.manual_discount).toEqual(md)
+    expect(draft.lines[0]!.discount_amount).toBe(200)
+    expect(draft.lines[1]!.manual_discount).toBeNull()
+    expect(draft.lines[1]!.discount_amount).toBe(0)
+  })
 })

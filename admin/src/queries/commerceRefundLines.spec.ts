@@ -20,6 +20,8 @@ function line(uuid: string, quantity: number): CommerceOrderLine {
     line_total: 1000 * quantity,
     option_values: {},
     addons: [],
+    discount_amount: 0,
+    manual_discount: null,
   }
 }
 

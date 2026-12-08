@@ -974,4 +974,40 @@ describe('commerce orders query layer', () => {
       expect((await fetchOrder('o1')).prices_include_tax).toBe(expected)
     }
   })
+
+  // Manual draft discounts: frozen on the order and its lines, with the author named at the event
+  // row and inside its payload (the admin mount's name filter).
+  it('carries manual discounts, line discount amounts and event author names', async () => {
+    const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>
+    const md = { type: 'amount', value: 500, reason: 'Price match', actor_uuid: 'u1', at: null }
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({
+        success: true,
+        data: {
+          uuid: 'o1',
+          manual_discount: md,
+          lines: [{ uuid: 'l1', manual_discount: null, discount_amount: 150 }, { uuid: 'l2' }],
+          events: [
+            {
+              type: 'draft_discount_set',
+              actor_uuid: 'u1',
+              actor_name: 'Ama Mensah',
+              payload: { scope: 'order', actor_uuid: 'u1', actor_name: 'Ama Mensah' },
+            },
+            { type: 'draft_discount_cleared', actor_uuid: null, payload: { actor_uuid: null } },
+          ],
+        },
+      }),
+    )
+    const { fetchOrder } = await import('@/queries/commerceOrders')
+    const order = await fetchOrder('o1')
+
+    expect(order.manual_discount).toEqual(md)
+    expect(order.lines[0]!.manual_discount).toBeNull()
+    expect(order.lines[0]!.discount_amount).toBe(150)
+    expect(order.lines[1]!.discount_amount).toBe(0)
+    expect(order.events[0]!.actor_name).toBe('Ama Mensah')
+    expect(order.events[0]!.payload?.actor_name).toBe('Ama Mensah')
+    expect(order.events[1]!.actor_name).toBeUndefined()
+  })
 })

@@ -1640,6 +1640,11 @@ function storeSettings(
       'commerce.orders.expiry_minutes': { value: 60, default: 60, overridden: false },
       'commerce.cart.ttl_days': { value: 30, default: 30, overridden: false },
       'commerce.reports.low_stock_threshold': { value: 2, default: 2, overridden: false },
+      'commerce.orders.draft_manual_discount_max_bps': {
+        value: 10000,
+        default: 10000,
+        overridden: false,
+      },
       'commerce.downloads.url_ttl': { value: 300, default: 300, overridden: false },
       'commerce.seller.name': { value: '', default: '', overridden: false },
       'commerce.seller.address': { value: '', default: '', overridden: false },
@@ -2317,5 +2322,123 @@ describe('StorePagesCard', () => {
 
     expect(wrapper.find('[data-testid="store-pages"]').exists()).toBe(false)
     expect(wrapper.findAll('[data-testid="store-page-link"]')).toHaveLength(0)
+  })
+})
+
+// ── StorePanel: Manual discount limit (manual draft discounts design §2) ─────────────────────
+// Three states: the server default (nothing stored), No limit (10000 stored explicitly), or a
+// percentage. 0% is a limit that turns manual discounts off — never confused with No limit.
+
+describe('StorePanel: Manual discount limit', () => {
+  const KEY = 'commerce.orders.draft_manual_discount_max_bps'
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    storeSettingsStatus.value = 'success'
+    saveStoreSettingsMock.mockReset()
+    saveStoreSettingsMock.mockResolvedValue(storeSettings())
+  })
+
+  function withLimit(value: number, defaultBps: number, overridden: boolean) {
+    storeSettingsData.value = storeSettings({
+      settings: { [KEY]: { value, default: defaultBps, overridden } } as never,
+    })
+  }
+
+  async function mountLimit(canManage = true) {
+    const wrapper = mount(StorePanel, { props: { canManage }, global: { stubs: pageStubs } })
+    await flushPromises()
+    return wrapper
+  }
+
+  const modeOf = (wrapper: ReturnType<typeof mount>) =>
+    wrapper.findComponent({ name: 'RadioGroupRoot' }).props('modelValue')
+
+  async function choose(wrapper: ReturnType<typeof mount>, mode: string) {
+    wrapper.findComponent({ name: 'RadioGroupRoot' }).vm.$emit('update:modelValue', mode)
+    await flushPromises()
+  }
+
+  async function saved(wrapper: ReturnType<typeof mount>) {
+    await wrapper.find('[data-test="store-settings-save"]').trigger('click')
+    await flushPromises()
+    return saveStoreSettingsMock.mock.lastCall?.[0]
+  }
+
+  it('loads the server default, naming what it is', async () => {
+    withLimit(2500, 2500, false)
+    const wrapper = await mountLimit()
+    expect(modeOf(wrapper)).toBe('default')
+    expect(wrapper.find('[data-test="store-discount-limit"]').text()).toContain(
+      'Server default: 25%',
+    )
+
+    withLimit(10000, 10000, false)
+    const plain = await mountLimit()
+    expect(plain.find('[data-test="store-discount-limit"]').text()).toContain(
+      'Server default: no limit',
+    )
+  })
+
+  it('loads No limit and a percentage', async () => {
+    withLimit(10000, 2500, true)
+    expect(modeOf(await mountLimit())).toBe('none')
+
+    withLimit(1250, 10000, true)
+    const wrapper = await mountLimit()
+    expect(modeOf(wrapper)).toBe('limit')
+    expect(
+      (wrapper.find('[data-test="store-discount-limit-input"]').element as HTMLInputElement).value,
+    ).toBe('12.5')
+  })
+
+  it('shows 0% as a limit that turns manual discounts off, not as No limit', async () => {
+    withLimit(0, 10000, true)
+    const wrapper = await mountLimit()
+    expect(modeOf(wrapper)).toBe('limit')
+    expect(
+      (wrapper.find('[data-test="store-discount-limit-input"]').element as HTMLInputElement).value,
+    ).toBe('0')
+    expect(wrapper.text()).toContain('0% turns manual discounts off.')
+  })
+
+  it('saves each state as its exact value', async () => {
+    withLimit(1250, 10000, true)
+    const wrapper = await mountLimit()
+
+    await choose(wrapper, 'default')
+    expect((await saved(wrapper))[KEY]).toBeNull()
+
+    await choose(wrapper, 'none')
+    expect((await saved(wrapper))[KEY]).toBe(10000)
+
+    await choose(wrapper, 'limit')
+    await wrapper.find('[data-test="store-discount-limit-input"]').setValue('12.5')
+    expect((await saved(wrapper))[KEY]).toBe(1250)
+
+    await wrapper.find('[data-test="store-discount-limit-input"]').setValue('0')
+    expect((await saved(wrapper))[KEY]).toBe(0)
+  })
+
+  it('refuses 100 and more than two decimals in the field', async () => {
+    withLimit(1250, 10000, true)
+    const wrapper = await mountLimit()
+    for (const bad of ['100', '99.999', '', 'ten']) {
+      saveStoreSettingsMock.mockClear()
+      await wrapper.find('[data-test="store-discount-limit-input"]').setValue(bad)
+      await wrapper.find('[data-test="store-settings-save"]').trigger('click')
+      await flushPromises()
+      expect(saveStoreSettingsMock, bad).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Enter a percentage from 0 to 99.99')
+    }
+  })
+
+  it('is read-only without Manage commerce', async () => {
+    withLimit(1250, 10000, true)
+    const wrapper = await mountLimit(false)
+    expect(wrapper.findComponent({ name: 'RadioGroupRoot' }).props('disabled')).toBe(true)
+    expect(
+      wrapper.find('[data-test="store-discount-limit-input"]').attributes('disabled'),
+    ).toBeDefined()
   })
 })

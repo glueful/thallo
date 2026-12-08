@@ -82,4 +82,17 @@ describe('commerce meta query', () => {
 
     expect(meta.email_available).toBe(false)
   })
+
+  // Manual draft discounts: the store limit in force, in basis points; 10000 (no limit) when absent.
+  it('reads the manual discount limit, no limit when absent', async () => {
+    const fetchMock = globalThis.fetch as ReturnType<typeof vi.fn>
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ success: true, data: { manual_discount_max_bps: 2000 } }),
+    )
+    fetchMock.mockResolvedValueOnce(jsonResponse({ success: true, data: {} }))
+    const { fetchCommerceMeta } = await import('./commerceMeta')
+
+    expect((await fetchCommerceMeta()).manual_discount_max_bps).toBe(2000)
+    expect((await fetchCommerceMeta()).manual_discount_max_bps).toBe(10000)
+  })
 })
