@@ -10,7 +10,13 @@ use Glueful\Extensions\Commerce\Catalog\CatalogService;
 use Glueful\Helpers\Utils;
 use Glueful\Http\Response;
 use Symfony\Component\HttpFoundation\Request;
+use Glueful\Bootstrap\ApplicationContext;
 use Thallo\Commerce\Http\ProductLinkController;
+use Thallo\Commerce\Links\EntryLinkSearch;
+use Thallo\Commerce\Links\ProductLinkService;
+use Thallo\Commerce\Shop\ShopUrlGenerator;
+use Thallo\Commerce\Shop\StorefrontPreviewUrlBuilder;
+use Thallo\Contracts\Delivery\CanonicalPublicOriginResolver;
 use Thallo\Tenancy\System\SystemFlags;
 
 /**
@@ -243,6 +249,40 @@ final class ProductLinkApiTest extends AppTestCase
         self::assertSame($product, $data['product_uuid']);
         self::assertIsString($data['storefront_url']);
         self::assertNotSame('', $data['storefront_url']);
+        self::assertNull($data['link']);
+    }
+
+    /**
+     * A workspace with no public address yet (no verified domain, no base domain) has no
+     * storefront page to link to: the projection still answers, with a null storefront_url.
+     */
+    public function testShowByProductStorefrontUrlIsNullWhenTheStoreHasNoPublicAddress(): void
+    {
+        $product = $this->seedProduct('api-show-no-origin');
+        $noOrigin = new class implements CanonicalPublicOriginResolver {
+            public function currentOrigin(ApplicationContext $c): string
+            {
+                throw new \RuntimeException('Cannot derive the tenant canonical origin.');
+            }
+
+            public function originForTenant(ApplicationContext $c, string $tenantUuid): string
+            {
+                throw new \RuntimeException('Cannot derive the tenant canonical origin.');
+            }
+        };
+        $controller = new ProductLinkController(
+            $this->appContext(),
+            $this->container()->get(ProductLinkService::class),
+            new StorefrontPreviewUrlBuilder($noOrigin, $this->container()->get(ShopUrlGenerator::class)),
+            $this->container()->get(EntryLinkSearch::class),
+        );
+
+        $response = $controller->showByProduct(Request::create('/x', 'GET'), $product);
+
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+        $data = $this->data($response);
+        self::assertSame($product, $data['product_uuid']);
+        self::assertNull($data['storefront_url']);
         self::assertNull($data['link']);
     }
 

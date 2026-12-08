@@ -11,6 +11,9 @@ as the next release, never a mutated tag.
 - **Commerce no longer fails for a workspace without a web address.** Until a workspace had a
   verified domain or the install set a base domain, the request every commerce page makes for
   its permissions and store details failed. It now answers, without a link to the shop.
+- **A product's page no longer fails for a workspace without a web address.** Its linked-content
+  panel showed "Couldn't load the link". It now loads, and leaves out **Preview on storefront**
+  and the live preview until the workspace has an address.
 
 ## [1.0.0-beta.114] - 2026-12-08 — Developer Preview
 

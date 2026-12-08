@@ -176,6 +176,14 @@ describe('ProductEntryLinkPanel — product mode', () => {
     expect(preview.attributes('href')).toBe('https://shop.test/shop/products/widget')
   })
 
+  it('leaves out the preview anchor when the store has no public address yet', () => {
+    productLinkData.value = { product_uuid: 'prod1', storefront_url: null, link: null }
+    const wrapper = mountProduct()
+
+    expect(wrapper.find('[data-test="link-none"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="link-preview"]').exists()).toBe(false)
+  })
+
   it('shows the linked entry by uuid when its title has never been observed this session', () => {
     productLinkData.value = {
       product_uuid: 'prod1',
