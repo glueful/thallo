@@ -77,6 +77,7 @@ function order(overrides: Partial<CommerceOrder> = {}): CommerceOrder {
     refunded_total: 0,
     prices_include_tax: false,
     discount_code: null,
+    manual_discount: null,
     shipping_method: null,
     addresses: null,
     placed_at: '2026-01-01 00:00:00',

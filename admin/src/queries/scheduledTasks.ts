@@ -1,25 +1,35 @@
 import { useMutation, useQuery, useQueryCache } from '@pinia/colada'
 import { client } from '@/api/client'
 import { toApiError } from '@/api/errors'
+import type { operations } from '@/api/schema'
 
 // ── Scheduled tasks (Thallo\Core\Http\Controllers\ScheduledTasksController, /v1/admin/scheduled-tasks) ─────
 
-export interface ScheduledTask {
-  name: string
-  description: string
-  schedule: string
-  next_run: string | null
-  enabled: boolean
-  handler_class: string
-  queue: string
+type ListData =
+  operations['getV1AdminScheduledtasks']['responses'][200]['content']['application/json']['data']
+
+/**
+ * One task, typed from the generated spec. The server always sends every field; `id` and
+ * `rerun_command` are null when the scheduler doesn't run the task or another task shares its id, and
+ * `last_error` is set only while `failing`.
+ */
+export type ScheduledTask = Required<NonNullable<ListData['tasks']>[number]>
+
+export interface ScheduledTaskList {
+  tasks: ScheduledTask[]
+  /** True when the recorded outcomes couldn't be read: the tasks are listed without them. */
+  outcomes_unavailable: boolean
 }
 
 const qk = () => ['utilities', 'scheduled-tasks'] as const
 
-export async function fetchScheduledTasks(): Promise<ScheduledTask[]> {
+export async function fetchScheduledTasks(): Promise<ScheduledTaskList> {
   const { data, error, response } = await client.GET('/scheduled-tasks')
   if (error) throw toApiError(error, response)
-  return (data?.data?.tasks ?? []) as ScheduledTask[]
+  return {
+    tasks: (data?.data?.tasks ?? []) as ScheduledTask[],
+    outcomes_unavailable: data?.data?.outcomes_unavailable === true,
+  }
 }
 
 export function useScheduledTasks() {

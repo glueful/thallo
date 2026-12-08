@@ -15,6 +15,7 @@
 // retries at the same revision, and cleared only after a CONFIRMED finalize or cancel.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useQueryCache } from '@pinia/colada'
 import {
   useCommerceDraft,
   useCommerceDraftMutations,
@@ -25,15 +26,21 @@ import {
   dropFinalizeIdempotencyKey,
 } from '@/queries/commerceDrafts'
 import { useCommerceMeta } from '@/queries/commerceMeta'
+import { invalidateStockHistory } from '@/queries/stockHistoryCache'
+import { useDraftEditQueue } from '@/composables/useDraftEditQueue'
 import { useMoney } from '@/composables/useMoney'
-import { taxRowLabel } from '@/utils/taxRow'
 import { toApiError, apiErrorDetails } from '@/api/errors'
 import DraftCustomerCard from './components/DraftCustomerCard.vue'
 import DraftFulfillmentCard from './components/DraftFulfillmentCard.vue'
 import DraftLineItemsCard from './components/DraftLineItemsCard.vue'
+import { qk } from '@/queries/keys'
+import DraftOrderDiscount from './components/DraftOrderDiscount.vue'
+import OrderTotalsBreakdown from './components/OrderTotalsBreakdown.vue'
+import DraftScanBox from './components/DraftScanBox.vue'
 
 const route = useRoute()
 const router = useRouter()
+const queryCache = useQueryCache()
 
 const { data: meta } = useCommerceMeta()
 const canAttachUser = computed(() => meta.value?.can_attach_user ?? false)
@@ -68,6 +75,9 @@ const {
 )
 
 const { update, recalculate, cancel } = useCommerceDraftMutations()
+// Every change to this draft waits its turn behind scans and other edits (cost plan Task 7), and
+// reads the revision when its turn comes — never when the button was pressed.
+const queue = useDraftEditQueue(() => draftUuid.value)
 const { format } = useMoney()
 function money(minor: number): string {
   try {
@@ -92,14 +102,16 @@ const discountError = ref<string | null>(null)
 async function applyDiscount() {
   if (!draft.value) return
   discountError.value = null
+  const uuid = draft.value.uuid
+  const fallback = draft.value.draft_revision
+  const code = discountCode.value.trim() === '' ? null : discountCode.value.trim()
   try {
-    await update.mutateAsync({
-      uuid: draft.value.uuid,
-      input: {
-        discount_code: discountCode.value.trim() === '' ? null : discountCode.value.trim(),
-        expected_revision: draft.value.draft_revision,
-      },
-    })
+    await queue.run(() =>
+      update.mutateAsync({
+        uuid,
+        input: { discount_code: code, expected_revision: queue.revision(fallback) },
+      }),
+    )
   } catch (e) {
     const err = toApiError(e)
     discountError.value = err.fieldErrors.discount_code ?? err.message
@@ -108,11 +120,12 @@ async function applyDiscount() {
 
 async function doRecalculate() {
   if (!draft.value) return
+  const uuid = draft.value.uuid
+  const fallback = draft.value.draft_revision
   try {
-    await recalculate.mutateAsync({
-      uuid: draft.value.uuid,
-      expectedRevision: draft.value.draft_revision,
-    })
+    await queue.run(() =>
+      recalculate.mutateAsync({ uuid, expectedRevision: queue.revision(fallback) }),
+    )
   } catch {
     // Recalculate is forgiving server-side (it drops/refreshes whatever no longer resolves rather
     // than failing outright) — a rejection here just means the draft is now more stale than a
@@ -131,7 +144,7 @@ async function confirmCancel() {
   cancelError.value = null
   try {
     const uuid = draft.value.uuid
-    await cancel.mutateAsync(uuid)
+    await queue.run(() => cancel.mutateAsync(uuid), { refresh: false })
     // Custody cleared BEFORE navigation (task brief, binding): every idempotency key this draft
     // ever minted is gone, and this page's own knowledge of the uuid is dropped, before we leave.
     clearFinalizeIdempotencyKeys(uuid)
@@ -169,6 +182,7 @@ type FinalizeConflict =
         | 'shipping_method'
         | 'discount'
     }
+  | { type: 'manual_discount_cap'; message: string }
   | { type: 'error'; message: string }
 
 // Review fix (round 1, minor): the closed per-line reasons split into two genuinely different
@@ -199,6 +213,10 @@ const finalizeErrorMessage = computed(() => {
   const conflict = finalizeConflict.value
   return conflict && conflict.type === 'error' ? conflict.message : ''
 })
+const manualDiscountCapMessage = computed(() => {
+  const conflict = finalizeConflict.value
+  return conflict && conflict.type === 'manual_discount_cap' ? conflict.message : ''
+})
 
 /** True only when at least one conflicting line has a reason recalculate can actually help with —
  * the "Refresh prices" action is hidden entirely when every conflict is remove-only. */
@@ -220,7 +238,8 @@ async function finalize() {
   finalizeConflict.value = null
   finalizing.value = true
   const uuid = draft.value.uuid
-  const revision = draft.value.draft_revision
+  // Waits for any scan still being added, so the order never finalizes without it.
+  let revision = draft.value.draft_revision
   try {
     // Reused across ambiguous failures/reloads at this SAME revision; rotates automatically once
     // the revision above changes (a fresh call after any successful mutation reads a new value).
@@ -229,9 +248,16 @@ async function finalize() {
     // escaped both `catch` and `finally`, wedging `finalizing` at true forever with no rendered
     // error. `getOrCreateFinalizeIdempotencyKey` itself is now storage-throw-safe too (see
     // commerceDrafts.ts), so this is defense in depth, not the only guard.
-    const idempotencyKey = getOrCreateFinalizeIdempotencyKey(uuid, revision)
-    const finalized = await finalizeDraft(uuid, revision, idempotencyKey)
+    const finalized = await queue.run(
+      () => {
+        revision = queue.revision(revision)
+        return finalizeDraft(uuid, revision, getOrCreateFinalizeIdempotencyKey(uuid, revision))
+      },
+      { refresh: false },
+    )
     clearFinalizeIdempotencyKeys(uuid)
+    // The sale moved stock: a "Sale" row in stock history.
+    invalidateStockHistory(queryCache)
     draftUuid.value = null
     await router.push(`/commerce/orders/${finalized.uuid}`)
   } catch (e) {
@@ -257,6 +283,17 @@ async function finalize() {
       conflict === 'discount'
     ) {
       finalizeConflict.value = { type: conflict }
+    } else if (
+      (e as { status?: unknown } | null)?.status === 422 &&
+      toApiError(e).fieldErrors.manual_discount
+    ) {
+      // The store limit, checked again at finalize (it may have been lowered, or quantities
+      // changed): Commerce's own message names the limit in force.
+      void queryCache.invalidateQueries({ key: qk.commerceMeta() })
+      finalizeConflict.value = {
+        type: 'manual_discount_cap',
+        message: toApiError(e).fieldErrors.manual_discount!,
+      }
     } else {
       // Ambiguous network failure, or a 422 validation message (empty draft, missing delivery
       // address/shipping method) — the idempotency key is intentionally NOT cleared here, so a
@@ -320,6 +357,7 @@ async function finalize() {
       <div v-else-if="draft" class="flex flex-col gap-6" data-test="draft-workspace">
         <DraftCustomerCard :draft="draft" :can-attach-user="canAttachUser" />
         <DraftFulfillmentCard :draft="draft" />
+        <DraftScanBox :draft-uuid="draft.uuid" />
         <DraftLineItemsCard :draft="draft" />
 
         <UCard data-test="draft-summary-card">
@@ -328,6 +366,8 @@ async function finalize() {
           </template>
 
           <div class="flex flex-col gap-4">
+            <DraftOrderDiscount :draft="draft" />
+
             <UFormField label="Discount code" :error="discountError ?? undefined">
               <div class="flex gap-2">
                 <UInput v-model="discountCode" class="w-full" data-test="draft-discount-code" />
@@ -342,19 +382,18 @@ async function finalize() {
             </UFormField>
 
             <div
-              class="flex items-center justify-between gap-2 rounded-md border border-default p-3"
+              class="flex flex-col gap-2 rounded-md border border-default p-3"
               data-test="draft-totals-badge"
             >
-              <div class="text-sm">
-                <p class="text-muted">Estimated total (recalculate for the latest pricing)</p>
-                <p class="text-lg font-semibold text-default">{{ money(draft.grand_total) }}</p>
-                <!-- Tax-inclusive prices: worded by the draft's own stored mode, which changes only
-                     when the draft is repriced — never by the current store setting. -->
-                <p class="text-muted" data-test="draft-total-tax">
-                  {{ taxRowLabel(draft.prices_include_tax) }} {{ money(draft.tax_total) }}
-                </p>
-              </div>
+              <p class="text-sm text-muted">Estimated (recalculate for the latest pricing)</p>
+              <OrderTotalsBreakdown
+                :totals="draft"
+                :money="money"
+                prefix="draft"
+                total-label="Estimated total"
+              />
               <UButton
+                class="self-end"
                 color="neutral"
                 variant="outline"
                 :loading="recalculate.isLoading.value"
@@ -454,6 +493,11 @@ async function finalize() {
                 >
                   Cancel draft
                 </UButton>
+              </template>
+
+              <template v-else-if="finalizeConflict.type === 'manual_discount_cap'">
+                <p data-test="draft-conflict-manual-discount">{{ manualDiscountCapMessage }}</p>
+                <p>Reduce or remove a discount, then finalize.</p>
               </template>
 
               <template v-else-if="finalizeConflict.type === 'idempotency_key'">

@@ -28,6 +28,9 @@ const main: NavigationMenuItem[] = [
       // two "active" items at once. Only the section landing page itself activates it.
       { label: 'Overview', to: '/commerce', exact: true },
       { label: 'Products', to: '/commerce/products' },
+      // Stock history (stock history plan, Task 7): after Products, capability-gated like its
+      // siblings; the page and the endpoints enforce View commerce.
+      { label: 'Stock history', to: '/commerce/stock' },
       { label: 'Orders', to: '/commerce/orders' },
       { label: 'Discounts', to: '/commerce/discounts' },
       { label: 'Reviews', to: '/commerce/reviews' },

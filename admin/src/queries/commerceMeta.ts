@@ -24,6 +24,13 @@ export interface CommerceMeta {
    * a missing key is a hard `false`, never `undefined`.
    */
   email_available: boolean
+  /** View costs: the variant cost field shows, and admin reads carry cost. */
+  can_view_costs: boolean
+  /** Edit costs: the cost field is editable and payloads may carry cost. Never true without view. */
+  can_edit_costs: boolean
+  /** Manual draft discounts: the store limit in force, in basis points; 10000 = no limit. Shown
+   * beside the fields only: a refusal always carries Commerce's own message. */
+  manual_discount_max_bps: number
 }
 
 // The admin envelope is doc-only in the OpenAPI schema (see collections.ts's identical note), so
@@ -41,6 +48,10 @@ export async function fetchCommerceMeta(): Promise<CommerceMeta> {
     can_manage: raw.can_manage ?? false,
     can_attach_user: raw.can_attach_user ?? false,
     email_available: raw.email_available ?? false,
+    can_view_costs: raw.can_view_costs === true,
+    can_edit_costs: raw.can_edit_costs === true && raw.can_view_costs === true,
+    manual_discount_max_bps:
+      typeof raw.manual_discount_max_bps === 'number' ? raw.manual_discount_max_bps : 10000,
   }
 }
 

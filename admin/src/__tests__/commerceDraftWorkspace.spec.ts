@@ -172,6 +172,7 @@ function draft(overrides: Partial<CommerceDraft> = {}): CommerceDraft {
     refunded_total: 0,
     prices_include_tax: false,
     discount_code: null,
+    manual_discount: null,
     shipping_method: null,
     addresses: null,
     placed_at: null,
@@ -213,6 +214,7 @@ function variant(overrides: Partial<CommerceVariant> = {}): CommerceVariant {
     status: 'active',
     position: 0,
     option_values: {},
+    barcode: null,
     ...overrides,
   }
 }
@@ -361,8 +363,10 @@ describe('tax-inclusive prices', () => {
       prices_include_tax: true,
     })
     await flushPromises()
-    expect(wrapper.find('[data-test="draft-total-tax"]').text()).toContain('Includes tax')
-    expect(wrapper.find('[data-test="draft-total-tax"]').text()).toContain('$4.00')
+    expect(wrapper.find('[data-test="draft-total-tax"]').exists()).toBe(false)
+    const included = wrapper.find('[data-test="draft-total-tax-included"]').text()
+    expect(included).toContain('Includes tax')
+    expect(included).toContain('$4.00')
   })
 
   it('words a draft priced before the store switched by its own mode', async () => {
@@ -392,6 +396,31 @@ describe('tax-inclusive prices', () => {
   })
 })
 
+describe('scanning (cost plan Task 7)', () => {
+  it('puts the scan box right above the items', async () => {
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1' })
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    const html = wrapper.html()
+    const scanAt = html.indexOf('data-test="draft-scan-input"')
+    expect(scanAt).toBeGreaterThan(-1)
+    expect(scanAt).toBeLessThan(html.indexOf('data-test="draft-lines-card"'))
+    expect(html.indexOf('data-test="draft-fulfillment-card"')).toBeLessThan(scanAt)
+  })
+
+  it('sends an edit with the revision the draft is at when its turn comes', async () => {
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1', draft_revision: 4 })
+    recalculateMock.mockResolvedValue(undefined)
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    await wrapper.find('[data-test="draft-recalculate"]').trigger('click')
+    await flushPromises()
+    expect(recalculateMock).toHaveBeenCalledWith({ uuid: 'd1', expectedRevision: 4 })
+  })
+})
+
 describe('custody clearing on finalize/cancel', () => {
   it('finalize success clears every idempotency key minted for this draft, then navigates to the order detail', async () => {
     routeState.query = { draft: 'd1' }
@@ -408,6 +437,39 @@ describe('custody clearing on finalize/cancel', () => {
     expect(finalizeDraftMock).toHaveBeenCalledWith('d1', 2, 'seed-key')
     expect(sessionStorage.getItem('thallo:commerce:draft-finalize-key:d1:2')).toBeNull()
     expect(push).toHaveBeenCalledWith('/commerce/orders/order-1')
+  })
+
+  it('a successful finalize refreshes stock history (the sale moved stock)', async () => {
+    const { useQueryCache } = await import('@pinia/colada')
+    const invalidate = vi.spyOn(useQueryCache(), 'invalidateQueries')
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1', draft_revision: 2, grand_total: 5000 })
+    finalizeDraftMock.mockResolvedValue({ uuid: 'order-1' } as CommerceFinalizedOrder)
+    sessionStorage.setItem('thallo:commerce:draft-finalize-key:d1:2', 'seed-key')
+
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    await wrapper.find('[data-test="draft-finalize"]').trigger('click')
+    await flushPromises()
+
+    expect(invalidate).toHaveBeenCalledWith({ key: ['commerce-stock-movements'] })
+    expect(invalidate).toHaveBeenCalledWith({ key: ['commerce-stock-write-offs'] })
+  })
+
+  it('a finalize whose response was lost keeps its conflict panel: the ended draft is not reloaded', async () => {
+    const { useQueryCache } = await import('@pinia/colada')
+    const invalidate = vi.spyOn(useQueryCache(), 'invalidateQueries')
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1', draft_revision: 2, grand_total: 5000 })
+    finalizeDraftMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    await wrapper.find('[data-test="draft-finalize"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="draft-finalize-conflict"]').exists()).toBe(true)
+    expect(invalidate).not.toHaveBeenCalledWith({ key: ['commerce-draft', 'd1'] })
   })
 
   it('cancel success clears every idempotency key minted for this draft, then navigates to the orders list', async () => {
@@ -925,6 +987,8 @@ describe('DraftLineItemsCard: product-eligibility rendering', () => {
               line_total: 2000,
               option_values: {},
               addons: [],
+              discount_amount: 0,
+              manual_discount: null,
             },
           ],
         }),
@@ -954,6 +1018,8 @@ describe('DraftLineItemsCard: product-eligibility rendering', () => {
               line_total: 1000,
               option_values: {},
               addons: [],
+              discount_amount: 0,
+              manual_discount: null,
             },
           ],
         }),
@@ -1226,5 +1292,130 @@ describe('DraftFulfillmentCard: shipping-method USelect placeholder', () => {
     expect(updateMock).toHaveBeenCalledWith(
       expect.objectContaining({ input: expect.objectContaining({ shipping_method: 'm1' }) }),
     )
+  })
+})
+
+describe('manual discounts (manual draft discounts design §4)', () => {
+  // Merchandise 100.00 with 10.00 of line discounts and a free-shipping code worth 5.00: Commerce
+  // returns discount_total 15.00 and shipping_total 0. The breakdown's added rows must sum to the
+  // total shown, with the free-shipping saving informational only.
+  function discountedLine(uuid: string, discount: number) {
+    return {
+      uuid,
+      variant_uuid: `v-${uuid}`,
+      product_name: 'Mug',
+      sku: `MUG-${uuid}`,
+      quantity: 1,
+      unit_price: 5000,
+      line_total: 5000,
+      option_values: {},
+      addons: [],
+      discount_amount: discount,
+      manual_discount: null,
+    }
+  }
+  const minor = (text: string) => {
+    const amount = Math.round(Number(text.replace(/[^0-9.]/g, '')) * 100)
+    return /[−-]/.test(text) ? -amount : amount
+  }
+
+  async function renderedBreakdown(over: Partial<CommerceDraft>) {
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({
+      uuid: 'd1',
+      discount_code: 'FREESHIP',
+      subtotal: 10000,
+      discount_total: 1500,
+      shipping_total: 0,
+      lines: [discountedLine('a', 600), discountedLine('b', 400)],
+      ...over,
+    })
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    const rows = wrapper.findAll('[data-totals-row]')
+    const added = rows
+      .filter((r) => r.attributes('data-added') === 'true')
+      .reduce((sum, r) => sum + minor(r.find('[data-test="totals-amount"]').text()), 0)
+    return { wrapper, rows, added }
+  }
+
+  it('adds up to the total shown when prices exclude tax', async () => {
+    const { wrapper, rows, added } = await renderedBreakdown({
+      tax_total: 800,
+      grand_total: 9800,
+      prices_include_tax: false,
+    })
+    expect(rows.map((r) => r.text())).toEqual([
+      'Subtotal$100.00',
+      'Merchandise discounts−$10.00',
+      'Shipping$0.00',
+      'Tax$8.00',
+    ])
+    expect(added).toBe(9800)
+    expect(wrapper.find('[data-test="draft-total-grand"]').text()).toContain('$98.00')
+    expect(wrapper.find('[data-test="draft-totals-savings"]').text()).toBe(
+      'Total savings: $15.00, including free shipping of $5.00',
+    )
+  })
+
+  it('adds up to the total shown when prices include tax, listing the included tax apart', async () => {
+    const { wrapper, rows, added } = await renderedBreakdown({
+      tax_total: 1500,
+      grand_total: 9000,
+      prices_include_tax: true,
+    })
+    expect(rows.map((r) => [r.text(), r.attributes('data-added')])).toEqual([
+      ['Subtotal$100.00', 'true'],
+      ['Merchandise discounts−$10.00', 'true'],
+      ['Shipping$0.00', 'true'],
+      ['Includes tax$15.00', 'false'],
+    ])
+    expect(added).toBe(9000)
+    expect(wrapper.find('[data-test="draft-total-grand"]').text()).toContain('$90.00')
+  })
+
+  it('puts the order discount above the discount code, in the order they apply', async () => {
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1' })
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    const html = wrapper.html()
+    const orderDiscountAt = html.indexOf('data-test="draft-order-discount"')
+    expect(orderDiscountAt).toBeGreaterThan(-1)
+    expect(orderDiscountAt).toBeLessThan(html.indexOf('data-test="draft-discount-code"'))
+  })
+
+  it('a finalize refused by the limit reloads the store limit shown beside the fields', async () => {
+    const { useQueryCache } = await import('@pinia/colada')
+    const invalidate = vi.spyOn(useQueryCache(), 'invalidateQueries')
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1', draft_revision: 3 })
+    finalizeDraftMock.mockRejectedValue(
+      new ApiError('Validation failed', 422, { manual_discount: 'at most 10%' }, null),
+    )
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    await wrapper.find('[data-test="draft-finalize"]').trigger('click')
+    await flushPromises()
+    expect(invalidate).toHaveBeenCalledWith({ key: ['commerce-meta'] })
+  })
+
+  it("finalize refused by a limit lowered mid-draft shows Commerce's limit, not the page's", async () => {
+    Object.assign(metaData.value, { manual_discount_max_bps: 2000 })
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1', draft_revision: 3, grand_total: 8500 })
+    const message = 'Manual discounts may take at most 10% of the merchandise on this order.'
+    finalizeDraftMock.mockRejectedValue(
+      new ApiError('Validation failed', 422, { manual_discount: message }, null),
+    )
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    await wrapper.find('[data-test="draft-finalize"]').trigger('click')
+    await flushPromises()
+
+    const panel = wrapper.find('[data-test="draft-finalize-conflict"]').text()
+    expect(panel).toContain(message)
+    expect(panel).toContain('Reduce or remove a discount, then finalize.')
+    expect(panel).not.toContain('20%')
   })
 })

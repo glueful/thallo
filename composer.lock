@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "062df177dc4c028e9756abc50254cbaa",
+    "content-hash": "7dbbd1b6444655b9ff8c527e449024a6",
     "packages": [
         {
             "name": "composer/semver",
@@ -587,16 +587,16 @@
         },
         {
             "name": "glueful/commerce",
-            "version": "v1.18.1",
+            "version": "v1.22.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/glueful/commerce.git",
-                "reference": "26165db0a198192c2ab72ac8049cb96111cac154"
+                "reference": "e0ec53e0d1103e4cea1e03dc616406fa4a32c29d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/glueful/commerce/zipball/26165db0a198192c2ab72ac8049cb96111cac154",
-                "reference": "26165db0a198192c2ab72ac8049cb96111cac154",
+                "url": "https://api.github.com/repos/glueful/commerce/zipball/e0ec53e0d1103e4cea1e03dc616406fa4a32c29d",
+                "reference": "e0ec53e0d1103e4cea1e03dc616406fa4a32c29d",
                 "shasum": ""
             },
             "require": {
@@ -614,7 +614,7 @@
                 "glueful": {
                     "icon": "assets/icon.png",
                     "name": "Commerce",
-                    "version": "1.18.1",
+                    "version": "1.22.0",
                     "provider": "Glueful\\Extensions\\Commerce\\CommerceServiceProvider",
                     "requires": {
                         "glueful": ">=1.96.0",
@@ -672,10 +672,10 @@
             ],
             "support": {
                 "issues": "https://github.com/glueful/commerce/issues",
-                "source": "https://github.com/glueful/commerce/tree/v1.18.1"
+                "source": "https://github.com/glueful/commerce/tree/v1.22.0"
             },
-            "time": "2026-12-04T22:11:04+00:00",
-            "published-time": "2026-12-04T22:11:49+00:00"
+            "time": "2026-12-08T03:35:14+00:00",
+            "published-time": "2026-12-08T03:35:41+00:00"
         },
         {
             "name": "glueful/email-notification",
@@ -859,16 +859,16 @@
         },
         {
             "name": "glueful/framework",
-            "version": "v1.106.0",
+            "version": "v1.107.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/glueful/framework.git",
-                "reference": "e841bcd43b5f35c6fa30f43334d1333aaba9c510"
+                "reference": "31705da020c85362e68ca79729a81ff605a19d8d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/glueful/framework/zipball/e841bcd43b5f35c6fa30f43334d1333aaba9c510",
-                "reference": "e841bcd43b5f35c6fa30f43334d1333aaba9c510",
+                "url": "https://api.github.com/repos/glueful/framework/zipball/31705da020c85362e68ca79729a81ff605a19d8d",
+                "reference": "31705da020c85362e68ca79729a81ff605a19d8d",
                 "shasum": ""
             },
             "require": {
@@ -965,8 +965,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-06T17:33:46+00:00",
-            "published-time": "2026-12-06T17:34:16+00:00"
+            "time": "2026-12-08T13:54:32+00:00",
+            "published-time": "2026-12-08T14:25:20+00:00"
         },
         {
             "name": "glueful/i18n",
@@ -1720,7 +1720,7 @@
                 "url": "packages/thallo-commerce"
             },
             "require": {
-                "glueful/commerce": "^1.14.0",
+                "glueful/commerce": "^1.22.0",
                 "glueful/extension-contracts": "*",
                 "glueful/framework": "^1.71.0",
                 "glueful/thallo-contracts": "self.version",

@@ -24,7 +24,7 @@ describe('commerce admin module gating (thallo.commerce capability)', () => {
     expect(utilities).toEqual([])
   })
 
-  it('contributes Commerce → Overview, Products, Orders, Discounts, Reviews, Customers, Settings when thallo.commerce IS visible, with Overview FIRST and Settings LAST', () => {
+  it('contributes Commerce → Overview, Products, Stock history, Orders, Discounts, Reviews, Customers, Settings when thallo.commerce IS visible, with Overview FIRST and Settings LAST', () => {
     const [main, utilities] = visibleNav((id) => id === 'thallo.commerce', [commerceModule])
     expect(utilities).toEqual([])
     expect(main).toEqual([
@@ -37,6 +37,9 @@ describe('commerce admin module gating (thallo.commerce capability)', () => {
           // matching shows TWO active items on /commerce/products etc.
           { label: 'Overview', to: '/commerce', exact: true },
           { label: 'Products', to: '/commerce/products' },
+          // Stock history plan, Task 7: after Products. Capability-gated like its siblings; the
+          // page and the endpoints enforce View commerce.
+          { label: 'Stock history', to: '/commerce/stock' },
           { label: 'Orders', to: '/commerce/orders' },
           { label: 'Discounts', to: '/commerce/discounts' },
           { label: 'Reviews', to: '/commerce/reviews' },

@@ -1455,7 +1455,10 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Add a line to a draft order */
+    /**
+     * Add a line to a draft order
+     * @description Optional `operation_id` (1-64 of letters, digits, `.`, `_`, `:`, `-`) makes the request apply once per draft: the first request with an ID is applied and recorded with it, and the response carries `operation: {id, line_uuid, replayed: false}`. A repeat with the same ID and the same change changes nothing and returns the current draft with `replayed: true` (200), even when it carries a now-stale `expected_revision` or the line was since removed. The same ID with a different change is a 409 with `conflict: operation_id`. A request refused by `expected_revision` records nothing, so the same ID can be sent again.
+     */
     post: operations['thalloCommerceAdminOrdersDraftsLinesStore']
     delete?: never
     options?: never
@@ -1477,7 +1480,10 @@ export interface paths {
     delete: operations['thalloCommerceAdminOrdersDraftsLinesDestroy']
     options?: never
     head?: never
-    /** Update a draft order line */
+    /**
+     * Update a draft order line
+     * @description Optional `operation_id` (1-64 of letters, digits, `.`, `_`, `:`, `-`) makes the request apply once per draft: the first request with an ID is applied and recorded with it, and the response carries `operation: {id, line_uuid, replayed: false}`. A repeat with the same ID and the same change changes nothing and returns the current draft with `replayed: true` (200), even when it carries a now-stale `expected_revision` or the line was since removed. The same ID with a different change is a 409 with `conflict: operation_id`. A request refused by `expected_revision` records nothing, so the same ID can be sent again.
+     */
     patch: operations['thalloCommerceAdminOrdersDraftsLinesUpdate']
     trace?: never
   }
@@ -1732,7 +1738,10 @@ export interface paths {
     /** List refunds for an order */
     get: operations['thalloCommerceAdminOrdersRefundsIndex']
     put?: never
-    /** Issue an order refund */
+    /**
+     * Issue an order refund
+     * @description Requires an Idempotency-Key header. Omitting `amount` refunds the remaining balance. Each line returns `quantity` units (0 for a money-only line) and must stay within the order line's quantity less the units on that line's earlier non-failed refunds. When lines are sent, the amount not assigned to them must not exceed the order's shipping less what earlier refunds left unassigned; a refund with no lines, or on a marketplace-partitioned order (whose unassigned part is marketplace-funded), is not bound by this. Top-level `restock` is the default for every line; a line may set its own `restock` (boolean). A restocking line needs quantity greater than zero, and `restock: true` with no lines is refused.
+     */
     post: operations['thalloCommerceAdminOrdersRefundsStore']
     delete?: never
     options?: never
@@ -2049,7 +2058,7 @@ export interface paths {
     }
     /**
      * Products report: ranked variant sales with line-attributed refunds over a date window
-     * @description Each item also carries cost from the order lines' cost snapshots: `cost_minor` is the known cost of units sold minus units refunded in the window (null when no unit has a known cost); `sold_quantity_without_cost` and `refunded_quantity_without_cost` count units whose cost is unknown (never treated as 0, never netted); `gross_margin_minor` is `revenue_minor` - `attributed_refunded_minor` - `cost_minor`, or null when either unknown count is above 0.
+     * @description `revenue_minor` and `attributed_refunded_minor` are gross (price × quantity; refund amounts as entered). `net_sales_minor` is sales after discounts, excluding tax, and `net_refunded_minor` the net part of the refunds. Each item also carries cost from the order lines' cost snapshots: `cost_minor` is the known cost of units sold minus units refunded in the window (null when no unit has a known cost); `sold_quantity_without_cost` and `refunded_quantity_without_cost` count units whose cost is unknown (never treated as 0, never netted); `gross_margin_minor` is `net_sales_minor` - `net_refunded_minor` - `cost_minor`, or null when either unknown count is above 0. Three reliability counts flag figures the margin cannot trust: `sold_quantity_without_net` (units sold in the window on order lines with no recorded net split, whose net sales fell back to the line total), `refund_lines_without_net` (refund lines, of any quantity, completed in the window against such order lines, whose net part fell back to the amount as entered) and `unattributed_refund_count` (refunds completed in the window with no refund lines, on orders containing the variant, which no row can account for). `gross_margin_minor` is also null whenever any of the three is above 0.
      */
     get: operations['thalloCommerceAdminReportsProducts']
     put?: never
@@ -2336,9 +2345,29 @@ export interface paths {
     }
     /**
      * List stock movements
-     * @description Read-only stock movement history, newest first. Each row is `{uuid, variant_uuid, location_uuid, delta, reason, reference_uuid, unit_cost, note, created_at}`; `unit_cost` is the cost snapshot written with the movement (null when unknown) and `note` the manual-adjustment note. A transfer writes a `transfer_out` and a `transfer_in` row per line with `reference_uuid` = the transfer uuid. `write_off=1` returns only write-off reasons (built-in plus configured), combined with the other filters; while `commerce.stock.adjustment_reasons` is invalid that filter fails (500) and the unfiltered history still works.
+     * @description Read-only stock movement history, newest first. Each row is `{uuid, variant_uuid, product_uuid, product_name, sku, location_uuid, delta, reason, reference_uuid, unit_cost, note, created_at}`; `product_uuid`/`product_name`/`sku` name what moved (null when the variant no longer exists); `unit_cost` is the cost snapshot written with the movement (null when unknown) and `note` the manual-adjustment note. A transfer writes a `transfer_out` and a `transfer_in` row per line with `reference_uuid` = the transfer uuid. `write_off=1` returns only write-off reasons (built-in plus configured), combined with the other filters; while `commerce.stock.adjustment_reasons` is invalid that filter fails (500) and the unfiltered history still works.
      */
     get: operations['thalloCommerceAdminStockMovements']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/stock/write-offs': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Write-off totals
+     * @description Totals of the write-off movements (built-in plus configured write-off reasons), optionally narrowed by `variant_uuid`, `location_uuid` and inclusive `from`/`to` days (UTC). Returns `{reasons: [{reason, movement_count, quantity, cost_minor, quantity_without_cost}], totals: {...}}` with every effective write-off reason listed (zeros included). `quantity` is units written off; `cost_minor` values them at each movement's cost snapshot and `quantity_without_cost` counts the units with no snapshot, which `cost_minor` leaves out. The two cost figures are removed for callers the cost access policy does not let view costs. While `commerce.stock.adjustment_reasons` is invalid this endpoint fails (500).
+     */
+    get: operations['thalloCommerceAdminStockWriteoffs']
     put?: never
     post?: never
     delete?: never
@@ -2504,7 +2533,7 @@ export interface paths {
     }
     /**
      * Look up variants by a scanned code
-     * @description Exact, case-sensitive barcode match within the tenant (at most 50 items); when no barcode matches, exact, case-sensitive SKU match. Returns `matched_on` (`barcode`, `sku` or null) and `items`; a miss is 200 with no items. Each item is `{variant_uuid, product_uuid, product_name, product_status, sku, barcode, price, currency, status, quantity, admin_draft_eligible, admin_draft_ineligible_reason}`; `quantity` is null for untracked stock. Variants of deleted products are not matched. Archived products and inactive variants are included but ineligible (`unavailable`). Items never include cost.
+     * @description Exact, case-sensitive barcode match within the tenant (at most 50 items); when no barcode matches, exact, case-sensitive SKU match. Returns `matched_on` (`barcode`, `sku` or null) and `items`; a miss is 200 with no items. Each item is `{variant_uuid, product_uuid, product_name, product_status, sku, barcode, option_values, price, currency, status, quantity, admin_draft_eligible, admin_draft_ineligible_reason}`; `option_values` is the variant's option map (e.g. `{"Size":"M","Colour":"Blue"}`), `{}` when it has none; `quantity` is null for untracked stock. Variants of deleted products are not matched. Archived products and inactive variants are included but ineligible (`unavailable`). Items never include cost.
      */
     get: operations['thalloCommerceAdminVariantsLookup']
     put?: never
@@ -4136,7 +4165,7 @@ export interface paths {
     }
     /**
      * List scheduled tasks
-     * @description The recurring jobs from config/schedule.php — name, cron schedule, computed next run, configured enabled state, handler, and queue. Requires `system.access`.
+     * @description The recurring jobs from config/schedule.php — name, cron schedule, computed next run, configured enabled state, handler, and queue — with each task's stable id, latest recorded success and failure, the error while it is failing, and the shell command that re-runs it. `id` and `rerun_command` are null for a task the scheduler does not run or that shares its id with another. When the outcomes can't be read the tasks are still listed, without them, and `outcomes_unavailable` is true. Requires `system.access`.
      */
     get: operations['getV1AdminScheduledtasks']
     put?: never
@@ -15698,11 +15727,12 @@ export interface operations {
           addons?: unknown[] | null
           manual_discount?: unknown[] | null
           expected_revision?: number | null
+          operation_id?: string | null
         }
       }
     }
     responses: {
-      /** @description Successful response */
+      /** @description Replay of an already-applied operation_id */
       200: {
         headers: {
           [name: string]: unknown
@@ -15900,6 +15930,7 @@ export interface operations {
           addons?: unknown[] | null
           manual_discount?: unknown[] | null
           expected_revision?: number | null
+          operation_id?: string | null
         }
       }
     }
@@ -20106,8 +20137,8 @@ export interface operations {
         from?: string
         /** @description Window end date (inclusive), Y-m-d. Defaults to today. */
         to?: string
-        /** @description Sort field: quantity or revenue. Defaults to revenue. */
-        sort?: 'quantity' | 'revenue'
+        /** @description Sort field: quantity, revenue or net_sales. Defaults to revenue. */
+        sort?: 'quantity' | 'revenue' | 'net_sales'
         /** @description Page number. */
         page?: number
         /** @description Items per page, clamped to 100. */
@@ -22568,6 +22599,91 @@ export interface operations {
     requestBody?: never
     responses: {
       /** @description Stock movements retrieved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  thalloCommerceAdminStockWriteoffs: {
+    parameters: {
+      query?: {
+        /** @description Filter by variant uuid. */
+        variant_uuid?: string
+        /** @description Filter by stock location uuid. */
+        location_uuid?: string
+        /** @description Only write-offs on/after this date (Y-m-d, UTC), inclusive. */
+        from?: string
+        /** @description Only write-offs on/before this date (Y-m-d, UTC), inclusive. */
+        to?: string
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Write-off totals retrieved */
       200: {
         headers: {
           [name: string]: unknown
@@ -33922,7 +34038,22 @@ export interface operations {
             success: boolean
             message: string
             data: {
-              tasks?: unknown[]
+              tasks?: {
+                name?: string
+                description?: string
+                schedule?: string
+                next_run?: string | null
+                enabled?: boolean
+                handler_class?: string
+                queue?: string
+                id?: string | null
+                last_success_at?: string | null
+                last_failure_at?: string | null
+                failing?: boolean
+                last_error?: string | null
+                rerun_command?: string | null
+              }[]
+              outcomes_unavailable?: boolean
             }
           }
         }

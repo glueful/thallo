@@ -32,6 +32,12 @@ import {
   type CommerceVariant,
   type StockAdjustReason,
   stockAdjustReasonItems,
+  BARCODE_ERROR,
+  barcodeError,
+  buildStockAdjustPayload,
+  stockNoteError,
+  buildVariantPayload,
+  parseCostInput,
 } from '@/queries/commerceCatalog'
 import type { VariantStock } from '@/queries/commerceProductSections'
 import {
@@ -45,6 +51,7 @@ import { priceFieldLabel } from '@/utils/taxRow'
 import { toApiError } from '@/api/errors'
 import { useNotify } from '@/composables/useNotify'
 import { ProductRevisionCoordinatorKey } from '@/composables/useProductRevisionCoordinator'
+import VariantHistorySlideover from './VariantHistorySlideover.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -70,6 +77,27 @@ const coordinator = inject(ProductRevisionCoordinatorKey, null)
 const { data: moneyMeta } = useCommerceMeta()
 const exponent = computed<number | null>(() => moneyMeta.value?.currency_exponent ?? null)
 const currencyHelp = computed(() => moneyMeta.value?.currency ?? undefined)
+// View costs shows the cost field; Edit costs makes it editable and lets saves carry it.
+const canViewCost = computed(() => moneyMeta.value?.can_view_costs === true)
+// Stock history (stock history plan, Task 6): View commerce, read from a meta that loaded. Without
+// it /commerce/meta itself is a 403, so there is no meta and no History action.
+const canViewHistory = computed(() => moneyMeta.value?.can_view === true)
+const historyVariant = ref<CommerceVariant | null>(null)
+const historyOpen = computed({
+  get: () => historyVariant.value !== null,
+  set: (open: boolean) => {
+    if (!open) historyVariant.value = null
+  },
+})
+const canEditCost = computed(() => props.canManage && moneyMeta.value?.can_edit_costs === true)
+const costOptions = computed(() => ({ canEditCost: canEditCost.value, exponent: exponent.value }))
+const costRule = z
+  .string()
+  .refine(
+    (v) => !canEditCost.value || parseCostInput(v, exponent.value) !== 'invalid',
+    'Enter a valid cost, e.g. 3.00, or leave it empty.',
+  )
+const barcodeRule = z.string().refine((v) => barcodeError(v) === null, BARCODE_ERROR)
 // Tax-inclusive prices: what a price typed here means in this workspace.
 const pricesIncludeTax = usePricesIncludeTax()
 const priceLabel = computed(() => priceFieldLabel(pricesIncludeTax.value))
@@ -135,6 +163,8 @@ const addSchema = z.object({
     .length(3, 'Currency must be a 3-letter code.')
     .transform((v) => v.toUpperCase()),
   status: z.enum(PRODUCT_STATUSES),
+  cost: costRule,
+  barcode: barcodeRule,
 })
 type AddSchema = z.output<typeof addSchema>
 
@@ -145,6 +175,8 @@ function blankAddState() {
     currency: props.product.variants[0]?.currency ?? 'USD',
     status: 'active' as const,
     compareAtPriceInput: '',
+    cost: '',
+    barcode: '',
   }
 }
 const addState = reactive(blankAddState())
@@ -169,13 +201,19 @@ async function submitAdd(event: FormSubmitEvent<AddSchema>) {
   try {
     await createVariant.mutateAsync({
       productUuid: props.product.uuid,
-      input: {
-        sku: event.data.sku,
-        price: priceMinor,
-        currency: event.data.currency,
-        status: event.data.status,
-        ...(compareAt !== null ? { compare_at_price: compareAt } : {}),
-      },
+      // A new variant's cost is offered only with Edit costs; blank sends null (unknown).
+      input: buildVariantPayload(
+        {
+          sku: event.data.sku,
+          price: priceMinor,
+          currency: event.data.currency,
+          status: event.data.status,
+          ...(compareAt !== null ? { compare_at_price: compareAt } : {}),
+          barcode: event.data.barcode,
+          ...(canEditCost.value ? { cost: event.data.cost } : {}),
+        },
+        costOptions.value,
+      ),
     })
     await coordinator?.afterMutation()
     success('Variant added', `SKU “${event.data.sku}” was created.`)
@@ -202,6 +240,8 @@ const editSchema = z.object({
     .min(1, 'Price is required.')
     .refine((v) => parseMajor(v) !== null, 'Enter a valid amount, e.g. 19.99.'),
   status: z.enum(PRODUCT_STATUSES),
+  cost: costRule,
+  barcode: barcodeRule,
 })
 type EditSchema = z.output<typeof editSchema>
 const editState = reactive({
@@ -209,7 +249,11 @@ const editState = reactive({
   price: '',
   status: 'active' as (typeof PRODUCT_STATUSES)[number],
   compareAtPriceInput: '',
+  cost: '',
+  barcode: '',
 })
+// The barcode as loaded, so an unchanged one isn't sent back.
+const editInitialBarcode = ref<string | null>(null)
 const editFormError = ref<string | null>(null)
 // No useTemplateRef('editFormRef') here: the edit UForm lives inside the variants `v-for`, so a
 // shared template ref name would resolve to an ARRAY of Form instances, not one — setErrors()
@@ -227,6 +271,12 @@ function startEdit(variant: CommerceVariant) {
     variant.compare_at_price === null || exp === null
       ? ''
       : minorToMajorInputString(variant.compare_at_price, exp)
+  editState.cost =
+    typeof variant.cost_price === 'number' && exp !== null
+      ? minorToMajorInputString(variant.cost_price, exp)
+      : ''
+  editState.barcode = variant.barcode ?? ''
+  editInitialBarcode.value = variant.barcode
   editFormError.value = null
 }
 
@@ -249,15 +299,21 @@ async function submitEdit(event: FormSubmitEvent<EditSchema>) {
     await updateVariant.mutateAsync({
       uuid,
       productUuid: props.product.uuid,
-      input: {
-        sku: event.data.sku,
-        price: priceMinor,
-        status: event.data.status,
-        // ALWAYS present on updates: a blank field sends an explicit null, which the backend
-        // binds as SQL NULL (clears an existing compare-at/sale price). Omitting the key would
-        // leave the old value silently untouched behind a "saved" toast — C7 review Critical.
-        compare_at_price: compareAt,
-      },
+      input: buildVariantPayload(
+        {
+          sku: event.data.sku,
+          price: priceMinor,
+          status: event.data.status,
+          // ALWAYS present on updates: a blank field sends an explicit null, which the backend
+          // binds as SQL NULL (clears an existing compare-at/sale price). Omitting the key would
+          // leave the old value silently untouched behind a "saved" toast — C7 review Critical.
+          compare_at_price: compareAt,
+          cost: event.data.cost,
+          barcode: event.data.barcode,
+          initialBarcode: editInitialBarcode.value,
+        },
+        costOptions.value,
+      ),
     })
     await coordinator?.afterMutation()
     success('Variant saved', `SKU “${event.data.sku}” was updated.`)
@@ -313,6 +369,11 @@ async function applyBulkPrice() {
 const adjustingUuid = ref<string | null>(null)
 const stockDelta = ref<number | null>(null)
 const stockReason = ref<StockAdjustReason>('adjustment')
+// What each unit received cost — offered only on a `received` adjustment, and only with Edit costs.
+const stockUnitCost = ref('')
+const showStockUnitCost = computed(() => canEditCost.value && stockReason.value === 'received')
+// Why the stock changed, kept with the change in its history (optional, at most 255 characters).
+const stockNote = ref('')
 const stockFormError = ref<string | null>(null)
 // Only the reasons that fit the change's direction; one that stops fitting falls back.
 const stockReasonItems = computed(() => stockAdjustReasonItems(stockDelta.value))
@@ -328,6 +389,8 @@ function toggleStockAdjust(uuid: string) {
   adjustingUuid.value = uuid
   stockDelta.value = null
   stockReason.value = 'adjustment'
+  stockUnitCost.value = ''
+  stockNote.value = ''
   stockFormError.value = null
 }
 
@@ -335,12 +398,27 @@ async function applyStockAdjust() {
   const uuid = adjustingUuid.value
   const delta = stockDelta.value
   if (!uuid || delta === null || !Number.isInteger(delta) || delta === 0) return
+  if (
+    showStockUnitCost.value &&
+    parseCostInput(stockUnitCost.value, exponent.value) === 'invalid'
+  ) {
+    stockFormError.value = 'Enter a valid unit cost, e.g. 1.20, or leave it empty.'
+    return
+  }
+  const noteError = stockNoteError(stockNote.value)
+  if (noteError) {
+    stockFormError.value = noteError
+    return
+  }
   stockFormError.value = null
   try {
     const result = await stockAdjust.mutateAsync({
       variantUuid: uuid,
       productUuid: props.product.uuid,
-      input: { delta, reason: stockReason.value },
+      input: buildStockAdjustPayload(
+        { delta, reason: stockReason.value, unitCost: stockUnitCost.value, note: stockNote.value },
+        costOptions.value,
+      ),
     })
     await coordinator?.afterMutation()
     success('Stock adjusted', `Quantity is now ${result.quantity}.`)
@@ -429,6 +507,28 @@ async function applyStockAdjust() {
             data-test="variant-compare-at-input"
           />
         </UFormField>
+        <UFormField
+          v-if="canEditCost"
+          label="Cost"
+          name="cost"
+          help="What one unit costs you. Leave empty if unknown."
+        >
+          <UInput
+            v-model="addState.cost"
+            inputmode="decimal"
+            :placeholder="amountPlaceholder"
+            class="w-full"
+            data-test="variant-cost"
+          />
+        </UFormField>
+        <UFormField label="Barcode" name="barcode">
+          <UInput
+            v-model="addState.barcode"
+            class="w-full"
+            placeholder="Optional"
+            data-test="variant-barcode"
+          />
+        </UFormField>
         <div class="col-span-2 flex gap-2 sm:col-span-4">
           <UButton
             type="submit"
@@ -489,7 +589,18 @@ async function applyStockAdjust() {
             Stock: {{ stockQuantityDisplay(variant.uuid) }}
           </span>
 
-          <div v-if="canManage" class="ml-auto flex gap-1">
+          <UButton
+            v-if="canViewHistory"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-history"
+            aria-label="Stock history"
+            data-test="variant-history"
+            class="ml-auto"
+            @click="historyVariant = variant"
+          />
+          <div v-if="canManage" class="flex gap-1" :class="canViewHistory ? '' : 'ml-auto'">
             <UButton
               size="xs"
               color="neutral"
@@ -561,6 +672,29 @@ async function applyStockAdjust() {
               data-test="variant-edit-compare-at-input"
             />
           </UFormField>
+          <UFormField
+            v-if="canViewCost"
+            label="Cost"
+            name="cost"
+            help="What one unit costs you. Leave empty if unknown."
+          >
+            <UInput
+              v-model="editState.cost"
+              inputmode="decimal"
+              :placeholder="amountPlaceholder"
+              class="w-full"
+              :disabled="!canEditCost"
+              data-test="variant-cost"
+            />
+          </UFormField>
+          <UFormField label="Barcode" name="barcode">
+            <UInput
+              v-model="editState.barcode"
+              class="w-full"
+              placeholder="Optional"
+              data-test="variant-barcode"
+            />
+          </UFormField>
           <div class="col-span-2 flex items-end gap-2 sm:col-span-4">
             <UButton
               type="submit"
@@ -597,6 +731,32 @@ async function applyStockAdjust() {
               :items="stockReasonItems"
               class="w-full"
               data-test="stock-adjust-reason"
+            />
+          </UFormField>
+          <UFormField
+            v-if="showStockUnitCost"
+            label="Unit cost"
+            help="What each unit received cost you. Leave empty if unknown."
+          >
+            <UInput
+              v-model="stockUnitCost"
+              inputmode="decimal"
+              :placeholder="amountPlaceholder"
+              class="w-full"
+              data-test="stock-adjust-unit-cost"
+            />
+          </UFormField>
+          <UFormField
+            label="Note"
+            help="Optional. Kept with this change in its history."
+            class="col-span-2 sm:col-span-4"
+          >
+            <UTextarea
+              v-model="stockNote"
+              :rows="2"
+              autoresize
+              class="w-full"
+              data-test="stock-adjust-note"
             />
           </UFormField>
           <div class="col-span-2 flex items-end gap-2 sm:col-span-2">
@@ -656,5 +816,11 @@ async function applyStockAdjust() {
         />
       </div>
     </section>
+    <VariantHistorySlideover
+      v-if="historyVariant"
+      v-model:open="historyOpen"
+      :variant-uuid="historyVariant.uuid"
+      :title="`${product.name} · ${historyVariant.sku}`"
+    />
   </div>
 </template>

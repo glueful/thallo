@@ -6,6 +6,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { computed, ref } from 'vue'
 import type {
   CommerceOrder,
+  CommerceOrderLine,
   CommerceRefund,
   CommerceOrderNote,
   CommerceOrderPaymentsEnvelope,
@@ -154,6 +155,7 @@ function order(overrides: Partial<CommerceOrder> = {}): CommerceOrder {
     refunded_total: 0,
     prices_include_tax: false,
     discount_code: null,
+    manual_discount: null,
     shipping_method: 'standard',
     addresses: null,
     placed_at: '2026-01-01 00:00:00',
@@ -161,6 +163,22 @@ function order(overrides: Partial<CommerceOrder> = {}): CommerceOrder {
     updated_at: null,
     lines: [],
     events: [],
+    ...overrides,
+  }
+}
+
+function orderLine(overrides: Partial<CommerceOrderLine> = {}): CommerceOrderLine {
+  return {
+    uuid: 'l1',
+    product_name: 'Mug',
+    sku: 'MUG-1',
+    quantity: 1,
+    unit_price: 5000,
+    line_total: 5000,
+    option_values: {},
+    addons: [],
+    discount_amount: 0,
+    manual_discount: null,
     ...overrides,
   }
 }
@@ -221,6 +239,7 @@ function invoiceDataFixture(overrides: Partial<CommerceInvoiceData> = {}): Comme
         quantity: 2,
         unit_minor: 1000,
         subtotal_minor: 2000,
+        discount_minor: 0,
         addons: [],
       },
     ],
@@ -364,6 +383,8 @@ describe('commerce order detail page', () => {
           line_total: 123456,
           option_values: {},
           addons: [],
+          discount_amount: 0,
+          manual_discount: null,
         },
       ],
     })
@@ -386,17 +407,20 @@ describe('commerce order detail page', () => {
       shipping_total: 500,
       tax_total: 800,
       refunded_total: 100,
-      grand_total: 99400,
+      grand_total: 99300,
+      lines: [orderLine({ discount_amount: 2000 })],
     })
     const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
     await flushPromises()
 
     expect(wrapper.find('[data-test="order-total-subtotal"]').text()).toContain('$1,000.00')
-    expect(wrapper.find('[data-test="order-total-discount"]').text()).toContain('$20.00')
+    expect(wrapper.find('[data-test="order-total-merchandise-discounts"]').text()).toContain(
+      '−$20.00',
+    )
     expect(wrapper.find('[data-test="order-total-shipping"]').text()).toContain('$5.00')
     expect(wrapper.find('[data-test="order-total-tax"]').text()).toContain('$8.00')
     expect(wrapper.find('[data-test="order-total-refunded"]').text()).toContain('$1.00')
-    expect(wrapper.find('[data-test="order-total-grand"]').text()).toContain('$994.00')
+    expect(wrapper.find('[data-test="order-total-grand"]').text()).toContain('$993.00')
   })
 
   // Tax-inclusive prices: the order's own stored mode decides the wording — "Includes tax" set
@@ -419,9 +443,7 @@ describe('commerce order detail page', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="order-total-tax"]').text()).toContain('$4.00')
-    expect(
-      wrapper.find('[data-test="order-total-tax"]').element.previousElementSibling?.textContent,
-    ).toBe('Tax')
+    expect(wrapper.find('[data-test="order-total-tax"] dt').text()).toBe('Tax')
     expect(wrapper.find('[data-test="order-total-tax-included"]').exists()).toBe(false)
   })
 
@@ -1412,7 +1434,8 @@ describe('order refund action', () => {
 
     expect(wrapper.find('[data-test="refund-amount-input"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="refund-reason-input"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="refund-restock-checkbox"]').exists()).toBe(true)
+    // An order with no lines has nothing to restock (Commerce restocks only refund lines).
+    expect(wrapper.find('[data-test="refund-restock-checkbox"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="refund-submit"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="refund-ceiling"]').text()).toContain('$59.00')
   })
@@ -1581,6 +1604,168 @@ describe('order refund action', () => {
 
     expect(refundMock).not.toHaveBeenCalled()
     expect(wrapper.find('[data-test="refund-amount-input"]').exists()).toBe(false)
+  })
+
+  // ── Refund by line (cost plan Task 8, spec §9) ──────────────────────────────────────────────
+  describe('refund by line', () => {
+    function orderLine(uuid: string, quantity: number, unit = 1000): CommerceOrderLine {
+      return {
+        uuid,
+        product_name: `Item ${uuid}`,
+        sku: uuid.toUpperCase(),
+        quantity,
+        unit_price: unit,
+        line_total: unit * quantity,
+        option_values: {},
+        addons: [],
+        discount_amount: 0,
+        manual_discount: null,
+      }
+    }
+    const lines = () => [orderLine('a', 2), orderLine('b', 1)]
+    const rowOf = (w: ReturnType<typeof mount>, uuid: string) =>
+      w.find(`[data-test="refund-line-${uuid}"]`)
+
+    it('lists each line with returned, amount and restock, plus shipping and the total', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      expect(w.find('[data-test="refund-amount-input"]').exists()).toBe(false)
+      for (const uuid of ['a', 'b']) {
+        const r = rowOf(w, uuid)
+        expect(r.find('[data-test="refund-line-quantity"]').exists()).toBe(true)
+        expect(r.find('[data-test="refund-line-amount"]').exists()).toBe(true)
+        expect(r.find('[data-test="refund-line-restock"]').exists()).toBe(true)
+      }
+      expect(rowOf(w, 'a').text()).toContain('2 left to return')
+      expect(rowOf(w, 'a').text()).toContain('Line total $20.00')
+      expect(w.find('[data-test="refund-shipping-input"]').exists()).toBe(true)
+    })
+
+    it('counts earlier returns against what is left on each line', async () => {
+      orderRefunds.value = [
+        refund({ amount: 1000, lines: [{ order_line_uuid: 'a', quantity: 1, amount: 1000 }] }),
+      ]
+      const w = await openRefund({ lines: lines(), grand_total: 9999, refunded_total: 1000 })
+      expect(rowOf(w, 'a').text()).toContain('1 left to return')
+    })
+
+    it('asks for an amount when items came back but nothing is refunded', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      await rowOf(w, 'a').find('[data-test="refund-line-quantity"]').setValue('1')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(refundMock).not.toHaveBeenCalled()
+      expect(w.find('[data-test="refund-lines-error"]').text()).toBe(
+        'Enter an amount to refund. A refund must return some money.',
+      )
+    })
+
+    it('keeps each line total with its own item when the order reloads in another order', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      singleOrder.value = { ...singleOrder.value!, lines: [...lines()].reverse() }
+      await flushPromises()
+      expect(rowOf(w, 'a').text()).toContain('Line total $20.00')
+      expect(rowOf(w, 'b').text()).toContain('Line total $10.00')
+    })
+
+    it('shows amount placeholders in the currency’s own decimals', async () => {
+      metaData.value = { ...metaData.value, currency_exponent: 0 }
+      try {
+        const w = await openRefund({ lines: lines(), grand_total: 9999 })
+        expect(
+          rowOf(w, 'a').find('[data-test="refund-line-amount"]').attributes('placeholder'),
+        ).toBe('0')
+        expect(w.find('[data-test="refund-shipping-input"]').attributes('placeholder')).toBe('0')
+      } finally {
+        metaData.value = { ...metaData.value, currency_exponent: 2 }
+      }
+    })
+
+    it('cannot restock a line until something came back', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      const box = () => rowOf(w, 'a').find('[data-test="refund-line-restock"]')
+      expect(box().attributes('disabled')).toBeDefined()
+      await rowOf(w, 'a').find('[data-test="refund-line-quantity"]').setValue('1')
+      expect(box().attributes('disabled')).toBeUndefined()
+    })
+
+    it('sends a mixed refund: a restocked return on one line and money only on another', async () => {
+      refundMock.mockResolvedValue(refund())
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      await rowOf(w, 'a').find('[data-test="refund-line-quantity"]').setValue('1')
+      await rowOf(w, 'a').find('[data-test="refund-line-amount"]').setValue('10.00')
+      await rowOf(w, 'a').find('[data-test="refund-line-restock"]').trigger('click')
+      await rowOf(w, 'b').find('[data-test="refund-line-amount"]').setValue('2.50')
+      await w.find('[data-test="refund-shipping-input"]').setValue('1.00')
+      expect(w.find('[data-test="refund-total"]').text()).toContain('$13.50')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(refundMock).toHaveBeenCalledTimes(1)
+      expect(refundMock.mock.calls[0]![0].input).toEqual({
+        amount: 1350,
+        reason: null,
+        restock: false,
+        lines: [
+          { order_line_uuid: 'a', quantity: 1, amount: 1000, restock: true },
+          { order_line_uuid: 'b', quantity: 0, amount: 250 },
+        ],
+      })
+    })
+
+    it('allows the shipping left after earlier refunds and refuses a unit more', async () => {
+      // Shipping 500; an earlier refund left 300 unassigned: 200 remains.
+      orderRefunds.value = [refund({ amount: 300, lines: [] })]
+      refundMock.mockResolvedValue(refund())
+      const w = await openRefund({
+        lines: lines(),
+        shipping_total: 500,
+        grand_total: 9999,
+        refunded_total: 300,
+      })
+      await w.find('[data-test="refund-shipping-input"]').setValue('2.01')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(refundMock).not.toHaveBeenCalled()
+      expect(w.text()).toContain('Shipping refund can be at most $2.00.')
+
+      await w.find('[data-test="refund-shipping-input"]').setValue('2.00')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(refundMock.mock.calls[0]![0].input).toEqual({
+        amount: 200,
+        reason: null,
+        restock: false,
+        // A shipping-only refund still names a line (nothing returned, no money on it), so it
+        // counts as assigned and Commerce applies its own shipping bound.
+        lines: [{ order_line_uuid: 'a', quantity: 0, amount: 0 }],
+      })
+    })
+
+    it('refuses more returned items than are left, naming the item, and sends nothing', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      await rowOf(w, 'b').find('[data-test="refund-line-quantity"]').setValue('2')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(refundMock).not.toHaveBeenCalled()
+      expect(w.text()).toContain('Item b: only 1 left to return.')
+    })
+
+    it('asks for an amount when nothing is refunded', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(refundMock).not.toHaveBeenCalled()
+      expect(w.text()).toContain('Enter what came back or an amount to refund.')
+    })
+
+    it('keeps the refundable balance as the ceiling for the total', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 1500 })
+      await rowOf(w, 'a').find('[data-test="refund-line-amount"]').setValue('20.00')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(refundMock).not.toHaveBeenCalled()
+      expect(w.text()).toContain('exceeds the refundable balance')
+    })
   })
 
   describe('refunds list section', () => {
@@ -1978,6 +2163,8 @@ describe('order sticky rail', () => {
           line_total: 100,
           option_values: {},
           addons: [],
+          discount_amount: 0,
+          manual_discount: null,
         },
       ],
       addresses: { shipping: { name: 'Ada', line1: '1 Main St' }, billing: null },
@@ -2253,5 +2440,181 @@ describe('commerce order detail route gating', () => {
     const src = readFileSync(join(ROOT, 'src/pages/commerce/orders/[uuid]/index.vue'), 'utf8')
     expect(src).toMatch(/requiresAuth:\s*true/)
     expect(src).toMatch(/requiresCapability:\s*thallo\.commerce/)
+  })
+})
+
+describe('manual discounts on the order page (manual draft discounts design §5)', () => {
+  const TEN_PERCENT = {
+    type: 'percentage' as const,
+    value: 1000,
+    reason: 'Damaged box',
+    actor_uuid: 'u1',
+    actor_name: 'Ama Mensah',
+    at: '2026-12-08 14:02:00',
+  }
+  const when = (v: string) =>
+    new Date(v.replace(' ', 'T')).toLocaleString(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    })
+
+  it('shows each discount with its reason, author and time, for an item and the order', async () => {
+    singleOrder.value = order({
+      lines: [orderLine({ manual_discount: TEN_PERCENT, discount_amount: 500 })],
+      manual_discount: {
+        type: 'amount',
+        value: 300,
+        reason: 'Loyal customer',
+        actor_uuid: null,
+        at: '2026-12-08 14:05:00',
+      },
+    })
+    const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="order-line-discount"]').text()).toBe(
+      `10% off · Damaged box · by Ama Mensah, ${when('2026-12-08 14:02:00')}`,
+    )
+
+    const whole = wrapper.find('[data-test="order-manual-discount"]')
+    expect(whole.text()).toContain('Order discount')
+    expect(whole.find('[data-test="order-manual-discount-text"]').text()).toBe(
+      `$3.00 off · Loyal customer · ${when('2026-12-08 14:05:00')}`,
+    )
+  })
+
+  it("shows each item's total line discount and what it includes", async () => {
+    singleOrder.value = order({
+      discount_code: 'HALF',
+      lines: [orderLine({ discount_amount: 350 }), orderLine({ uuid: 'l2', discount_amount: 0 })],
+    })
+    const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+    await flushPromises()
+
+    const totals = wrapper.findAll('[data-test="order-line-total-discount"]')
+    expect(totals).toHaveLength(1)
+    expect(totals[0]!.text()).toContain('Total line discount')
+    expect(totals[0]!.text()).toContain('$3.50')
+    expect(totals[0]!.text()).toContain("Includes this item's share of the discount code.")
+  })
+
+  for (const [mode, over, total] of [
+    ['exclude', { tax_total: 800, grand_total: 9800, prices_include_tax: false }, 9800],
+    ['include', { tax_total: 1500, grand_total: 9000, prices_include_tax: true }, 9000],
+  ] as const) {
+    it(`adds the totals up to the grand total when prices ${mode} tax`, async () => {
+      singleOrder.value = order({
+        discount_code: 'FREESHIP',
+        subtotal: 10000,
+        discount_total: 1500,
+        shipping_total: 0,
+        refunded_total: 0,
+        lines: [
+          orderLine({ discount_amount: 600 }),
+          orderLine({ uuid: 'l2', discount_amount: 400 }),
+        ],
+        ...over,
+      })
+      const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+      await flushPromises()
+
+      const minor = (text: string) => {
+        const amount = Math.round(Number(text.replace(/[^0-9.]/g, '')) * 100)
+        return /[−-]/.test(text) ? -amount : amount
+      }
+      const added = wrapper
+        .findAll('[data-totals-row][data-added="true"]')
+        .reduce((sum, r) => sum + minor(r.find('[data-test="totals-amount"]').text()), 0)
+      expect(added).toBe(total)
+      expect(minor(wrapper.find('[data-test="order-total-grand"] dd').text())).toBe(total)
+      expect(wrapper.find('[data-test="order-totals-savings"]').text()).toBe(
+        'Total savings: $15.00, including free shipping of $5.00',
+      )
+    })
+  }
+
+  it('writes discount events out in the timeline', async () => {
+    singleOrder.value = order({
+      lines: [orderLine()],
+      events: [
+        {
+          uuid: 'e1',
+          type: 'draft_discount_set',
+          payload: {
+            scope: 'l1',
+            type: 'percentage',
+            value: 1000,
+            amount: 500,
+            reason: 'Damaged box',
+            actor_uuid: 'u1',
+          },
+          actor_uuid: 'u1',
+          actor_name: 'Ama Mensah',
+          visibility: 'internal',
+          created_at: '2026-12-08 14:02:00',
+        },
+      ],
+    })
+    const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="order-event-row"]').text()).toContain(
+      'Item discount set on Mug (MUG-1): 10% off, $5.00 (Damaged box) by Ama Mensah',
+    )
+  })
+})
+
+describe('order invoice data: discounts', () => {
+  beforeEach(() => {
+    singleOrder.value = order({ uuid: 'o1', status: 'paid' })
+  })
+
+  it('lists merchandise discounts and the free-shipping saving like the order totals', async () => {
+    const base = invoiceDataFixture()
+    invoiceData.value = invoiceDataFixture({
+      lines: [{ ...base.lines[0]!, discount_minor: 1000 }],
+      totals: {
+        ...base.totals,
+        subtotal_minor: 10000,
+        discount_minor: 1500,
+        shipping_minor: 0,
+        tax_minor: 0,
+        grand_minor: 9000,
+      },
+    })
+    const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+    await flushPromises()
+    await openOverflow(wrapper)
+    await wrapper.find('[data-test="order-invoice"]').trigger('click')
+    await flushPromises()
+
+    expect(
+      wrapper.find('[data-test="order-invoice-total-merchandise-discounts"]').text(),
+    ).toContain('−$10.00')
+    expect(wrapper.find('[data-test="order-invoice-totals-savings"]').text()).toBe(
+      'Total savings: $15.00, including free shipping of $5.00',
+    )
+    expect(wrapper.find('[data-test="order-invoice-total-grand"]').text()).toContain('$90.00')
+  })
+})
+
+describe('order totals for a storefront order (lines carry no discount figures)', () => {
+  it('still adds up, and never calls a code discount free shipping', async () => {
+    singleOrder.value = order({
+      discount_code: 'TENOFF',
+      subtotal: 10000,
+      discount_total: 1000,
+      shipping_total: 500,
+      tax_total: 800,
+      grand_total: 10300,
+      lines: [orderLine({ unit_price: 10000, line_total: 10000 })],
+    })
+    const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="order-total-merchandise-discounts"]').text()).toContain(
+      '−$10.00',
+    )
+    expect(wrapper.find('[data-test="order-totals-savings"]').exists()).toBe(false)
   })
 })

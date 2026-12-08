@@ -151,6 +151,79 @@ describe('commerce reports query layer', () => {
 
   // ── fetchCommerceReportProducts: envelope, params ─────────────────────────────────────────────
 
+  describe('products report reliability (cost plan Task 10)', () => {
+    const base = {
+      variant_uuid: 'v',
+      sku: 'S',
+      product_name: 'P',
+      quantity: 1,
+      revenue_minor: 100,
+      attributed_refunded_minor: 0,
+      attributed_refunded_quantity: 0,
+      sold_quantity_without_net: 0,
+      refund_lines_without_net: 0,
+      unattributed_refund_count: 0,
+    }
+
+    it('keeps an absent cost absent (hidden), a null null (unknown), and defaults the counts', async () => {
+      ;(globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+        jsonResponse({
+          success: true,
+          data: [
+            { variant_uuid: 'hidden', quantity: 1 },
+            { variant_uuid: 'unknown', quantity: 1, cost_minor: null, gross_margin_minor: null },
+          ],
+          current_page: 1,
+          per_page: 10,
+          total: 2,
+        }),
+      )
+      const { fetchCommerceReportProducts } = await import('@/queries/commerceReports')
+      const [hidden, unknown] = (await fetchCommerceReportProducts({})).items
+      expect(hidden).not.toHaveProperty('cost_minor')
+      expect(hidden).not.toHaveProperty('gross_margin_minor')
+      expect(hidden!.sold_quantity_without_net).toBe(0)
+      expect(hidden!.refund_lines_without_net).toBe(0)
+      expect(hidden!.unattributed_refund_count).toBe(0)
+      expect(unknown!.cost_minor).toBeNull()
+      expect(unknown!.gross_margin_minor).toBeNull()
+    })
+
+    it('names missing cost in units, or refunded units when only those lack it', async () => {
+      const { costReasons } = await import('@/queries/commerceReports')
+      expect(costReasons({ ...base, sold_quantity_without_cost: 3 })).toEqual([
+        'Cost missing for 3 units',
+      ])
+      expect(costReasons({ ...base, sold_quantity_without_cost: 1 })).toEqual([
+        'Cost missing for 1 unit',
+      ])
+      expect(
+        costReasons({ ...base, sold_quantity_without_cost: 0, refunded_quantity_without_cost: 2 }),
+      ).toEqual(['Cost missing for 2 refunded units'])
+      expect(costReasons({ ...base, sold_quantity_without_cost: 0 })).toEqual([])
+    })
+
+    it('gives each margin reason alone, all together in order, and none for a clean row', async () => {
+      const { marginReasons } = await import('@/queries/commerceReports')
+      const clean = { ...base, sold_quantity_without_cost: 0, refunded_quantity_without_cost: 0 }
+      const older = 'Margin unavailable for some older sales.'
+      const unassigned = "Margin unavailable: some refunds aren't assigned to products."
+      expect(marginReasons(clean)).toEqual([])
+      expect(marginReasons({ ...clean, sold_quantity_without_net: 4 })).toEqual([older])
+      expect(marginReasons({ ...clean, refund_lines_without_net: 1 })).toEqual([older])
+      expect(marginReasons({ ...clean, unattributed_refund_count: 2 })).toEqual([unassigned])
+      expect(
+        marginReasons({
+          ...clean,
+          sold_quantity_without_cost: 2,
+          sold_quantity_without_net: 1,
+          refund_lines_without_net: 1,
+          unattributed_refund_count: 1,
+        }),
+      ).toEqual(['Cost missing for 2 units', older, unassigned])
+    })
+  })
+
   describe('fetchCommerceReportProducts', () => {
     function productBody(overrides: Record<string, unknown> = {}) {
       return {

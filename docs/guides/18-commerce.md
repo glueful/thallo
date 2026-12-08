@@ -136,6 +136,59 @@ authoritative for price, stock and orders; the entry only enriches. The **Produc
 type ships for this, with a localised **headline**, a rich-text **summary** and a blocks body. A
 product with no linked entry renders from Commerce data alone.
 
+## Costs and barcodes
+
+Each variant in **Pricing & stock** has a **Barcode** and a **Cost**: what one unit costs you, in
+the store currency. Leave the cost empty if you don't know it; `0` means the unit cost you
+nothing. A barcode is up to 64 letters, digits or symbols; empty it and save to remove it. When
+you receive stock with the reason **Received from supplier**, a **Unit cost** field records what
+each unit received cost.
+
+Costs follow two permissions, separate from managing commerce:
+
+- **View costs** (`commerce.costs.view`) shows the cost field, read-only, and puts costs in admin
+  responses. Without it the field isn't there, and every product, order, stock and report
+  response leaves cost out.
+- **Edit costs** (`commerce.costs.edit`) makes the field editable and allows saving a cost,
+  clearing one included. It needs View costs.
+
+Superusers and administrators hold both. In a workspace the workspace role decides: owners and
+admins hold both by default, other roles need them added. On an install whose
+`config/tenancy.php` predates these permissions, add both to the `owner` and `admin` lists —
+**Settings › Workspaces › Diagnostics** lists the roles that can manage commerce without them.
+Cost never appears on the storefront, in order emails or invoices, in the order export, or in
+webhooks.
+
+With View costs, **Top products** on the Commerce overview also shows each product's **Cost of
+goods** and **Gross margin** for the period. When a figure can't be trusted it shows "—" with the
+reason: units sold without a recorded cost, sales made before Thallo recorded each line's net
+amount, or refunds that aren't assigned to products. Refunds made before refunds were issued line
+by line aren't assigned to products, so any period that includes one shows "—" for those
+products' gross margin.
+
+## Stock history
+
+Every change to a variant's stock is kept: sales, released and refunded items, and each manual
+adjustment with its reason. When you adjust stock you can add a **Note** (up to 255 characters)
+saying why; it stays with the change.
+
+**History** on a variant (beside **Adjust stock** in **Pricing & stock**, or on each variant row)
+lists its changes, newest first. Each row shows the time in UTC, the change, the reason and the
+note. A sale links to its order; a refund restock opens the refund's order when you click
+**Refund**. Switch on **Write-offs only** to see just the stock written off: damaged, expired,
+spoiled, lost, theft and internal use. With View costs, each row also shows the unit cost recorded
+with the change (— when it wasn't known).
+
+**Commerce › Stock history** lists every change across the store, with each product and SKU
+(a variant deleted since shows as "Deleted variant"). Filter by dates, by reason, or to write-offs
+only. Dates are calendar days in UTC, so a change near midnight may fall on a different day than
+your local clock shows; the list opens on the last 30 days. Above the list, **All write-offs in
+this period** totals the write-offs in the same dates by reason; the reason filter narrows only
+the list. With View costs it also shows their value: "at least" when some units had no recorded
+cost, and "Value unknown" when none did.
+
+Seeing stock history needs View commerce.
+
 ## Put the shop on the site
 
 The storefront routes exist as soon as the capability is on — nothing to create:
@@ -256,11 +309,53 @@ search over the order number and the email. An order's status is one of `pending
 Open an order and the actions on it are **Mark paid**, **Fulfill** — which takes an optional
 **Tracking reference** — and **Refund**. Each asks for a confirmation first.
 
+**Refund** lists the order's items. For each one, enter how many came back (**Returned**) and how
+much to refund for it (**Amount**); tick **Restock** to put returned items back in stock. A price
+adjustment or goodwill refund is an amount with nothing returned. Refund shipping in **Shipping**,
+up to what's left of the order's shipping. The total is the sum of all of these. Refunds that
+name their items count against each product's sales and cost in reports.
+
 The **Payment link** card mints a customer-payable URL for an unpaid order. **Expires in (days)**
 sets its life, and **Create payment link** shows the address exactly once: copy it then, because
 it cannot be shown again and the only way to get another is to regenerate the link, which kills
 the old one. The link's page carries a bearer token in its path, so keep it out of your reverse
 proxy's access log.
+
+### Scan items into an order
+
+The new order page has a scan box above **Items**. Scan a barcode, or type a barcode or SKU and
+press **Enter**: one unit is added, and the box clears for the next scan straight away. Scanning
+the same item again adds another unit. When more than one product has the code, the box lists them
+with their options and price to pick from, or **Skip**. A code no product has, or a product a
+walk-in order cannot hold, is reported and nothing is added; an item whose stock shows 0 or less is
+added with a warning.
+
+Scans and your other changes to the order are applied one at a time, in order, and **Finalize
+order** waits for any still in progress. Each scan is added exactly once: if the connection drops,
+the scan is sent again and the store recognises the repeat. A scan that still fails stays on screen
+with **Retry**.
+
+### Give a discount
+
+On the new order page, each item has a **Discount** action and the summary has **Add order
+discount**. Choose **Amount off** or **Percent off**, enter the value and a reason, and save. When
+the store's prices include tax the field reads **Amount off (incl. tax)**. Item discounts come
+first, then any discount code, then the order discount; shipping is never reduced. Each item shows
+its **Total line discount**, with a note when it includes a share of the code or the order
+discount.
+
+The totals list **Merchandise discounts** between the subtotal and shipping, and the rows add up
+to the total. With a free-shipping code, **Total savings** below the total says how much was taken
+off in all, including the shipping waived.
+
+Store settings › **Manual discount limit** caps manual discounts as a share of the merchandise, and
+the limit shows beside the fields. A discount that would go over it is refused with the limit in
+force; the limit is checked again when you finalise, so lower or remove a discount if it has
+changed since. At 0% the actions are hidden, but an existing discount can still be removed. Giving
+discounts needs Manage commerce.
+
+Once the order is finalised, its page shows each discount with the reason, who gave it and when,
+and the timeline lists every discount set or removed.
 
 ## Add the cron entries
 

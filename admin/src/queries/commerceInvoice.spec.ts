@@ -61,6 +61,7 @@ describe('commerce invoice-data query layer', () => {
             quantity: 2,
             unit_minor: 1000,
             subtotal_minor: 2000,
+            discount_minor: 250,
             addons: [],
           },
         ],
@@ -119,6 +120,7 @@ describe('commerce invoice-data query layer', () => {
         quantity: 2,
         unit_minor: 1000,
         subtotal_minor: 2000,
+        discount_minor: 250,
         addons: [],
       },
     ])

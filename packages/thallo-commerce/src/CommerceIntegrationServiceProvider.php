@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Thallo\Commerce;
 
+use Thallo\Commerce\Http\Middleware\DiscountActorNamesMiddleware;
+use Thallo\Commerce\Staff\ActorNameDirectory;
+use Thallo\Commerce\Staff\UserActorNameDirectory;
 use Thallo\Contracts\Capability\AvailabilityFingerprint;
 use Glueful\Extensions\DeclaresLoadOrder;
 use Glueful\Bootstrap\ApplicationContext;
@@ -31,6 +34,8 @@ use Glueful\Extensions\Commerce\Tenancy\CommerceTenantPurge;
 use Glueful\Extensions\Commerce\Tenancy\CommerceTenantResolution;
 use Glueful\Extensions\Commerce\Support\CommerceSettingsOverride;
 use Thallo\Commerce\Settings\SettingsStoreCommerceOverride;
+use Thallo\Commerce\Authorization\ThalloCostAccessPolicy;
+use Glueful\Extensions\Commerce\Contracts\CostAccessPolicy;
 use Glueful\Extensions\Commerce\Tenancy\TenantAdopter;
 use Glueful\Extensions\Contracts\Tenancy\TenantTableRegistry;
 use Glueful\Extensions\ServiceProvider;
@@ -257,6 +262,30 @@ final class CommerceIntegrationServiceProvider extends ServiceProvider implement
             // can_view/can_manage flags and the route's own gate can never disagree.
             CommerceMetaController::class => [
                 'class'    => CommerceMetaController::class,
+                'shared'   => true,
+                'autowire' => true,
+            ],
+            // Manual draft discounts design §5: who gave each discount, named on the Commerce
+            // admin mount. The alias sits on the concrete entry so the interface resolves to it.
+            UserActorNameDirectory::class => [
+                'class'    => UserActorNameDirectory::class,
+                'shared'   => true,
+                'autowire' => true,
+                'alias'    => [ActorNameDirectory::class],
+            ],
+            DiscountActorNamesMiddleware::class => [
+                'class'    => DiscountActorNamesMiddleware::class,
+                'shared'   => true,
+                'autowire' => true,
+                'alias'    => [DiscountActorNamesMiddleware::ALIAS],
+            ],
+            // Cost access (cost, barcode and scanning design §4): Commerce enforces on every
+            // admin route; Thallo answers from View costs / Edit costs. Only the concrete is
+            // defined here: Commerce's own CostAccessPolicy default is written first and wins
+            // the definition merge, so the contract id is re-pinned at boot()
+            // ({@see self::rebindCostAccessPolicy()}).
+            ThalloCostAccessPolicy::class => [
+                'class'    => ThalloCostAccessPolicy::class,
                 'shared'   => true,
                 'autowire' => true,
             ],
@@ -927,6 +956,33 @@ final class CommerceIntegrationServiceProvider extends ServiceProvider implement
      * `PaymentLinkHostSeamsTest` asserts both ids resolve to the Thallo implementations. A future
      * boot-time consumer of the payment-link service would have to load AFTER this provider.
      */
+    /**
+     * Commerce binds `CostAccessPolicy` to its allow-all default, and a pack definition for the
+     * same id is dropped (first writer wins, this pack loads after Commerce). Re-pinned here, the
+     * {@see self::rebindPaymentLinkSeams()} idiom, so Commerce's cost middleware asks Thallo's
+     * View costs / Edit costs. Without a rebindable container the re-pin can't happen and Commerce's
+     * allow-all default stays, so every admin user would see and set costs: that is logged as an
+     * error on every boot rather than passing silently (CostAccessTest also fails).
+     */
+    private function rebindCostAccessPolicy(): void
+    {
+        if (!interface_exists(CostAccessPolicy::class)) {
+            return;
+        }
+        if (!$this->app instanceof RebindableContainer) {
+            error_log('[thallo-commerce] Cost permissions are NOT enforced: the container can\'t be rebound, '
+                . 'so View costs / Edit costs fall back to Commerce\'s allow-all default.');
+            return;
+        }
+
+        $this->app->load([
+            CostAccessPolicy::class => new FactoryDefinition(
+                CostAccessPolicy::class,
+                static fn (ContainerInterface $c): ThalloCostAccessPolicy => $c->get(ThalloCostAccessPolicy::class),
+            ),
+        ]);
+    }
+
     private function rebindPaymentLinkSeams(): void
     {
         // Interface guard (framework ≥ 1.82.1) so the re-pin also reaches the compiled container.
@@ -1278,6 +1334,7 @@ final class CommerceIntegrationServiceProvider extends ServiceProvider implement
             // public routes they point at must appear and disappear together, or a minted link
             // would carry a URL that 404s.
             $this->rebindPaymentLinkSeams();
+            $this->rebindCostAccessPolicy();
 
             // Capability-boundary pin: the pack template dir joins Render's resolution chain
             // ONLY while the capability is on. With it off, `blocks/product-grid.twig` etc.

@@ -104,6 +104,10 @@ export const qk = {
   commerceOrderNotes: (orderUuid: string) => ['commerce-order-notes', orderUuid] as const,
   commerceOrderInvoiceData: (orderUuid: string) =>
     ['commerce-order-invoice-data', orderUuid] as const,
+  // Stock history (stock history plan, Task 3): the filters object is part of the key, so each
+  // selection caches on its own; the bare prefix invalidates every selection at once.
+  commerceStockMovements: (filters: object) => ['commerce-stock-movements', filters] as const,
+  commerceStockWriteOffs: (filters: object) => ['commerce-stock-write-offs', filters] as const,
   commerceDiscounts: () => ['commerce-discounts'] as const,
   commerceDiscount: (uuid: string) => ['commerce-discount', uuid] as const,
   commerceShippingZones: () => ['commerce-shipping-zones'] as const,
