@@ -170,6 +170,56 @@ describe('useStockHistory', () => {
     expect(history.hasMore.value).toBe(false)
   })
 
+  it('keeps loaded pages when the tab regains focus or the network reconnects', async () => {
+    const { history, cache } = await setup({})
+    void (await take(page(1))).resolve(['a1'])
+    await settled(() => expect(uuids(history.rows.value)).toEqual(['a1']))
+    const more = history.loadMore()
+    void (await take(page(2))).resolve(['a2'])
+    await more
+    expect(uuids(history.rows.value)).toEqual(['a1', 'a2'])
+
+    // Long enough away that page 1 is stale.
+    for (const entry of cache().getEntries({ key: ['commerce-stock-movements'] })) entry.when = 0
+    document.dispatchEvent(new Event('visibilitychange'))
+    window.dispatchEvent(new Event('online'))
+    await new Promise((r) => setTimeout(r, 100))
+
+    expect(pending.filter((p) => page(1)(p.url))).toHaveLength(0)
+    expect(uuids(history.rows.value)).toEqual(['a1', 'a2'])
+  })
+
+  it('never shows a row twice when new movements shift the pages', async () => {
+    const { history } = await setup({})
+    void (await take(page(1))).resolve(['a1', 'a2', 'a3'])
+    await settled(() => expect(uuids(history.rows.value)).toEqual(['a1', 'a2', 'a3']))
+
+    // Two sales landed meanwhile: offset paging repeats the end of page 1 at the start of page 2.
+    const more = history.loadMore()
+    void (await take(page(2))).resolve(['a2', 'a3', 'a4'])
+    await more
+
+    expect(uuids(history.rows.value)).toEqual(['a1', 'a2', 'a3', 'a4'])
+  })
+
+  it('drops a page that arrives after another variant was opened', async () => {
+    const { history, filters } = await setup({ variant_uuid: 'v1', write_off: false })
+    void (await take(page(1))).resolve(['a1'])
+    await settled(() => expect(uuids(history.rows.value)).toEqual(['a1']))
+
+    const more = history.loadMore()
+    const oldPage2 = await take(page(2))
+    filters.value = { variant_uuid: 'v2', write_off: false }
+    await flushPromises()
+    void (await take(page(1))).resolve(['b1'])
+    await settled(() => expect(uuids(history.rows.value)).toEqual(['b1']))
+    oldPage2.resolve(['a-late'])
+    await more
+    await flushPromises()
+
+    expect(uuids(history.rows.value)).toEqual(['b1'])
+  })
+
   it('makes no request while disabled', async () => {
     await setup({}, false)
     await new Promise((r) => setTimeout(r, 100))
