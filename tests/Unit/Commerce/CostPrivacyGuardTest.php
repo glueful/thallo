@@ -11,8 +11,9 @@ use PHPUnit\Framework\TestCase;
  * Supplementary: response and denied-write tests are the protection; this only flags a new cost
  * reference for review.
  *
- * Any word-boundary use of a `CostFields::KEYS` name in Thallo's own source (core/src,
- * packages/{name}/src, admin/src; tests excluded) must sit in a file listed in {@see self::ALLOWED}.
+ * Any word-boundary use of a `CostFields::KEYS` name in Thallo's own source (core/src, core/routes,
+ * admin/src, and packages/{name}/{src,routes,templates,themes}, Twig included; tests excluded) must
+ * sit in a file listed in {@see self::ALLOWED}.
  * A new reference elsewhere fails here so someone checks it against View costs / Edit costs
  * (cost, barcode and scanning design §5) and the surface tests in CostPrivacySurfacesTest, then
  * adds the file below.
@@ -57,12 +58,29 @@ final class CostPrivacyGuardTest extends TestCase
 
         self::assertContains('packages/thallo-commerce/src/Authorization/ThalloCostAccessPolicy.php', $files);
         self::assertContains('admin/src/api/schema.d.ts', $files);
+        // Route files and shop templates are surfaces too.
+        self::assertContains('core/routes/admin.php', $files);
+        self::assertContains('packages/thallo-commerce/routes/admin-routes.php', $files);
+        self::assertContains('packages/thallo-commerce/templates/shop/_product_card.twig', $files);
+        $theme = 'packages/thallo-render/themes/default/templates/blocks/';
+        self::assertContains($theme . $this->firstBlockTemplate(), $files);
+    }
+
+    private function firstBlockTemplate(): string
+    {
+        $found = glob(dirname(__DIR__, 3) . '/packages/thallo-render/themes/default/templates/blocks/*.twig') ?: [];
+        sort($found);
+
+        return basename((string) ($found[0] ?? ''));
     }
 
     /** @return list<string> repo-relative */
     private function sourceFiles(string $root): array
     {
-        $dirs = [$root . '/core/src', $root . '/admin/src', ...(glob($root . '/packages/*/src') ?: [])];
+        $dirs = [$root . '/core/src', $root . '/core/routes', $root . '/admin/src'];
+        foreach (['src', 'routes', 'templates', 'themes'] as $sub) {
+            array_push($dirs, ...(glob($root . '/packages/*/' . $sub) ?: []));
+        }
         $files = [];
         foreach ($dirs as $dir) {
             if (!is_dir($dir)) {
@@ -76,7 +94,7 @@ final class CostPrivacyGuardTest extends TestCase
                 $path = $file->getPathname();
                 if (
                     !$file->isFile()
-                    || preg_match('/\.(php|ts|vue|js)$/', $path) !== 1
+                    || preg_match('/\.(php|ts|vue|js|twig)$/', $path) !== 1
                     || str_contains($path, '/__tests__/')
                     || str_contains($path, '/node_modules/')
                     || preg_match('/\.spec\.ts$/', $path) === 1
