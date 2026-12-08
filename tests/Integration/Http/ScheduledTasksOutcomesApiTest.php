@@ -116,6 +116,33 @@ final class ScheduledTasksOutcomesApiTest extends AppTestCase
         }
     }
 
+    /**
+     * The page lists `config('schedule.jobs')` while the inventory reads the schedule file: if they
+     * drift, a row whose name differs from the inventory task at its position gets no id.
+     */
+    public function testRowWhoseNameDiffersFromTheInventoryHasNoId(): void
+    {
+        $listed = [['name' => 'renamed', 'schedule' => '* * * * *', 'handler_class' => self::HANDLER]];
+        $resolved = [['name' => 'original', 'schedule' => '* * * * *', 'handler_class' => self::HANDLER]];
+        $this->store()->record('mem:original', 'original', 'config', [
+            'ok' => false, 'finished_us' => time() * 1_000_000, 'error' => 'boom', 'phase' => 'run',
+        ]);
+        $controller = new ScheduledTasksController(
+            $this->appContext(),
+            $this->store(),
+            static fn (): array => ScheduleResolver::resolve(null, $resolved),
+            static fn (): array => $listed,
+        );
+
+        $row = $this->row($this->index($controller)['tasks'], 'renamed');
+
+        self::assertNull($row['id']);
+        self::assertNull($row['rerun_command']);
+        self::assertFalse($row['failing']);
+        self::assertNull($row['last_error']);
+        self::assertNull($row['last_failure_at']);
+    }
+
     public function testErrorHiddenOnceTaskRecovers(): void
     {
         $controller = $this->controller([

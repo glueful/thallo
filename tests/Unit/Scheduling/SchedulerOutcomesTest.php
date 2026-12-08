@@ -62,6 +62,20 @@ final class SchedulerOutcomesTest extends TestCase
         self::assertSame(101, $row['last_success_us']);
     }
 
+    /** A failure that names no exception class or phase leaves those columns NULL, not ''. */
+    public function testMissingExceptionClassAndPhaseStoreNull(): void
+    {
+        $row = $this->applyAll([['ok' => false, 'finished_us' => 100, 'error' => 'boom']]);
+        self::assertNull($row['last_exception_class']);
+        self::assertNull($row['last_failure_phase']);
+
+        $row = $this->applyAll([
+            ['ok' => false, 'finished_us' => 100, 'error' => 'boom', 'exception_class' => '', 'phase' => ''],
+        ]);
+        self::assertNull($row['last_exception_class']);
+        self::assertNull($row['last_failure_phase']);
+    }
+
     public function testNormalizeError(): void
     {
         self::assertSame('a b c', SchedulerOutcomes::normalizeError("a\n\n  b\tc"));

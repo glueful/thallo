@@ -49,14 +49,18 @@ const failing = task({
 })
 
 let list: { tasks: unknown[]; outcomes_unavailable: boolean }
+// While set, the run request waits on it, so the page can be seen mid-run.
+let runGate: Promise<void> | null = null
 
 beforeEach(() => {
   list = { tasks: [task(), failing], outcomes_unavailable: false }
+  runGate = null
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: Request | string) => {
       const req = typeof input === 'string' ? null : input
       const url = new URL(typeof input === 'string' ? input : input.url, 'http://x')
+      if (req?.method === 'POST' && runGate) await runGate
       const body =
         req?.method === 'POST' && url.pathname.endsWith('/run')
           ? { success: true, message: 'Queued', data: { name: 'log_cleanup', job_id: '7' } }
@@ -128,6 +132,34 @@ describe('Utilities › Scheduled tasks outcomes', () => {
     await rows(w)[1]!.get('[data-test="task-run-now"]').trigger('click')
     await vi.waitFor(() => expect(notify.success).toHaveBeenCalled(), { timeout: 2000 })
     expect(said(notify.success.mock.calls.flat().join(' '))).toBe(true)
+  })
+
+  it('the run now toast names the task it queued', async () => {
+    const w = await page()
+    await rows(w)[1]!.get('[data-test="task-run-now"]').trigger('click')
+    await vi.waitFor(() => expect(notify.success).toHaveBeenCalled(), { timeout: 2000 })
+    const [, description] = notify.success.mock.calls[0]!
+    expect(String(description)).toMatch(/^“log_cleanup” was queued/)
+  })
+
+  it('keeps the run now tooltip reachable while the button is disabled mid-run', async () => {
+    let release = () => {}
+    runGate = new Promise<void>((r) => (release = r))
+    const w = await page()
+    await rows(w)[1]!.get('[data-test="task-run-now"]').trigger('click')
+    await vi.waitFor(
+      () =>
+        expect(rows(w)[1]!.get('[data-test="task-run-now"]').attributes('disabled')).toBeDefined(),
+      { timeout: 2000 },
+    )
+    // The tooltip's trigger is a wrapper, not the disabled button (a disabled button gets no
+    // pointer events, so a tooltip on it never opens).
+    const trigger = rows(w)[1]!.get('[data-tooltip] > *')
+    expect(trigger.element.tagName).not.toBe('BUTTON')
+    expect(trigger.attributes('disabled')).toBeUndefined()
+    expect(trigger.find('[data-test="task-run-now"]').exists()).toBe(true)
+    release()
+    await vi.waitFor(() => expect(notify.success).toHaveBeenCalled(), { timeout: 2000 })
   })
 
   it('shows outcomes unavailable', async () => {

@@ -87,11 +87,14 @@ failure is newer than its latest success.
 **Utilities › Health** has a **scheduled_tasks** check built on those records:
 
 - **ok** — "No recorded scheduled-task failures."
-- **warning** — one issue per failing task, such as "log_cleanup failed 2 hours ago: disk full
-  Last succeeded 1 day ago." A task that has never succeeded says "It has never succeeded." A
-  task stored in the scheduler's database, rather than declared in `config/schedule.php`, is
-  labelled "(stored task)". A failure to take the task's lock says so: "The task did not run:
-  its lock could not be acquired.", or "The task ran, but its lock could not be released."
+- **warning** — one issue per failing task, such as "log_cleanup failed 2 h ago: disk full.
+  Last succeeded 1 d ago." The time is how long ago, in minutes, hours or days ("just now",
+  "5 min ago", "2 h ago", "1 d ago"). The error ends with a full stop, so it reads apart from what
+  follows; an error with no message reads "(no error message)." A task that has never succeeded
+  says "It has never succeeded." A task stored in the scheduler's database, rather than declared
+  in `config/schedule.php`, is labelled "(stored task)". A failure to take the task's lock says
+  so: "The task did not run: its lock could not be acquired.", or "The task ran, but its lock
+  could not be released."
 - **unknown** — "Scheduled task outcomes are unavailable." The task list or the outcome records
   could not be read. The overall status is then at least a warning.
 
