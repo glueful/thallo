@@ -75,4 +75,21 @@ final class HealthAdminCheckShapeTest extends TestCase
         self::assertSame('warning', HealthAdminController::overallStatus([$ok, $warn]));
         self::assertSame('error', HealthAdminController::overallStatus([$warn, $error, $ok]));
     }
+
+    public function testUnknownCheckMakesOverallAtLeastWarning(): void
+    {
+        $checks = [['status' => 'ok'], ['status' => 'unknown']];
+        self::assertSame('warning', HealthAdminController::overallStatus($checks));
+    }
+
+    public function testHealthyAndOkStayOk(): void
+    {
+        self::assertSame('ok', HealthAdminController::overallStatus([['status' => 'healthy'], ['status' => 'ok']]));
+    }
+
+    public function testErrorStillWins(): void
+    {
+        $checks = [['status' => 'unknown'], ['status' => 'error']];
+        self::assertSame('error', HealthAdminController::overallStatus($checks));
+    }
 }
