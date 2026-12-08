@@ -241,5 +241,17 @@ async function remove() {
         </UButton>
       </div>
     </form>
+
+    <!-- A failed Remove happens with the editor closed: say why there too. -->
+    <UAlert
+      v-if="!open && error.length"
+      color="error"
+      variant="subtle"
+      data-test="manual-discount-error"
+    >
+      <template #description>
+        <p v-for="line in error" :key="line">{{ line }}</p>
+      </template>
+    </UAlert>
   </div>
 </template>

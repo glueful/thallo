@@ -407,7 +407,7 @@ describe('commerce order detail page', () => {
       shipping_total: 500,
       tax_total: 800,
       refunded_total: 100,
-      grand_total: 99400,
+      grand_total: 99300,
       lines: [orderLine({ discount_amount: 2000 })],
     })
     const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
@@ -420,7 +420,7 @@ describe('commerce order detail page', () => {
     expect(wrapper.find('[data-test="order-total-shipping"]').text()).toContain('$5.00')
     expect(wrapper.find('[data-test="order-total-tax"]').text()).toContain('$8.00')
     expect(wrapper.find('[data-test="order-total-refunded"]').text()).toContain('$1.00')
-    expect(wrapper.find('[data-test="order-total-grand"]').text()).toContain('$994.00')
+    expect(wrapper.find('[data-test="order-total-grand"]').text()).toContain('$993.00')
   })
 
   // Tax-inclusive prices: the order's own stored mode decides the wording — "Includes tax" set
@@ -2596,5 +2596,26 @@ describe('order invoice data: discounts', () => {
       'Total savings: $15.00, including free shipping of $5.00',
     )
     expect(wrapper.find('[data-test="order-invoice-total-grand"]').text()).toContain('$90.00')
+  })
+})
+
+describe('order totals for a storefront order (lines carry no discount figures)', () => {
+  it('still adds up, and never calls a code discount free shipping', async () => {
+    singleOrder.value = order({
+      discount_code: 'TENOFF',
+      subtotal: 10000,
+      discount_total: 1000,
+      shipping_total: 500,
+      tax_total: 800,
+      grand_total: 10300,
+      lines: [orderLine({ unit_price: 10000, line_total: 10000 })],
+    })
+    const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="order-total-merchandise-discounts"]').text()).toContain(
+      '−$10.00',
+    )
+    expect(wrapper.find('[data-test="order-totals-savings"]').exists()).toBe(false)
   })
 })

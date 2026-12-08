@@ -15,7 +15,6 @@ const props = defineProps<{
     tax_total: number
     grand_total: number
     prices_include_tax: boolean
-    lines: Array<{ discount_amount: number }>
   }
   money: (minor: number) => string
   /** data-test prefix: each row is `<prefix>-total-<key>` (subtotal, merchandise-discounts,
@@ -36,7 +35,6 @@ const LABELS: Record<TotalsRowKey, string> = {
 const breakdown = computed(() =>
   totalsBreakdown({
     subtotal: props.totals.subtotal,
-    merchandiseDiscounts: props.totals.lines.reduce((sum, l) => sum + l.discount_amount, 0),
     shipping_total: props.totals.shipping_total,
     tax_total: props.totals.tax_total,
     discount_total: props.totals.discount_total,
