@@ -24,7 +24,7 @@ type Reply = Response | Error | (() => Response | Error)
 let sent: Sent[] = []
 let lookup: Record<string, unknown[]> = {}
 let writes: Reply[] = []
-let reloads: Array<Record<string, unknown>> = []
+let reloads: Array<Record<string, unknown> | Error> = []
 let gate: Promise<void> | null = null
 
 function json(status: number, body: unknown): Response {
@@ -104,7 +104,9 @@ beforeEach(() => {
         })
       }
       if (input.method === 'GET' && url.pathname.endsWith('/drafts/d1')) {
-        return ok(reloads.shift() ?? draft(1))
+        const reload = reloads.shift() ?? draft(1)
+        if (reload instanceof Error) throw reload
+        return ok(reload)
       }
       if (gate) await gate
       const next = writes.shift()
@@ -116,7 +118,7 @@ beforeEach(() => {
   )
 })
 
-async function setup(initial = draft(1)) {
+async function setup(initial: ReturnType<typeof draft> | null = draft(1)) {
   const { useDraftEditQueue } = await import('./useDraftEditQueue')
   const { qk } = await import('@/queries/keys')
   let queue!: ReturnType<typeof useDraftEditQueue>
@@ -125,7 +127,7 @@ async function setup(initial = draft(1)) {
     setup() {
       queue = useDraftEditQueue(() => 'd1')
       cache = useQueryCache()
-      cache.setQueryData(qk.commerceDraft('d1'), { ...initial })
+      if (initial) cache.setQueryData(qk.commerceDraft('d1'), { ...initial })
       return () => h('div')
     },
   })
@@ -333,5 +335,54 @@ describe('useDraftEditQueue scans', () => {
       queue.run(async () => Promise.reject(new Error('lost')), { refresh: false }),
     ).rejects.toThrow('lost')
     expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('never drops a scan whose draft cannot be loaded to plan it', async () => {
+    lookup.A = [item('a')]
+    reloads = [
+      new TypeError('Failed to fetch'),
+      new TypeError('Failed to fetch'),
+      new TypeError('Failed to fetch'),
+      new TypeError('Failed to fetch'),
+    ]
+    const { queue } = await setup(null)
+    queue.enqueueScan('A')
+    await idle(queue)
+    expect(lineWrites()).toEqual([])
+    expect(queue.failed.value.map((f) => f.code)).toEqual(['A'])
+  })
+
+  it('after a stale revision whose reload fails, reloads again before sending', async () => {
+    lookup.A = [item('a')]
+    reloads = [new TypeError('Failed to fetch'), draft(5, [line('a', 1)])]
+    writes = [stale, () => ok(draft(6, [line('a', 2)]))]
+    const { queue } = await setup()
+    queue.enqueueScan('A')
+    await idle(queue)
+    expect(lineWrites()).toHaveLength(2)
+    expect(lineWrites()[1]!.body).toMatchObject({ quantity: 2, expected_revision: 5 })
+    expect(queue.failed.value).toEqual([])
+  })
+
+  it('warns that stock shows none only once the item was added', async () => {
+    lookup.A = [item('a', { quantity: 0 })]
+    writes = [() => json(422, { success: false, message: 'Nope.' })]
+    const { queue } = await setup()
+    queue.enqueueScan('A')
+    await idle(queue)
+    expect(queue.notices.value.map((n) => n.text)).not.toContain('Stock shows 0')
+  })
+
+  it('counts scans apart from ordinary edits', async () => {
+    lookup.M = [item('a'), item('b')]
+    const { queue } = await setup()
+    queue.enqueueScan('M')
+    const edit = queue.run(async () => undefined)
+    await vi.waitFor(() => expect(queue.choice.value).not.toBeNull())
+    expect(queue.scansPending.value).toBe(1)
+    expect(queue.pending.value).toBe(2)
+    queue.pick(null)
+    await edit
+    expect(queue.scansPending.value).toBe(0)
   })
 })

@@ -66,6 +66,8 @@ interface ScanItem {
 interface DraftQueue {
   tail: Promise<unknown>
   pending: Ref<number>
+  /** Scans not yet settled (ordinary edits excluded). */
+  scansPending: Ref<number>
   settled: Ref<number>
   notices: Ref<ScanNotice[]>
   failed: Ref<FailedScan[]>
@@ -83,6 +85,7 @@ function queueFor(uuid: string): DraftQueue {
     q = {
       tail: Promise.resolve(),
       pending: ref(0),
+      scansPending: ref(0),
       settled: ref(0),
       notices: ref([]),
       failed: ref([]),
@@ -209,31 +212,47 @@ export function useDraftEditQueue(draftUuid: MaybeRefOrGetter<string | null>) {
       const variant = await resolve(q, item)
       if (!variant) return
       item.variant = variant
-      if (variant.quantity !== null && variant.quantity <= 0) {
-        notify(q, 'warning', `Stock shows ${variant.quantity}`)
-      }
     }
 
     let lastError: unknown = null
-    for (let sends = 0; sends < MAX_SENDS; sends++) {
-      const plan = item.plan ?? planFor(await currentDraft(id), item)
-      item.plan = plan
+    // True while the last send got no answer: it may have landed.
+    let uncertain = false
+    let needsReload = false
+    for (let attempt = 0; attempt < MAX_SENDS; attempt++) {
+      // Planning — and the reload a stale revision asks for — inside the try: a draft that
+      // cannot be loaded fails the item where it can be seen, never drops it.
+      let plan: Plan
+      try {
+        if (needsReload) {
+          cache.setQueryData(qk.commerceDraft(id), await fetchDraft(id))
+          needsReload = false
+          item.plan = null
+        }
+        plan = item.plan ?? planFor(await currentDraft(id), item)
+        item.plan = plan
+      } catch (e) {
+        lastError = e
+        if (isTransient(e)) continue
+        break
+      }
+
       try {
         const draft = await send(id, plan)
         cache.setQueryData(qk.commerceDraft(id), draft)
         q.items.delete(item.id)
+        const quantity = item.variant.quantity
+        if (quantity !== null && quantity <= 0) notify(q, 'warning', `Stock shows ${quantity}`)
         return
       } catch (e) {
         lastError = e
-        if (isTransient(e)) continue
+        if (isTransient(e)) {
+          uncertain = true
+          continue
+        }
+        // A definite answer: nothing was applied (a landed send would have been replayed).
+        uncertain = false
         if (isStaleRevision(e)) {
-          try {
-            cache.setQueryData(qk.commerceDraft(id), await fetchDraft(id))
-          } catch (reloadError) {
-            lastError = reloadError
-            if (!isTransient(reloadError)) break
-          }
-          item.plan = null
+          needsReload = true
           continue
         }
         break
@@ -241,7 +260,7 @@ export function useDraftEditQueue(draftUuid: MaybeRefOrGetter<string | null>) {
     }
     // A lost last send may have landed. Say so — Retry resends the same operation, which the
     // store replays rather than adds again — and reload so the items show what the order holds.
-    const unknown = isTransient(lastError)
+    const unknown = uncertain
     q.items.set(item.id, item)
     q.failed.value = [
       ...q.failed.value,
@@ -295,11 +314,13 @@ export function useDraftEditQueue(draftUuid: MaybeRefOrGetter<string | null>) {
 
   function schedule(q: DraftQueue, id: string, item: ScanItem): void {
     q.pending.value++
+    q.scansPending.value++
     q.tail = q.tail
       .then(() => apply(q, id, item))
       .catch(() => undefined)
       .finally(() => {
         q.pending.value--
+        q.scansPending.value--
         q.settled.value++
       })
   }
@@ -362,6 +383,7 @@ export function useDraftEditQueue(draftUuid: MaybeRefOrGetter<string | null>) {
     dismissNotice,
     pick,
     pending: computed(() => current.value?.pending.value ?? 0),
+    scansPending: computed(() => current.value?.scansPending.value ?? 0),
     settled: computed(() => current.value?.settled.value ?? 0),
     notices: computed(() => current.value?.notices.value ?? []),
     failed: computed(() => current.value?.failed.value ?? []),

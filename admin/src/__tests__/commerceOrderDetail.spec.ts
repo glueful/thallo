@@ -1625,6 +1625,38 @@ describe('order refund action', () => {
       expect(rowOf(w, 'a').text()).toContain('1 left to return')
     })
 
+    it('asks for an amount when items came back but nothing is refunded', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      await rowOf(w, 'a').find('[data-test="refund-line-quantity"]').setValue('1')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(refundMock).not.toHaveBeenCalled()
+      expect(w.find('[data-test="refund-lines-error"]').text()).toBe(
+        'Enter an amount to refund. A refund must return some money.',
+      )
+    })
+
+    it('keeps each line total with its own item when the order reloads in another order', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      singleOrder.value = { ...singleOrder.value!, lines: [...lines()].reverse() }
+      await flushPromises()
+      expect(rowOf(w, 'a').text()).toContain('Line total $20.00')
+      expect(rowOf(w, 'b').text()).toContain('Line total $10.00')
+    })
+
+    it('shows amount placeholders in the currency’s own decimals', async () => {
+      metaData.value = { ...metaData.value, currency_exponent: 0 }
+      try {
+        const w = await openRefund({ lines: lines(), grand_total: 9999 })
+        expect(
+          rowOf(w, 'a').find('[data-test="refund-line-amount"]').attributes('placeholder'),
+        ).toBe('0')
+        expect(w.find('[data-test="refund-shipping-input"]').attributes('placeholder')).toBe('0')
+      } finally {
+        metaData.value = { ...metaData.value, currency_exponent: 2 }
+      }
+    })
+
     it('cannot restock a line until something came back', async () => {
       const w = await openRefund({ lines: lines(), grand_total: 9999 })
       const box = () => rowOf(w, 'a').find('[data-test="refund-line-restock"]')
