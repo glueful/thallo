@@ -31,7 +31,7 @@ describe('discountEventText', () => {
 
   it('writes out an order discount being set, as an amount', () => {
     expect(discountEventText(event(fixture.order_set), lines, usd)).toBe(
-      'Order discount set: $1.00 off, $1.00 (Loyal customer) by kofi_yTWbdp',
+      `Order discount set: $1.00 off, $1.00 (Loyal customer) by ${fixture.order_set.actor_name}`,
     )
   })
 
