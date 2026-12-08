@@ -41,6 +41,8 @@ export function useHealth() {
 const STATUS_COLOR: Record<string, 'success' | 'warning' | 'error' | 'neutral'> = {
   ok: 'success',
   warning: 'warning',
+  // A check that couldn't tell (e.g. scheduled-task outcomes unreadable) is never a quiet neutral.
+  unknown: 'warning',
   error: 'error',
 }
 
