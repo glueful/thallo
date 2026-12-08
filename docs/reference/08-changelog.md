@@ -10,6 +10,85 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [1.0.0-beta.114] - 2026-12-08 — Developer Preview
+
+Staff can discount an order by hand, scan barcodes into an order, record what each variant costs
+and see gross margin, and follow every stock change. Health now warns when a scheduled task is
+failing.
+
+### Upgrade notes
+- **Add `'commerce.costs.view'` and `'commerce.costs.edit'` to the `owner` and `admin` lists in
+  your `config/tenancy.php`** if you run workspaces and those roles should see and set costs.
+  That file is your own copy, so the update leaves it alone. Until you add them, workspace owners
+  and admins don't see costs. Settings › Workspaces › Diagnostics lists the roles that can manage
+  commerce without them.
+- **API keys and custom roles that read or set costs need the new permissions.** Until now any
+  key or role with commerce access could see costs, and one that could manage commerce could set
+  them. After updating, an API key needs `commerce.costs.view` (and `commerce.costs.edit` to set
+  costs) in its scopes, and a custom role needs View costs / Edit costs under Roles & Permissions;
+  without them cost fields drop out of responses and cost changes are refused. Superusers and
+  administrators get both automatically.
+
+### Added
+- **Health warns when a scheduled task is failing.** It names the task with its error and when it
+  last failed and succeeded, and clears on the task's next success. A check that can't be read now
+  raises the overall status to a warning instead of reading healthy.
+- **Scheduled Tasks shows when each task last succeeded and failed.** Utilities › Scheduled Tasks
+  shows each task's last success and last failure, the error while it is failing, and the command
+  that re-runs it. Run now says it doesn't clear a failure.
+- **Manual discounts on orders.** On the new order page, give a discount on any item or on the
+  whole order, as an amount off or a percentage, with a reason. Item discounts come first, then
+  any discount code, then the order discount; shipping is never reduced. Each item shows its total
+  line discount. The order page shows each discount with its reason, who gave it and when, and the
+  timeline records every discount set or removed. Order totals list merchandise discounts, and a
+  free-shipping saving appears under the total instead of in the sum. Invoices show each item's
+  discount, with the same totals.
+- **Manual discount limit.** Store settings › **Manual discount limit** caps how much of an
+  order's merchandise staff can take off with manual discounts, per store: the server default, no
+  limit, or a percentage (0% turns manual discounts off). Discount codes don't count toward it.
+  Changing it needs Manage commerce.
+- **View costs and Edit costs permissions.** Who can see and set product costs is now its own
+  permission, separate from managing commerce. Superusers, administrators, and workspace owners
+  and admins hold both by default; editing costs needs viewing them.
+- **Costs follow those permissions everywhere in the admin API.** Staff without View costs get
+  every product, order, stock and report response with cost fields removed, and any change that
+  includes a cost, clearing one included, is refused. Thallo's own commerce routes apply the same
+  rule. Inside a workspace, the workspace role decides.
+- **Cost and barcode on product variants.** **Pricing & stock** has a **Cost** field (what one
+  unit costs you; empty means unknown) and a **Barcode** field (up to 64 letters, digits or
+  symbols). Receiving stock with **Received from supplier** can record a **Unit cost**. Without
+  View costs the cost field isn't shown; with View costs but not Edit costs it's read-only, and
+  saving a price or SKU never sends a cost.
+- **Stock history on each product.** **History** on a variant lists every stock change with its
+  reason and note, links sales and refunds to their orders, and can show only write-offs. With
+  View costs it shows the unit cost recorded with each change.
+- **Stock history page.** **Commerce › Stock history** lists every stock change across the store
+  by date (UTC), reason or write-offs only, with a summary of all write-offs in the period by
+  reason. With View costs it shows their value, or what's known of it.
+- **Notes on stock changes.** Adjusting stock takes an optional **Note** (up to 255 characters),
+  kept with the change in its history.
+- **Cost of goods and gross margin on the dashboard.** With View costs, **Top products** shows each
+  product's cost of goods and gross margin, or "—" with the reason when a figure can't be trusted.
+  Periods with refunds made before refunds named their products show "—" for gross margin,
+  because those refunds aren't assigned to products.
+- **Refunds name what they refund.** **Issue refund** lists the order's items: enter how many
+  came back and how much to refund for each, restock returned items line by line, and refund
+  shipping separately, up to what's left of it. Refunds now count against each product's sales
+  and cost in reports.
+- **A deleted product's page says so.** Opening a product that was deleted (from its stock
+  history, say) shows "This product no longer exists" instead of an error asking you to try again.
+- **Scan to add items to an order.** The new order page has a scan box: scan a barcode or type a
+  SKU and press Enter to add one unit. Scanning the same item again adds another, several matches
+  ask you to pick, and a scan is never added twice, even when the connection drops.
+
+### Changed
+- **Requires glueful/commerce 1.22.** Orders now record each line's sales after discounts and
+  excluding tax, costs follow staff permissions, refunds can restock line by line, and stock
+  history names what moved. Updating runs four database migrations.
+- **Requires glueful/framework 1.107.** Scheduled tasks get stable ids and report each run's
+  outcome, which the Health check and the Scheduled Tasks page read. Updating runs one more
+  database migration.
+
 ## [1.0.0-beta.113] - 2026-12-07 — Developer Preview
 
 Prices can include tax. Each workspace chooses whether the prices it enters include tax, and the
