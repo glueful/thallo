@@ -5,7 +5,11 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
-## [Unreleased]
+## [1.0.0-beta.114] - 2026-12-08 — Developer Preview
+
+Staff can discount an order by hand, scan barcodes into an order, record what each variant costs
+and see gross margin, and follow every stock change. Health now warns when a scheduled task is
+failing.
 
 ### Upgrade notes
 - **Add `'commerce.costs.view'` and `'commerce.costs.edit'` to the `owner` and `admin` lists in
@@ -76,6 +80,9 @@ as the next release, never a mutated tag.
 - **Requires glueful/commerce 1.22.** Orders now record each line's sales after discounts and
   excluding tax, costs follow staff permissions, refunds can restock line by line, and stock
   history names what moved. Updating runs four database migrations.
+- **Requires glueful/framework 1.107.** Scheduled tasks get stable ids and report each run's
+  outcome, which the Health check and the Scheduled Tasks page read. Updating runs one more
+  database migration.
 
 ## [1.0.0-beta.113] - 2026-12-07 — Developer Preview
 
