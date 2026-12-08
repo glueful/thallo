@@ -38,7 +38,8 @@ No pricing logic in Thallo.
   - "Amount off", "Amount off (incl. tax)", "Percent off";
   - "Total line discount";
   - the three "Includes this item's share of …" notes;
-  - "Includes free shipping of $X";
+  - "Merchandise discounts"; "Total savings: $X" and "Total savings: $X, including free shipping
+    of $Y";
   - "Manual discounts are turned off for this store.";
   - "Former staff member", "a removed item";
   - "Reduce or remove a discount, then finalize.";
@@ -51,9 +52,10 @@ No pricing logic in Thallo.
 1. **An administrator lowers the limit while a draft is open.** Finalize is refused, and the
    panel shows Commerce's message with the new limit, not the stale `/meta` value. (Task 1
    integration test; Task 5 spec.)
-2. **Manual discounts plus a free-shipping code.** Σ line discounts + waiver = total discounts.
-   The waiver shows once, inside Discounts, and is never also subtracted from shipping. (Task 6
-   integration test; Tasks 5, 6 and 7 specs.)
+2. **Manual discounts plus a free-shipping code.** The arithmetic rows (Subtotal − Merchandise
+   discounts + Shipping as charged, + Tax when exclusive) equal `grand_total` in both tax modes.
+   Total savings is informational, below the total, never in the sum. (Task 6 integration test;
+   Tasks 3, 5, 6 and 7 specs.)
 3. **A zero-decimal currency, and percentages like 0.5% and 12.5%.** These convert to minor units
    and basis points exactly; 0.001% and 1.5 in a zero-decimal currency are refused. (Task 3
    unit tests.)
@@ -108,6 +110,15 @@ No pricing logic in Thallo.
   - **Removing is never refused:**
     - `testRemovingADiscountIsNeverRefusedEvenAtZero`: set a discount, PUT limit 0, then
       `manual_discount: null` gives 200.
+  - **Workspace isolation** (its own file, `ManualDiscountCapTenancyTest extends
+    RetrofittedTenantTestCase`, idiom `StockHistoryTenancyTest`):
+    - `testEachWorkspaceKeepsItsOwnLimit`: config
+      `commerce.orders.draft_manual_discount_max_bps` = 2500 (non-default). A stores 1000, B
+      stores nothing. A refuses a 15% discount; B accepts it; B's meta says 2500. B then stores
+      3000; A still says 1000.
+    - `testClearingALimitFallsBackToTheServerLimitNotTheDefault`: A stores 1000, then PUT null;
+      A's settings show `value 2500, overridden false`, meta says 2500, and a 15% discount is
+      accepted. B's 3000 is unchanged.
   - **Lowering the limit mid-draft:**
     - `testLoweringTheLimitWhileADraftIsOpenRefusesFinalizeWithTheNewLimit`: a 20% discount
       under a 25% limit, then PUT 1000, then finalize gives 422 whose message says "10%".
@@ -137,22 +148,32 @@ No pricing logic in Thallo.
 **Interfaces:**
 - Produces, on any JSON response under the mount, wherever these appear in `data`:
   - `manual_discount.actor_name` on the draft/order and on each `lines[]`;
-  - `events[].actor_name`;
-  - `events[].data.actor_name`.
+  - `events[].actor_name`, beside the event row's own `actor_uuid`;
+  - `events[].payload.actor_name`, beside the payload's `actor_uuid`. Commerce returns event
+    details in `payload` (decoded), not `data`.
 
-  Each is a string. A uuid with no user gives `"Former staff member"`; a null uuid gives no key.
-  One users query per response.
+  Each is a string. A uuid with no matching user gives `"Former staff member"`. A **null**
+  `actor_uuid` gets no `actor_name` key at all, so the screens show no author; it never becomes
+  "Former staff member". One users query per response.
 - Name rule: the user's profile first + last name when either is set, else the username.
   The executor verifies the users/profile columns and records a Ruling.
 
 - [ ] **Step 1: Failing tests:**
   - `testDraftAndOrderDiscountsCarryTheAuthorsName` (draft show, line PATCH response, finalized
     order show with events);
+  - `testRealSetAndClearedEventsAreNamed`: a line discount set then removed, and an order
+    discount set, through the mount's PATCHes; finalize; the order show's `draft_discount_set`
+    and `draft_discount_cleared` rows carry `actor_name` at the row and in `payload`, and the
+    cleared payload keeps `previous`. Save these two event objects as the fixture
+    `admin/src/__tests__/fixtures/discountEvents.json` for Task 6;
   - `testADeletedAuthorIsAFormerStaffMember`;
+  - `testANullActorGetsNoName`: an event recorded with a null `actor_uuid` (through Commerce's
+    order repository) has no `actor_name` key at the row or in `payload`;
   - `testResponsesWithoutDiscountsAreUnchanged` (byte-equal JSON for a products index);
   - `testOneUsersQueryPerResponse` (query count over two actors).
 - [ ] **Step 2: Run.** Expected: FAIL.
-- [ ] **Step 3: Implement.** Walk only the known paths (`data`, `data.lines[]`, `data.events[]`)
+- [ ] **Step 3: Implement.** Walk only the known paths (`data`, `data.lines[]`, `data.events[]`,
+  `data.events[].payload`)
   and never re-encode a response that has none, so other routes are untouched.
 - [ ] **Step 4: Run** the test, `AdminMountParityTest` and phpcs. Expected: PASS / exit 0.
   Commit `feat(commerce): name who gave each manual discount`.
@@ -167,7 +188,7 @@ No pricing logic in Thallo.
   - `manual_discount?: ManualDiscountInput | null` on `UpdateDraftInput` and `UpdateDraftLineInput`;
   - normalizers.
 - Modify: `admin/src/queries/commerceOrders.ts`: the same fields on `CommerceOrder` and
-  `CommerceOrderLine`, plus event `actor_name`.
+  `CommerceOrderLine`, plus event `actor_name?` and `payload` typed with `actor_name?`.
 - Modify: `admin/src/queries/commerceMeta.ts`: `manual_discount_max_bps: number` (default 10000
   when absent).
 - Create: `admin/src/queries/manualDiscounts.ts` (pure helpers below)
@@ -183,8 +204,14 @@ No pricing logic in Thallo.
   "10% off" / "$5.00 off" / "12.5% off".
 - `lineDiscountNote(d: {discount_code: string|null; manual_discount: ManualDiscount|null}): string | null`
   returns one of the three spec notes, or null.
-- `freeShippingWaiver(o: {discount_total: number; lines: {discount_amount?: number}[]}): number`
-  returns `max(0, discount_total − Σ discount_amount)`.
+- `totalsBreakdown(t: {subtotal; merchandiseDiscounts; shipping_total; tax_total; discount_total; grand_total; pricesIncludeTax: boolean}): {rows: Array<{key: 'subtotal'|'merchandise_discounts'|'shipping'|'tax'|'tax_included'; amount: number; added: boolean}>; total: number; savings: {total: number; freeShipping: number} | null}`
+  (all numbers in minor units):
+  - `merchandiseDiscounts` is Σ line `discount_amount` (invoice: Σ line `discount_minor`), shown
+    negative and only when non-zero;
+  - tax is `added` only when prices exclude tax; inclusive gives `tax_included`, not added;
+  - `freeShipping` = max(0, `discount_total` − `merchandiseDiscounts`); `savings` is null when
+    `freeShipping` is 0;
+  - `total` is `grand_total`. The added rows must sum to it; the helper does not hide a mismatch.
 - `limitLabel(bps: number): string | null` returns "Store limit: 20% of merchandise"; null for
   10000; for 0 it returns "Manual discounts are turned off for this store."
 
@@ -193,7 +220,12 @@ No pricing logic in Thallo.
   - amount: "5" at exponent 0 → 5, and "1.5" at exponent 0 is refused; "5.00" at exponent 2 → 500;
   - a blank reason and a 256-char reason are refused;
   - notes for code only, order only, both and neither;
-  - waiver with and without free shipping;
+  - `totalsBreakdown`, merchandise 100, merchandise discounts 10, free shipping worth 5:
+    - tax-exclusive with tax 8: added rows 100 − 10 + 0 + 8 = 98 = `grand_total`; savings
+      {total 15, freeShipping 5};
+    - tax-inclusive with 15 included: added rows 100 − 10 + 0 = 90 = `grand_total`; the tax row
+      is not added;
+    - no waiver: savings null;
   - limit labels for 10000, 0 and 2000;
   - normalizers keep a missing `manual_discount` as null and default `discount_amount` to 0.
 - [ ] **Step 2: Run** `npx vitest run src/queries/manualDiscounts.spec.ts`. Expected: FAIL.
@@ -241,7 +273,8 @@ commerce, matching the panel.
   - the Order discount editor above the code, with the note "Applied after item discounts and
     any discount code. Doesn't reduce shipping.";
   - the limit label;
-  - the Discounts row's waiver note;
+  - Totals through `totalsBreakdown`: Merchandise discounts, Shipping as charged, then Total
+    savings below the total;
   - the finalize cap panel.
 - Test: `admin/src/__tests__/commerceDraftDiscounts.spec.ts`, `commerceDraftWorkspace.spec.ts`
 
@@ -265,7 +298,13 @@ commerce, matching the panel.
   - each 422 lands under its field;
   - the cap 422 on save shows both lines;
   - Total line discount and the right note for code only, order only and both;
-  - the free-shipping waiver note on Discounts while shipping shows as charged;
+  - **totals reconcile:** with a free-shipping code, the rendered arithmetic rows sum to the
+    rendered total, in both tax modes; "Total savings: $15.00, including free shipping of $5.00"
+    sits below the total; no "−$15.00" row appears;
+  - **stale discount edit,** through the mounted editor: the first save gets 409
+    `stale_revision`; the draft reloads at a new revision; the editor stays open with the typed
+    type, value and reason; the next save sends `expected_revision` equal to the reloaded
+    revision;
   - **cap lowered mid-draft:** meta says 20%, finalize 422 says "10%", and the panel shows "10%"
     and never "20%";
   - discount edits wait behind a scan (they go through the queue).
@@ -286,8 +325,9 @@ commerce, matching the panel.
   - per line: the instruction with reason, author and time, plus "Total line discount" and its
     note;
   - under Totals: the order discount;
-  - the Discounts waiver note;
-  - the timeline writes out `draft_discount_set` / `draft_discount_cleared`.
+  - Totals through `totalsBreakdown` (same rows as the draft page);
+  - the timeline writes out `draft_discount_set` / `draft_discount_cleared`, reading
+    `event.payload`.
 - Create: `admin/src/pages/commerce/orders/components/discountEventText.ts`:
   - `discountEventText(event, lines, money): string | null`.
 - Create: `tests/Integration/Commerce/ManualDiscountInvoiceTest.php`. This is the reconciliation
@@ -299,18 +339,24 @@ commerce, matching the panel.
 - set: "Item discount set on {name} ({sku}): {10% off | $5.00 off}, {amount money} ({reason}) by {actor}";
 - cleared: "{Item|Order} discount removed (was {previous as % or money}, {reason}) by {actor}";
 - a line scope not in `lines` gives "a removed item";
-- a missing name gives "Former staff member" (from the filter).
+- the fields come from `event.payload` (`scope`, `type`, `value`, `reason`, `amount`,
+  `previous`); the author from `event.actor_name`;
+- a deleted user arrives as "Former staff member" (from the filter); a null actor has no
+  `actor_name`, and the text ends without "by …".
 
 - [ ] **Step 1: Failing tests:**
   - event text for set and cleared (amount and percentage), order and line scope, a removed item
-    and a former staff member;
+    a former staff member and a null actor, fed with the real event objects from Task 2's
+    fixture;
   - the order page shows reason, author and time per line and for the order;
   - "Total line discount" with notes;
-  - the waiver note.
-  - Integration `testManualDiscountsWithFreeShippingReconcile`. A finalized order has a line
+  - the rendered totals reconcile with `grand_total` in both tax modes.
+  - Integration `testManualDiscountsWithFreeShippingReconcile`, run for both tax modes. A finalized order has a line
     discount, an order discount and a free-shipping code. Through the mount:
     - Σ invoice `lines[].discount_minor` + (shipping before waiver − `shipping_total`) ==
       `totals.discount_minor`;
+    - subtotal − Σ line `discount_minor` + shipping charged (+ tax when exclusive) == the
+      invoice grand total;
     - the invoice payload has no key named `reason`, `actor_uuid` or `manual_discount` at any
       depth.
 - [ ] **Step 2: Run.** Expected: admin FAIL; the integration test PASSES (it pins Commerce).
@@ -324,15 +370,16 @@ commerce, matching the panel.
 - Modify: `admin/src/queries/commerceInvoice.ts` (line `discount_minor`)
 - Modify: `admin/src/pages/commerce/orders/components/InvoiceDocument.vue`:
   - a Discount column, only when some line has one;
-  - the Discounts note "Includes free shipping of $X" when `totals.discount_minor` >
-    Σ line `discount_minor`;
-  - shipping as charged.
+  - totals through `totalsBreakdown`: Merchandise discounts (−Σ line `discount_minor`),
+    Shipping as charged, Total, then Total savings (`totals.discount_minor`, with its
+    free-shipping part) below the total.
 - Modify: the order page's invoice modal (it shows the same totals).
 - Test: `admin/src/__tests__/` invoice document spec (the existing InvoiceDocument spec)
 
 - [ ] **Step 1: Failing specs:**
   - the column hides when every line discount is 0;
-  - the waiver note shows exactly the difference;
+  - the arithmetic rows sum to the invoice total in both tax modes;
+  - with free shipping, Total savings shows 15 including 5, outside the sum;
   - shipping is the charged amount (shown once);
   - the rendered invoice text contains no reason, author or "manual".
 - [ ] **Step 2: Run.** Expected: FAIL.

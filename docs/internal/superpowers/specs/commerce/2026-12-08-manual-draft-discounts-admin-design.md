@@ -158,8 +158,7 @@ The editor has:
 same editor and display. A note under it: "Applied after item discounts and any discount code.
 Doesn't reduce shipping."
 
-**Totals.** Summary shows subtotal, **Discounts** (`discount_total`, all kinds together),
-shipping, tax and total, as now. Each line with a non-zero `discount_amount` shows it as
+**Totals.** See "The totals breakdown" below. Each line with a non-zero `discount_amount` shows it as
 **Total line discount**: the line's own discount plus its share of any code and order
 discounts, as Commerce computes it. When the draft has a code or an order discount, a note
 says what that figure holds, naming only what applies:
@@ -167,12 +166,26 @@ says what that figure holds, naming only what applies:
 - "Includes this item's share of the order discount."
 - "Includes this item's share of the discount code and the order discount."
 
-**Discounts and free shipping.** `discount_total` also includes a free-shipping code's waiver,
-which is not in any line's `discount_amount`. Shipping is shown as the amount charged
-(`shipping_total`, already after the waiver). So when a waiver exists, the Discounts row gets
-the note "Includes free shipping of $X", where X = `discount_total − Σ discount_amount`. The
-saving is then visibly part of Discounts and never also subtracted from shipping a second
-time.
+**The totals breakdown** (draft page, order page and invoice alike). The rows that are
+arithmetic must add up to the total shown. A free-shipping code's waiver is inside
+`discount_total` but already taken off `shipping_total`, so `discount_total` can never be one of
+those rows. For merchandise 100, merchandise discounts 10 and free shipping worth 5, Commerce
+returns `discount_total` 15, `shipping_total` 0 and `grand_total` 90. Showing "Discounts −15"
+beside "Shipping 0" would suggest 85. The breakdown is:
+
+| Row | Value | Arithmetic? |
+|---|---|---|
+| Subtotal | `subtotal` (Σ unit price × quantity) | yes |
+| Merchandise discounts | −Σ line `discount_amount` (invoice: −Σ line `discount_minor`) | yes, shown when non-zero |
+| Shipping | `shipping_total` (as charged, after any waiver) | yes |
+| Tax | `tax_total`: added on top for tax-exclusive prices; for tax-inclusive prices the existing "Includes tax $X" row, which is not added | yes / no |
+| **Total** | `grand_total` | — |
+| Total savings | `discount_total`, and when a waiver exists, ", including free shipping of $X" (X = `discount_total` − merchandise discounts) | **no**: informational, set apart below the total |
+
+So Subtotal − Merchandise discounts + Shipping (+ Tax when exclusive) = Total in both tax modes,
+and Total savings never enters the sum. In the example, the arithmetic rows are 100 − 10 + 0 = 90,
+and the informational row reads "Total savings: $15.00, including free shipping of $5.00". When
+there is no waiver, Total savings equals Merchandise discounts and is not shown separately.
 
 **Requests.** All discount edits go through the draft edit queue, like every other draft edit,
 with the revision read when their turn comes:
@@ -225,13 +238,16 @@ put `product_name` and `sku` in the discount event payloads.
 name server-side, in one query per response. An after-filter on Thallo's commerce admin mount
 adds `actor_name` beside every `actor_uuid` it finds:
 - in `manual_discount` objects (order and lines);
-- in each event's top-level actor;
-- in discount event data.
+- `events[].actor_name`, beside the event row's own `actor_uuid`;
+- `events[].payload.actor_name`, beside the discount event payload's `actor_uuid` (Commerce
+  returns event details in `payload`, decoded).
 
 It runs on the draft show, the draft mutation responses, and the admin order show (whose events
 include the draft's discount trail after finalize). It works the same way the cost filter
-already rewrites these responses. A user who no longer exists
-shows as "Former staff member". The uuid, time, reason and values are Commerce's recorded data;
+already rewrites these responses. A uuid with no matching user
+shows as "Former staff member". A **null** actor (no signed-in user recorded, e.g. a system
+action) gets no `actor_name` at all and is shown without "by …". It is never "Former staff
+member". The uuid, time, reason and values are Commerce's recorded data;
 only the display name is looked up when the page loads. Nothing in Store settings affects any of
 it.
 
@@ -244,14 +260,9 @@ The invoice shows the money only:
 - Each line's **Discount** column, from the invoice line's `discount_minor` (the total line
   discount, including the line's share of any code or order discount). It is shown only when
   some line has one.
-- **Discounts** in the totals, from `totals.discount_minor`.
-
-**Reconciliation.** Σ line `discount_minor` equals `totals.discount_minor` **only when no
-free-shipping code applies**. A free-shipping waiver is in `totals.discount_minor` but in no line.
-The invoice shows shipping as charged, so the waiver is counted once, inside Discounts. When the
-two differ, the Discounts row carries the note "Includes free shipping of $X" (X = the
-difference). The totals still satisfy: Σ line totals − Σ line discounts + shipping charged + tax
-added on top = total.
+- The totals use the breakdown of §4: Subtotal, Merchandise discounts (−Σ line
+  `discount_minor`), Shipping as charged, Tax, Total, and the informational Total savings
+  (`totals.discount_minor`, with its free-shipping part) set apart below the total.
 
 No reasons, no staff names, no "manual" wording anywhere on the invoice. The invoice data never
 carries reasons or actors (Commerce design §6), so this is guaranteed by what is fetched, not
@@ -296,14 +307,20 @@ cover:
 - **Cap value:** a 0% cap hides the editors, and `/commerce/meta` reports the value in force.
 - **Refusals:** a cap refusal on save, and a cap refusal at finalize, each with its own panel.
 - **Tax-inclusive:** the "incl. tax" label.
-- **Author:** the name filter, with a deleted user.
+- **Author:** the name filter on real `draft_discount_set` / `draft_discount_cleared` responses
+  (row and `payload`), with a deleted user ("Former staff member") and a null actor (no name).
+- **Workspaces:** one workspace's stored cap affects only that workspace; another keeps its own
+  value or the server fallback; clearing returns to a non-default server limit.
+- **Stale edit:** a discount save refused as stale reloads the draft, keeps the typed values, and
+  the next save carries the reloaded revision.
 - **Invoice:** shows neither reason nor name.
 - **Pinned behaviour:** an integration test pins Commerce's behaviour through Thallo's mount:
   - a code does not count toward the cap;
   - a quantity change past the cap saves, and then finalize refuses;
   - removing a discount is never refused.
-- **Invoice reconciliation:** manual discounts plus a free-shipping code. The line discounts sum to
-  less than total discounts by exactly the waiver, the note shows it, and shipping is shown as
-  charged.
+- **Totals reconciliation:** manual discounts plus a free-shipping code, in both tax modes. The
+  line discounts sum to less than total discounts by exactly the waiver; on the draft, order and
+  invoice, Subtotal − Merchandise discounts + Shipping as charged (+ Tax when exclusive) equals
+  the total shown, and Total savings sits outside that sum.
 - **Cap lowered mid-draft:** an administrator lowers the limit while the draft is open. Finalize is
   refused and the panel shows Commerce's message with the new limit, not the stale `/meta` value.
