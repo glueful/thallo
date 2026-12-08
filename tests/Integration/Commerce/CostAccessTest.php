@@ -218,6 +218,7 @@ final class CostAccessTest extends AppTestCase
             'product show' => '/products/' . $this->productUuid,
             'order show' => '/orders/' . $this->orderUuid,
             'stock movements' => '/stock/movements',
+            'stock write-offs' => '/stock/write-offs',
             'products report' => '/reports/products?from=' . date('Y-m-d', strtotime('-7 days'))
                 . '&to=' . date('Y-m-d', strtotime('+1 day')),
         ];

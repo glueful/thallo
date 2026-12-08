@@ -2078,9 +2078,29 @@ export interface paths {
     }
     /**
      * List stock movements
-     * @description Read-only stock movement history, newest first. Each row is `{uuid, variant_uuid, location_uuid, delta, reason, reference_uuid, unit_cost, note, created_at}`; `unit_cost` is the cost snapshot written with the movement (null when unknown) and `note` the manual-adjustment note. A transfer writes a `transfer_out` and a `transfer_in` row per line with `reference_uuid` = the transfer uuid. `write_off=1` returns only write-off reasons (built-in plus configured), combined with the other filters; while `commerce.stock.adjustment_reasons` is invalid that filter fails (500) and the unfiltered history still works.
+     * @description Read-only stock movement history, newest first. Each row is `{uuid, variant_uuid, product_uuid, product_name, sku, location_uuid, delta, reason, reference_uuid, unit_cost, note, created_at}`; `product_uuid`/`product_name`/`sku` name what moved (null when the variant no longer exists); `unit_cost` is the cost snapshot written with the movement (null when unknown) and `note` the manual-adjustment note. A transfer writes a `transfer_out` and a `transfer_in` row per line with `reference_uuid` = the transfer uuid. `write_off=1` returns only write-off reasons (built-in plus configured), combined with the other filters; while `commerce.stock.adjustment_reasons` is invalid that filter fails (500) and the unfiltered history still works.
      */
     get: operations['getCommerceAdminStockMovements']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/commerce/admin/stock/write-offs': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Write-off totals
+     * @description Totals of the write-off movements (built-in plus configured write-off reasons), optionally narrowed by `variant_uuid`, `location_uuid` and inclusive `from`/`to` days (UTC). Returns `{reasons: [{reason, movement_count, quantity, cost_minor, quantity_without_cost}], totals: {...}}` with every effective write-off reason listed (zeros included). `quantity` is units written off; `cost_minor` values them at each movement's cost snapshot and `quantity_without_cost` counts the units with no snapshot, which `cost_minor` leaves out. The two cost figures are removed for callers the cost access policy does not let view costs. While `commerce.stock.adjustment_reasons` is invalid this endpoint fails (500).
+     */
+    get: operations['getCommerceAdminStockWriteoffs']
     put?: never
     post?: never
     delete?: never
@@ -17448,6 +17468,91 @@ export interface operations {
     requestBody?: never
     responses: {
       /** @description Stock movements retrieved */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Validation failed */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  getCommerceAdminStockWriteoffs: {
+    parameters: {
+      query?: {
+        /** @description Filter by variant uuid. */
+        variant_uuid?: string
+        /** @description Filter by stock location uuid. */
+        location_uuid?: string
+        /** @description Only write-offs on/after this date (Y-m-d, UTC), inclusive. */
+        from?: string
+        /** @description Only write-offs on/before this date (Y-m-d, UTC), inclusive. */
+        to?: string
+      }
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Write-off totals retrieved */
       200: {
         headers: {
           [name: string]: unknown
