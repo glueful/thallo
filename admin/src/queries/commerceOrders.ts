@@ -613,7 +613,8 @@ function normalizeRefundLine(raw: Record<string, unknown>): CommerceRefundLine {
     order_line_uuid: String(raw.order_line_uuid ?? ''),
     quantity: typeof raw.quantity === 'number' ? raw.quantity : 0,
     amount: typeof raw.amount === 'number' ? raw.amount : 0,
-    restock: raw.restock === true,
+    // Only when the server says: a refund from before glueful/commerce 1.21 has no answer.
+    ...(typeof raw.restock === 'boolean' ? { restock: raw.restock } : {}),
   }
 }
 

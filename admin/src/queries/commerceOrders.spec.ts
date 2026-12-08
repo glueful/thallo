@@ -627,6 +627,27 @@ describe('commerce orders query layer', () => {
     expect(refunds[0]!.lines).toEqual([{ order_line_uuid: 'l1', quantity: 1, amount: 500 }])
   })
 
+  it("fetchOrderRefunds keeps a line's restock when the server sends one", async () => {
+    ;(globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+      jsonResponse({
+        success: true,
+        message: 'Refunds retrieved',
+        data: [
+          refundBody({
+            uuid: 'r1',
+            lines: [{ order_line_uuid: 'l1', quantity: 1, amount: 500, restock: true }],
+          }).data,
+        ],
+      }),
+    )
+
+    const { fetchOrderRefunds } = await import('@/queries/commerceOrders')
+    const [refund] = await fetchOrderRefunds('o1')
+    expect(refund!.lines).toEqual([
+      { order_line_uuid: 'l1', quantity: 1, amount: 500, restock: true },
+    ])
+  })
+
   it('fetchOrderRefunds defaults to an empty list when the order has none', async () => {
     ;(globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
       jsonResponse({ success: true, message: 'Refunds retrieved', data: [] }),
