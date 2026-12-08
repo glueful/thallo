@@ -6,6 +6,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { computed, ref } from 'vue'
 import type {
   CommerceOrder,
+  CommerceOrderLine,
   CommerceRefund,
   CommerceOrderNote,
   CommerceOrderPaymentsEnvelope,
@@ -1412,7 +1413,8 @@ describe('order refund action', () => {
 
     expect(wrapper.find('[data-test="refund-amount-input"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="refund-reason-input"]').exists()).toBe(true)
-    expect(wrapper.find('[data-test="refund-restock-checkbox"]').exists()).toBe(true)
+    // An order with no lines has nothing to restock (Commerce restocks only refund lines).
+    expect(wrapper.find('[data-test="refund-restock-checkbox"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="refund-submit"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="refund-ceiling"]').text()).toContain('$59.00')
   })
@@ -1581,6 +1583,132 @@ describe('order refund action', () => {
 
     expect(refundMock).not.toHaveBeenCalled()
     expect(wrapper.find('[data-test="refund-amount-input"]').exists()).toBe(false)
+  })
+
+  // ── Refund by line (cost plan Task 8, spec §9) ──────────────────────────────────────────────
+  describe('refund by line', () => {
+    function orderLine(uuid: string, quantity: number, unit = 1000): CommerceOrderLine {
+      return {
+        uuid,
+        product_name: `Item ${uuid}`,
+        sku: uuid.toUpperCase(),
+        quantity,
+        unit_price: unit,
+        line_total: unit * quantity,
+        option_values: {},
+        addons: [],
+      }
+    }
+    const lines = () => [orderLine('a', 2), orderLine('b', 1)]
+    const rowOf = (w: ReturnType<typeof mount>, uuid: string) =>
+      w.find(`[data-test="refund-line-${uuid}"]`)
+
+    it('lists each line with returned, amount and restock, plus shipping and the total', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      expect(w.find('[data-test="refund-amount-input"]').exists()).toBe(false)
+      for (const uuid of ['a', 'b']) {
+        const r = rowOf(w, uuid)
+        expect(r.find('[data-test="refund-line-quantity"]').exists()).toBe(true)
+        expect(r.find('[data-test="refund-line-amount"]').exists()).toBe(true)
+        expect(r.find('[data-test="refund-line-restock"]').exists()).toBe(true)
+      }
+      expect(rowOf(w, 'a').text()).toContain('2 left to return')
+      expect(rowOf(w, 'a').text()).toContain('Line total $20.00')
+      expect(w.find('[data-test="refund-shipping-input"]').exists()).toBe(true)
+    })
+
+    it('counts earlier returns against what is left on each line', async () => {
+      orderRefunds.value = [
+        refund({ amount: 1000, lines: [{ order_line_uuid: 'a', quantity: 1, amount: 1000 }] }),
+      ]
+      const w = await openRefund({ lines: lines(), grand_total: 9999, refunded_total: 1000 })
+      expect(rowOf(w, 'a').text()).toContain('1 left to return')
+    })
+
+    it('cannot restock a line until something came back', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      const box = () => rowOf(w, 'a').find('[data-test="refund-line-restock"]')
+      expect(box().attributes('disabled')).toBeDefined()
+      await rowOf(w, 'a').find('[data-test="refund-line-quantity"]').setValue('1')
+      expect(box().attributes('disabled')).toBeUndefined()
+    })
+
+    it('sends a mixed refund: a restocked return on one line and money only on another', async () => {
+      refundMock.mockResolvedValue(refund())
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      await rowOf(w, 'a').find('[data-test="refund-line-quantity"]').setValue('1')
+      await rowOf(w, 'a').find('[data-test="refund-line-amount"]').setValue('10.00')
+      await rowOf(w, 'a').find('[data-test="refund-line-restock"]').trigger('click')
+      await rowOf(w, 'b').find('[data-test="refund-line-amount"]').setValue('2.50')
+      await w.find('[data-test="refund-shipping-input"]').setValue('1.00')
+      expect(w.find('[data-test="refund-total"]').text()).toContain('$13.50')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(refundMock).toHaveBeenCalledTimes(1)
+      expect(refundMock.mock.calls[0]![0].input).toEqual({
+        amount: 1350,
+        reason: null,
+        restock: false,
+        lines: [
+          { order_line_uuid: 'a', quantity: 1, amount: 1000, restock: true },
+          { order_line_uuid: 'b', quantity: 0, amount: 250 },
+        ],
+      })
+    })
+
+    it('allows the shipping left after earlier refunds and refuses a unit more', async () => {
+      // Shipping 500; an earlier refund left 300 unassigned: 200 remains.
+      orderRefunds.value = [refund({ amount: 300, lines: [] })]
+      refundMock.mockResolvedValue(refund())
+      const w = await openRefund({
+        lines: lines(),
+        shipping_total: 500,
+        grand_total: 9999,
+        refunded_total: 300,
+      })
+      await w.find('[data-test="refund-shipping-input"]').setValue('2.01')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(refundMock).not.toHaveBeenCalled()
+      expect(w.text()).toContain('Shipping refund can be at most $2.00.')
+
+      await w.find('[data-test="refund-shipping-input"]').setValue('2.00')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(refundMock.mock.calls[0]![0].input).toEqual({
+        amount: 200,
+        reason: null,
+        restock: false,
+        lines: [],
+      })
+    })
+
+    it('refuses more returned items than are left, naming the item, and sends nothing', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      await rowOf(w, 'b').find('[data-test="refund-line-quantity"]').setValue('2')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(refundMock).not.toHaveBeenCalled()
+      expect(w.text()).toContain('Item b: only 1 left to return.')
+    })
+
+    it('asks for an amount when nothing is refunded', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 9999 })
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(refundMock).not.toHaveBeenCalled()
+      expect(w.text()).toContain('Enter what came back or an amount to refund.')
+    })
+
+    it('keeps the refundable balance as the ceiling for the total', async () => {
+      const w = await openRefund({ lines: lines(), grand_total: 1500 })
+      await rowOf(w, 'a').find('[data-test="refund-line-amount"]').setValue('20.00')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      expect(refundMock).not.toHaveBeenCalled()
+      expect(w.text()).toContain('exceeds the refundable balance')
+    })
   })
 
   describe('refunds list section', () => {

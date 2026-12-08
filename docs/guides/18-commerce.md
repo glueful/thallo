@@ -309,6 +309,12 @@ search over the order number and the email. An order's status is one of `pending
 Open an order and the actions on it are **Mark paid**, **Fulfill** — which takes an optional
 **Tracking reference** — and **Refund**. Each asks for a confirmation first.
 
+**Refund** lists the order's items. For each one, enter how many came back (**Returned**) and how
+much to refund for it (**Amount**); tick **Restock** to put returned items back in stock. A price
+adjustment or goodwill refund is an amount with nothing returned. Refund shipping in **Shipping**,
+up to what's left of the order's shipping. The total is the sum of all of these. Refunds that
+name their items count against each product's sales and cost in reports.
+
 The **Payment link** card mints a customer-payable URL for an unpaid order. **Expires in (days)**
 sets its life, and **Create payment link** shows the address exactly once: copy it then, because
 it cannot be shown again and the only way to get another is to regenerate the link, which kills

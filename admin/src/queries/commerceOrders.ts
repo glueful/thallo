@@ -3,6 +3,7 @@ import { toValue, type MaybeRefOrGetter } from 'vue'
 import { client } from '@/api/client'
 import { ApiError, apiErrorDetails, toApiError } from '@/api/errors'
 import { qk } from './keys'
+import { parseMajorAmountToMinorUnits } from '@/composables/useMoney'
 import { invalidateStockHistory } from './stockHistoryCache'
 
 // Closed vocabularies mirrored from the backend (Glueful\Extensions\Commerce\Orders\
@@ -554,6 +555,8 @@ export interface CommerceRefundLine {
   order_line_uuid: string
   quantity: number
   amount: number
+  /** Per-line restock (glueful/commerce 1.21). Sent only as `true`, on a line with quantity > 0. */
+  restock?: boolean
 }
 
 export interface CommerceRefund {
@@ -610,7 +613,89 @@ function normalizeRefundLine(raw: Record<string, unknown>): CommerceRefundLine {
     order_line_uuid: String(raw.order_line_uuid ?? ''),
     quantity: typeof raw.quantity === 'number' ? raw.quantity : 0,
     amount: typeof raw.amount === 'number' ? raw.amount : 0,
+    restock: raw.restock === true,
   }
+}
+
+// ── Refund line attribution (cost plan Task 8, spec §9) ─────────────────────────────────────
+// Both bounds count every NON-FAILED refund, pending included, exactly as Commerce's own bound
+// does (RefundRepository::returnedQuantityByLine / unassignedAmountSum), so the form never allows
+// what the server refuses. The server stays authoritative.
+
+const counts = (refund: CommerceRefund) => refund.status !== 'failed'
+
+/** Units each order line has left to return: its quantity less every earlier refund line's. */
+export function returnableByLine(
+  order: CommerceOrder,
+  refunds: CommerceRefund[],
+): Record<string, number> {
+  const returned: Record<string, number> = {}
+  for (const refund of refunds.filter(counts)) {
+    for (const line of refund.lines) {
+      returned[line.order_line_uuid] = (returned[line.order_line_uuid] ?? 0) + line.quantity
+    }
+  }
+  return Object.fromEntries(
+    order.lines.map((line) => [line.uuid, Math.max(0, line.quantity - (returned[line.uuid] ?? 0))]),
+  )
+}
+
+/** Shipping left to refund: the order's shipping less what earlier refunds left unassigned to
+ * lines. An older refund that went past shipping leaves 0, never a negative. */
+export function remainingShipping(order: CommerceOrder, refunds: CommerceRefund[]): number {
+  let unassigned = 0
+  for (const refund of refunds.filter(counts)) {
+    unassigned += refund.amount - refund.lines.reduce((sum, line) => sum + line.amount, 0)
+  }
+  return Math.max(0, order.shipping_total - unassigned)
+}
+
+/** One order line in the refund form: what came back and how much to refund for it. */
+export interface RefundLineForm {
+  order_line_uuid: string
+  /** The line's name, for messages. */
+  label: string
+  /** Units left to return ({@link returnableByLine}). */
+  returnable: number
+  /** Typed returned quantity ('' = 0). */
+  quantity: string
+  /** Typed amount in major units ('' = 0). */
+  amount: string
+  restock: boolean
+}
+
+/** The `lines` a refund sends, and their total in minor units. Every line with a returned
+ * quantity or an amount is sent (a money-only line as quantity 0); restock only on a line with
+ * something returned. */
+export function buildRefundLines(
+  rows: RefundLineForm[],
+  exponent: number,
+): { lines: CommerceRefundLine[]; total: number } | { error: string } {
+  const lines: CommerceRefundLine[] = []
+  let total = 0
+  for (const row of rows) {
+    const typedQuantity = row.quantity.trim()
+    if (typedQuantity !== '' && !/^\d+$/.test(typedQuantity)) {
+      return { error: `${row.label}: enter a whole number of returned items.` }
+    }
+    const quantity = typedQuantity === '' ? 0 : Number(typedQuantity)
+    if (quantity > row.returnable) {
+      return { error: `${row.label}: only ${row.returnable} left to return.` }
+    }
+    const typedAmount = row.amount.trim()
+    const parsed = typedAmount === '' ? 0n : parseMajorAmountToMinorUnits(typedAmount, exponent)
+    if (parsed === null || parsed < 0n) return { error: `${row.label}: enter a valid amount.` }
+    const amount = Number(parsed)
+    if (quantity === 0 && amount === 0) continue
+    lines.push({
+      order_line_uuid: row.order_line_uuid,
+      quantity,
+      amount,
+      ...(row.restock && quantity > 0 ? { restock: true } : {}),
+    })
+    total += amount
+  }
+  return { lines, total }
 }
 
 function normalizeRefund(raw: Record<string, unknown>): CommerceRefund {

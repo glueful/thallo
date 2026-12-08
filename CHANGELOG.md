@@ -45,6 +45,10 @@ as the next release, never a mutated tag.
   product's cost of goods and gross margin, or "—" with the reason when a figure can't be trusted.
   Periods with refunds made before refunds named their products show "—" for gross margin,
   because those refunds aren't assigned to products.
+- **Refunds name what they refund.** **Issue refund** lists the order's items: enter how many
+  came back and how much to refund for each, restock returned items line by line, and refund
+  shipping separately, up to what's left of it. Refunds now count against each product's sales
+  and cost in reports.
 - **A deleted product's page says so.** Opening a product that was deleted (from its stock
   history, say) shows "This product no longer exists" instead of an error asking you to try again.
 
