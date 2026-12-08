@@ -167,6 +167,22 @@ function order(overrides: Partial<CommerceOrder> = {}): CommerceOrder {
   }
 }
 
+function orderLine(overrides: Partial<CommerceOrderLine> = {}): CommerceOrderLine {
+  return {
+    uuid: 'l1',
+    product_name: 'Mug',
+    sku: 'MUG-1',
+    quantity: 1,
+    unit_price: 5000,
+    line_total: 5000,
+    option_values: {},
+    addons: [],
+    discount_amount: 0,
+    manual_discount: null,
+    ...overrides,
+  }
+}
+
 function refund(overrides: Partial<CommerceRefund> = {}): CommerceRefund {
   return {
     uuid: 'r1',
@@ -391,12 +407,15 @@ describe('commerce order detail page', () => {
       tax_total: 800,
       refunded_total: 100,
       grand_total: 99400,
+      lines: [orderLine({ discount_amount: 2000 })],
     })
     const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
     await flushPromises()
 
     expect(wrapper.find('[data-test="order-total-subtotal"]').text()).toContain('$1,000.00')
-    expect(wrapper.find('[data-test="order-total-discount"]').text()).toContain('$20.00')
+    expect(wrapper.find('[data-test="order-total-merchandise-discounts"]').text()).toContain(
+      '−$20.00',
+    )
     expect(wrapper.find('[data-test="order-total-shipping"]').text()).toContain('$5.00')
     expect(wrapper.find('[data-test="order-total-tax"]').text()).toContain('$8.00')
     expect(wrapper.find('[data-test="order-total-refunded"]').text()).toContain('$1.00')
@@ -423,9 +442,7 @@ describe('commerce order detail page', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-test="order-total-tax"]').text()).toContain('$4.00')
-    expect(
-      wrapper.find('[data-test="order-total-tax"]').element.previousElementSibling?.textContent,
-    ).toBe('Tax')
+    expect(wrapper.find('[data-test="order-total-tax"] dt').text()).toBe('Tax')
     expect(wrapper.find('[data-test="order-total-tax-included"]').exists()).toBe(false)
   })
 
@@ -2422,5 +2439,127 @@ describe('commerce order detail route gating', () => {
     const src = readFileSync(join(ROOT, 'src/pages/commerce/orders/[uuid]/index.vue'), 'utf8')
     expect(src).toMatch(/requiresAuth:\s*true/)
     expect(src).toMatch(/requiresCapability:\s*thallo\.commerce/)
+  })
+})
+
+describe('manual discounts on the order page (manual draft discounts design §5)', () => {
+  const TEN_PERCENT = {
+    type: 'percentage' as const,
+    value: 1000,
+    reason: 'Damaged box',
+    actor_uuid: 'u1',
+    actor_name: 'Ama Mensah',
+    at: '2026-12-08 14:02:00',
+  }
+  const when = (v: string) =>
+    new Date(v.replace(' ', 'T')).toLocaleString(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    })
+
+  it('shows each discount with its reason, author and time, for an item and the order', async () => {
+    singleOrder.value = order({
+      lines: [orderLine({ manual_discount: TEN_PERCENT, discount_amount: 500 })],
+      manual_discount: {
+        type: 'amount',
+        value: 300,
+        reason: 'Loyal customer',
+        actor_uuid: null,
+        at: '2026-12-08 14:05:00',
+      },
+    })
+    const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+    await flushPromises()
+
+    const item = wrapper.find('[data-test="order-line-discount"]').text()
+    expect(item).toContain('10% off — Damaged box')
+    expect(item).toContain('by Ama Mensah')
+    expect(item).toContain(when('2026-12-08 14:02:00'))
+
+    const whole = wrapper.find('[data-test="order-manual-discount"]').text()
+    expect(whole).toContain('Order discount')
+    expect(whole).toContain('$3.00 off — Loyal customer')
+    expect(whole).toContain(when('2026-12-08 14:05:00'))
+    expect(whole).not.toContain('by ')
+  })
+
+  it("shows each item's total line discount and what it includes", async () => {
+    singleOrder.value = order({
+      discount_code: 'HALF',
+      lines: [orderLine({ discount_amount: 350 }), orderLine({ uuid: 'l2', discount_amount: 0 })],
+    })
+    const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+    await flushPromises()
+
+    const totals = wrapper.findAll('[data-test="order-line-total-discount"]')
+    expect(totals).toHaveLength(1)
+    expect(totals[0]!.text()).toContain('Total line discount')
+    expect(totals[0]!.text()).toContain('$3.50')
+    expect(totals[0]!.text()).toContain("Includes this item's share of the discount code.")
+  })
+
+  for (const [mode, over, total] of [
+    ['exclude', { tax_total: 800, grand_total: 9800, prices_include_tax: false }, 9800],
+    ['include', { tax_total: 1500, grand_total: 9000, prices_include_tax: true }, 9000],
+  ] as const) {
+    it(`adds the totals up to the grand total when prices ${mode} tax`, async () => {
+      singleOrder.value = order({
+        discount_code: 'FREESHIP',
+        subtotal: 10000,
+        discount_total: 1500,
+        shipping_total: 0,
+        refunded_total: 0,
+        lines: [
+          orderLine({ discount_amount: 600 }),
+          orderLine({ uuid: 'l2', discount_amount: 400 }),
+        ],
+        ...over,
+      })
+      const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+      await flushPromises()
+
+      const minor = (text: string) => {
+        const amount = Math.round(Number(text.replace(/[^0-9.]/g, '')) * 100)
+        return /[−-]/.test(text) ? -amount : amount
+      }
+      const added = wrapper
+        .findAll('[data-totals-row][data-added="true"]')
+        .reduce((sum, r) => sum + minor(r.find('[data-test="totals-amount"]').text()), 0)
+      expect(added).toBe(total)
+      expect(minor(wrapper.find('[data-test="order-total-grand"] dd').text())).toBe(total)
+      expect(wrapper.find('[data-test="order-totals-savings"]').text()).toBe(
+        'Total savings: $15.00, including free shipping of $5.00',
+      )
+    })
+  }
+
+  it('writes discount events out in the timeline', async () => {
+    singleOrder.value = order({
+      lines: [orderLine()],
+      events: [
+        {
+          uuid: 'e1',
+          type: 'draft_discount_set',
+          payload: {
+            scope: 'l1',
+            type: 'percentage',
+            value: 1000,
+            amount: 500,
+            reason: 'Damaged box',
+            actor_uuid: 'u1',
+          },
+          actor_uuid: 'u1',
+          actor_name: 'Ama Mensah',
+          visibility: 'internal',
+          created_at: '2026-12-08 14:02:00',
+        },
+      ],
+    })
+    const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="order-event-row"]').text()).toContain(
+      'Item discount set on Mug (MUG-1): 10% off, $5.00 (Damaged box) by Ama Mensah',
+    )
   })
 })

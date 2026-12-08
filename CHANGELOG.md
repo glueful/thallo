@@ -24,7 +24,9 @@ as the next release, never a mutated tag.
 - **Manual discounts on orders.** On the new order page, give a discount on any item or on the
   whole order, as an amount off or a percentage, with a reason. Item discounts come first, then
   any discount code, then the order discount; shipping is never reduced. Each item shows its total
-  line discount.
+  line discount. The order page shows each discount with its reason, who gave it and when, and the
+  timeline records every discount set or removed. Order totals list merchandise discounts, and a
+  free-shipping saving appears under the total instead of in the sum.
 - **Manual discount limit.** Store settings › **Manual discount limit** caps how much of an
   order's merchandise staff can take off with manual discounts, per store: the server default, no
   limit, or a percentage (0% turns manual discounts off). Discount codes don't count toward it.

@@ -363,8 +363,10 @@ describe('tax-inclusive prices', () => {
       prices_include_tax: true,
     })
     await flushPromises()
-    expect(wrapper.find('[data-test="draft-total-tax"]').text()).toContain('Includes tax')
-    expect(wrapper.find('[data-test="draft-total-tax"]').text()).toContain('$4.00')
+    expect(wrapper.find('[data-test="draft-total-tax"]').exists()).toBe(false)
+    const included = wrapper.find('[data-test="draft-total-tax-included"]').text()
+    expect(included).toContain('Includes tax')
+    expect(included).toContain('$4.00')
   })
 
   it('words a draft priced before the store switched by its own mode', async () => {
@@ -1330,7 +1332,7 @@ describe('manual discounts (manual draft discounts design §4)', () => {
     })
     const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
     await flushPromises()
-    const rows = wrapper.findAll('[data-test="draft-totals-row"]')
+    const rows = wrapper.findAll('[data-totals-row]')
     const added = rows
       .filter((r) => r.attributes('data-added') === 'true')
       .reduce((sum, r) => sum + minor(r.find('[data-test="totals-amount"]').text()), 0)
@@ -1350,7 +1352,7 @@ describe('manual discounts (manual draft discounts design §4)', () => {
       'Tax$8.00',
     ])
     expect(added).toBe(9800)
-    expect(wrapper.find('[data-test="draft-total"]').text()).toContain('$98.00')
+    expect(wrapper.find('[data-test="draft-total-grand"]').text()).toContain('$98.00')
     expect(wrapper.find('[data-test="draft-totals-savings"]').text()).toBe(
       'Total savings: $15.00, including free shipping of $5.00',
     )
@@ -1369,7 +1371,7 @@ describe('manual discounts (manual draft discounts design §4)', () => {
       ['Includes tax$15.00', 'false'],
     ])
     expect(added).toBe(9000)
-    expect(wrapper.find('[data-test="draft-total"]').text()).toContain('$90.00')
+    expect(wrapper.find('[data-test="draft-total-grand"]').text()).toContain('$90.00')
   })
 
   it("finalize refused by a limit lowered mid-draft shows Commerce's limit, not the page's", async () => {
