@@ -36,6 +36,7 @@ import {
   BARCODE_ERROR,
   barcodeError,
   buildStockAdjustPayload,
+  stockNoteError,
   buildVariantPayload,
   parseCostInput,
 } from '@/queries/commerceCatalog'
@@ -319,6 +320,8 @@ const adjustReason = ref<StockAdjustReason>('adjustment')
 // What each unit received cost — offered only on a `received` adjustment, and only with Edit costs.
 const adjustUnitCost = ref('')
 const showAdjustUnitCost = computed(() => canEditCost.value && adjustReason.value === 'received')
+// Why the stock changed, kept with the change in its history (optional, at most 255 characters).
+const adjustNote = ref('')
 const adjustError = ref<string | null>(null)
 // Only the reasons that fit the change's direction; one that stops fitting falls back.
 const adjustReasonItems = computed(() => stockAdjustReasonItems(adjustDelta.value))
@@ -331,6 +334,7 @@ function toggleAdjust(): void {
   adjustDelta.value = null
   adjustReason.value = 'adjustment'
   adjustUnitCost.value = ''
+  adjustNote.value = ''
   adjustError.value = null
 }
 
@@ -345,13 +349,23 @@ async function applyAdjust(): Promise<void> {
     adjustError.value = 'Enter a valid unit cost, e.g. 1.20, or leave it empty.'
     return
   }
+  const noteError = stockNoteError(adjustNote.value)
+  if (noteError) {
+    adjustError.value = noteError
+    return
+  }
   adjustError.value = null
   try {
     await stockAdjust.mutateAsync({
       variantUuid: v.uuid,
       productUuid: props.product.uuid,
       input: buildStockAdjustPayload(
-        { delta, reason: adjustReason.value, unitCost: adjustUnitCost.value },
+        {
+          delta,
+          reason: adjustReason.value,
+          unitCost: adjustUnitCost.value,
+          note: adjustNote.value,
+        },
         costOptions.value,
       ),
     })
@@ -523,6 +537,19 @@ async function applyAdjust(): Promise<void> {
               :placeholder="amountPlaceholder"
               class="w-full"
               data-test="pricing-adjust-unit-cost"
+            />
+          </UFormField>
+          <UFormField
+            label="Note"
+            help="Optional. Kept with this change in its history."
+            class="col-span-2"
+          >
+            <UTextarea
+              v-model="adjustNote"
+              :rows="2"
+              autoresize
+              class="w-full"
+              data-test="pricing-adjust-note"
             />
           </UFormField>
           <div class="col-span-2 flex gap-2">

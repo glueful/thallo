@@ -35,6 +35,7 @@ import {
   BARCODE_ERROR,
   barcodeError,
   buildStockAdjustPayload,
+  stockNoteError,
   buildVariantPayload,
   parseCostInput,
 } from '@/queries/commerceCatalog'
@@ -360,6 +361,8 @@ const stockReason = ref<StockAdjustReason>('adjustment')
 // What each unit received cost — offered only on a `received` adjustment, and only with Edit costs.
 const stockUnitCost = ref('')
 const showStockUnitCost = computed(() => canEditCost.value && stockReason.value === 'received')
+// Why the stock changed, kept with the change in its history (optional, at most 255 characters).
+const stockNote = ref('')
 const stockFormError = ref<string | null>(null)
 // Only the reasons that fit the change's direction; one that stops fitting falls back.
 const stockReasonItems = computed(() => stockAdjustReasonItems(stockDelta.value))
@@ -376,6 +379,7 @@ function toggleStockAdjust(uuid: string) {
   stockDelta.value = null
   stockReason.value = 'adjustment'
   stockUnitCost.value = ''
+  stockNote.value = ''
   stockFormError.value = null
 }
 
@@ -390,13 +394,18 @@ async function applyStockAdjust() {
     stockFormError.value = 'Enter a valid unit cost, e.g. 1.20, or leave it empty.'
     return
   }
+  const noteError = stockNoteError(stockNote.value)
+  if (noteError) {
+    stockFormError.value = noteError
+    return
+  }
   stockFormError.value = null
   try {
     const result = await stockAdjust.mutateAsync({
       variantUuid: uuid,
       productUuid: props.product.uuid,
       input: buildStockAdjustPayload(
-        { delta, reason: stockReason.value, unitCost: stockUnitCost.value },
+        { delta, reason: stockReason.value, unitCost: stockUnitCost.value, note: stockNote.value },
         costOptions.value,
       ),
     })
@@ -713,6 +722,19 @@ async function applyStockAdjust() {
               :placeholder="amountPlaceholder"
               class="w-full"
               data-test="stock-adjust-unit-cost"
+            />
+          </UFormField>
+          <UFormField
+            label="Note"
+            help="Optional. Kept with this change in its history."
+            class="col-span-2 sm:col-span-4"
+          >
+            <UTextarea
+              v-model="stockNote"
+              :rows="2"
+              autoresize
+              class="w-full"
+              data-test="stock-adjust-note"
             />
           </UFormField>
           <div class="col-span-2 flex items-end gap-2 sm:col-span-2">

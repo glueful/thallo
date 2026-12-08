@@ -33,6 +33,8 @@ as the next release, never a mutated tag.
   symbols). Receiving stock with **Received from supplier** can record a **Unit cost**. Without
   View costs the cost field isn't shown; with View costs but not Edit costs it's read-only, and
   saving a price or SKU never sends a cost.
+- **Notes on stock changes.** Adjusting stock takes an optional **Note** (up to 255 characters),
+  kept with the change in its history.
 
 ### Changed
 - **Requires glueful/commerce 1.22.** Orders now record each line's sales after discounts and
