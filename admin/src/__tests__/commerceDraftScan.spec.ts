@@ -254,4 +254,25 @@ describe('DraftScanBox', () => {
     await new Promise((r) => setTimeout(r, 20))
     expect(document.activeElement).toBe(email)
   })
+
+  it('says other changes wait while a choice is open', async () => {
+    lookup.M = [item('a'), item('b')]
+    const w = await mountBox()
+    await scan(w, 'M')
+    await settled(() =>
+      expect(w.find('[data-test="draft-scan-choice"]').text()).toContain(
+        'Other changes to this order wait until you pick.',
+      ),
+    )
+  })
+
+  it('counts only scans as processing, not other edits to the order', async () => {
+    const { w, queue } = await mountBoxBeside()
+    let release!: () => void
+    const edit = queue().run(() => new Promise<void>((r) => (release = r)))
+    await flushPromises()
+    expect(w.find('[data-test="draft-scan-pending"]').exists()).toBe(false)
+    release()
+    await edit
+  })
 })

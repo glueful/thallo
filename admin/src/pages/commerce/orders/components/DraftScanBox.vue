@@ -71,19 +71,19 @@ watch(
           icon="i-lucide-scan-barcode"
           autocomplete="off"
           class="w-full"
-          :loading="queue.pending.value > 0"
+          :loading="queue.scansPending.value > 0"
           data-test="draft-scan-input"
           @keydown.enter.prevent="submit"
         />
       </UFormField>
 
       <p
-        v-if="queue.pending.value > 0"
+        v-if="queue.scansPending.value > 0"
         class="text-sm text-muted"
         aria-live="polite"
         data-test="draft-scan-pending"
       >
-        Processing {{ queue.pending.value }}…
+        Processing {{ queue.scansPending.value }}…
       </p>
 
       <div
@@ -95,6 +95,7 @@ watch(
           {{ queue.choice.value.items.length }} products have the code
           {{ queue.choice.value.code }}. Which one?
         </p>
+        <p class="mb-2 text-muted">Other changes to this order wait until you pick.</p>
         <ul class="flex flex-col gap-1">
           <li v-for="item in queue.choice.value.items" :key="item.variant_uuid">
             <UButton

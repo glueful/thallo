@@ -46,6 +46,10 @@ const { data: meta } = useCommerceMeta()
 const { format } = useMoney()
 
 const exponent = computed(() => meta.value?.currency_exponent ?? 2)
+/** "0.00" for cents, "0" for a currency without minor units, "0.000" for three decimals. */
+const amountPlaceholder = computed(() =>
+  exponent.value > 0 ? `0.${'0'.repeat(exponent.value)}` : '0',
+)
 // UX guidance only (see module docblock) — the server remains authoritative on the real ceiling.
 const ceilingMinor = computed(() =>
   Math.max(0, props.order.grand_total - props.order.refunded_total),
@@ -83,6 +87,11 @@ function buildRows(): RefundLineForm[] {
 }
 
 /** Whole units typed for a row (0 for anything else), to enable its Restock. */
+/** Matched by uuid: the rows were built when the form opened, the order may have reloaded since. */
+function lineTotalOf(row: RefundLineForm): number | null {
+  return props.order.lines.find((l) => l.uuid === row.order_line_uuid)?.line_total ?? null
+}
+
 function returnedOf(row: RefundLineForm): number {
   return /^\d+$/.test(row.quantity.trim()) ? Number(row.quantity.trim()) : 0
 }
@@ -187,6 +196,12 @@ function validateLines(): { amount: number; lines: CommerceRefundLine[] } | null
     amountFieldError.value = 'Enter what came back or an amount to refund.'
     return null
   }
+  if (amount < 1) {
+    // Commerce refuses a refund of nothing; a return refunded elsewhere still needs some money
+    // on this refund (another line, or shipping).
+    amountFieldError.value = 'Enter an amount to refund. A refund must return some money.'
+    return null
+  }
   if (amount > ceilingMinor.value) {
     amountFieldError.value = `Amount exceeds the refundable balance of ${money(ceilingMinor.value)}.`
     return null
@@ -267,15 +282,15 @@ async function submit() {
         <template v-if="byLine">
           <div class="space-y-3" data-test="refund-lines">
             <div
-              v-for="(row, i) in lineRows"
+              v-for="row in lineRows"
               :key="row.order_line_uuid"
               class="space-y-2 rounded-md border border-default p-3"
               :data-test="`refund-line-${row.order_line_uuid}`"
             >
               <div class="flex items-baseline justify-between gap-2 text-sm">
                 <span class="font-medium text-highlighted">{{ row.label }}</span>
-                <span class="text-xs text-muted">
-                  Line total {{ money(order.lines[i]!.line_total) }}
+                <span v-if="lineTotalOf(row) !== null" class="text-xs text-muted">
+                  Line total {{ money(lineTotalOf(row)!) }}
                 </span>
               </div>
               <div class="flex flex-wrap items-end gap-3">
@@ -291,7 +306,7 @@ async function submit() {
                 <UFormField label="Amount">
                   <UInput
                     v-model="row.amount"
-                    placeholder="0.00"
+                    :placeholder="amountPlaceholder"
                     class="w-28"
                     data-test="refund-line-amount"
                   />
@@ -310,7 +325,7 @@ async function submit() {
           <UFormField label="Shipping" name="shipping" :help="`Up to ${money(shippingLeft)}`">
             <UInput
               v-model="shippingInput"
-              placeholder="0.00"
+              :placeholder="amountPlaceholder"
               class="w-28"
               data-test="refund-shipping-input"
             />
@@ -336,7 +351,7 @@ async function submit() {
         >
           <UInput
             v-model="amountInput"
-            placeholder="0.00"
+            :placeholder="amountPlaceholder"
             class="w-full"
             data-test="refund-amount-input"
           />
