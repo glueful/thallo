@@ -327,6 +327,50 @@ describe('Draft page: manual discounts', () => {
     expect(lineRow(w).find('[data-test="manual-discount-save"]').exists()).toBe(true)
   })
 
+  it('after a refusal by the limit, shows the limit Commerce now enforces', async () => {
+    meta = { ...meta, manual_discount_max_bps: 2000 }
+    writes = [
+      () => {
+        meta = { ...meta, manual_discount_max_bps: 1000 }
+        return refused(422, {
+          manual_discount:
+            'Manual discounts may take at most 10% of the merchandise on this order.',
+        })
+      },
+    ]
+    const w = await mountDraft()
+    const row = await openLineEditor(w)
+    expect(row.text()).toContain('Store limit: 20% of merchandise')
+    await fill(row, { type: 'percentage', value: '15', reason: 'Damaged box' })
+    await row.find('[data-test="manual-discount-save"]').trigger('click')
+
+    await settled(() =>
+      expect(lineRow(w).find('[data-test="manual-discount-limit"]').text()).toBe(
+        'Store limit: 10% of merchandise',
+      ),
+    )
+  })
+
+  it('opens Edit with the recorded amount, in the store currency', async () => {
+    current = draft(1, {
+      lines: [
+        line({
+          manual_discount: { ...TEN_PERCENT, type: 'amount', value: 5 },
+          discount_amount: 5,
+        }),
+      ],
+    })
+    const w = await mountDraft()
+    await settled(() =>
+      expect(lineRow(w).find('[data-test="manual-discount-edit"]').exists()).toBe(true),
+    )
+    await lineRow(w).find('[data-test="manual-discount-edit"]').trigger('click')
+    await flushPromises()
+    expect(
+      (lineRow(w).find('[data-test="manual-discount-value"]').element as HTMLInputElement).value,
+    ).toBe('0.05')
+  })
+
   it('keeps what was typed when the draft changed elsewhere, and saves against the reloaded draft', async () => {
     writes = [
       () => {

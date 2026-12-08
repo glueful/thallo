@@ -111,6 +111,27 @@ describe('lineDiscountNote', () => {
   })
 })
 
+describe('lineDiscountNote with a free-shipping code', () => {
+  // The code waived 5.00 of shipping (discount_total 15.00, of which 10.00 came off merchandise
+  // through the order discount): the code gave no line anything, so the note leaves it out.
+  const totals = {
+    subtotal: 10000,
+    shipping_total: 0,
+    tax_total: 0,
+    discount_total: 1500,
+    grand_total: 9000,
+    prices_include_tax: false,
+  }
+  it('leaves the code out', () => {
+    expect(
+      lineDiscountNote({ ...totals, discount_code: 'FREESHIP', manual_discount: discount() }),
+    ).toBe("Includes this item's share of the order discount.")
+    expect(
+      lineDiscountNote({ ...totals, discount_code: 'FREESHIP', manual_discount: null }),
+    ).toBeNull()
+  })
+})
+
 describe('totalsBreakdown', () => {
   // Merchandise 100, merchandise discounts 10, a free-shipping code worth 5: Commerce returns
   // discount_total 15 and shipping_total 0. "Discounts −15" beside "Shipping 0" would suggest 85.

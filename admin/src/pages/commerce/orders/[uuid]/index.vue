@@ -179,10 +179,13 @@ function fmtDateTime(v: string | null): string {
     : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-/** "by Ama Mensah · 8 Dec 2026, 14:02" — no "by" when no author was recorded. */
-function discountByline(d: ManualDiscount): string {
-  return [d.actor_name ? `by ${d.actor_name}` : null, d.at ? fmtDateTime(d.at) : null]
-    .filter((part): part is string => part !== null)
+/** Spec §5: "10% off · Damaged box · by Ama Mensah, 8 Dec 2026 14:02" — no "by" without a
+ * recorded author. */
+function discountLine(d: ManualDiscount): string {
+  const when = d.at ? fmtDateTime(d.at) : null
+  const who = d.actor_name ? `by ${d.actor_name}${when ? `, ${when}` : ''}` : when
+  return [describeManualDiscount(d, money), d.reason, who]
+    .filter((part): part is string => part !== null && part !== '')
     .join(' · ')
 }
 
@@ -559,10 +562,8 @@ const billingDisplay = computed(() => {
                     class="text-xs text-muted"
                     data-test="order-line-discount"
                   >
-                    {{ describeManualDiscount(row.original.manual_discount, money) }} —
-                    {{ row.original.manual_discount.reason }}
-                    <span class="block">{{ discountByline(row.original.manual_discount) }}</span>
-                  </span>
+                    {{ discountLine(row.original.manual_discount) }}</span
+                  >
                   <span
                     v-if="row.original.discount_amount > 0"
                     class="text-xs text-muted"
@@ -610,11 +611,9 @@ const billingDisplay = computed(() => {
                 data-test="order-manual-discount"
               >
                 <span class="font-medium text-default">Order discount</span>
-                <span>
-                  {{ describeManualDiscount(order.manual_discount, money) }} —
-                  {{ order.manual_discount.reason }}
-                </span>
-                <span class="text-xs text-muted">{{ discountByline(order.manual_discount) }}</span>
+                <span data-test="order-manual-discount-text">{{
+                  discountLine(order.manual_discount)
+                }}</span>
               </div>
             </div>
           </UCard>

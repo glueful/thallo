@@ -2472,16 +2472,15 @@ describe('manual discounts on the order page (manual draft discounts design §5)
     const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
     await flushPromises()
 
-    const item = wrapper.find('[data-test="order-line-discount"]').text()
-    expect(item).toContain('10% off — Damaged box')
-    expect(item).toContain('by Ama Mensah')
-    expect(item).toContain(when('2026-12-08 14:02:00'))
+    expect(wrapper.find('[data-test="order-line-discount"]').text()).toBe(
+      `10% off · Damaged box · by Ama Mensah, ${when('2026-12-08 14:02:00')}`,
+    )
 
-    const whole = wrapper.find('[data-test="order-manual-discount"]').text()
-    expect(whole).toContain('Order discount')
-    expect(whole).toContain('$3.00 off — Loyal customer')
-    expect(whole).toContain(when('2026-12-08 14:05:00'))
-    expect(whole).not.toContain('by ')
+    const whole = wrapper.find('[data-test="order-manual-discount"]')
+    expect(whole.text()).toContain('Order discount')
+    expect(whole.find('[data-test="order-manual-discount-text"]').text()).toBe(
+      `$3.00 off · Loyal customer · ${when('2026-12-08 14:05:00')}`,
+    )
   })
 
   it("shows each item's total line discount and what it includes", async () => {

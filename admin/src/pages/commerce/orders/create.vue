@@ -33,6 +33,7 @@ import { toApiError, apiErrorDetails } from '@/api/errors'
 import DraftCustomerCard from './components/DraftCustomerCard.vue'
 import DraftFulfillmentCard from './components/DraftFulfillmentCard.vue'
 import DraftLineItemsCard from './components/DraftLineItemsCard.vue'
+import { qk } from '@/queries/keys'
 import DraftOrderDiscount from './components/DraftOrderDiscount.vue'
 import OrderTotalsBreakdown from './components/OrderTotalsBreakdown.vue'
 import DraftScanBox from './components/DraftScanBox.vue'
@@ -288,6 +289,7 @@ async function finalize() {
     ) {
       // The store limit, checked again at finalize (it may have been lowered, or quantities
       // changed): Commerce's own message names the limit in force.
+      void queryCache.invalidateQueries({ key: qk.commerceMeta() })
       finalizeConflict.value = {
         type: 'manual_discount_cap',
         message: toApiError(e).fieldErrors.manual_discount!,
@@ -364,6 +366,8 @@ async function finalize() {
           </template>
 
           <div class="flex flex-col gap-4">
+            <DraftOrderDiscount :draft="draft" />
+
             <UFormField label="Discount code" :error="discountError ?? undefined">
               <div class="flex gap-2">
                 <UInput v-model="discountCode" class="w-full" data-test="draft-discount-code" />
@@ -376,8 +380,6 @@ async function finalize() {
                 </UButton>
               </div>
             </UFormField>
-
-            <DraftOrderDiscount :draft="draft" />
 
             <div
               class="flex flex-col gap-2 rounded-md border border-default p-3"
