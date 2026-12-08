@@ -29,7 +29,16 @@ vi.mock('@/queries/commerceMeta', () => ({
 const notify = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }))
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => notify }))
 
+const push = vi.hoisted(() => vi.fn())
+vi.mock('vue-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('vue-router')>()),
+  useRouter: () => ({ push }),
+}))
+
 const rows = ref<StockMovement[]>([])
+const historyError = ref<Error | null>(null)
+const loadMoreFailed = ref(false)
+const reload = vi.hoisted(() => vi.fn())
 const lastFilters = vi.hoisted(() => ({ get: null as null | (() => StockFilters) }))
 const loadMore = vi.hoisted(() => vi.fn())
 const resolveRefundOrder = vi.hoisted(() => vi.fn())
@@ -45,9 +54,10 @@ vi.mock('@/queries/commerceStock', async (importOriginal) => {
         total: computed(() => rows.value.length + 1),
         hasMore: computed(() => true),
         loading: ref(false),
-        error: ref(null),
+        error: historyError,
+        loadMoreFailed,
         loadMore,
-        reload: vi.fn(),
+        reload,
       }
     },
   }
@@ -80,9 +90,9 @@ function movement(overrides: Partial<StockMovement> = {}): StockMovement {
   }
 }
 
-function list(items: StockMovement[], showCost = false) {
+function list(items: StockMovement[], showCost = false, extra: Record<string, unknown> = {}) {
   return mount(StockHistoryList, {
-    props: { rows: items, showProduct: false, showCost, hasMore: false, loading: false },
+    props: { rows: items, showProduct: false, showCost, hasMore: false, loading: false, ...extra },
     global: { stubs },
   })
 }
@@ -93,6 +103,10 @@ beforeEach(() => {
   setActivePinia(createPinia())
   meta(false)
   rows.value = []
+  historyError.value = null
+  loadMoreFailed.value = false
+  reload.mockReset()
+  push.mockReset()
   lastFilters.get = null
 })
 
@@ -141,6 +155,8 @@ describe('StockHistoryList', () => {
     await w.find('[data-test="stock-reference-refund"]').trigger('click')
     await flushPromises()
     expect(resolveRefundOrder).toHaveBeenCalledWith('r1')
+    // One click opens the order; the link stays for a later visit back to the list.
+    expect(push).toHaveBeenCalledWith('/commerce/orders/o9')
     expect(hrefs(w)).toEqual(['/commerce/orders/o9'])
   })
 
@@ -173,6 +189,44 @@ describe('StockHistoryList', () => {
   it('gives no link to a manual adjustment that carries a reference', () => {
     const w = list([movement({ reason: 'damaged', reference_uuid: 'po-778' })])
     expect(hrefs(w)).toEqual([])
+  })
+
+  it('opens the order after a retry that resolves the refund', async () => {
+    const retry = vi.fn().mockResolvedValue({ state: 'order', orderUuid: 'o4' })
+    resolveRefundOrder.mockResolvedValue({ state: 'failed', retry })
+    const w = list([movement({ reason: 'refund_restock', delta: 1, reference_uuid: 'r1' })])
+    await w.find('[data-test="stock-reference-refund"]').trigger('click')
+    await flushPromises()
+    await w.find('[data-test="stock-reference-retry"]').trigger('click')
+    await flushPromises()
+    expect(push).toHaveBeenCalledWith('/commerce/orders/o4')
+  })
+
+  it('names a product whose name is missing by its SKU, or as unnamed', () => {
+    const w = list(
+      [
+        movement({ uuid: 'a', product_name: null, sku: 'LAMP-9' }),
+        movement({ uuid: 'b', product_name: null, sku: null }),
+      ],
+      false,
+      { showProduct: true },
+    )
+    const links = w.findAll('a')
+    expect(links.map((a) => a.text())).toEqual(['LAMP-9', 'Unnamed product'])
+  })
+
+  it('does not say nothing matched when the history failed to load', () => {
+    const w = list([], false, { failed: true })
+    expect(w.find('[data-test="stock-history-empty"]').exists()).toBe(false)
+  })
+
+  it('says so when more rows could not be loaded, and the button retries', async () => {
+    const w = list([movement()], false, { hasMore: true, loadMoreFailed: true })
+    expect(w.find('[data-test="stock-history-more-error"]').text()).toContain(
+      'Couldn’t load more stock changes.',
+    )
+    await w.find('[data-test="stock-history-more"]').trigger('click')
+    expect(w.emitted('load-more')).toHaveLength(1)
   })
 
   it('asks for more rows', async () => {
@@ -212,6 +266,16 @@ describe('VariantHistorySlideover', () => {
     await w.find('[data-test="stock-history-write-offs"]').trigger('click')
     await flushPromises()
     expect(lastFilters.get?.()).toEqual({ variant_uuid: 'v1', write_off: true })
+  })
+
+  it('offers a retry when the history failed to load', async () => {
+    historyError.value = new Error('Boom')
+    const w = slideover()
+    await flushPromises()
+    expect(w.text()).toContain('Couldn’t load the stock history.')
+    expect(w.find('[data-test="stock-history-empty"]').exists()).toBe(false)
+    await w.find('[data-test="stock-history-retry"]').trigger('click')
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('shows unit cost only with View costs', async () => {

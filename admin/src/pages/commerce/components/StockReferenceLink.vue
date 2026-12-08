@@ -3,7 +3,9 @@
 // Sales and releases record their ORDER; a refund restock records its REFUND, so the order is
 // looked up through the refund endpoint on request and never built from the refund's uuid. A
 // refund the user may not read stays plain "Refund"; a failed lookup says so and offers a retry.
+// Once the lookup finds the order, the same click opens it (the link stays for later visits).
 import { computed, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
   movementReference,
   resolveRefundOrder,
@@ -12,6 +14,7 @@ import {
 } from '@/queries/commerceStock'
 
 const props = defineProps<{ movement: StockMovement }>()
+const router = useRouter()
 
 const reference = computed(() => movementReference(props.movement))
 const resolution = ref<ReferenceResolution | null>(null)
@@ -21,6 +24,9 @@ async function run(lookup: () => Promise<ReferenceResolution>): Promise<void> {
   resolving.value = true
   try {
     resolution.value = await lookup()
+    if (resolution.value.state === 'order') {
+      void router.push(`/commerce/orders/${resolution.value.orderUuid}`)
+    }
   } finally {
     resolving.value = false
   }

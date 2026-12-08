@@ -15,6 +15,7 @@
 // retries at the same revision, and cleared only after a CONFIRMED finalize or cancel.
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useQueryCache } from '@pinia/colada'
 import {
   useCommerceDraft,
   useCommerceDraftMutations,
@@ -25,6 +26,7 @@ import {
   dropFinalizeIdempotencyKey,
 } from '@/queries/commerceDrafts'
 import { useCommerceMeta } from '@/queries/commerceMeta'
+import { invalidateStockHistory } from '@/queries/stockHistoryCache'
 import { useMoney } from '@/composables/useMoney'
 import { taxRowLabel } from '@/utils/taxRow'
 import { toApiError, apiErrorDetails } from '@/api/errors'
@@ -34,6 +36,7 @@ import DraftLineItemsCard from './components/DraftLineItemsCard.vue'
 
 const route = useRoute()
 const router = useRouter()
+const queryCache = useQueryCache()
 
 const { data: meta } = useCommerceMeta()
 const canAttachUser = computed(() => meta.value?.can_attach_user ?? false)
@@ -232,6 +235,8 @@ async function finalize() {
     const idempotencyKey = getOrCreateFinalizeIdempotencyKey(uuid, revision)
     const finalized = await finalizeDraft(uuid, revision, idempotencyKey)
     clearFinalizeIdempotencyKeys(uuid)
+    // The sale moved stock: a "Sale" row in stock history.
+    invalidateStockHistory(queryCache)
     draftUuid.value = null
     await router.push(`/commerce/orders/${finalized.uuid}`)
   } catch (e) {

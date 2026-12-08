@@ -19,6 +19,7 @@ vi.mock('@/stores/session', () => ({
 interface Pending {
   url: URL
   resolve: (rows: string[], total?: number) => void
+  fail: (status: number) => void
 }
 
 let pending: Pending[] = []
@@ -53,6 +54,13 @@ beforeEach(() => {
             done(
               new Response(JSON.stringify({ success: true, data: rows.map(row), total }), {
                 status: 200,
+                headers: { 'content-type': 'application/json' },
+              }),
+            ),
+          fail: (status) =>
+            done(
+              new Response(JSON.stringify({ success: false, message: 'Boom' }), {
+                status,
                 headers: { 'content-type': 'application/json' },
               }),
             ),
@@ -218,6 +226,41 @@ describe('useStockHistory', () => {
     await flushPromises()
 
     expect(uuids(history.rows.value)).toEqual(['b1'])
+  })
+
+  it('reports a failed page, and clears it when the retry succeeds', async () => {
+    const { history } = await setup({})
+    void (await take(page(1))).resolve(['a1'])
+    await settled(() => expect(uuids(history.rows.value)).toEqual(['a1']))
+
+    const failing = history.loadMore()
+    ;(await take(page(2))).fail(500)
+    await failing
+    expect(history.loadMoreFailed.value).toBe(true)
+    expect(uuids(history.rows.value)).toEqual(['a1'])
+
+    const retry = history.loadMore()
+    void (await take(page(2))).resolve(['a2'])
+    await retry
+    expect(history.loadMoreFailed.value).toBe(false)
+    expect(uuids(history.rows.value)).toEqual(['a1', 'a2'])
+  })
+
+  it('ignores a failure from a selection that is no longer current', async () => {
+    const { history, filters } = await setup({})
+    void (await take(page(1))).resolve(['a1'])
+    await settled(() => expect(uuids(history.rows.value)).toEqual(['a1']))
+
+    const failing = history.loadMore()
+    const old = await take(page(2))
+    filters.value = { reason: 'lost' }
+    await flushPromises()
+    void (await take(page(1))).resolve(['b1'])
+    await settled(() => expect(uuids(history.rows.value)).toEqual(['b1']))
+    old.fail(500)
+    await failing
+
+    expect(history.loadMoreFailed.value).toBe(false)
   })
 
   it('makes no request while disabled', async () => {

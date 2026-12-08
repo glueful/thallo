@@ -14,6 +14,10 @@ defineProps<{
   showCost: boolean
   hasMore: boolean
   loading: boolean
+  /** The history failed to load: the caller shows the error, so never "No stock changes match." */
+  failed?: boolean
+  /** The last "Load more" failed: say so; the button retries. */
+  loadMoreFailed?: boolean
 }>()
 const emit = defineEmits<{ 'load-more': [] }>()
 
@@ -22,6 +26,11 @@ const { format } = useMoney()
 /** "+10" / "−2" (a real minus sign). */
 function change(delta: number): string {
   return delta > 0 ? `+${delta}` : delta < 0 ? `−${Math.abs(delta)}` : '0'
+}
+
+/** The product's name; a row whose product has no name falls back to its SKU. */
+function productLabel(row: StockMovement): string {
+  return row.product_name ?? row.sku ?? 'Unnamed product'
 }
 
 function unitCost(row: StockMovement): string {
@@ -66,9 +75,13 @@ function unitCost(row: StockMovement): string {
                 :to="`/commerce/products/${row.product_uuid}`"
                 class="text-primary hover:underline"
               >
-                {{ row.product_name }}
+                {{ productLabel(row) }}
               </RouterLink>
-              <span v-if="row.product_uuid && row.sku" class="ml-1 text-muted">{{ row.sku }}</span>
+              <span
+                v-if="row.product_uuid && row.product_name && row.sku"
+                class="ml-1 text-muted"
+                >{{ row.sku }}</span
+              >
               <span v-if="!row.product_uuid" class="text-muted">Deleted variant</span>
             </td>
             <td
@@ -92,11 +105,14 @@ function unitCost(row: StockMovement): string {
       </table>
     </div>
     <p
-      v-if="!loading && rows.length === 0"
+      v-if="!loading && !failed && rows.length === 0"
       class="text-sm text-muted"
       data-test="stock-history-empty"
     >
       No stock changes match.
+    </p>
+    <p v-if="loadMoreFailed" class="text-sm text-error" data-test="stock-history-more-error">
+      Couldn’t load more stock changes.
     </p>
     <UButton
       v-if="hasMore"

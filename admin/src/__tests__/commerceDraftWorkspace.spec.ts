@@ -411,6 +411,23 @@ describe('custody clearing on finalize/cancel', () => {
     expect(push).toHaveBeenCalledWith('/commerce/orders/order-1')
   })
 
+  it('a successful finalize refreshes stock history (the sale moved stock)', async () => {
+    const { useQueryCache } = await import('@pinia/colada')
+    const invalidate = vi.spyOn(useQueryCache(), 'invalidateQueries')
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1', draft_revision: 2, grand_total: 5000 })
+    finalizeDraftMock.mockResolvedValue({ uuid: 'order-1' } as CommerceFinalizedOrder)
+    sessionStorage.setItem('thallo:commerce:draft-finalize-key:d1:2', 'seed-key')
+
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    await wrapper.find('[data-test="draft-finalize"]').trigger('click')
+    await flushPromises()
+
+    expect(invalidate).toHaveBeenCalledWith({ key: ['commerce-stock-movements'] })
+    expect(invalidate).toHaveBeenCalledWith({ key: ['commerce-stock-write-offs'] })
+  })
+
   it('cancel success clears every idempotency key minted for this draft, then navigates to the orders list', async () => {
     routeState.query = { draft: 'd1' }
     draftData.value = draft({ uuid: 'd1', draft_revision: 1 })
