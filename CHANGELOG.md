@@ -36,6 +36,9 @@ as the next release, never a mutated tag.
 - **Stock history on each product.** **History** on a variant lists every stock change with its
   reason and note, links sales and refunds to their orders, and can show only write-offs. With
   View costs it shows the unit cost recorded with each change.
+- **Stock history page.** **Commerce › Stock history** lists every stock change across the store
+  by date (UTC), reason or write-offs only, with a summary of all write-offs in the period by
+  reason. With View costs it shows their value, or what's known of it.
 - **Notes on stock changes.** Adjusting stock takes an optional **Note** (up to 255 characters),
   kept with the change in its history.
 
