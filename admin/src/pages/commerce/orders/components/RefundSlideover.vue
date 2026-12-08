@@ -192,6 +192,13 @@ function validateLines(): { amount: number; lines: CommerceRefundLine[] } | null
     return null
   }
   amountFieldError.value = null
+  // Shipping only: still name a line (nothing returned, no money on it). Commerce treats an
+  // empty `lines` as an unassigned refund — it would hide margin in reports and skip its own
+  // shipping bound — so the request always names one when the order has lines (spec §9).
+  const first = lineRows.value[0]
+  if (built.lines.length === 0 && first) {
+    return { amount, lines: [{ order_line_uuid: first.order_line_uuid, quantity: 0, amount: 0 }] }
+  }
   return { amount, lines: built.lines }
 }
 

@@ -46,16 +46,23 @@ function money(minor: number): string {
   }
 }
 
+const cardRef = ref<{ $el?: HTMLElement } | null>(null)
+
+// Back to the box after each outcome, but only when focus is still with it — or went nowhere
+// (a button that disappeared). Someone typing in another field keeps their place.
 watch(
   () => queue.settled.value,
   () => {
-    if (!queue.choice.value) focusInput()
+    if (queue.choice.value) return
+    const active = document.activeElement
+    const card = cardRef.value?.$el
+    if (!active || active === document.body || (card && card.contains(active))) focusInput()
   },
 )
 </script>
 
 <template>
-  <UCard data-test="draft-scan-card">
+  <UCard ref="cardRef" data-test="draft-scan-card">
     <div class="flex flex-col gap-3">
       <UFormField label="Scan or enter a barcode or SKU">
         <UInput

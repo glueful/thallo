@@ -239,26 +239,40 @@ export function useDraftEditQueue(draftUuid: MaybeRefOrGetter<string | null>) {
         break
       }
     }
+    // A lost last send may have landed. Say so — Retry resends the same operation, which the
+    // store replays rather than adds again — and reload so the items show what the order holds.
+    const unknown = isTransient(lastError)
     q.items.set(item.id, item)
     q.failed.value = [
       ...q.failed.value,
       {
         id: item.id,
         code: item.code,
-        message: `Couldn’t add ${item.code}: ${messageOf(lastError)}`,
+        message: unknown
+          ? `Not sure ${item.code} was added. Retry checks it — it won’t be added twice.`
+          : `Couldn’t add ${item.code}: ${messageOf(lastError)}`,
       },
     ]
+    try {
+      cache.setQueryData(qk.commerceDraft(id), await fetchDraft(id))
+    } catch {
+      // Still unreachable: the page's own draft query shows the load state.
+    }
   }
 
   /** Runs `task` after everything already queued on this draft, then refreshes the draft so the
-   * next task plans from the revision this one left. */
-  function run<T>(task: () => Promise<T>): Promise<T> {
+   * next task plans from the revision this one left. `refresh: false` for a task that ends the
+   * draft (finalize, cancel): an ended draft no longer loads, and a reload would replace the
+   * page's own conflict panel and Retry with a load error. */
+  function run<T>(task: () => Promise<T>, options: { refresh?: boolean } = {}): Promise<T> {
     const id = uuid()
     if (!id) return task()
     const q = queueFor(id)
     q.pending.value++
     const refresh = () =>
-      cache.invalidateQueries({ key: qk.commerceDraft(id) }).catch(() => undefined)
+      options.refresh === false
+        ? Promise.resolve()
+        : cache.invalidateQueries({ key: qk.commerceDraft(id) }).catch(() => undefined)
     const result = q.tail
       .then(task)
       .then(

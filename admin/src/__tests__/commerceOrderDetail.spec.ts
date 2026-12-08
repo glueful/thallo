@@ -1680,7 +1680,9 @@ describe('order refund action', () => {
         amount: 200,
         reason: null,
         restock: false,
-        lines: [],
+        // A shipping-only refund still names a line (nothing returned, no money on it), so it
+        // counts as assigned and Commerce applies its own shipping bound.
+        lines: [{ order_line_uuid: 'a', quantity: 0, amount: 0 }],
       })
     })
 

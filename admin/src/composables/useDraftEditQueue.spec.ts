@@ -212,6 +212,40 @@ describe('useDraftEditQueue scans', () => {
     expect(queue.failed.value).toEqual([])
   })
 
+  it('after three lost sends says it may have been added, and reloads the draft to show it', async () => {
+    lookup.A = [item('a')]
+    writes = [
+      new TypeError('Failed to fetch'),
+      new TypeError('Failed to fetch'),
+      new TypeError('Failed to fetch'),
+    ]
+    // The first send landed after all: the reload shows the unit.
+    reloads = [draft(2, [line('a', 1)])]
+    const { queue, cache, qk } = await setup()
+    queue.enqueueScan('A')
+    await idle(queue)
+
+    expect(queue.failed.value[0]!.message).toBe(
+      'Not sure A was added. Retry checks it — it won’t be added twice.',
+    )
+    expect(sent.at(-1)).toMatchObject({
+      method: 'GET',
+      path: '/v1/admin/commerce/orders/drafts/d1',
+    })
+    expect(
+      (cache().getQueryData(qk.commerceDraft('d1')) as { lines: unknown[] }).lines,
+    ).toHaveLength(1)
+  })
+
+  it('a refused scan says it was not added', async () => {
+    lookup.A = [item('a')]
+    writes = [() => json(422, { success: false, message: 'Quantity is not available.' })]
+    const { queue } = await setup()
+    queue.enqueueScan('A')
+    await idle(queue)
+    expect(queue.failed.value[0]!.message).toBe('Couldn’t add A: Quantity is not available.')
+  })
+
   it('says when no product has the code, and moves on', async () => {
     lookup.B = [item('b')]
     writes = [() => ok(draft(2, [line('b', 1)]))]
@@ -283,5 +317,21 @@ describe('useDraftEditQueue scans', () => {
     await edit
     expect(order).toEqual(['scan-sent', 'edit'])
     expect(queue.pending.value).toBe(0)
+  })
+
+  it('refreshes the draft after an edit, but not after one that ends it', async () => {
+    const { queue, cache, qk } = await setup()
+    const spy = vi.spyOn(cache(), 'invalidateQueries')
+    await queue.run(async () => 'edit')
+    expect(spy).toHaveBeenCalledWith({ key: qk.commerceDraft('d1') })
+
+    spy.mockClear()
+    // Finalize/cancel: the draft no longer loads (404), and reloading it would replace the
+    // page's conflict panel and Retry with "Couldn't load this draft".
+    await queue.run(async () => 'finalized', { refresh: false })
+    await expect(
+      queue.run(async () => Promise.reject(new Error('lost')), { refresh: false }),
+    ).rejects.toThrow('lost')
+    expect(spy).not.toHaveBeenCalled()
   })
 })
