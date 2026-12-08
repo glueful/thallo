@@ -197,6 +197,20 @@ describe('Draft page: manual discounts', () => {
     expect(writesSent()[0]!.body).toEqual({ manual_discount: null, expected_revision: 1 })
   })
 
+  it('says why a Remove failed, and keeps the discount', async () => {
+    current = draft(1, { lines: [line({ manual_discount: TEN_PERCENT, discount_amount: 200 })] })
+    writes = [() => json(500, { success: false, message: 'Server error' })]
+    const w = await mountDraft()
+    await lineRow(w).find('[data-test="manual-discount-remove"]').trigger('click')
+
+    await settled(() =>
+      expect(lineRow(w).find('[data-test="manual-discount-error"]').text()).toContain(
+        'Server error',
+      ),
+    )
+    expect(lineRow(w).find('[data-test="manual-discount-summary"]').exists()).toBe(true)
+  })
+
   it('saves the order discount on the draft itself', async () => {
     writes = [() => ok(draft(2))]
     const w = await mountDraft()

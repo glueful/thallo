@@ -197,7 +197,6 @@ const invoiceTotals = computed(() => {
     tax_total: inv.totals.tax_minor,
     grand_total: inv.totals.grand_minor,
     prices_include_tax: inv.order.prices_include_tax,
-    lines: inv.lines.map((l) => ({ discount_amount: l.discount_minor })),
   }
 })
 

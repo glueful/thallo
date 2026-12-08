@@ -775,3 +775,30 @@ describe('InvoiceDocument: line discounts (manual draft discounts design §6)', 
     expect(text).not.toContain(' by ')
   })
 })
+
+describe('InvoiceDocument: a storefront order (lines carry no discount figures)', () => {
+  it('prints a code discount as merchandise discounts that add up, not as free shipping', async () => {
+    const { default: InvoiceDocument } =
+      await import('@/pages/commerce/orders/components/InvoiceDocument.vue')
+    const base = invoice()
+    const wrapper = mount(InvoiceDocument, {
+      props: {
+        invoice: invoice({
+          totals: {
+            ...base.totals,
+            subtotal_minor: 2000,
+            discount_minor: 200,
+            shipping_minor: 500,
+            tax_minor: 0,
+            grand_minor: 2300,
+          },
+        }),
+        preset: 'a4',
+        ...baseDocumentProps,
+      },
+    })
+    expect(wrapper.find('[data-test="invoice-total-merchandise-discounts"]').text()).toBe('−$2.00')
+    expect(wrapper.find('[data-test="invoice-totals-savings"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="invoice-line-discount"]').exists()).toBe(false)
+  })
+})

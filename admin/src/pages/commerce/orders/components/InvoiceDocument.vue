@@ -77,7 +77,6 @@ const breakdown = computed(() => {
   const t = props.invoice.totals
   return totalsBreakdown({
     subtotal: t.subtotal_minor,
-    merchandiseDiscounts: props.invoice.lines.reduce((sum, l) => sum + l.discount_minor, 0),
     shipping_total: t.shipping_minor,
     tax_total: t.tax_minor,
     discount_total: t.discount_minor,

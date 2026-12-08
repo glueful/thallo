@@ -120,7 +120,6 @@ describe('totalsBreakdown', () => {
   it('adds up to the total when prices exclude tax', () => {
     const b = totalsBreakdown({
       subtotal: 100,
-      merchandiseDiscounts: 10,
       shipping_total: 0,
       tax_total: 8,
       discount_total: 15,
@@ -141,7 +140,6 @@ describe('totalsBreakdown', () => {
   it('shows included tax without adding it when prices include tax', () => {
     const b = totalsBreakdown({
       subtotal: 100,
-      merchandiseDiscounts: 10,
       shipping_total: 0,
       tax_total: 15,
       discount_total: 15,
@@ -161,7 +159,6 @@ describe('totalsBreakdown', () => {
   it('has no savings line without free shipping, and no discount row without a discount', () => {
     const withDiscount = totalsBreakdown({
       subtotal: 100,
-      merchandiseDiscounts: 10,
       shipping_total: 5,
       tax_total: 0,
       discount_total: 10,
@@ -173,7 +170,6 @@ describe('totalsBreakdown', () => {
 
     const plain = totalsBreakdown({
       subtotal: 100,
-      merchandiseDiscounts: 0,
       shipping_total: 5,
       tax_total: 0,
       discount_total: 0,
@@ -182,6 +178,30 @@ describe('totalsBreakdown', () => {
     })
     expect(plain.rows.map((r) => r.key)).not.toContain('merchandise_discounts')
     expect(plain.savings).toBeNull()
+  })
+})
+
+describe('totalsBreakdown: an order whose lines carry no discount figures', () => {
+  // Storefront checkouts record no per-line discount (only drafts and marketplace orders do): a
+  // 10% code on 100 with shipping 5 and tax 8 must still read 100 − 10 + 5 + 8 = 103, and is not
+  // free shipping.
+  it('takes merchandise discounts from the totals, so the rows still add up', () => {
+    const b = totalsBreakdown({
+      subtotal: 10000,
+      shipping_total: 500,
+      tax_total: 800,
+      discount_total: 1000,
+      grand_total: 10300,
+      pricesIncludeTax: false,
+    })
+    expect(b.rows.map((r) => [r.key, r.amount])).toEqual([
+      ['subtotal', 10000],
+      ['merchandise_discounts', -1000],
+      ['shipping', 500],
+      ['tax', 800],
+    ])
+    expect(b.rows.filter((r) => r.added).reduce((sum, r) => sum + r.amount, 0)).toBe(10300)
+    expect(b.savings).toBeNull()
   })
 })
 

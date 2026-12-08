@@ -176,7 +176,7 @@ beside "Shipping 0" would suggest 85. The breakdown is:
 | Row | Value | Arithmetic? |
 |---|---|---|
 | Subtotal | `subtotal` (Σ unit price × quantity) | yes |
-| Merchandise discounts | −Σ line `discount_amount` (invoice: −Σ line `discount_minor`) | yes, shown when non-zero |
+| Merchandise discounts | −(`subtotal` + `shipping_total` + `tax_total` when added − `grand_total`): equal to Σ line `discount_amount` (invoice: `discount_minor`) on drafts and orders finalized from them; a storefront checkout records no line discounts, and this still reconciles | yes, shown when non-zero |
 | Shipping | `shipping_total` (as charged, after any waiver) | yes |
 | Tax | `tax_total`: added on top for tax-exclusive prices; for tax-inclusive prices the existing "Includes tax $X" row, which is not added | yes / no |
 | **Total** | `grand_total` | — |

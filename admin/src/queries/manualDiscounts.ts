@@ -132,21 +132,25 @@ export interface TotalsBreakdown {
 
 /**
  * The totals breakdown (design §4). `discount_total` includes a free-shipping waiver that
- * `shipping_total` already excludes, so it is never an arithmetic row: merchandise discounts
- * (Σ line discounts) are. All amounts in minor units.
+ * `shipping_total` already excludes, so it is never an arithmetic row: merchandise discounts are.
+ * They are taken from Commerce's own totals — what subtotal, shipping and any added tax exceed the
+ * grand total by — so the rows add up by construction. On an order whose lines record their
+ * discounts (drafts and orders finalized from them) that equals Σ line discounts; a storefront
+ * checkout records none per line, and still reads right. All amounts in minor units.
  */
 export function totalsBreakdown(t: {
   subtotal: number
-  merchandiseDiscounts: number
   shipping_total: number
   tax_total: number
   discount_total: number
   grand_total: number
   pricesIncludeTax: boolean
 }): TotalsBreakdown {
+  const merchandiseDiscounts =
+    t.subtotal + t.shipping_total + (t.pricesIncludeTax ? 0 : t.tax_total) - t.grand_total
   const rows: TotalsBreakdown['rows'] = [{ key: 'subtotal', amount: t.subtotal, added: true }]
-  if (t.merchandiseDiscounts !== 0) {
-    rows.push({ key: 'merchandise_discounts', amount: -t.merchandiseDiscounts, added: true })
+  if (merchandiseDiscounts !== 0) {
+    rows.push({ key: 'merchandise_discounts', amount: -merchandiseDiscounts, added: true })
   }
   rows.push({ key: 'shipping', amount: t.shipping_total, added: true })
   if (t.pricesIncludeTax) {
@@ -155,7 +159,7 @@ export function totalsBreakdown(t: {
     rows.push({ key: 'tax', amount: t.tax_total, added: true })
   }
 
-  const freeShipping = Math.max(0, t.discount_total - t.merchandiseDiscounts)
+  const freeShipping = Math.max(0, t.discount_total - merchandiseDiscounts)
   return {
     rows,
     total: t.grand_total,
