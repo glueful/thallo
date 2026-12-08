@@ -127,9 +127,12 @@ final class DiscountActorNamesTest extends AppTestCase
         $live = ['line_uuid' => $this->line, 'set' => $lineSet, 'cleared' => $clearedEvent, 'order_set' => $orderSet];
         $fixture = dirname(__DIR__, 3) . '/admin/src/__tests__/fixtures/discountEvents.json';
         if (getenv('UPDATE_FIXTURES') === '1') {
-            file_put_contents($fixture, json_encode(
-                $live,
-                JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE,
+            // Two-space indent, as the admin formatter (`pnpm fmt:check`) keeps JSON.
+            $json = (string) json_encode($live, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            file_put_contents($fixture, preg_replace_callback(
+                '/^( +)/m',
+                static fn (array $m): string => str_repeat(' ', intdiv(strlen($m[1]), 2)),
+                $json,
             ) . "\n");
         }
         $committed = json_decode((string) file_get_contents($fixture), true);
