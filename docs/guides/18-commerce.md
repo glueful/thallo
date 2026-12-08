@@ -159,6 +159,21 @@ admins hold both by default, other roles need them added. On an install whose
 Cost never appears on the storefront, in order emails or invoices, in the order export, or in
 webhooks.
 
+## Stock history
+
+Every change to a variant's stock is kept: sales, released and refunded items, and each manual
+adjustment with its reason. When you adjust stock you can add a **Note** (up to 255 characters)
+saying why; it stays with the change.
+
+**History** on a variant (beside **Adjust stock** in **Pricing & stock**, or on each variant row)
+lists its changes, newest first. Each row shows the time in UTC, the change, the reason and the
+note. A sale links to its order; a refund restock opens the refund's order when you click
+**Refund**. Switch on **Write-offs only** to see just the stock written off: damaged, expired,
+spoiled, lost, theft and internal use. With View costs, each row also shows the unit cost recorded
+with the change (— when it wasn't known).
+
+Seeing stock history needs View commerce.
+
 ## Put the shop on the site
 
 The storefront routes exist as soon as the capability is on — nothing to create:

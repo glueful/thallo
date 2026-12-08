@@ -28,6 +28,10 @@ final class CostPrivacyGuardTest extends TestCase
         'admin/src/queries/commerceCatalog.ts',
         'admin/src/pages/commerce/products/components/PricingStockCard.vue',
         'admin/src/pages/commerce/products/components/VariantsPanel.vue',
+        // Stock history (stock history plan, Task 6): normalizes the movement and write-off cost
+        // figures (absent = hidden) and shows unit cost only with View costs.
+        'admin/src/queries/commerceStock.ts',
+        'admin/src/pages/commerce/components/StockHistoryList.vue',
         // Generated OpenAPI types.
         'admin/src/api/*schema.d.ts',
     ];

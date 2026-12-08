@@ -430,3 +430,56 @@ describe('stock adjustment note', () => {
     })
   }
 })
+
+// Stock history plan, Task 6: a History action per variant, only once commerce meta has loaded
+// with View commerce (a user without it gets a 403 from /commerce/meta, so no meta at all).
+describe('stock history action', () => {
+  const HistoryStub = {
+    name: 'VariantHistorySlideover',
+    props: ['open', 'variantUuid', 'title'],
+    template: '<div data-test="history-stub" />',
+  }
+  const global = { stubs: { VariantHistorySlideover: HistoryStub } }
+
+  it('PricingStockCard opens the variant’s history', async () => {
+    const w = mount(
+      defineComponent({
+        setup() {
+          createDirtyRegistry()
+          useProductRevisionCoordinator()
+          return () => h(PricingStockCard, { product: product([variant()]), canManage: true })
+        },
+      }),
+      { global },
+    )
+    await flushPromises()
+    expect(w.find('[data-test="history-stub"]').exists()).toBe(false)
+    await w.find('[data-test="pricing-stock-history"]').trigger('click')
+    const slideover = w.findComponent(HistoryStub)
+    expect(slideover.props('variantUuid')).toBe('v1')
+    expect(slideover.props('open')).toBe(true)
+  })
+
+  it('VariantsPanel opens each variant’s history', async () => {
+    const w = mount(VariantsPanel, {
+      props: {
+        product: product([variant(), variant({ uuid: 'v2', sku: 'SKU-2' })]),
+        canManage: false,
+      },
+      global,
+    })
+    await w.findAll('[data-test="variant-history"]')[1]!.trigger('click')
+    expect(w.findComponent(HistoryStub).props('variantUuid')).toBe('v2')
+  })
+
+  it('offers no History action without commerce meta', async () => {
+    metaData.value = undefined as never
+    const card = inEditor(PricingStockCard, { product: product([variant()]), canManage: true })
+    const panel = mount(VariantsPanel, {
+      props: { product: product([variant()]), canManage: true },
+    })
+    await flushPromises()
+    expect(card.find('[data-test="pricing-stock-history"]').exists()).toBe(false)
+    expect(panel.find('[data-test="variant-history"]').exists()).toBe(false)
+  })
+})
