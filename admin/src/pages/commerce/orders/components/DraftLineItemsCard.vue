@@ -13,8 +13,13 @@ import {
   useCommerceProduct,
   type CommerceProduct,
 } from '@/queries/commerceCatalog'
-import { useCommerceDraftMutations, type CommerceDraft } from '@/queries/commerceDrafts'
+import {
+  INELIGIBLE_LABELS,
+  useCommerceDraftMutations,
+  type CommerceDraft,
+} from '@/queries/commerceDrafts'
 import { useMoney } from '@/composables/useMoney'
+import { useDraftEditQueue } from '@/composables/useDraftEditQueue'
 import { toApiError } from '@/api/errors'
 
 const props = defineProps<{
@@ -22,6 +27,7 @@ const props = defineProps<{
 }>()
 
 const { addLine, updateLine, deleteLine } = useCommerceDraftMutations()
+const queue = useDraftEditQueue(() => props.draft.uuid)
 const { format } = useMoney()
 
 function money(minor: number): string {
@@ -30,12 +36,6 @@ function money(minor: number): string {
   } catch {
     return '—'
   }
-}
-
-const INELIGIBLE_LABELS: Record<string, string> = {
-  digital: 'Digital product — cannot be added to a walk-in order.',
-  marketplace: 'Marketplace seller product — cannot be added.',
-  unavailable: 'Unavailable.',
 }
 
 const query = ref('')
@@ -67,15 +67,17 @@ function cancelSelection() {
 async function confirmAddLine() {
   if (!selectedVariantUuid.value) return
   addLineError.value = null
+  const uuid = props.draft.uuid
+  const fallback = props.draft.draft_revision
+  const variant_uuid = selectedVariantUuid.value
+  const quantity = qty.value
   try {
-    await addLine.mutateAsync({
-      uuid: props.draft.uuid,
-      input: {
-        variant_uuid: selectedVariantUuid.value,
-        quantity: qty.value,
-        expected_revision: props.draft.draft_revision,
-      },
-    })
+    await queue.run(() =>
+      addLine.mutateAsync({
+        uuid,
+        input: { variant_uuid, quantity, expected_revision: queue.revision(fallback) },
+      }),
+    )
     cancelSelection()
     query.value = ''
   } catch (e) {
@@ -87,12 +89,16 @@ const lineErrors = ref<Record<string, string>>({})
 
 async function changeQuantity(lineUuid: string, quantity: number) {
   if (!Number.isInteger(quantity) || quantity < 1) return
+  const uuid = props.draft.uuid
+  const fallback = props.draft.draft_revision
   try {
-    await updateLine.mutateAsync({
-      uuid: props.draft.uuid,
-      lineUuid,
-      input: { quantity, expected_revision: props.draft.draft_revision },
-    })
+    await queue.run(() =>
+      updateLine.mutateAsync({
+        uuid,
+        lineUuid,
+        input: { quantity, expected_revision: queue.revision(fallback) },
+      }),
+    )
     delete lineErrors.value[lineUuid]
   } catch (e) {
     lineErrors.value = { ...lineErrors.value, [lineUuid]: toApiError(e).message }
@@ -100,12 +106,12 @@ async function changeQuantity(lineUuid: string, quantity: number) {
 }
 
 async function removeLine(lineUuid: string) {
+  const uuid = props.draft.uuid
+  const fallback = props.draft.draft_revision
   try {
-    await deleteLine.mutateAsync({
-      uuid: props.draft.uuid,
-      lineUuid,
-      expectedRevision: props.draft.draft_revision,
-    })
+    await queue.run(() =>
+      deleteLine.mutateAsync({ uuid, lineUuid, expectedRevision: queue.revision(fallback) }),
+    )
   } catch (e) {
     lineErrors.value = { ...lineErrors.value, [lineUuid]: toApiError(e).message }
   }

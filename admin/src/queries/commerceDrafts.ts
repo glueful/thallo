@@ -85,6 +85,22 @@ export interface CommerceDraft {
   /** The CAS counter every mutation below increments by exactly 1 on success. */
   draft_revision: number
   lines: CommerceDraftLine[]
+  /** Present on a line change that carried an `operation_id` (glueful/commerce 1.22): the
+   * operation, and whether this response is a replay of one already applied. */
+  operation?: DraftLineOperation
+}
+
+export interface DraftLineOperation {
+  id: string
+  line_uuid: string | null
+  replayed: boolean
+}
+
+/** Why a variant can't go on a walk-in draft (`admin_draft_ineligible_reason`). */
+export const INELIGIBLE_LABELS: Record<string, string> = {
+  digital: 'Digital product — cannot be added to a walk-in order.',
+  marketplace: 'Marketplace seller product — cannot be added.',
+  unavailable: 'Unavailable.',
 }
 
 /** The finalize response's order wire — `OrderProjection::forAdmin()`, NOT the draft wire (no
@@ -180,10 +196,20 @@ function normalizeCommonOrderFields(raw: Record<string, unknown>) {
 }
 
 function normalizeDraft(raw: Record<string, unknown>): CommerceDraft {
+  const op = raw.operation as Record<string, unknown> | undefined
   return {
     ...normalizeCommonOrderFields(raw),
     order_number: typeof raw.order_number === 'string' ? raw.order_number : null,
     draft_revision: typeof raw.draft_revision === 'number' ? raw.draft_revision : 0,
+    ...(op && typeof op === 'object'
+      ? {
+          operation: {
+            id: String(op.id ?? ''),
+            line_uuid: typeof op.line_uuid === 'string' ? op.line_uuid : null,
+            replayed: op.replayed === true,
+          },
+        }
+      : {}),
   }
 }
 
@@ -320,12 +346,19 @@ export interface AddDraftLineInput {
   quantity?: number
   addons?: DraftLineAddonInput[]
   expected_revision?: number
+  /** Makes the change apply once however often it is sent (glueful/commerce 1.22). */
+  operation_id?: string
 }
 
-export async function addDraftLine(uuid: string, input: AddDraftLineInput): Promise<CommerceDraft> {
+export async function addDraftLine(
+  uuid: string,
+  input: AddDraftLineInput,
+  options: { signal?: AbortSignal } = {},
+): Promise<CommerceDraft> {
   const { data, error, response } = await client.POST('/commerce/orders/drafts/{uuid}/lines', {
     params: { path: { uuid } },
     body: input as never,
+    ...(options.signal ? { signal: options.signal } : {}),
   })
   if (error) throw toApiError(error, response)
   const raw = (data as { data?: unknown } | undefined)?.data
@@ -336,18 +369,22 @@ export interface UpdateDraftLineInput {
   quantity?: number
   addons?: DraftLineAddonInput[]
   expected_revision?: number
+  /** Makes the change apply once however often it is sent (glueful/commerce 1.22). */
+  operation_id?: string
 }
 
 export async function updateDraftLine(
   uuid: string,
   lineUuid: string,
   input: UpdateDraftLineInput,
+  options: { signal?: AbortSignal } = {},
 ): Promise<CommerceDraft> {
   const { data, error, response } = await client.PATCH(
     '/commerce/orders/drafts/{uuid}/lines/{lineUuid}',
     {
       params: { path: { uuid, lineUuid } },
       body: input as never,
+      ...(options.signal ? { signal: options.signal } : {}),
     },
   )
   if (error) throw toApiError(error, response)
@@ -662,4 +699,52 @@ export function dropFinalizeIdempotencyKey(draftUuid: string, expectedRevision: 
 export function clearFinalizeIdempotencyKeys(draftUuid: string): void {
   const prefix = `${IDEMPOTENCY_KEY_PREFIX}${draftUuid}:`
   safeKeysWithPrefix(prefix).forEach((key) => safeRemoveItem(key))
+}
+
+// ── Scan lookup (cost plan Task 7, spec §7) ──────────────────────────────────────────────────
+//
+// `GET /commerce/variants/lookup?code=` — exact barcode match first, then exact SKU. A miss is 200
+// with no items. `quantity` is null for an untracked variant (unknown, never "sold out").
+
+export interface VariantLookupItem {
+  variant_uuid: string
+  product_uuid: string
+  product_name: string
+  sku: string
+  barcode: string | null
+  option_values: Record<string, unknown>
+  price: number
+  quantity: number | null
+  admin_draft_eligible: boolean
+  admin_draft_ineligible_reason: string | null
+}
+
+export async function lookupVariants(code: string): Promise<VariantLookupItem[]> {
+  const { data, error, response } = await client.GET('/commerce/variants/lookup', {
+    params: { query: { code } as never },
+  })
+  if (error) throw toApiError(error, response)
+  const raw = (data as { data?: { items?: unknown[] } } | undefined)?.data
+  const items = Array.isArray(raw?.items) ? raw.items : []
+  return items.map((value) => {
+    const item = value as Record<string, unknown>
+    return {
+      variant_uuid: String(item.variant_uuid ?? ''),
+      product_uuid: String(item.product_uuid ?? ''),
+      product_name: String(item.product_name ?? ''),
+      sku: String(item.sku ?? ''),
+      barcode: typeof item.barcode === 'string' ? item.barcode : null,
+      option_values:
+        item.option_values && typeof item.option_values === 'object'
+          ? (item.option_values as Record<string, unknown>)
+          : {},
+      price: typeof item.price === 'number' ? item.price : 0,
+      quantity: typeof item.quantity === 'number' ? item.quantity : null,
+      admin_draft_eligible: item.admin_draft_eligible === true,
+      admin_draft_ineligible_reason:
+        typeof item.admin_draft_ineligible_reason === 'string'
+          ? item.admin_draft_ineligible_reason
+          : null,
+    }
+  })
 }

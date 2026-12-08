@@ -6,6 +6,7 @@
 // clearing whatever the draft previously held — never an empty-string placeholder).
 import { ref, watch } from 'vue'
 import { useCommerceDraftMutations, type CommerceDraft } from '@/queries/commerceDrafts'
+import { useDraftEditQueue } from '@/composables/useDraftEditQueue'
 import { toApiError } from '@/api/errors'
 import DraftUserPicker from './DraftUserPicker.vue'
 
@@ -15,6 +16,7 @@ const props = defineProps<{
 }>()
 
 const { update } = useCommerceDraftMutations()
+const queue = useDraftEditQueue(() => props.draft.uuid)
 
 const email = ref('')
 const phone = ref('')
@@ -50,18 +52,22 @@ async function save() {
   saveError.value = null
   saved.value = false
   try {
-    await update.mutateAsync({
-      uuid: props.draft.uuid,
-      input: {
-        email: email.value.trim() === '' ? null : email.value.trim(),
-        // Posts the RAW input verbatim (task brief) — the server owns normalization/validation
-        // (`DraftPhone::parse()`), never trimmed or reshaped here beyond "blank means clear".
-        phone: phone.value === '' ? null : phone.value,
-        customer_name: name.value.trim() === '' ? null : name.value.trim(),
-        user_uuid: userUuid.value,
-        expected_revision: props.draft.draft_revision,
-      },
-    })
+    const uuid = props.draft.uuid
+    const fallback = props.draft.draft_revision
+    await queue.run(() =>
+      update.mutateAsync({
+        uuid,
+        input: {
+          email: email.value.trim() === '' ? null : email.value.trim(),
+          // Posts the RAW input verbatim (task brief) — the server owns normalization/validation
+          // (`DraftPhone::parse()`), never trimmed or reshaped here beyond "blank means clear".
+          phone: phone.value === '' ? null : phone.value,
+          customer_name: name.value.trim() === '' ? null : name.value.trim(),
+          user_uuid: userUuid.value,
+          expected_revision: queue.revision(fallback),
+        },
+      }),
+    )
     saved.value = true
   } catch (e) {
     const err = toApiError(e)

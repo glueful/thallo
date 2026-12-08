@@ -393,6 +393,31 @@ describe('tax-inclusive prices', () => {
   })
 })
 
+describe('scanning (cost plan Task 7)', () => {
+  it('puts the scan box right above the items', async () => {
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1' })
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    const html = wrapper.html()
+    const scanAt = html.indexOf('data-test="draft-scan-input"')
+    expect(scanAt).toBeGreaterThan(-1)
+    expect(scanAt).toBeLessThan(html.indexOf('data-test="draft-lines-card"'))
+    expect(html.indexOf('data-test="draft-fulfillment-card"')).toBeLessThan(scanAt)
+  })
+
+  it('sends an edit with the revision the draft is at when its turn comes', async () => {
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1', draft_revision: 4 })
+    recalculateMock.mockResolvedValue(undefined)
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    await wrapper.find('[data-test="draft-recalculate"]').trigger('click')
+    await flushPromises()
+    expect(recalculateMock).toHaveBeenCalledWith({ uuid: 'd1', expectedRevision: 4 })
+  })
+})
+
 describe('custody clearing on finalize/cancel', () => {
   it('finalize success clears every idempotency key minted for this draft, then navigates to the order detail', async () => {
     routeState.query = { draft: 'd1' }
