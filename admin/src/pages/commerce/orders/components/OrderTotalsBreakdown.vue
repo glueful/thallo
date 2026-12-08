@@ -18,8 +18,9 @@ const props = defineProps<{
     lines: Array<{ discount_amount: number }>
   }
   money: (minor: number) => string
-  /** data-test prefix: `<prefix>-totals-row`, `<prefix>-total`, `<prefix>-total-tax`,
-   * `<prefix>-totals-savings`. */
+  /** data-test prefix: each row is `<prefix>-total-<key>` (subtotal, merchandise-discounts,
+   * shipping, tax, tax-included), then `<prefix>-total-grand` and `<prefix>-totals-savings`. Rows
+   * carry `data-totals-row` and `data-added`. */
   prefix: string
   totalLabel?: string
 }>()
@@ -44,6 +45,17 @@ const breakdown = computed(() =>
   }),
 )
 
+const savingsText = computed(() => {
+  const s = breakdown.value.savings
+  return s
+    ? `Total savings: ${props.money(s.total)}, including free shipping of ${props.money(s.freeShipping)}`
+    : ''
+})
+
+function testId(key: TotalsRowKey): string {
+  return `${props.prefix}-total-${key.replace('_', '-')}`
+}
+
 function signed(amount: number): string {
   return amount < 0 ? `−${props.money(-amount)}` : props.money(amount)
 }
@@ -55,31 +67,24 @@ function signed(amount: number): string {
       <div
         v-for="row in breakdown.rows"
         :key="row.key"
-        :data-test="`${prefix}-totals-row`"
+        :data-test="testId(row.key)"
+        data-totals-row
         :data-added="String(row.added)"
         :class="['flex justify-between gap-4', row.added ? 'text-default' : 'text-muted']"
       >
-        <span
-          :data-test="
-            row.key === 'tax' || row.key === 'tax_included' ? `${prefix}-total-tax` : undefined
-          "
-          class="contents"
-        >
-          <dt>{{ LABELS[row.key] }}</dt>
-          <dd class="tabular-nums" data-test="totals-amount">{{ signed(row.amount) }}</dd>
-        </span>
+        <dt>{{ LABELS[row.key] }}</dt>
+        <dd class="tabular-nums" data-test="totals-amount">{{ signed(row.amount) }}</dd>
       </div>
       <div
         class="flex justify-between gap-4 border-t border-default pt-1 font-semibold text-default"
-        :data-test="`${prefix}-total`"
+        :data-test="`${prefix}-total-grand`"
       >
         <dt>{{ totalLabel ?? 'Total' }}</dt>
         <dd class="tabular-nums">{{ money(breakdown.total) }}</dd>
       </div>
     </dl>
     <p v-if="breakdown.savings" class="text-xs text-muted" :data-test="`${prefix}-totals-savings`">
-      Total savings: {{ money(breakdown.savings.total) }}, including free shipping of
-      {{ money(breakdown.savings.freeShipping) }}
+      {{ savingsText }}
     </p>
   </div>
 </template>

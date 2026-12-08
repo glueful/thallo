@@ -20,6 +20,13 @@ import { useOrderInvoiceData } from '@/queries/commerceInvoice'
 import { useCommerceMeta } from '@/queries/commerceMeta'
 import { useMoney } from '@/composables/useMoney'
 import { taxRowLabel } from '@/utils/taxRow'
+import {
+  describeManualDiscount,
+  lineDiscountNote,
+  type ManualDiscount,
+} from '@/queries/manualDiscounts'
+import OrderTotalsBreakdown from '../components/OrderTotalsBreakdown.vue'
+import { discountEventText } from '../components/discountEventText'
 import { useNotify } from '@/composables/useNotify'
 import { toApiError } from '@/api/errors'
 import OrderActions from '../components/OrderActions.vue'
@@ -172,6 +179,15 @@ function fmtDateTime(v: string | null): string {
     ? '—'
     : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
+
+/** "by Ama Mensah · 8 Dec 2026, 14:02" — no "by" when no author was recorded. */
+function discountByline(d: ManualDiscount): string {
+  return [d.actor_name ? `by ${d.actor_name}` : null, d.at ? fmtDateTime(d.at) : null]
+    .filter((part): part is string => part !== null)
+    .join(' · ')
+}
+
+const lineNote = computed(() => (order.value ? lineDiscountNote(order.value) : null))
 
 function statusColor(s: string): 'success' | 'info' | 'warning' | 'error' | 'neutral' {
   switch (s) {
@@ -521,9 +537,28 @@ const billingDisplay = computed(() => {
             </template>
             <UTable :data="order.lines" :columns="lineColumns" :ui="{ td: 'align-middle' }">
               <template #product_name-cell="{ row }">
-                <span data-test="order-line-row" class="font-medium text-default">
-                  {{ row.original.product_name }}
-                </span>
+                <div class="flex flex-col gap-0.5">
+                  <span data-test="order-line-row" class="font-medium text-default">
+                    {{ row.original.product_name }}
+                  </span>
+                  <span
+                    v-if="row.original.manual_discount"
+                    class="text-xs text-muted"
+                    data-test="order-line-discount"
+                  >
+                    {{ describeManualDiscount(row.original.manual_discount, money) }} —
+                    {{ row.original.manual_discount.reason }}
+                    <span class="block">{{ discountByline(row.original.manual_discount) }}</span>
+                  </span>
+                  <span
+                    v-if="row.original.discount_amount > 0"
+                    class="text-xs text-muted"
+                    data-test="order-line-total-discount"
+                  >
+                    Total line discount: −{{ money(row.original.discount_amount) }}
+                    <span v-if="lineNote" class="block">{{ lineNote }}</span>
+                  </span>
+                </div>
               </template>
               <template #sku-cell="{ row }">
                 <span class="text-sm text-muted">{{ row.original.sku }}</span>
@@ -542,42 +577,33 @@ const billingDisplay = computed(() => {
             <template #header>
               <h3 class="text-sm font-medium">Totals</h3>
             </template>
-            <dl class="grid grid-cols-2 gap-y-2 text-sm sm:max-w-xs">
-              <dt class="text-muted">Subtotal</dt>
-              <dd class="text-right" data-test="order-total-subtotal">
-                {{ money(order.subtotal) }}
-              </dd>
-              <dt class="text-muted">Discount</dt>
-              <dd class="text-right" data-test="order-total-discount">
-                {{ money(order.discount_total) }}
-              </dd>
-              <dt class="text-muted">Shipping</dt>
-              <dd class="text-right" data-test="order-total-shipping">
-                {{ money(order.shipping_total) }}
-              </dd>
-              <!-- Tax-inclusive prices: the order's own stored mode decides — an inclusive total
-                   already holds its tax, so it is shown below the total, never summed into it. -->
-              <template v-if="!order.prices_include_tax">
-                <dt class="text-muted">{{ taxRowLabel(false) }}</dt>
-                <dd class="text-right" data-test="order-total-tax">{{ money(order.tax_total) }}</dd>
-              </template>
-              <dt class="text-muted">Refunded</dt>
-              <dd class="text-right" data-test="order-total-refunded">
-                {{ money(order.refunded_total) }}
-              </dd>
-              <dt class="font-medium text-default">Grand total</dt>
-              <dd class="text-right font-medium text-default" data-test="order-total-grand">
-                {{ money(order.grand_total) }}
-              </dd>
+            <div class="flex flex-col gap-3 sm:max-w-xs">
+              <OrderTotalsBreakdown
+                :totals="order"
+                :money="money"
+                prefix="order"
+                total-label="Grand total"
+              />
               <div
-                v-if="order.prices_include_tax"
-                class="col-span-2 flex justify-between text-muted"
-                data-test="order-total-tax-included"
+                class="flex justify-between gap-4 text-sm text-muted"
+                data-test="order-total-refunded"
               >
-                <dt>{{ taxRowLabel(true) }}</dt>
-                <dd>{{ money(order.tax_total) }}</dd>
+                <span>Refunded</span>
+                <span class="tabular-nums">{{ money(order.refunded_total) }}</span>
               </div>
-            </dl>
+              <div
+                v-if="order.manual_discount"
+                class="flex flex-col text-sm"
+                data-test="order-manual-discount"
+              >
+                <span class="font-medium text-default">Order discount</span>
+                <span>
+                  {{ describeManualDiscount(order.manual_discount, money) }} —
+                  {{ order.manual_discount.reason }}
+                </span>
+                <span class="text-xs text-muted">{{ discountByline(order.manual_discount) }}</span>
+              </div>
+            </div>
           </UCard>
 
           <!-- Payments (Task 5 / Task 9): gateway payment/attempt history + the order-level
@@ -726,7 +752,9 @@ const billingDisplay = computed(() => {
                 data-test="order-event-row"
                 class="flex items-center justify-between gap-2 text-sm"
               >
-                <span class="font-medium text-default">{{ event.type }}</span>
+                <span class="font-medium text-default">{{
+                  discountEventText(event, order.lines, money) ?? event.type
+                }}</span>
                 <span class="text-muted">{{ fmtDateTime(event.created_at) }}</span>
               </li>
             </ul>

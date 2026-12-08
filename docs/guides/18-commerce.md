@@ -354,6 +354,9 @@ force; the limit is checked again when you finalize, so lower or remove a discou
 changed since. At 0% the actions are hidden, but an existing discount can still be removed. Giving
 discounts needs Manage commerce.
 
+Once the order is finalised, its page shows each discount with the reason, who gave it and when,
+and the timeline lists every discount set or removed.
+
 ## Add the cron entries
 
 Commerce brings sweeps of its own. They are not in `config/schedule.php`, so add them to the
