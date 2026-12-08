@@ -1,0 +1,277 @@
+# Manual Draft Discounts in the Admin — Design
+
+**Status:** draft for owner review, 2026-12-08
+**Repo scope:** Thallo (admin SPA, `packages/thallo-commerce`). Commerce 1.22 already prices,
+stores, caps and audits manual discounts (Commerce design
+`extensions/commerce/docs/superpowers/specs/2026-12-03-manual-draft-discounts-design.md`, "the
+Commerce design" below). This design is the screens and the per-store cap; it changes no Commerce
+rule. Two items need a Commerce change and are marked **Commerce follow-up**.
+
+## 1. Intent
+
+At a counter or on the phone, staff give a discount on the spot: "10% off this one", "5 off the
+order". It needs no code. It's one person's decision, for a reason, on one order, and the order
+must keep who gave it, when, and why. Store administrators decide how far staff may go, per store,
+without touching the server configuration.
+
+**Goals**
+- Staff give, change and remove one discount per line and one for the whole order on a draft,
+  as an amount off or a percentage, with a required reason.
+- The order page shows each discount, its reason, who gave it and when, from what Commerce
+  recorded.
+- The invoice shows the money: each line's discount and the order's total discount. It never
+  shows a reason or a staff member.
+- A per-store cap in Store settings, falling back to the server setting.
+
+**Non-goals**
+- A "final price" input ("call it 50"). That is a different instruction and would need its own
+  rule for what it means after a quantity or price change. Not in this design.
+- Discounts on storefront carts, on shipping, or after finalize.
+- Approval flows, per-person limits, or a separate "give discounts" permission (§7).
+
+**Anti-goals**
+- An input that could mean either "amount off" or "final price".
+- Any screen showing staff identities or discount reasons to a customer.
+- A cap that some role silently ignores.
+- History that changes when settings change later.
+
+## 2. Commerce's rules, as Thallo shows them
+
+Thallo restates these rules; it never re-implements them. All money comes from Commerce's
+responses.
+
+**Shape.** `{type: 'amount' | 'percentage', value, reason}`. An amount is in minor units of the
+store currency. A percentage is in basis points, 1–10000. The reason is required, 1–255
+characters, trimmed. Setting a discount again replaces it; `null` removes it. The actor and time
+are recorded by Commerce from the signed-in user and are never sent.
+
+**Order of calculation** (Commerce design §4, D1):
+1. **Line discounts.** Each line's own discount, clamped to that line's price × quantity.
+2. **Discount code**, if any, on what is left after the line discounts.
+3. **Order discount**, on what is left after both, spread over the lines in proportion.
+4. Shipping is never reduced by a manual discount (only a free-shipping code does that). Nothing
+   goes below zero: an amount larger than what is left is clamped, and the clamped amount is
+   what is charged and recorded.
+
+A code and manual discounts stack; neither replaces the other.
+
+**Tax-inclusive prices.** When the draft's `prices_include_tax` is true, an amount off is taken
+off the tax-inclusive price, and tax is worked out from what remains. The amount field says so:
+"Amount off (incl. tax)". A percentage needs no note.
+
+**Quantity changes and recalculation** (Commerce D3). A line discount stays on its line. A
+percentage follows the new line price; an amount is clamped again. Removing a line removes its
+discount, and Commerce records that.
+
+**Finalize** prices again from current prices: percentages are recomputed, amounts clamped
+again, and the cap checked again.
+
+## 3. The cap
+
+### What counts
+The cap limits **manual discounts only: every line discount plus the order discount**, as a
+share of the order's **merchandise before any discount** (Σ unit price × quantity; shipping and
+tax are excluded). A discount code never counts toward it, and nor does a free-shipping waiver.
+This is Commerce's `ManualDiscounts::assertWithinCap`, unchanged.
+
+### Where it is set
+**Store settings › Orders › Manual discount limit**, per workspace (each workspace's Store
+settings, like every other key there). Changing it needs **Manage commerce**: the settings save
+route is already manage-only, so no new permission is involved. The setting has three states:
+
+| Setting | Stored value | Meaning |
+|---|---|---|
+| **Server default** | no stored value | The `COMMERCE_ORDER_DRAFT_MANUAL_DISCOUNT_MAX_BPS` setting applies (no limit unless the server sets one). The field shows the value in force, e.g. "Server default: no limit". |
+| **No limit** | `10000` | Any manual discount, up to the whole merchandise. |
+| **Limit to N%** | N × 100 basis points, 0–99.99% | At most N% of the merchandise. **0% means staff can give no manual discount**, and the draft page says so instead of showing the fields. |
+
+"No limit" and "0%" are separate choices on screen, never one number field where an empty
+value could be read either way. A limit is entered as a percentage with up to two decimals.
+
+**Mechanics.** `commerce.orders.draft_manual_discount_max_bps` joins
+`SettingsStoreCommerceOverride::EDITABLE_KEYS`, and `CommerceSettingsController` validates it:
+an integer from 0 to 10000, or empty. **Server default is stored as no value** (the key is
+removed or blank), so the override returns null and Commerce falls back to config. "No limit"
+stores `10000`, and "Limit to N%" stores `round(N × 100)`. N is 0–99.99 with at most two
+decimals, so 12.5% is 1250 and 0.5% is 50. `GET /commerce/settings` returns the stored value or
+null, and the admin settings form maps it to the three states. Commerce reads it through
+`CommerceSettings::draftManualDiscountMaxBps()`, so Commerce enforces it server-side on every
+request. `/commerce/meta` gains `manual_discount_max_bps` (the value in force for this
+workspace) so the draft page can show it.
+
+### When it is checked (Commerce behaviour)
+- **Setting or changing a discount** (line or order): Commerce checks the **whole draft's**
+  manual discounts after the change, not just this one. Over the cap is a 422 on
+  `manual_discount`, with Commerce's message "Manual discounts may take at most N% of the
+  merchandise on this order." Nothing is saved. Thallo shows that message under the editor,
+  then adds: "Discounts on this order would total more than the limit. Reduce or remove a
+  discount first." That covers a draft that has drifted over the cap, where even a small new
+  discount is refused.
+- **Removing a discount** is never refused.
+- **Other edits** (quantity, removing a line, a code, recalculate) are **not** checked against
+  the cap. A draft can drift over it. For example, an amount off of 10 on a line whose quantity
+  drops from 5 to 1 is now a larger share.
+- **Finalize** always checks it. Over the cap, finalize is refused with the same 422 and the
+  draft stays a draft.
+
+**What Thallo does with that.** The draft page shows the limit next to the discount fields
+("Store limit: 20% of merchandise"). A finalize refused by the cap is recognised by its 422
+field error `manual_discount`; at finalize no discount input is sent, so nothing else produces
+that field. It gets its own conflict panel in the existing finalize conflict area: "Manual discounts are over the store limit of N%. Reduce
+or remove a discount, then finalize." It is not the generic error. The limit in force at
+finalize is the one that counts; lowering it later never touches finalized orders.
+
+**Commerce follow-up A (optional, additive):** publish `manual_discount_total` on the draft
+projection. Thallo could then warn about the cap before finalize. Without it, Thallo can't
+compute the manual share exactly, because a line's `discount_amount` also carries code and
+order shares. Until then the warning comes at finalize, as above.
+
+### No override
+Nobody bypasses the cap, administrators and superusers included. Staff who need more ask an
+administrator to change the limit. A cap of 0 hides the discount fields; it does not make them
+read-only for some roles and editable for others.
+
+## 4. Draft page
+
+**Line discounts.** Each item row gets a **Discount** action:
+- With no discount, it opens an inline editor.
+- With a discount, the row shows it ("10% off — Damaged box" or "$5.00 off — Loyal customer"),
+  plus the line's discount in money (`discount_amount`) and **Edit** / **Remove**.
+
+The editor has:
+- **Type**: "Amount off" / "Percent off". The labels are exactly these; there is no "price" or
+  "set to" wording.
+- **Value**: money in the store's decimals, or a percentage with up to two decimals (1–100).
+- **Reason**: required, up to 255 characters, with a counter near the limit.
+- **Save** / **Cancel**.
+
+**Order discount.** In the Summary card, above the discount code: **Order discount** with the
+same editor and display. A note under it: "Applied after item discounts and any discount code.
+Doesn't reduce shipping."
+
+**Totals.** Summary shows subtotal, **Discounts** (`discount_total`, all kinds together),
+shipping, tax and total, as now. Each line shows its own discount, and that discount includes
+the line's share of the code and order discounts, as Commerce computes it. A short note says so
+when a code or order discount exists: "Includes a share of the order discount."
+
+**Requests.** All discount edits go through the draft edit queue, like every other draft edit,
+with the revision read when their turn comes:
+- Line: `PATCH /orders/drafts/{uuid}/lines/{lineUuid}` with `{manual_discount, expected_revision}`.
+- Order: `PATCH /orders/drafts/{uuid}` with `{manual_discount, expected_revision}`.
+- Remove: the same request with `manual_discount: null`.
+
+**Errors.**
+- 422s on `manual_discount.type|value|reason` show under the matching input.
+- A 422 on `manual_discount` (the cap) shows under the editor.
+- A 409 stale revision reloads the draft and keeps the editor open with what was typed.
+
+**Inputs.** A percentage is entered from 0.01 to 100 with at most two decimals and sent as
+basis points (`round(p × 100)`). An amount is entered in the store currency's own decimals and
+sent in minor units, so a zero-decimal currency takes whole numbers only. The label follows the
+draft's `prices_include_tax`, which Commerce sets from the setting in force at each reprice.
+
+**Who sees it.** The editors appear only with Manage commerce, which drafts already require.
+With a cap of 0, **adding and editing** are replaced by "Manual discounts are turned off for
+this store." A discount that already exists (given before the limit was lowered) is still shown
+with **Remove**, because removing is never refused and finalize would otherwise be stuck.
+
+## 5. Order page
+
+**Per line**, when the line has a `manual_discount`: "10% off · Damaged box · by Ama Mensah,
+8 Dec 2026 14:02", and the line's discount in money.
+
+**Order discount**, when the order has one: the same, under Totals.
+
+**Timeline.** `draft_discount_set` and `draft_discount_cleared` events are written out in words
+from each event's own payload, so the trail says what was given at each step. The payloads are:
+- set: `{scope, type, value, reason, amount, actor_uuid}`;
+- cleared: `{scope, previous: {type, value, reason}, actor_uuid}`, with no amount.
+
+`scope` is `order` or a line uuid; the event row carries the time. Examples:
+- "Item discount set on Mug (MUG-1): 10% off, $1.20 (Damaged box) by Ama Mensah"
+- "Order discount removed (was $5.00 off, Loyal customer) by Kofi Boateng"
+- "Order discount removed (was 10% off, Loyal customer) by Kofi Boateng"
+
+A set event shows the value and the clamped `amount`. A cleared event shows the previous value:
+money for an amount, a percentage for a percentage.
+
+**Naming the item.** The scope's line uuid is matched against the order's lines. Commerce
+records no event when an item is added or removed, so a line removed before finalize cannot be
+named: its discount events say "a removed item". **Commerce follow-up C (optional, additive):**
+put `product_name` and `sku` in the discount event payloads.
+
+**Where the author comes from.** Commerce records `actor_uuid`. Thallo resolves it to a display
+name server-side, in one query per response. An after-filter on Thallo's commerce admin mount
+adds `actor_name` beside every `actor_uuid` it finds:
+- in `manual_discount` objects (order and lines);
+- in each event's top-level actor;
+- in discount event data.
+
+It runs on the draft show, the draft mutation responses, and the admin order show (whose events
+include the draft's discount trail after finalize). It works the same way the cost filter
+already rewrites these responses. A user who no longer exists
+shows as "Former staff member". The uuid, time, reason and values are Commerce's recorded data;
+only the display name is looked up when the page loads. Nothing in Store settings affects any of
+it.
+
+**Who sees it:** anyone who can view the order (View commerce). Reasons and authors are
+internal, and the order page is internal.
+
+## 6. Invoice
+
+The invoice shows the money only:
+- Each line's **Discount** column, from the invoice line's `discount_minor`. It is shown only
+  when some line has one; that line discount includes its share of any code or order discount.
+- **Discounts** in the totals, from `totals.discount_minor`.
+
+No reasons, no staff names, no "manual" wording anywhere on the invoice. The invoice data never
+carries reasons or actors (Commerce design §6), so this is guaranteed by what is fetched, not
+only by what is drawn.
+
+**Commerce follow-up B (only if the order discount must be its own invoice row):** Commerce
+freezes `discount_amount` per line and `discount_total`, but not the split between code, order
+discount and line-own discounts. To print "Order discount −5.00" as its own row, Commerce would
+need to freeze and publish that split. Without it, the invoice shows per-line discounts and total
+discounts, which add up exactly. **Owner decision (§9 Q1).**
+
+## 7. Permissions
+
+- **Give, change or remove** a discount on a draft: Manage commerce (the draft-management
+  permission every draft edit already uses).
+- **Set the store limit:** Manage commerce (Store settings save).
+- **See discounts, reasons and authors** on the order page: View commerce.
+- No new permission, and no override of the cap for any role (§3).
+
+## 8. Approaches considered
+
+1. **Screens over Commerce's rules, cap as a Store setting (chosen).** Thallo adds no pricing
+   logic. The cap rides the existing per-workspace override, so Commerce enforces it.
+2. **Thallo computes discounts and previews totals client-side.** Rejected: a second pricing
+   implementation would drift from the one that freezes the money.
+3. **Cap enforced in Thallo middleware.** Rejected: an API key or another client would get
+   around it. Commerce already enforces the value it reads.
+
+## 9. Owner decisions
+
+- **Q1. Invoice: order discount as its own row?** *Recommended:* per-line discounts plus total
+  discounts (no Commerce change). *Alternative:* a separate "Order discount" row, which needs
+  Commerce follow-up B in a Commerce release first.
+- **Q2. Warn about the cap before finalize?** *Recommended:* show the limit beside the fields and
+  a specific panel when finalize is refused (no Commerce change). *Alternative:* a live warning,
+  which needs Commerce follow-up A first.
+
+## 10. Left to the builder
+
+Component layout within these rules, copy within these rules, and the test plan. Tests must
+cover:
+- **Settings:** each cap state (server default, no limit, 0%, N%) round-trips, including that
+  clearing to server default stores nothing.
+- **Cap value:** a 0% cap hides the editors, and `/commerce/meta` reports the value in force.
+- **Refusals:** a cap refusal on save, and a cap refusal at finalize, each with its own panel.
+- **Tax-inclusive:** the "incl. tax" label.
+- **Author:** the name filter, with a deleted user.
+- **Invoice:** shows neither reason nor name.
+- **Pinned behaviour:** an integration test pins Commerce's behaviour through Thallo's mount:
+  - a code does not count toward the cap;
+  - a quantity change past the cap saves, and then finalize refuses;
+  - removing a discount is never refused.
