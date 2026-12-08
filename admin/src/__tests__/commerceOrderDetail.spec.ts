@@ -239,6 +239,7 @@ function invoiceDataFixture(overrides: Partial<CommerceInvoiceData> = {}): Comme
         quantity: 2,
         unit_minor: 1000,
         subtotal_minor: 2000,
+        discount_minor: 0,
         addons: [],
       },
     ],
@@ -2561,5 +2562,39 @@ describe('manual discounts on the order page (manual draft discounts design §5)
     expect(wrapper.find('[data-test="order-event-row"]').text()).toContain(
       'Item discount set on Mug (MUG-1): 10% off, $5.00 (Damaged box) by Ama Mensah',
     )
+  })
+})
+
+describe('order invoice data: discounts', () => {
+  beforeEach(() => {
+    singleOrder.value = order({ uuid: 'o1', status: 'paid' })
+  })
+
+  it('lists merchandise discounts and the free-shipping saving like the order totals', async () => {
+    const base = invoiceDataFixture()
+    invoiceData.value = invoiceDataFixture({
+      lines: [{ ...base.lines[0]!, discount_minor: 1000 }],
+      totals: {
+        ...base.totals,
+        subtotal_minor: 10000,
+        discount_minor: 1500,
+        shipping_minor: 0,
+        tax_minor: 0,
+        grand_minor: 9000,
+      },
+    })
+    const wrapper = mount(OrderDetail, { global: { stubs: pageStubs } })
+    await flushPromises()
+    await openOverflow(wrapper)
+    await wrapper.find('[data-test="order-invoice"]').trigger('click')
+    await flushPromises()
+
+    expect(
+      wrapper.find('[data-test="order-invoice-total-merchandise-discounts"]').text(),
+    ).toContain('−$10.00')
+    expect(wrapper.find('[data-test="order-invoice-totals-savings"]').text()).toBe(
+      'Total savings: $15.00, including free shipping of $5.00',
+    )
+    expect(wrapper.find('[data-test="order-invoice-total-grand"]').text()).toContain('$90.00')
   })
 })

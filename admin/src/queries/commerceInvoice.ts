@@ -36,6 +36,9 @@ export interface CommerceInvoiceLine {
   unit_minor: number
   /** Minor-unit integer amount — format with `formatMoney`, never `Number()`. */
   subtotal_minor: number
+  /** Total line discount, minor units (commerce 1.22): merchandise only, never a free-shipping
+   * waiver. 0 for a payload predating the field. */
+  discount_minor: number
   addons: CommerceOrderLineAddon[]
 }
 
@@ -88,6 +91,7 @@ function normalizeInvoiceLine(raw: Record<string, unknown>): CommerceInvoiceLine
     quantity: typeof raw.quantity === 'number' ? raw.quantity : 0,
     unit_minor: typeof raw.unit_minor === 'number' ? raw.unit_minor : 0,
     subtotal_minor: typeof raw.subtotal_minor === 'number' ? raw.subtotal_minor : 0,
+    discount_minor: typeof raw.discount_minor === 'number' ? raw.discount_minor : 0,
     addons: addons.map((a) => normalizeOrderLineAddon(a as Record<string, unknown>)),
   }
 }

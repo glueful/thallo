@@ -19,7 +19,6 @@ import { useCompleteSaleMutation, type CompleteSaleResult } from '@/queries/comm
 import { useOrderInvoiceData } from '@/queries/commerceInvoice'
 import { useCommerceMeta } from '@/queries/commerceMeta'
 import { useMoney } from '@/composables/useMoney'
-import { taxRowLabel } from '@/utils/taxRow'
 import {
   describeManualDiscount,
   lineDiscountNote,
@@ -186,6 +185,21 @@ function discountByline(d: ManualDiscount): string {
     .filter((part): part is string => part !== null)
     .join(' · ')
 }
+
+/** The invoice modal's totals in the shape the shared breakdown reads. */
+const invoiceTotals = computed(() => {
+  const inv = invoice.value
+  if (!inv) return null
+  return {
+    subtotal: inv.totals.subtotal_minor,
+    discount_total: inv.totals.discount_minor,
+    shipping_total: inv.totals.shipping_minor,
+    tax_total: inv.totals.tax_minor,
+    grand_total: inv.totals.grand_minor,
+    prices_include_tax: inv.order.prices_include_tax,
+    lines: inv.lines.map((l) => ({ discount_amount: l.discount_minor })),
+  }
+})
 
 const lineNote = computed(() => (order.value ? lineDiscountNote(order.value) : null))
 
@@ -846,45 +860,21 @@ const billingDisplay = computed(() => {
                 }}</template>
               </UTable>
 
-              <dl class="grid grid-cols-2 gap-y-2 sm:max-w-xs">
-                <dt class="text-muted">Subtotal</dt>
-                <dd class="text-right" data-test="order-invoice-total-subtotal">
-                  {{ money(invoice.totals.subtotal_minor) }}
-                </dd>
-                <dt class="text-muted">Discount</dt>
-                <dd class="text-right" data-test="order-invoice-total-discount">
-                  {{ money(invoice.totals.discount_minor) }}
-                </dd>
-                <dt class="text-muted">Shipping</dt>
-                <dd class="text-right" data-test="order-invoice-total-shipping">
-                  {{ money(invoice.totals.shipping_minor) }}
-                </dd>
-                <template v-if="!invoice.order.prices_include_tax">
-                  <dt class="text-muted">{{ taxRowLabel(false) }}</dt>
-                  <dd class="text-right" data-test="order-invoice-total-tax">
-                    {{ money(invoice.totals.tax_minor) }}
-                  </dd>
-                </template>
-                <dt class="text-muted">Refunded</dt>
-                <dd class="text-right" data-test="order-invoice-total-refunded">
-                  {{ money(invoice.totals.refunded_minor) }}
-                </dd>
-                <dt class="font-medium text-default">Grand total</dt>
-                <dd
-                  class="text-right font-medium text-default"
-                  data-test="order-invoice-total-grand"
-                >
-                  {{ money(invoice.totals.grand_minor) }}
-                </dd>
+              <div class="flex flex-col gap-2 sm:max-w-xs">
+                <OrderTotalsBreakdown
+                  :totals="invoiceTotals!"
+                  :money="money"
+                  prefix="order-invoice"
+                  total-label="Grand total"
+                />
                 <div
-                  v-if="invoice.order.prices_include_tax"
-                  class="col-span-2 flex justify-between text-muted"
-                  data-test="order-invoice-total-tax-included"
+                  class="flex justify-between gap-4 text-sm text-muted"
+                  data-test="order-invoice-total-refunded"
                 >
-                  <dt>{{ taxRowLabel(true) }}</dt>
-                  <dd>{{ money(invoice.totals.tax_minor) }}</dd>
+                  <span>Refunded</span>
+                  <span class="tabular-nums">{{ money(invoice.totals.refunded_minor) }}</span>
                 </div>
-              </dl>
+              </div>
 
               <div v-if="invoice.refunds.length > 0">
                 <h4 class="mb-1 text-xs font-medium uppercase text-muted">Refunds</h4>

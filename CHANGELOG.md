@@ -26,7 +26,8 @@ as the next release, never a mutated tag.
   any discount code, then the order discount; shipping is never reduced. Each item shows its total
   line discount. The order page shows each discount with its reason, who gave it and when, and the
   timeline records every discount set or removed. Order totals list merchandise discounts, and a
-  free-shipping saving appears under the total instead of in the sum.
+  free-shipping saving appears under the total instead of in the sum. Invoices show each item's
+  discount, with the same totals.
 - **Manual discount limit.** Store settings › **Manual discount limit** caps how much of an
   order's merchandise staff can take off with manual discounts, per store: the server default, no
   limit, or a percentage (0% turns manual discounts off). Discount codes don't count toward it.
