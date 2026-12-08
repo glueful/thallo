@@ -21,6 +21,10 @@ as the next release, never a mutated tag.
   administrators get both automatically.
 
 ### Added
+- **Manual discount limit.** Store settings › **Manual discount limit** caps how much of an
+  order's merchandise staff can take off with manual discounts, per store: the server default, no
+  limit, or a percentage (0% turns manual discounts off). Discount codes don't count toward it.
+  Changing it needs Manage commerce.
 - **View costs and Edit costs permissions.** Who can see and set product costs is now its own
   permission, separate from managing commerce. Superusers, administrators, and workspace owners
   and admins hold both by default; editing costs needs viewing them.
