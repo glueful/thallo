@@ -9,6 +9,11 @@ import {
   type CommerceOrderAddresses,
   type CommerceOrderLineAddon,
 } from './commerceOrders'
+import {
+  normalizeManualDiscount,
+  type ManualDiscount,
+  type ManualDiscountInput,
+} from './manualDiscounts'
 
 // ── Admin walk-in order drafts (admin-order-creation cycle 2, Task 14) ─────────────────────────
 //
@@ -49,6 +54,11 @@ export interface CommerceDraftLine {
   line_total: number
   option_values: Record<string, unknown>
   addons: CommerceOrderLineAddon[]
+  /** Total line discount, minor units: the line's own manual discount plus its share of any code
+   * and order discount, as Commerce last priced it. A free-shipping waiver is never in it. */
+  discount_amount: number
+  /** The line's manual discount instruction; null when there is none. */
+  manual_discount: ManualDiscount | null
 }
 
 /** `DraftOrderProjection::forAdmin()` — `OrderProjection::FIELDS` plus `draft_revision`. */
@@ -84,6 +94,8 @@ export interface CommerceDraft {
   updated_at: string | null
   /** The CAS counter every mutation below increments by exactly 1 on success. */
   draft_revision: number
+  /** The order discount instruction: applied after item discounts and any code. */
+  manual_discount: ManualDiscount | null
   lines: CommerceDraftLine[]
   /** Present on a line change that carried an `operation_id` (glueful/commerce 1.22): the
    * operation, and whether this response is a replay of one already applied. */
@@ -134,6 +146,7 @@ export interface CommerceFinalizedOrder {
   placed_at: string | null
   created_at: string | null
   updated_at: string | null
+  manual_discount: ManualDiscount | null
   lines: CommerceDraftLine[]
 }
 
@@ -157,6 +170,8 @@ function normalizeDraftLine(raw: Record<string, unknown>): CommerceDraftLine {
         ? (optionValues as Record<string, unknown>)
         : {},
     addons: addons.map((a) => normalizeOrderLineAddon(a as Record<string, unknown>)),
+    discount_amount: typeof raw.discount_amount === 'number' ? raw.discount_amount : 0,
+    manual_discount: normalizeManualDiscount(raw.manual_discount),
   }
 }
 
@@ -191,6 +206,7 @@ function normalizeCommonOrderFields(raw: Record<string, unknown>) {
     placed_at: typeof raw.placed_at === 'string' ? raw.placed_at : null,
     created_at: typeof raw.created_at === 'string' ? raw.created_at : null,
     updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : null,
+    manual_discount: normalizeManualDiscount(raw.manual_discount),
     lines: lines.map((l) => normalizeDraftLine(l as Record<string, unknown>)),
   }
 }
@@ -322,6 +338,8 @@ export interface UpdateDraftInput {
   addresses?: DraftAddressInput | null
   shipping_method?: string | null
   discount_code?: string | null
+  /** The order discount; null removes it (glueful/commerce 1.22). */
+  manual_discount?: ManualDiscountInput | null
   expected_revision?: number
 }
 
@@ -368,6 +386,8 @@ export async function addDraftLine(
 export interface UpdateDraftLineInput {
   quantity?: number
   addons?: DraftLineAddonInput[]
+  /** The line's discount; null removes it (glueful/commerce 1.22). */
+  manual_discount?: ManualDiscountInput | null
   expected_revision?: number
   /** Makes the change apply once however often it is sent (glueful/commerce 1.22). */
   operation_id?: string

@@ -155,6 +155,7 @@ function order(overrides: Partial<CommerceOrder> = {}): CommerceOrder {
     refunded_total: 0,
     prices_include_tax: false,
     discount_code: null,
+    manual_discount: null,
     shipping_method: 'standard',
     addresses: null,
     placed_at: '2026-01-01 00:00:00',
@@ -365,6 +366,8 @@ describe('commerce order detail page', () => {
           line_total: 123456,
           option_values: {},
           addons: [],
+          discount_amount: 0,
+          manual_discount: null,
         },
       ],
     })
@@ -1597,6 +1600,8 @@ describe('order refund action', () => {
         line_total: unit * quantity,
         option_values: {},
         addons: [],
+        discount_amount: 0,
+        manual_discount: null,
       }
     }
     const lines = () => [orderLine('a', 2), orderLine('b', 1)]
@@ -2140,6 +2145,8 @@ describe('order sticky rail', () => {
           line_total: 100,
           option_values: {},
           addons: [],
+          discount_amount: 0,
+          manual_discount: null,
         },
       ],
       addresses: { shipping: { name: 'Ada', line1: '1 Main St' }, billing: null },

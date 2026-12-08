@@ -5,6 +5,7 @@ import { ApiError, apiErrorDetails, toApiError } from '@/api/errors'
 import { qk } from './keys'
 import { parseMajorAmountToMinorUnits } from '@/composables/useMoney'
 import { invalidateStockHistory } from './stockHistoryCache'
+import { normalizeManualDiscount, type ManualDiscount } from './manualDiscounts'
 
 // Closed vocabularies mirrored from the backend (Glueful\Extensions\Commerce\Orders\
 // OrderStateMachine / FulfillmentStatus) — the single frontend declaration for filters and
@@ -46,6 +47,11 @@ export interface CommerceOrderLine {
   line_total: number
   option_values: Record<string, unknown>
   addons: CommerceOrderLineAddon[]
+  /** Total line discount, minor units: the line's own manual discount plus its share of any code
+   * and order discount. Merchandise only — a free-shipping waiver is never in it. */
+  discount_amount: number
+  /** The line's manual discount instruction, frozen at finalize; null when there was none. */
+  manual_discount: ManualDiscount | null
 }
 
 /** A `commerce_order_events` row — the append-only audit trail AdminOrderController::show()
@@ -55,8 +61,12 @@ export interface CommerceOrderLine {
 export interface CommerceOrderEvent {
   uuid: string
   type: string
-  payload: Record<string, unknown> | null
+  /** Event details, decoded. Discount events carry `actor_uuid` here too, with the author's
+   * `actor_name` beside it when one was recorded. */
+  payload: (Record<string, unknown> & { actor_name?: string }) | null
   actor_uuid: string | null
+  /** The author's current name (Thallo's admin mount); absent when no author was recorded. */
+  actor_name?: string
   visibility: string
   created_at: string | null
 }
@@ -132,6 +142,8 @@ export interface CommerceOrder {
   placed_at: string | null
   created_at: string | null
   updated_at: string | null
+  /** The order's manual discount instruction, frozen at finalize; null when there was none. */
+  manual_discount: ManualDiscount | null
   lines: CommerceOrderLine[]
   events: CommerceOrderEvent[]
 }
@@ -184,6 +196,8 @@ function normalizeOrderLine(raw: Record<string, unknown>): CommerceOrderLine {
         ? (optionValues as Record<string, unknown>)
         : {},
     addons: addons.map((a) => normalizeOrderLineAddon(a as Record<string, unknown>)),
+    discount_amount: typeof raw.discount_amount === 'number' ? raw.discount_amount : 0,
+    manual_discount: normalizeManualDiscount(raw.manual_discount),
   }
 }
 
@@ -197,6 +211,7 @@ function normalizeOrderEvent(raw: Record<string, unknown>): CommerceOrderEvent {
         ? (payload as Record<string, unknown>)
         : null,
     actor_uuid: typeof raw.actor_uuid === 'string' ? raw.actor_uuid : null,
+    ...(typeof raw.actor_name === 'string' ? { actor_name: raw.actor_name } : {}),
     visibility: String(raw.visibility ?? 'internal'),
     created_at: typeof raw.created_at === 'string' ? raw.created_at : null,
   }
@@ -238,6 +253,7 @@ function normalizeOrder(raw: Record<string, unknown>): CommerceOrder {
     placed_at: typeof raw.placed_at === 'string' ? raw.placed_at : null,
     created_at: typeof raw.created_at === 'string' ? raw.created_at : null,
     updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : null,
+    manual_discount: normalizeManualDiscount(raw.manual_discount),
     lines: lines.map((l) => normalizeOrderLine(l as Record<string, unknown>)),
     events: events.map((e) => normalizeOrderEvent(e as Record<string, unknown>)),
   }

@@ -14,6 +14,7 @@ import {
 } from '@/queries/commerceSettings'
 import { useNotify } from '@/composables/useNotify'
 import { toApiError } from '@/api/errors'
+import { percentFromBps } from '@/queries/manualDiscounts'
 
 defineProps<{ canManage: boolean }>()
 
@@ -32,12 +33,18 @@ const form = reactive({
   cartTtlDays: '',
   lowStockThreshold: '',
   downloadsUrlTtl: '',
+  // Manual discount limit: the server default (nothing stored), No limit (10000), or a percentage.
+  discountLimitMode: 'default' as DiscountLimitMode,
+  discountLimitPercent: '',
   sellerName: '',
   sellerAddress: '',
   sellerTaxId: '',
 })
 const dirty = ref(false)
 let syncing = false
+
+type DiscountLimitMode = 'default' | 'none' | 'limit'
+const DISCOUNT_LIMIT_KEY = 'commerce.orders.draft_manual_discount_max_bps'
 
 function hydrate(): void {
   const s = settings.value
@@ -52,6 +59,10 @@ function hydrate(): void {
   form.cartTtlDays = String(s.settings['commerce.cart.ttl_days']?.value ?? '')
   form.lowStockThreshold = String(s.settings['commerce.reports.low_stock_threshold']?.value ?? '')
   form.downloadsUrlTtl = String(s.settings['commerce.downloads.url_ttl']?.value ?? '')
+  const limit = s.settings[DISCOUNT_LIMIT_KEY]
+  const limitBps = Number(limit?.value ?? 10000)
+  form.discountLimitMode = !limit?.overridden ? 'default' : limitBps >= 10000 ? 'none' : 'limit'
+  form.discountLimitPercent = form.discountLimitMode === 'limit' ? percentFromBps(limitBps) : ''
   form.sellerName = String(s.settings['commerce.seller.name']?.value ?? '')
   form.sellerAddress = String(s.settings['commerce.seller.address']?.value ?? '')
   form.sellerTaxId = String(s.settings['commerce.seller.tax_id']?.value ?? '')
@@ -139,6 +150,28 @@ const numberFormatPreview = computed(() =>
   form.numberFormat.includes('{seq}') ? form.numberFormat.replace('{seq}', '1042') : null,
 )
 
+/** "Server default: 25%" / "Server default: no limit" — the limit the default stands for. */
+const discountLimitItems = computed(() => {
+  const bps = Number(settings.value?.settings[DISCOUNT_LIMIT_KEY]?.default ?? 10000)
+  return [
+    {
+      value: 'default',
+      label: `Server default: ${bps >= 10000 ? 'no limit' : `${percentFromBps(bps)}%`}`,
+    },
+    { value: 'none', label: 'No limit' },
+    { value: 'limit', label: 'Limit to' },
+  ]
+})
+
+/** The limit to send: null clears to the server default; 10000 is No limit, stored explicitly. */
+function discountLimitBps(): number | null | 'invalid' {
+  if (form.discountLimitMode === 'default') return null
+  if (form.discountLimitMode === 'none') return 10000
+  const match = /^(\d{1,2})(?:\.(\d{1,2}))?$/.exec(form.discountLimitPercent.trim())
+  if (!match) return 'invalid'
+  return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'))
+}
+
 const fieldErrors = reactive<Record<string, string>>({})
 
 async function submit(): Promise<void> {
@@ -149,6 +182,12 @@ async function submit(): Promise<void> {
   const bps = percent === '' ? null : Math.round(Number(percent) * 100)
   if (bps !== null && (!Number.isFinite(bps) || bps < 0)) {
     fieldErrors['commerce.tax.flat_rate_bps'] = 'Enter a valid tax percentage.'
+    return
+  }
+  const limitBps = discountLimitBps()
+  if (limitBps === 'invalid') {
+    fieldErrors[DISCOUNT_LIMIT_KEY] =
+      'Enter a percentage from 0 to 99.99, with up to two decimals. For no limit, choose No limit.'
     return
   }
 
@@ -164,6 +203,7 @@ async function submit(): Promise<void> {
       form.lowStockThreshold.trim() === '' ? null : form.lowStockThreshold.trim(),
     'commerce.downloads.url_ttl':
       form.downloadsUrlTtl.trim() === '' ? null : form.downloadsUrlTtl.trim(),
+    [DISCOUNT_LIMIT_KEY]: limitBps,
     'commerce.seller.name': form.sellerName.trim() === '' ? null : form.sellerName.trim(),
     'commerce.seller.address': form.sellerAddress.trim() === '' ? null : form.sellerAddress.trim(),
     'commerce.seller.tax_id': form.sellerTaxId.trim() === '' ? null : form.sellerTaxId.trim(),
@@ -192,7 +232,9 @@ async function submit(): Promise<void> {
 }
 
 /** Per-field reset: clear the draft; the save sends null for blank fields (= back to default). */
-function resetField(field: Exclude<keyof typeof form, 'pricesIncludeTax'>): void {
+function resetField(
+  field: Exclude<keyof typeof form, 'pricesIncludeTax' | 'discountLimitMode'>,
+): void {
   form[field] = ''
 }
 </script>
@@ -298,6 +340,38 @@ function resetField(field: Exclude<keyof typeof form, 'pricesIncludeTax'>): void
           :disabled="!canManage"
           data-test="store-expiry-input"
         />
+      </UFormField>
+
+      <UFormField
+        label="Manual discount limit"
+        description="The most of an order's merchandise staff can take off with manual discounts. Discount codes don't count toward it."
+        :error="fieldErrors[DISCOUNT_LIMIT_KEY]"
+        data-test="store-discount-limit"
+      >
+        <div class="flex flex-col gap-2">
+          <URadioGroup
+            v-model="form.discountLimitMode"
+            :items="discountLimitItems"
+            value-key="value"
+            :disabled="!canManage"
+          />
+          <UInput
+            v-model="form.discountLimitPercent"
+            inputmode="decimal"
+            class="w-32"
+            :disabled="!canManage || form.discountLimitMode !== 'limit'"
+            aria-label="Limit, percent of merchandise"
+            data-test="store-discount-limit-input"
+          >
+            <template #trailing><span class="text-muted">%</span></template>
+          </UInput>
+          <p
+            v-if="form.discountLimitMode === 'limit' && discountLimitBps() === 0"
+            class="text-sm text-muted"
+          >
+            0% turns manual discounts off.
+          </p>
+        </div>
       </UFormField>
 
       <UFormField
