@@ -587,16 +587,16 @@
         },
         {
             "name": "glueful/commerce",
-            "version": "v1.19.0",
+            "version": "v1.22.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/glueful/commerce.git",
-                "reference": "89a46f81eb7e3b8e7c852beae2ca505682394df6"
+                "reference": "e0ec53e0d1103e4cea1e03dc616406fa4a32c29d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/glueful/commerce/zipball/89a46f81eb7e3b8e7c852beae2ca505682394df6",
-                "reference": "89a46f81eb7e3b8e7c852beae2ca505682394df6",
+                "url": "https://api.github.com/repos/glueful/commerce/zipball/e0ec53e0d1103e4cea1e03dc616406fa4a32c29d",
+                "reference": "e0ec53e0d1103e4cea1e03dc616406fa4a32c29d",
                 "shasum": ""
             },
             "require": {
@@ -614,7 +614,7 @@
                 "glueful": {
                     "icon": "assets/icon.png",
                     "name": "Commerce",
-                    "version": "1.19.0",
+                    "version": "1.22.0",
                     "provider": "Glueful\\Extensions\\Commerce\\CommerceServiceProvider",
                     "requires": {
                         "glueful": ">=1.96.0",
@@ -672,10 +672,10 @@
             ],
             "support": {
                 "issues": "https://github.com/glueful/commerce/issues",
-                "source": "https://github.com/glueful/commerce/tree/v1.19.0"
+                "source": "https://github.com/glueful/commerce/tree/v1.22.0"
             },
-            "time": "2026-12-07T21:20:14+00:00",
-            "published-time": "2026-12-07T21:20:46+00:00"
+            "time": "2026-12-08T03:35:14+00:00",
+            "published-time": "2026-12-08T03:35:41+00:00"
         },
         {
             "name": "glueful/email-notification",
@@ -1720,7 +1720,7 @@
                 "url": "packages/thallo-commerce"
             },
             "require": {
-                "glueful/commerce": "^1.19.0",
+                "glueful/commerce": "^1.22.0",
                 "glueful/extension-contracts": "*",
                 "glueful/framework": "^1.71.0",
                 "glueful/thallo-contracts": "self.version",

@@ -35,8 +35,9 @@ as the next release, never a mutated tag.
   saving a price or SKU never sends a cost.
 
 ### Changed
-- **Requires glueful/commerce 1.19.** Orders now record each line's sales after discounts and
-  excluding tax, and costs follow staff permissions. Updating runs two database migrations.
+- **Requires glueful/commerce 1.22.** Orders now record each line's sales after discounts and
+  excluding tax, costs follow staff permissions, refunds can restock line by line, and stock
+  history names what moved. Updating runs four database migrations.
 
 ## [1.0.0-beta.113] - 2026-12-07 — Developer Preview
 
