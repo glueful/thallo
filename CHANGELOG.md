@@ -21,6 +21,9 @@ as the next release, never a mutated tag.
   administrators get both automatically.
 
 ### Added
+- **Health warns when a scheduled task is failing.** It names the task with its error and when it
+  last failed and succeeded, and clears on the task's next success. A check that can't be read now
+  raises the overall status to a warning instead of reading healthy.
 - **Manual discounts on orders.** On the new order page, give a discount on any item or on the
   whole order, as an amount off or a percentage, with a reason. Item discounts come first, then
   any discount code, then the order discount; shipping is never reduced. Each item shows its total
