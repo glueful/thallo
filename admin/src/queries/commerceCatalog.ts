@@ -287,6 +287,15 @@ export function buildVariantPayload<T extends UpdateVariantInput>(
   return payload as VariantPayload<T>
 }
 
+/** The longest note a stock adjustment keeps, counted after trimming (Commerce's `note` limit). */
+export const STOCK_NOTE_MAX = 255
+export const STOCK_NOTE_ERROR = 'Use up to 255 characters.'
+
+/** The note's error, or null when it fits (a blank note is fine: it is left out). */
+export function stockNoteError(note: string): string | null {
+  return note.trim().length > STOCK_NOTE_MAX ? STOCK_NOTE_ERROR : null
+}
+
 /** A stock adjustment's body. `unit_cost` rides only on a `received` adjustment, only with Edit
  * costs, and only when entered. */
 export function buildStockAdjustPayload(

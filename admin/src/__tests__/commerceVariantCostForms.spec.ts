@@ -374,3 +374,59 @@ describe('product create', () => {
     expect(JSON.stringify(sent)).not.toContain('cost')
   })
 })
+
+// Stock history plan, Task 5: an optional note on both adjust forms, at most 255 characters once
+// trimmed; blank is left out.
+describe('stock adjustment note', () => {
+  const forms = [
+    {
+      name: 'PricingStockCard',
+      prefix: 'pricing-adjust',
+      open: async (w: ReturnType<typeof mount>) =>
+        w.find('[data-test="pricing-adjust-toggle"]').trigger('click'),
+      mount: () => inEditor(PricingStockCard, { product: product([variant()]), canManage: true }),
+    },
+    {
+      name: 'VariantsPanel',
+      prefix: 'stock-adjust',
+      open: async (w: ReturnType<typeof mount>) =>
+        w.find('[data-test="stock-adjust"]').trigger('click'),
+      mount: () =>
+        mount(VariantsPanel, { props: { product: product([variant()]), canManage: true } }),
+    },
+  ]
+
+  for (const form of forms) {
+    async function adjustWith(note: string) {
+      stockAdjustMock.mockClear()
+      const wrapper = form.mount()
+      await flushPromises()
+      await form.open(wrapper)
+      await wrapper.find(`[data-test="${form.prefix}-delta"]`).setValue('-2')
+      await wrapper.find(`[data-test="${form.prefix}-note"]`).setValue(note)
+      await wrapper.find(`[data-test="${form.prefix}-apply"]`).trigger('click')
+      await flushPromises()
+      return wrapper
+    }
+
+    it(`${form.name} sends a trimmed note`, async () => {
+      ;(await adjustWith('  broken in transit  ')).unmount()
+      expect(body(stockAdjustMock).note).toBe('broken in transit')
+    })
+
+    it(`${form.name} leaves a blank note out`, async () => {
+      ;(await adjustWith('   ')).unmount()
+      expect(body(stockAdjustMock)).not.toHaveProperty('note')
+    })
+
+    it(`${form.name} refuses a note over 255 characters, and accepts 255`, async () => {
+      const long = await adjustWith(`  ${'x'.repeat(256)}  `)
+      expect(stockAdjustMock).not.toHaveBeenCalled()
+      expect(long.text()).toContain('Use up to 255 characters.')
+      long.unmount()
+
+      ;(await adjustWith(`  ${'x'.repeat(255)}  `)).unmount()
+      expect((body(stockAdjustMock).note as string).length).toBe(255)
+    })
+  }
+})
