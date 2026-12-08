@@ -35,8 +35,10 @@ The warning should clear by itself once the task succeeds again.
 - Queue failures, including "Run now". It queues the handler directly, so it never updates these
   outcomes (see "Scheduled Tasks page").
 - Notifications or emails.
-- The second "Lock error:" `job_executions` row a failing database task gets today. That is a
-  separate framework fix.
+
+(The second "Lock error:" `job_executions` row a failing database task used to get was first left
+as a separate fix; at the user's request it is removed in this framework release, so "Lock error"
+now means the lock itself failed.)
 
 ## Anti-goals
 
