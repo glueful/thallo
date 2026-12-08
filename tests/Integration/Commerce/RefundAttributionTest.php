@@ -141,6 +141,20 @@ final class RefundAttributionTest extends AppTestCase
         self::assertSame($costB, $this->reportRow($this->variantB)['cost_minor']);
     }
 
+    public function testAShippingOnlyRefundWithAnEmptyLineIsAssignedAndBoundByShipping(): void
+    {
+        $empty = [['order_line_uuid' => $this->lineA, 'quantity' => 0, 'amount' => 0]];
+
+        [$refused, $json] = $this->refund(self::SHIPPING + 1, $empty);
+        self::assertSame(422, $refused, (string) json_encode($json));
+        self::assertStringContainsString('remaining refundable shipping', (string) json_encode($json));
+
+        [$status, $json] = $this->refund(self::SHIPPING, $empty);
+        self::assertContains($status, [200, 201], (string) json_encode($json));
+        self::assertSame(0, $this->reportRow($this->variantA)['unattributed_refund_count']);
+        self::assertSame(0, $this->reportRow($this->variantB)['unattributed_refund_count']);
+    }
+
     public function testRestockingALineWithNothingReturnedIsRefused(): void
     {
         [$status, $json] = $this->refund(100, [

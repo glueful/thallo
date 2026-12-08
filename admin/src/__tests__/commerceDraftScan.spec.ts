@@ -116,6 +116,27 @@ async function scan(w: VueWrapper, code: string) {
   await input.trigger('keydown', { key: 'Enter' })
 }
 
+async function mountBoxBeside() {
+  const DraftScanBox = (await import('@/pages/commerce/orders/components/DraftScanBox.vue')).default
+  const { useDraftEditQueue } = await import('@/composables/useDraftEditQueue')
+  const { qk } = await import('@/queries/keys')
+  let queue!: ReturnType<typeof useDraftEditQueue>
+  const Host = defineComponent({
+    setup() {
+      useQueryCache().setQueryData(qk.commerceDraft('d1'), draft(1))
+      queue = useDraftEditQueue(() => 'd1')
+      return () =>
+        h('div', [h(DraftScanBox, { draftUuid: 'd1' }), h('input', { 'data-test': 'email' })])
+    },
+  })
+  wrapper = mount(Host, {
+    attachTo: document.body,
+    global: { plugins: [createPinia(), PiniaColada] },
+  })
+  await flushPromises()
+  return { w: wrapper, queue: () => queue }
+}
+
 describe('DraftScanBox', () => {
   it('adds the scanned item, clears the box at once, and keeps focus there', async () => {
     lookup['123'] = [item('a')]
@@ -222,5 +243,15 @@ describe('DraftScanBox', () => {
     await flushPromises()
     expect(w.find('[data-test="draft-scan-failed"]').exists()).toBe(false)
     expect(writesSent()[1]!.body!.operation_id).toBe(writesSent()[0]!.body!.operation_id)
+  })
+
+  it('leaves focus where the person is typing when another edit finishes', async () => {
+    const { w, queue } = await mountBoxBeside()
+    const email = w.find('[data-test="email"]').element as HTMLInputElement
+    email.focus()
+    await queue().run(async () => undefined)
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(document.activeElement).toBe(email)
   })
 })

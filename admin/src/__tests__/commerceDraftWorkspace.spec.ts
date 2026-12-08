@@ -453,6 +453,22 @@ describe('custody clearing on finalize/cancel', () => {
     expect(invalidate).toHaveBeenCalledWith({ key: ['commerce-stock-write-offs'] })
   })
 
+  it('a finalize whose response was lost keeps its conflict panel: the ended draft is not reloaded', async () => {
+    const { useQueryCache } = await import('@pinia/colada')
+    const invalidate = vi.spyOn(useQueryCache(), 'invalidateQueries')
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1', draft_revision: 2, grand_total: 5000 })
+    finalizeDraftMock.mockRejectedValue(new TypeError('Failed to fetch'))
+
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    await wrapper.find('[data-test="draft-finalize"]').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="draft-finalize-conflict"]').exists()).toBe(true)
+    expect(invalidate).not.toHaveBeenCalledWith({ key: ['commerce-draft', 'd1'] })
+  })
+
   it('cancel success clears every idempotency key minted for this draft, then navigates to the orders list', async () => {
     routeState.query = { draft: 'd1' }
     draftData.value = draft({ uuid: 'd1', draft_revision: 1 })

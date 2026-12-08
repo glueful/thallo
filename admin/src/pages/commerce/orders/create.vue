@@ -142,7 +142,7 @@ async function confirmCancel() {
   cancelError.value = null
   try {
     const uuid = draft.value.uuid
-    await queue.run(() => cancel.mutateAsync(uuid))
+    await queue.run(() => cancel.mutateAsync(uuid), { refresh: false })
     // Custody cleared BEFORE navigation (task brief, binding): every idempotency key this draft
     // ever minted is gone, and this page's own knowledge of the uuid is dropped, before we leave.
     clearFinalizeIdempotencyKeys(uuid)
@@ -241,10 +241,13 @@ async function finalize() {
     // escaped both `catch` and `finally`, wedging `finalizing` at true forever with no rendered
     // error. `getOrCreateFinalizeIdempotencyKey` itself is now storage-throw-safe too (see
     // commerceDrafts.ts), so this is defense in depth, not the only guard.
-    const finalized = await queue.run(() => {
-      revision = queue.revision(revision)
-      return finalizeDraft(uuid, revision, getOrCreateFinalizeIdempotencyKey(uuid, revision))
-    })
+    const finalized = await queue.run(
+      () => {
+        revision = queue.revision(revision)
+        return finalizeDraft(uuid, revision, getOrCreateFinalizeIdempotencyKey(uuid, revision))
+      },
+      { refresh: false },
+    )
     clearFinalizeIdempotencyKeys(uuid)
     // The sale moved stock: a "Sale" row in stock history.
     invalidateStockHistory(queryCache)
