@@ -321,6 +321,20 @@ it cannot be shown again and the only way to get another is to regenerate the li
 the old one. The link's page carries a bearer token in its path, so keep it out of your reverse
 proxy's access log.
 
+### Scan items into an order
+
+The new order page has a scan box above **Items**. Scan a barcode, or type a barcode or SKU and
+press **Enter**: one unit is added, and the box clears for the next scan straight away. Scanning
+the same item again adds another unit. When more than one product has the code, the box lists them
+with their options and price to pick from, or **Skip**. A code no product has, or a product a
+walk-in order cannot hold, is reported and nothing is added; an item whose stock shows 0 or less is
+added with a warning.
+
+Scans and your other changes to the order are applied one at a time, in order, and **Finalize
+order** waits for any still in progress. Each scan is added exactly once: if the connection drops,
+the scan is sent again and the store recognises the repeat. A scan that still fails stays on screen
+with **Retry**.
+
 ## Add the cron entries
 
 Commerce brings sweeps of its own. They are not in `config/schedule.php`, so add them to the

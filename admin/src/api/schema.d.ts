@@ -1455,7 +1455,10 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Add a line to a draft order */
+    /**
+     * Add a line to a draft order
+     * @description Optional `operation_id` (1-64 of letters, digits, `.`, `_`, `:`, `-`) makes the request apply once per draft: the first request with an ID is applied and recorded with it, and the response carries `operation: {id, line_uuid, replayed: false}`. A repeat with the same ID and the same change changes nothing and returns the current draft with `replayed: true` (200), even when it carries a now-stale `expected_revision` or the line was since removed. The same ID with a different change is a 409 with `conflict: operation_id`. A request refused by `expected_revision` records nothing, so the same ID can be sent again.
+     */
     post: operations['thalloCommerceAdminOrdersDraftsLinesStore']
     delete?: never
     options?: never
@@ -1477,7 +1480,10 @@ export interface paths {
     delete: operations['thalloCommerceAdminOrdersDraftsLinesDestroy']
     options?: never
     head?: never
-    /** Update a draft order line */
+    /**
+     * Update a draft order line
+     * @description Optional `operation_id` (1-64 of letters, digits, `.`, `_`, `:`, `-`) makes the request apply once per draft: the first request with an ID is applied and recorded with it, and the response carries `operation: {id, line_uuid, replayed: false}`. A repeat with the same ID and the same change changes nothing and returns the current draft with `replayed: true` (200), even when it carries a now-stale `expected_revision` or the line was since removed. The same ID with a different change is a 409 with `conflict: operation_id`. A request refused by `expected_revision` records nothing, so the same ID can be sent again.
+     */
     patch: operations['thalloCommerceAdminOrdersDraftsLinesUpdate']
     trace?: never
   }
@@ -2527,7 +2533,7 @@ export interface paths {
     }
     /**
      * Look up variants by a scanned code
-     * @description Exact, case-sensitive barcode match within the tenant (at most 50 items); when no barcode matches, exact, case-sensitive SKU match. Returns `matched_on` (`barcode`, `sku` or null) and `items`; a miss is 200 with no items. Each item is `{variant_uuid, product_uuid, product_name, product_status, sku, barcode, price, currency, status, quantity, admin_draft_eligible, admin_draft_ineligible_reason}`; `quantity` is null for untracked stock. Variants of deleted products are not matched. Archived products and inactive variants are included but ineligible (`unavailable`). Items never include cost.
+     * @description Exact, case-sensitive barcode match within the tenant (at most 50 items); when no barcode matches, exact, case-sensitive SKU match. Returns `matched_on` (`barcode`, `sku` or null) and `items`; a miss is 200 with no items. Each item is `{variant_uuid, product_uuid, product_name, product_status, sku, barcode, option_values, price, currency, status, quantity, admin_draft_eligible, admin_draft_ineligible_reason}`; `option_values` is the variant's option map (e.g. `{"Size":"M","Colour":"Blue"}`), `{}` when it has none; `quantity` is null for untracked stock. Variants of deleted products are not matched. Archived products and inactive variants are included but ineligible (`unavailable`). Items never include cost.
      */
     get: operations['thalloCommerceAdminVariantsLookup']
     put?: never
@@ -15721,11 +15727,12 @@ export interface operations {
           addons?: unknown[] | null
           manual_discount?: unknown[] | null
           expected_revision?: number | null
+          operation_id?: string | null
         }
       }
     }
     responses: {
-      /** @description Successful response */
+      /** @description Replay of an already-applied operation_id */
       200: {
         headers: {
           [name: string]: unknown
@@ -15923,6 +15930,7 @@ export interface operations {
           addons?: unknown[] | null
           manual_discount?: unknown[] | null
           expected_revision?: number | null
+          operation_id?: string | null
         }
       }
     }

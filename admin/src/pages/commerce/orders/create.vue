@@ -27,12 +27,14 @@ import {
 } from '@/queries/commerceDrafts'
 import { useCommerceMeta } from '@/queries/commerceMeta'
 import { invalidateStockHistory } from '@/queries/stockHistoryCache'
+import { useDraftEditQueue } from '@/composables/useDraftEditQueue'
 import { useMoney } from '@/composables/useMoney'
 import { taxRowLabel } from '@/utils/taxRow'
 import { toApiError, apiErrorDetails } from '@/api/errors'
 import DraftCustomerCard from './components/DraftCustomerCard.vue'
 import DraftFulfillmentCard from './components/DraftFulfillmentCard.vue'
 import DraftLineItemsCard from './components/DraftLineItemsCard.vue'
+import DraftScanBox from './components/DraftScanBox.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -71,6 +73,9 @@ const {
 )
 
 const { update, recalculate, cancel } = useCommerceDraftMutations()
+// Every change to this draft waits its turn behind scans and other edits (cost plan Task 7), and
+// reads the revision when its turn comes — never when the button was pressed.
+const queue = useDraftEditQueue(() => draftUuid.value)
 const { format } = useMoney()
 function money(minor: number): string {
   try {
@@ -95,14 +100,16 @@ const discountError = ref<string | null>(null)
 async function applyDiscount() {
   if (!draft.value) return
   discountError.value = null
+  const uuid = draft.value.uuid
+  const fallback = draft.value.draft_revision
+  const code = discountCode.value.trim() === '' ? null : discountCode.value.trim()
   try {
-    await update.mutateAsync({
-      uuid: draft.value.uuid,
-      input: {
-        discount_code: discountCode.value.trim() === '' ? null : discountCode.value.trim(),
-        expected_revision: draft.value.draft_revision,
-      },
-    })
+    await queue.run(() =>
+      update.mutateAsync({
+        uuid,
+        input: { discount_code: code, expected_revision: queue.revision(fallback) },
+      }),
+    )
   } catch (e) {
     const err = toApiError(e)
     discountError.value = err.fieldErrors.discount_code ?? err.message
@@ -111,11 +118,12 @@ async function applyDiscount() {
 
 async function doRecalculate() {
   if (!draft.value) return
+  const uuid = draft.value.uuid
+  const fallback = draft.value.draft_revision
   try {
-    await recalculate.mutateAsync({
-      uuid: draft.value.uuid,
-      expectedRevision: draft.value.draft_revision,
-    })
+    await queue.run(() =>
+      recalculate.mutateAsync({ uuid, expectedRevision: queue.revision(fallback) }),
+    )
   } catch {
     // Recalculate is forgiving server-side (it drops/refreshes whatever no longer resolves rather
     // than failing outright) — a rejection here just means the draft is now more stale than a
@@ -134,7 +142,7 @@ async function confirmCancel() {
   cancelError.value = null
   try {
     const uuid = draft.value.uuid
-    await cancel.mutateAsync(uuid)
+    await queue.run(() => cancel.mutateAsync(uuid))
     // Custody cleared BEFORE navigation (task brief, binding): every idempotency key this draft
     // ever minted is gone, and this page's own knowledge of the uuid is dropped, before we leave.
     clearFinalizeIdempotencyKeys(uuid)
@@ -223,7 +231,8 @@ async function finalize() {
   finalizeConflict.value = null
   finalizing.value = true
   const uuid = draft.value.uuid
-  const revision = draft.value.draft_revision
+  // Waits for any scan still being added, so the order never finalizes without it.
+  let revision = draft.value.draft_revision
   try {
     // Reused across ambiguous failures/reloads at this SAME revision; rotates automatically once
     // the revision above changes (a fresh call after any successful mutation reads a new value).
@@ -232,8 +241,10 @@ async function finalize() {
     // escaped both `catch` and `finally`, wedging `finalizing` at true forever with no rendered
     // error. `getOrCreateFinalizeIdempotencyKey` itself is now storage-throw-safe too (see
     // commerceDrafts.ts), so this is defense in depth, not the only guard.
-    const idempotencyKey = getOrCreateFinalizeIdempotencyKey(uuid, revision)
-    const finalized = await finalizeDraft(uuid, revision, idempotencyKey)
+    const finalized = await queue.run(() => {
+      revision = queue.revision(revision)
+      return finalizeDraft(uuid, revision, getOrCreateFinalizeIdempotencyKey(uuid, revision))
+    })
     clearFinalizeIdempotencyKeys(uuid)
     // The sale moved stock: a "Sale" row in stock history.
     invalidateStockHistory(queryCache)
@@ -325,6 +336,7 @@ async function finalize() {
       <div v-else-if="draft" class="flex flex-col gap-6" data-test="draft-workspace">
         <DraftCustomerCard :draft="draft" :can-attach-user="canAttachUser" />
         <DraftFulfillmentCard :draft="draft" />
+        <DraftScanBox :draft-uuid="draft.uuid" />
         <DraftLineItemsCard :draft="draft" />
 
         <UCard data-test="draft-summary-card">

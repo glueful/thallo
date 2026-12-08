@@ -10,6 +10,7 @@
 // rejection, same precedent as `RefundSlideover`'s client-computed ceiling.
 import { ref, computed, watch } from 'vue'
 import { useCommerceDraftMutations, type CommerceDraft } from '@/queries/commerceDrafts'
+import { useDraftEditQueue } from '@/composables/useDraftEditQueue'
 import { useCommerceShippingZones } from '@/queries/commerceSettings'
 import { toApiError } from '@/api/errors'
 
@@ -18,6 +19,7 @@ const props = defineProps<{
 }>()
 
 const { update } = useCommerceDraftMutations()
+const queue = useDraftEditQueue(() => props.draft.uuid)
 
 // USelect/reka-ui reserve the empty string as "no selection" and reject a SelectItem with an
 // empty `value` — so the "Choose a method…" placeholder option uses a non-empty sentinel,
@@ -76,47 +78,53 @@ async function save() {
   fieldErrors.value = {}
   saveError.value = null
   saved.value = false
+  const uuid = props.draft.uuid
+  const fallback = props.draft.draft_revision
   try {
-    if (mode.value === 'in_store') {
-      await update.mutateAsync({
-        uuid: props.draft.uuid,
-        input: { fulfillment_mode: 'in_store', expected_revision: props.draft.draft_revision },
-      })
-    } else {
-      await update.mutateAsync({
-        uuid: props.draft.uuid,
-        input: {
-          fulfillment_mode: 'delivery',
-          // Unlike the top-level PATCH body (where an ABSENT key means "leave untouched" and an
-          // explicit `null` clears it), `addresses.shipping` itself is a single PATCH field whose
-          // value the server writes as a whole object — there is no per-sub-field presence
-          // semantics inside it to preserve. So a blank sub-field is simply omitted from the
-          // object (`|| undefined`, dropped by `JSON.stringify`) rather than sent as an explicit
-          // `null`: the two are equivalent from the server's point of view here, and omitting
-          // reads more naturally as "this line wasn't filled in" than "clear this address field".
-          addresses: {
-            shipping: {
-              name: name.value.trim() || undefined,
-              line1: line1.value.trim() || undefined,
-              line2: line2.value.trim() || undefined,
-              city: city.value.trim() || undefined,
-              region: region.value.trim() || undefined,
-              postcode: postcode.value.trim() || undefined,
-              country: country.value.trim() || undefined,
-              phone: phone.value.trim() || undefined,
-            },
-          },
-          shipping_method:
-            shippingMethod.value === NO_SHIPPING_METHOD ? null : shippingMethod.value,
-          expected_revision: props.draft.draft_revision,
-        },
-      })
-    }
+    await queue.run(() => send(uuid, fallback))
     saved.value = true
   } catch (e) {
     const err = toApiError(e)
     fieldErrors.value = err.fieldErrors
     saveError.value = Object.keys(err.fieldErrors).length === 0 ? err.message : null
+  }
+}
+
+// Runs in the draft edit queue, so the form is read and the revision taken when its turn comes.
+async function send(uuid: string, fallback: number) {
+  if (mode.value === 'in_store') {
+    await update.mutateAsync({
+      uuid,
+      input: { fulfillment_mode: 'in_store', expected_revision: queue.revision(fallback) },
+    })
+  } else {
+    await update.mutateAsync({
+      uuid,
+      input: {
+        fulfillment_mode: 'delivery',
+        // Unlike the top-level PATCH body (where an ABSENT key means "leave untouched" and an
+        // explicit `null` clears it), `addresses.shipping` itself is a single PATCH field whose
+        // value the server writes as a whole object — there is no per-sub-field presence
+        // semantics inside it to preserve. So a blank sub-field is simply omitted from the
+        // object (`|| undefined`, dropped by `JSON.stringify`) rather than sent as an explicit
+        // `null`: the two are equivalent from the server's point of view here, and omitting
+        // reads more naturally as "this line wasn't filled in" than "clear this address field".
+        addresses: {
+          shipping: {
+            name: name.value.trim() || undefined,
+            line1: line1.value.trim() || undefined,
+            line2: line2.value.trim() || undefined,
+            city: city.value.trim() || undefined,
+            region: region.value.trim() || undefined,
+            postcode: postcode.value.trim() || undefined,
+            country: country.value.trim() || undefined,
+            phone: phone.value.trim() || undefined,
+          },
+        },
+        shipping_method: shippingMethod.value === NO_SHIPPING_METHOD ? null : shippingMethod.value,
+        expected_revision: queue.revision(fallback),
+      },
+    })
   }
 }
 </script>

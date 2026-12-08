@@ -51,6 +51,9 @@ as the next release, never a mutated tag.
   and cost in reports.
 - **A deleted product's page says so.** Opening a product that was deleted (from its stock
   history, say) shows "This product no longer exists" instead of an error asking you to try again.
+- **Scan to add items to an order.** The new order page has a scan box: scan a barcode or type a
+  SKU and press Enter to add one unit. Scanning the same item again adds another, several matches
+  ask you to pick, and a scan is never added twice, even when the connection drops.
 
 ### Changed
 - **Requires glueful/commerce 1.22.** Orders now record each line's sales after discounts and
