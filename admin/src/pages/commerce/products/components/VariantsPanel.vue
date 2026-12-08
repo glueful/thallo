@@ -51,6 +51,7 @@ import { priceFieldLabel } from '@/utils/taxRow'
 import { toApiError } from '@/api/errors'
 import { useNotify } from '@/composables/useNotify'
 import { ProductRevisionCoordinatorKey } from '@/composables/useProductRevisionCoordinator'
+import VariantHistorySlideover from './VariantHistorySlideover.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -78,6 +79,16 @@ const exponent = computed<number | null>(() => moneyMeta.value?.currency_exponen
 const currencyHelp = computed(() => moneyMeta.value?.currency ?? undefined)
 // View costs shows the cost field; Edit costs makes it editable and lets saves carry it.
 const canViewCost = computed(() => moneyMeta.value?.can_view_costs === true)
+// Stock history (stock history plan, Task 6): View commerce, read from a meta that loaded. Without
+// it /commerce/meta itself is a 403, so there is no meta and no History action.
+const canViewHistory = computed(() => moneyMeta.value?.can_view === true)
+const historyVariant = ref<CommerceVariant | null>(null)
+const historyOpen = computed({
+  get: () => historyVariant.value !== null,
+  set: (open: boolean) => {
+    if (!open) historyVariant.value = null
+  },
+})
 const canEditCost = computed(() => props.canManage && moneyMeta.value?.can_edit_costs === true)
 const costOptions = computed(() => ({ canEditCost: canEditCost.value, exponent: exponent.value }))
 const costRule = z
@@ -578,7 +589,18 @@ async function applyStockAdjust() {
             Stock: {{ stockQuantityDisplay(variant.uuid) }}
           </span>
 
-          <div v-if="canManage" class="ml-auto flex gap-1">
+          <UButton
+            v-if="canViewHistory"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-history"
+            aria-label="Stock history"
+            data-test="variant-history"
+            class="ml-auto"
+            @click="historyVariant = variant"
+          />
+          <div v-if="canManage" class="flex gap-1" :class="canViewHistory ? '' : 'ml-auto'">
             <UButton
               size="xs"
               color="neutral"
@@ -794,5 +816,11 @@ async function applyStockAdjust() {
         />
       </div>
     </section>
+    <VariantHistorySlideover
+      v-if="historyVariant"
+      v-model:open="historyOpen"
+      :variant-uuid="historyVariant.uuid"
+      :title="`${product.name} · ${historyVariant.sku}`"
+    />
   </div>
 </template>

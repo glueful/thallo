@@ -33,6 +33,9 @@ as the next release, never a mutated tag.
   symbols). Receiving stock with **Received from supplier** can record a **Unit cost**. Without
   View costs the cost field isn't shown; with View costs but not Edit costs it's read-only, and
   saving a price or SKU never sends a cost.
+- **Stock history on each product.** **History** on a variant lists every stock change with its
+  reason and note, links sales and refunds to their orders, and can show only write-offs. With
+  View costs it shows the unit cost recorded with each change.
 - **Notes on stock changes.** Adjusting stock takes an optional **Note** (up to 255 characters),
   kept with the change in its history.
 

@@ -58,6 +58,7 @@ import { toApiError } from '@/api/errors'
 import { useSectionState, type SectionState } from '@/composables/useSectionState'
 import { ProductRevisionCoordinatorKey } from '@/composables/useProductRevisionCoordinator'
 import VariantsPanel from './VariantsPanel.vue'
+import VariantHistorySlideover from './VariantHistorySlideover.vue'
 
 const props = defineProps<{ product: CommerceProduct; canManage: boolean }>()
 const emit = defineEmits<{ state: [SectionState] }>()
@@ -95,6 +96,10 @@ const exponent = computed<number | null>(() => moneyMeta.value?.currency_exponen
 const currencyCode = computed(() => moneyMeta.value?.currency ?? '')
 // View costs shows the cost field; Edit costs makes it editable and lets saves carry it.
 const canViewCost = computed(() => moneyMeta.value?.can_view_costs === true)
+// Stock history (stock history plan, Task 6): View commerce, read from a meta that loaded. Without
+// it /commerce/meta itself is a 403, so there is no meta and no History action.
+const canViewHistory = computed(() => moneyMeta.value?.can_view === true)
+const historyOpen = ref(false)
 const canEditCost = computed(() => props.canManage && moneyMeta.value?.can_edit_costs === true)
 const costOptions = computed(() => ({ canEditCost: canEditCost.value, exponent: exponent.value }))
 // Tax-inclusive prices: what a price typed here means in this workspace.
@@ -497,7 +502,23 @@ async function applyAdjust(): Promise<void> {
             data-test="pricing-adjust-toggle"
             @click="toggleAdjust"
           />
+          <UButton
+            v-if="canViewHistory && singleVariant"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-history"
+            label="History"
+            data-test="pricing-stock-history"
+            @click="historyOpen = true"
+          />
         </div>
+        <VariantHistorySlideover
+          v-if="historyOpen && singleVariant"
+          v-model:open="historyOpen"
+          :variant-uuid="singleVariant.uuid"
+          :title="`${product.name} · ${singleVariant.sku}`"
+        />
 
         <UAlert
           v-if="adjustOpen && adjustError"
