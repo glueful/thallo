@@ -280,6 +280,10 @@ export function useStockHistory(
       return fetchStockMovements(selection.value, 1)
     },
     enabled: () => toValue(options.enabled ?? true),
+    // A page-1 refetch starts the selection over, dropping loaded pages: only an invalidation (a
+    // stock change) or reload() may do that, never returning to the tab or reconnecting.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   })
 
   // A cached selection may be served without its query running: start over on any key change too.
@@ -301,7 +305,10 @@ export function useStockHistory(
     try {
       const result = await fetchStockMovements(selection.value, pageNumber)
       if (mine !== token) return
-      extra.value = [...extra.value, ...result.items]
+      // Offset paging: movements recorded since page 1 shift rows into the next page. Skip any
+      // row already shown (rows are never removed, so skipping is enough).
+      const seen = new Set(rows.value.map((r) => r.uuid))
+      extra.value = [...extra.value, ...result.items.filter((r) => !seen.has(r.uuid))]
       nextPage.value = pageNumber + 1
     } finally {
       if (mine === token) loadingMore.value = false
