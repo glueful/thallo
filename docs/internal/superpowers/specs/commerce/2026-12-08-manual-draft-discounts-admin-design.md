@@ -1,6 +1,6 @@
 # Manual Draft Discounts in the Admin — Design
 
-**Status:** draft for owner review, 2026-12-08
+**Status:** approved by owner 2026-12-08 (§9 Q1, Q2 as recommended; corrections of 2026-12-08 applied)
 **Repo scope:** Thallo (admin SPA, `packages/thallo-commerce`). Commerce 1.22 already prices,
 stores, caps and audits manual discounts (Commerce design
 `extensions/commerce/docs/superpowers/specs/2026-12-03-manual-draft-discounts-design.md`, "the
@@ -70,8 +70,11 @@ again, and the cap checked again.
 
 ### What counts
 The cap limits **manual discounts only: every line discount plus the order discount**, as a
-share of the order's **merchandise before any discount** (Σ unit price × quantity; shipping and
-tax are excluded). A discount code never counts toward it, and nor does a free-shipping waiver.
+share of the order's **merchandise before any discount**: Σ unit price × quantity, at prices in
+the draft's own pricing mode. With tax-inclusive prices those prices already include tax, so
+the base does too; with tax-exclusive prices it does not. Shipping, and tax added on top of
+tax-exclusive prices, are never part of the base. A discount code never counts toward the cap,
+and nor does a free-shipping waiver.
 This is Commerce's `ManualDiscounts::assertWithinCap`, unchanged.
 
 ### Where it is set
@@ -117,8 +120,12 @@ workspace) so the draft page can show it.
 **What Thallo does with that.** The draft page shows the limit next to the discount fields
 ("Store limit: 20% of merchandise"). A finalize refused by the cap is recognised by its 422
 field error `manual_discount`; at finalize no discount input is sent, so nothing else produces
-that field. It gets its own conflict panel in the existing finalize conflict area: "Manual discounts are over the store limit of N%. Reduce
-or remove a discount, then finalize." It is not the generic error. The limit in force at
+that field. It gets its own conflict panel in the existing finalize conflict area. The panel shows
+**Commerce's returned message** ("Manual discounts may take at most N% of the merchandise on this
+order."), never a limit taken from `/commerce/meta`, which may be stale if an administrator
+changed the limit while the draft was open. Under it: "Reduce or remove a discount, then
+finalize." The limit beside the fields comes from `/commerce/meta` and is a guide only; Commerce
+decides. It is not the generic error. The limit in force at
 finalize is the one that counts; lowering it later never touches finalized orders.
 
 **Commerce follow-up A (optional, additive):** publish `manual_discount_total` on the draft
@@ -136,12 +143,14 @@ read-only for some roles and editable for others.
 **Line discounts.** Each item row gets a **Discount** action:
 - With no discount, it opens an inline editor.
 - With a discount, the row shows it ("10% off — Damaged box" or "$5.00 off — Loyal customer"),
-  plus the line's discount in money (`discount_amount`) and **Edit** / **Remove**.
+  and **Edit** / **Remove**. The row shows that instruction, not a money figure for it: Commerce
+  publishes no money value for a line's own manual discount alone.
 
 The editor has:
 - **Type**: "Amount off" / "Percent off". The labels are exactly these; there is no "price" or
   "set to" wording.
-- **Value**: money in the store's decimals, or a percentage with up to two decimals (1–100).
+- **Value**: money in the store's decimals, or a percentage from 0.01 to 100 with up to two
+  decimals.
 - **Reason**: required, up to 255 characters, with a counter near the limit.
 - **Save** / **Cancel**.
 
@@ -150,9 +159,20 @@ same editor and display. A note under it: "Applied after item discounts and any 
 Doesn't reduce shipping."
 
 **Totals.** Summary shows subtotal, **Discounts** (`discount_total`, all kinds together),
-shipping, tax and total, as now. Each line shows its own discount, and that discount includes
-the line's share of the code and order discounts, as Commerce computes it. A short note says so
-when a code or order discount exists: "Includes a share of the order discount."
+shipping, tax and total, as now. Each line with a non-zero `discount_amount` shows it as
+**Total line discount**: the line's own discount plus its share of any code and order
+discounts, as Commerce computes it. When the draft has a code or an order discount, a note
+says what that figure holds, naming only what applies:
+- "Includes this item's share of the discount code."
+- "Includes this item's share of the order discount."
+- "Includes this item's share of the discount code and the order discount."
+
+**Discounts and free shipping.** `discount_total` also includes a free-shipping code's waiver,
+which is not in any line's `discount_amount`. Shipping is shown as the amount charged
+(`shipping_total`, already after the waiver). So when a waiver exists, the Discounts row gets
+the note "Includes free shipping of $X", where X = `discount_total − Σ discount_amount`. The
+saving is then visibly part of Discounts and never also subtracted from shipping a second
+time.
 
 **Requests.** All discount edits go through the draft edit queue, like every other draft edit,
 with the revision read when their turn comes:
@@ -178,7 +198,8 @@ with **Remove**, because removing is never refused and finalize would otherwise 
 ## 5. Order page
 
 **Per line**, when the line has a `manual_discount`: "10% off · Damaged box · by Ama Mensah,
-8 Dec 2026 14:02", and the line's discount in money.
+8 Dec 2026 14:02". Separately, **Total line discount** (`discount_amount`) with the same notes as
+the draft page (§4).
 
 **Order discount**, when the order has one: the same, under Totals.
 
@@ -220,9 +241,17 @@ internal, and the order page is internal.
 ## 6. Invoice
 
 The invoice shows the money only:
-- Each line's **Discount** column, from the invoice line's `discount_minor`. It is shown only
-  when some line has one; that line discount includes its share of any code or order discount.
+- Each line's **Discount** column, from the invoice line's `discount_minor` (the total line
+  discount, including the line's share of any code or order discount). It is shown only when
+  some line has one.
 - **Discounts** in the totals, from `totals.discount_minor`.
+
+**Reconciliation.** Σ line `discount_minor` equals `totals.discount_minor` **only when no
+free-shipping code applies**. A free-shipping waiver is in `totals.discount_minor` but in no line.
+The invoice shows shipping as charged, so the waiver is counted once, inside Discounts. When the
+two differ, the Discounts row carries the note "Includes free shipping of $X" (X = the
+difference). The totals still satisfy: Σ line totals − Σ line discounts + shipping charged + tax
+added on top = total.
 
 No reasons, no staff names, no "manual" wording anywhere on the invoice. The invoice data never
 carries reasons or actors (Commerce design §6), so this is guaranteed by what is fetched, not
@@ -231,8 +260,7 @@ only by what is drawn.
 **Commerce follow-up B (only if the order discount must be its own invoice row):** Commerce
 freezes `discount_amount` per line and `discount_total`, but not the split between code, order
 discount and line-own discounts. To print "Order discount −5.00" as its own row, Commerce would
-need to freeze and publish that split. Without it, the invoice shows per-line discounts and total
-discounts, which add up exactly. **Owner decision (§9 Q1).**
+need to freeze and publish that split. **Decided (§9 Q1): not now.**
 
 ## 7. Permissions
 
@@ -253,12 +281,11 @@ discounts, which add up exactly. **Owner decision (§9 Q1).**
 
 ## 9. Owner decisions
 
-- **Q1. Invoice: order discount as its own row?** *Recommended:* per-line discounts plus total
-  discounts (no Commerce change). *Alternative:* a separate "Order discount" row, which needs
-  Commerce follow-up B in a Commerce release first.
-- **Q2. Warn about the cap before finalize?** *Recommended:* show the limit beside the fields and
-  a specific panel when finalize is refused (no Commerce change). *Alternative:* a live warning,
-  which needs Commerce follow-up A first.
+Approved by owner 2026-12-08:
+- **Q1. Invoice.** Each line's combined discount plus total discounts. No separate order-discount
+  row, and no Commerce release.
+- **Q2. Cap warning.** The limit beside the fields, and Commerce's own refusal message at
+  finalize. The live warning is deferred (Commerce follow-up A).
 
 ## 10. Left to the builder
 
@@ -275,3 +302,8 @@ cover:
   - a code does not count toward the cap;
   - a quantity change past the cap saves, and then finalize refuses;
   - removing a discount is never refused.
+- **Invoice reconciliation:** manual discounts plus a free-shipping code. The line discounts sum to
+  less than total discounts by exactly the waiver, the note shows it, and shipping is shown as
+  charged.
+- **Cap lowered mid-draft:** an administrator lowers the limit while the draft is open. Finalize is
+  refused and the panel shows Commerce's message with the new limit, not the stale `/meta` value.
