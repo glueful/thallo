@@ -79,6 +79,42 @@ final class ScheduledTasksHealthCheckTest extends AppTestCase
         self::assertStringNotContainsString('never succeeded', $issue);
     }
 
+    /**
+     * The error is free text: the issue ends it as a sentence (a period unless it already ends in
+     * . ! or ?) before the fixed copy, and an empty error reads "(no error message)".
+     */
+    public function testIssueEndsTheErrorSentence(): void
+    {
+        $jobs = [self::job('mem:backup', 'backup')];
+        $cases = [
+            'disk full' => ': disk full. It has never succeeded.',
+            'disk full.' => ': disk full. It has never succeeded.',
+            'disk full!' => ': disk full! It has never succeeded.',
+            'is it full?' => ': is it full? It has never succeeded.',
+            '' => ': (no error message). It has never succeeded.',
+        ];
+        $at = time() - 300;
+        foreach ($cases as $error => $tail) {
+            $this->recordFailure('mem:backup', 'backup', 'config', $error, 'run', ++$at);
+            $issue = $this->check($jobs)->check()['issues'][0];
+            self::assertStringEndsWith($tail, $issue, "error '{$error}'");
+            self::assertStringNotContainsString('  ', $issue);
+        }
+
+        $this->store()->record('mem:backup', 'backup', 'config', [
+            'ok' => true,
+            'finished_us' => ($at - 3600) * 1_000_000,
+        ]);
+        $this->recordFailure('mem:docs', 'docs', 'config', 'lock busy', 'acquire', time());
+        $issue = $this->check([self::job('mem:docs', 'docs')])->check()['issues'][0];
+        self::assertStringEndsWith(
+            ': lock busy. It has never succeeded. The task did not run: its lock could not be acquired.',
+            $issue,
+        );
+        $issue = $this->check($jobs)->check()['issues'][0];
+        self::assertMatchesRegularExpression('/: \(no error message\)\. Last succeeded 1 h ago\.$/', $issue);
+    }
+
     public function testStoredTaskLabelAndPhases(): void
     {
         $jobs = [self::job('db:docs_sync_recover', 'docs_sync_recover', 'database')];

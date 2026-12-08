@@ -27,7 +27,10 @@ async function onRun(task: ScheduledTask) {
   running.value = task.name
   try {
     await run.mutateAsync(task.name)
-    success('Task queued', RUN_NOW_NOTE)
+    success(
+      'Task queued',
+      `“${task.name}” was queued on the ${task.queue || 'default'} queue. ${RUN_NOW_NOTE}`,
+    )
   } catch (e) {
     notifyError(e, 'Could not queue the task')
   } finally {
@@ -158,19 +161,22 @@ function fmtTime(v?: string | null): string {
                 </div>
               </div>
             </div>
+            <!-- The tooltip's trigger is this wrapper: a disabled button (mid-run) gets no pointer events,
+              so a tooltip on the button itself would stop opening. -->
             <UTooltip :text="RUN_NOW_NOTE" :content="{ side: 'left' }">
-              <UButton
-                data-test="task-run-now"
-                label="Run now"
-                icon="i-lucide-play"
-                color="neutral"
-                variant="subtle"
-                size="sm"
-                class="shrink-0"
-                :loading="run.isLoading.value && running === t.name"
-                :disabled="run.isLoading.value"
-                @click="onRun(t)"
-              />
+              <span class="inline-flex shrink-0" data-test="task-run-now-trigger">
+                <UButton
+                  data-test="task-run-now"
+                  label="Run now"
+                  icon="i-lucide-play"
+                  color="neutral"
+                  variant="subtle"
+                  size="sm"
+                  :loading="run.isLoading.value && running === t.name"
+                  :disabled="run.isLoading.value"
+                  @click="onRun(t)"
+                />
+              </span>
             </UTooltip>
           </div>
         </div>
