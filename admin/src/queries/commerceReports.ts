@@ -81,6 +81,40 @@ export interface ProductsReportItem {
   /** Minor-unit integer amount — format with `useMoney`, never `Number()`. */
   attributed_refunded_minor: number
   attributed_refunded_quantity: number
+  /** Cost fields (cost plan Task 10): ABSENT without View costs (Commerce strips them), `null`
+   * when unknown. Minor units. */
+  cost_minor?: number | null
+  gross_margin_minor?: number | null
+  sold_quantity_without_cost?: number
+  refunded_quantity_without_cost?: number
+  /** Reliability counts (not cost fields, always present): any above 0 nulls the margin. */
+  sold_quantity_without_net: number
+  refund_lines_without_net: number
+  unattributed_refund_count: number
+}
+
+/** Why Cost of goods can't be shown (spec §8 copy). Empty when cost is complete. */
+export function costReasons(item: ProductsReportItem): string[] {
+  const sold = item.sold_quantity_without_cost ?? 0
+  if (sold > 0) return [`Cost missing for ${sold} ${sold === 1 ? 'unit' : 'units'}`]
+  const refunded = item.refunded_quantity_without_cost ?? 0
+  if (refunded > 0) {
+    return [`Cost missing for ${refunded} refunded ${refunded === 1 ? 'unit' : 'units'}`]
+  }
+  return []
+}
+
+/** Why Gross margin can't be shown (spec §8 copy), each reason once, in order. Empty only when
+ * cost is complete and all three reliability counts are 0. */
+export function marginReasons(item: ProductsReportItem): string[] {
+  const reasons = costReasons(item)
+  if (item.sold_quantity_without_net > 0 || item.refund_lines_without_net > 0) {
+    reasons.push('Margin unavailable for some older sales.')
+  }
+  if (item.unattributed_refund_count > 0) {
+    reasons.push("Margin unavailable: some refunds aren't assigned to products.")
+  }
+  return reasons
 }
 
 export interface ProductsReportPage {
@@ -168,6 +202,11 @@ function num(value: unknown): number {
   return typeof value === 'number' ? value : 0
 }
 
+/** A number, or `null` (unknown) for anything else. */
+function nullableNum(value: unknown): number | null {
+  return typeof value === 'number' ? value : null
+}
+
 function str(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback
 }
@@ -219,6 +258,20 @@ function normalizeProductsItem(raw: Record<string, unknown>): ProductsReportItem
     revenue_minor: num(raw.revenue_minor),
     attributed_refunded_minor: num(raw.attributed_refunded_minor),
     attributed_refunded_quantity: num(raw.attributed_refunded_quantity),
+    // A cost key is copied only when present, so "hidden" (absent) never becomes "unknown".
+    ...('cost_minor' in raw ? { cost_minor: nullableNum(raw.cost_minor) } : {}),
+    ...('gross_margin_minor' in raw
+      ? { gross_margin_minor: nullableNum(raw.gross_margin_minor) }
+      : {}),
+    ...('sold_quantity_without_cost' in raw
+      ? { sold_quantity_without_cost: num(raw.sold_quantity_without_cost) }
+      : {}),
+    ...('refunded_quantity_without_cost' in raw
+      ? { refunded_quantity_without_cost: num(raw.refunded_quantity_without_cost) }
+      : {}),
+    sold_quantity_without_net: num(raw.sold_quantity_without_net),
+    refund_lines_without_net: num(raw.refund_lines_without_net),
+    unattributed_refund_count: num(raw.unattributed_refund_count),
   }
 }
 

@@ -11,6 +11,7 @@
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useCommerceProduct, useCommerceProductMutations } from '@/queries/commerceCatalog'
+import { ApiError } from '@/api/errors'
 import { useCommerceMeta } from '@/queries/commerceMeta'
 import {
   useProductMedia,
@@ -54,7 +55,11 @@ const router = useRouter()
 const uuid = computed(() => String(route.params.uuid))
 
 const { success, error: notifyError } = useNotify()
-const { data: product, status } = useCommerceProduct(uuid)
+const { data: product, status, error: productError } = useCommerceProduct(uuid)
+/** A 404: the product was deleted (stock history still names it, so its link can lead here). */
+const productMissing = computed(
+  () => productError.value instanceof ApiError && productError.value.status === 404,
+)
 const { data: meta } = useCommerceMeta()
 const canManage = computed(() => meta.value?.can_manage ?? false)
 const { remove, update } = useCommerceProductMutations()
@@ -431,6 +436,16 @@ async function confirmDelete() {
       >
         <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-muted" />
       </div>
+
+      <UAlert
+        v-else-if="status === 'error' && productMissing"
+        color="neutral"
+        variant="subtle"
+        icon="i-lucide-package-x"
+        title="This product no longer exists"
+        description="It was deleted. Its stock history and past orders still name it."
+        data-test="product-detail-missing"
+      />
 
       <UAlert
         v-else-if="status === 'error'"

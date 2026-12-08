@@ -71,6 +71,11 @@ abstract class AppTestCase extends TestCase
         // Chrome regions (varchar `slug` PK — no integer id): a prior test's saved
         // header/footer must never leak chrome into another test's render.
         $db->table('regions')->where('slug', '!=', '')->forceDelete();
+        // Scheduled-task outcomes (varchar `job_id` PK — no integer id): a test that ticks a real
+        // scheduler records them, and Health and Utilities › Scheduled Tasks read them back.
+        if ($db->getSchemaBuilder()->hasTable('thallo_scheduler_task_outcomes')) {
+            $db->table('thallo_scheduler_task_outcomes')->where('job_id', '!=', '')->forceDelete();
+        }
         // Tenancy flags too, on the way out as well as in: the NEXT process's boot freezes its
         // compatibility write scope from whatever flags it finds, so a class whose last test left
         // a widened schema behind would stamp tenant_uuid into every later write of that process.

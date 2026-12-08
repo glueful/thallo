@@ -3,6 +3,8 @@ import { toValue, type MaybeRefOrGetter } from 'vue'
 import { client } from '@/api/client'
 import { ApiError, toApiError } from '@/api/errors'
 import { qk, COMMERCE_PRODUCT_SECTIONS } from './keys'
+import { parseMajorAmountToMinorUnits } from '@/composables/useMoney'
+import { invalidateStockHistory } from './stockHistoryCache'
 
 // Closed vocabularies mirrored from the backend (Glueful\Extensions\Commerce\Catalog\ProductStatus /
 // ProductType) — kept here as the single frontend declaration for filters, selects and badges.
@@ -28,6 +30,12 @@ export interface CommerceVariant {
    * PRODUCT's `options` (the axis definitions), not this field, but this is included for
    * completeness/round-trip fidelity since the backend embeds it on every variant unconditionally. */
   option_values: Record<string, string>
+  /** What one unit costs, in minor units. Three states: absent (`undefined`) when the user can't
+   * see costs — the server strips the key; `null` when the cost isn't known; a number (possibly
+   * `0`) when it is. */
+  cost_price?: number | null
+  /** 1–64 printable ASCII characters, or `null` when the variant has none. */
+  barcode: string | null
 }
 
 /** A `commerce_products` row, with `variants` attached whenever the endpoint includes them
@@ -105,6 +113,9 @@ export interface ProductVariantInput {
   compare_at_price?: number | null
   status?: string | null
   shipping_class_uuid?: string | null
+  /** Sent only through {@link buildVariantPayload}, and only with Edit costs. */
+  cost_price?: number | null
+  barcode?: string
 }
 
 /** `POST /commerce/products` body (CreateProductData). `seller_uuid` is never sent here —
@@ -152,6 +163,10 @@ export interface UpdateVariantInput {
   compare_at_price?: number | null
   status?: string | null
   shipping_class_uuid?: string | null
+  /** Sent only through {@link buildVariantPayload}, and only with Edit costs; `null` clears it. */
+  cost_price?: number | null
+  /** `''` clears it. */
+  barcode?: string
 }
 
 /** One `{uuid, price}` element of `POST /commerce/variants/bulk-price`'s `items` array
@@ -198,6 +213,104 @@ export interface StockAdjustInput {
   delta: number
   reason?: StockAdjustReason
   reference_uuid?: string | null
+  /** A receipt's cost per unit, in minor units. Sent only through {@link buildStockAdjustPayload},
+   * and only with Edit costs. */
+  unit_cost?: number | null
+  note?: string
+}
+
+// ── Cost and barcode (cost, barcode and scanning design §4, §5) ────────────────────────────────
+
+/** Major-unit cost input → minor units: `null` when blank (unknown), `'invalid'` when it isn't a
+ * non-negative amount in the currency's exponent (or the exponent isn't known yet). */
+export function parseCostInput(input: string, exponent: number | null): number | null | 'invalid' {
+  const trimmed = input.trim()
+  if (trimmed === '') return null
+  if (exponent === null || trimmed.startsWith('-')) return 'invalid'
+  const minor = parseMajorAmountToMinorUnits(trimmed, exponent)
+  if (minor === null || minor < 0n || minor > BigInt(Number.MAX_SAFE_INTEGER)) return 'invalid'
+  return Number(minor)
+}
+
+export const BARCODE_ERROR = 'Use up to 64 letters, digits or symbols, with no spaces.'
+
+/** A barcode is 1–64 printable ASCII characters, no spaces (Commerce's `VariantFieldRules`); blank
+ * clears it. Returns the message to show. */
+export function barcodeError(input: string): string | null {
+  return /^[\x21-\x7E]{0,64}$/.test(input.trim()) ? null : BARCODE_ERROR
+}
+
+export interface CostPayloadOptions {
+  /** `can_edit_costs` from /commerce/meta. */
+  canEditCost: boolean
+  /** The currency exponent from /commerce/meta (`null` until it resolves). */
+  exponent: number | null
+}
+
+/** The form-side fields {@link buildVariantPayload} turns into `cost_price` / `barcode`. */
+export interface VariantCostFormFields {
+  /** Major-unit input; absent when the form shows no cost field. */
+  cost?: string
+  barcode?: string
+  /** The variant's barcode as loaded (`undefined` for a new variant): an unchanged barcode isn't
+   * sent, so a save never overwrites one changed elsewhere. */
+  initialBarcode?: string | null
+}
+
+/** The request body {@link buildVariantPayload} returns: the caller's fields minus the form-only
+ * ones, plus the cost and barcode keys it may add. */
+export type VariantPayload<T> = Omit<T, keyof VariantCostFormFields | 'cost_price' | 'barcode'> &
+  Pick<UpdateVariantInput, 'cost_price' | 'barcode'>
+
+/**
+ * The single place that decides whether a variant create or update sends `cost_price`: only with
+ * Edit costs, and only when the form has a cost field — blank sends `null` (unknown). Without Edit
+ * costs no `cost_price` key leaves, even one the caller set. `barcode` is sent trimmed when it
+ * differs from `initialBarcode`; `''` clears it.
+ */
+export function buildVariantPayload<T extends UpdateVariantInput>(
+  form: T & VariantCostFormFields,
+  options: CostPayloadOptions,
+): VariantPayload<T> {
+  const { cost, barcode, initialBarcode, ...rest } = form
+  const payload: UpdateVariantInput = { ...rest }
+  delete payload.cost_price
+  delete payload.barcode
+  if (options.canEditCost && cost !== undefined) {
+    const minor = parseCostInput(cost, options.exponent)
+    if (minor === 'invalid') throw new Error('buildVariantPayload: invalid cost input.')
+    payload.cost_price = minor
+  }
+  if (barcode !== undefined) {
+    const next = barcode.trim()
+    if (next !== (initialBarcode ?? '')) payload.barcode = next
+  }
+  return payload as VariantPayload<T>
+}
+
+/** The longest note a stock adjustment keeps, counted after trimming (Commerce's `note` limit). */
+export const STOCK_NOTE_MAX = 255
+export const STOCK_NOTE_ERROR = 'Use up to 255 characters.'
+
+/** The note's error, or null when it fits (a blank note is fine: it is left out). */
+export function stockNoteError(note: string): string | null {
+  return note.trim().length > STOCK_NOTE_MAX ? STOCK_NOTE_ERROR : null
+}
+
+/** A stock adjustment's body. `unit_cost` rides only on a `received` adjustment, only with Edit
+ * costs, and only when entered. */
+export function buildStockAdjustPayload(
+  form: { delta: number; reason: StockAdjustReason; unitCost?: string; note?: string },
+  options: CostPayloadOptions,
+): StockAdjustInput {
+  const payload: StockAdjustInput = { delta: form.delta, reason: form.reason }
+  if (form.note !== undefined && form.note.trim() !== '') payload.note = form.note.trim()
+  if (options.canEditCost && form.reason === 'received' && form.unitCost !== undefined) {
+    const minor = parseCostInput(form.unitCost, options.exponent)
+    if (minor === 'invalid') throw new Error('buildStockAdjustPayload: invalid unit cost input.')
+    if (minor !== null) payload.unit_cost = minor
+  }
+  return payload
 }
 
 /** `{ variant_uuid, quantity }` — the resulting on-hand quantity AFTER the adjustment. There is no
@@ -592,7 +705,7 @@ function normalizeOptionValues(raw: unknown): Record<string, string> {
 // The admin envelopes are doc-only in the OpenAPI schema (see collections.ts's identical note), so
 // normalize the raw JSON into the stricter hand-written shapes above at the boundary.
 function normalizeVariant(raw: Record<string, unknown>): CommerceVariant {
-  return {
+  const variant: CommerceVariant = {
     uuid: String(raw.uuid ?? ''),
     sku: String(raw.sku ?? ''),
     // Amounts are JSON numbers from the API; anything else is malformed and becomes the
@@ -604,7 +717,13 @@ function normalizeVariant(raw: Record<string, unknown>): CommerceVariant {
     status: String(raw.status ?? 'active'),
     position: typeof raw.position === 'number' ? raw.position : 0,
     option_values: normalizeOptionValues(raw.option_values),
+    barcode: typeof raw.barcode === 'string' ? raw.barcode : null,
   }
+  // A missing key means the user can't see costs: keep it missing, never read it as "unknown".
+  if ('cost_price' in raw) {
+    variant.cost_price = typeof raw.cost_price === 'number' ? raw.cost_price : null
+  }
+  return variant
 }
 
 function normalizeMedia(raw: Record<string, unknown>): CommerceProductMedia {
@@ -1558,7 +1677,11 @@ export function useCommerceProductMutations() {
     stockAdjust: useMutation({
       mutation: (vars: { variantUuid: string; productUuid: string; input: StockAdjustInput }) =>
         adjustVariantStock(vars.variantUuid, vars.input),
-      onSettled: (_d, _e, vars) => invalidateProductAndSections(vars.productUuid),
+      onSettled: (_d, _e, vars) => {
+        invalidateProductAndSections(vars.productUuid)
+        // Every stock history list and write-offs summary (stock history plan, Task 4).
+        invalidateStockHistory(cache)
+      },
     }),
     // Task 10c: media mutations, same invalidation reasoning as variants/children/stock above —
     // every one of these vars carries the owning `productUuid` explicitly.

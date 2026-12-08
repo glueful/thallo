@@ -3,6 +3,9 @@ import { toValue, type MaybeRefOrGetter } from 'vue'
 import { client } from '@/api/client'
 import { ApiError, apiErrorDetails, toApiError } from '@/api/errors'
 import { qk } from './keys'
+import { parseMajorAmountToMinorUnits } from '@/composables/useMoney'
+import { invalidateStockHistory } from './stockHistoryCache'
+import { normalizeManualDiscount, type ManualDiscount } from './manualDiscounts'
 
 // Closed vocabularies mirrored from the backend (Glueful\Extensions\Commerce\Orders\
 // OrderStateMachine / FulfillmentStatus) — the single frontend declaration for filters and
@@ -44,6 +47,11 @@ export interface CommerceOrderLine {
   line_total: number
   option_values: Record<string, unknown>
   addons: CommerceOrderLineAddon[]
+  /** Total line discount, minor units: the line's own manual discount plus its share of any code
+   * and order discount. Merchandise only — a free-shipping waiver is never in it. */
+  discount_amount: number
+  /** The line's manual discount instruction, frozen at finalize; null when there was none. */
+  manual_discount: ManualDiscount | null
 }
 
 /** A `commerce_order_events` row — the append-only audit trail AdminOrderController::show()
@@ -53,8 +61,12 @@ export interface CommerceOrderLine {
 export interface CommerceOrderEvent {
   uuid: string
   type: string
-  payload: Record<string, unknown> | null
+  /** Event details, decoded. Discount events carry `actor_uuid` here too, with the author's
+   * `actor_name` beside it when one was recorded. */
+  payload: (Record<string, unknown> & { actor_name?: string }) | null
   actor_uuid: string | null
+  /** The author's current name (Thallo's admin mount); absent when no author was recorded. */
+  actor_name?: string
   visibility: string
   created_at: string | null
 }
@@ -130,6 +142,8 @@ export interface CommerceOrder {
   placed_at: string | null
   created_at: string | null
   updated_at: string | null
+  /** The order's manual discount instruction, frozen at finalize; null when there was none. */
+  manual_discount: ManualDiscount | null
   lines: CommerceOrderLine[]
   events: CommerceOrderEvent[]
 }
@@ -182,6 +196,8 @@ function normalizeOrderLine(raw: Record<string, unknown>): CommerceOrderLine {
         ? (optionValues as Record<string, unknown>)
         : {},
     addons: addons.map((a) => normalizeOrderLineAddon(a as Record<string, unknown>)),
+    discount_amount: typeof raw.discount_amount === 'number' ? raw.discount_amount : 0,
+    manual_discount: normalizeManualDiscount(raw.manual_discount),
   }
 }
 
@@ -195,6 +211,7 @@ function normalizeOrderEvent(raw: Record<string, unknown>): CommerceOrderEvent {
         ? (payload as Record<string, unknown>)
         : null,
     actor_uuid: typeof raw.actor_uuid === 'string' ? raw.actor_uuid : null,
+    ...(typeof raw.actor_name === 'string' ? { actor_name: raw.actor_name } : {}),
     visibility: String(raw.visibility ?? 'internal'),
     created_at: typeof raw.created_at === 'string' ? raw.created_at : null,
   }
@@ -236,6 +253,7 @@ function normalizeOrder(raw: Record<string, unknown>): CommerceOrder {
     placed_at: typeof raw.placed_at === 'string' ? raw.placed_at : null,
     created_at: typeof raw.created_at === 'string' ? raw.created_at : null,
     updated_at: typeof raw.updated_at === 'string' ? raw.updated_at : null,
+    manual_discount: normalizeManualDiscount(raw.manual_discount),
     lines: lines.map((l) => normalizeOrderLine(l as Record<string, unknown>)),
     events: events.map((e) => normalizeOrderEvent(e as Record<string, unknown>)),
   }
@@ -553,6 +571,8 @@ export interface CommerceRefundLine {
   order_line_uuid: string
   quantity: number
   amount: number
+  /** Per-line restock (glueful/commerce 1.21). Sent only as `true`, on a line with quantity > 0. */
+  restock?: boolean
 }
 
 export interface CommerceRefund {
@@ -609,7 +629,90 @@ function normalizeRefundLine(raw: Record<string, unknown>): CommerceRefundLine {
     order_line_uuid: String(raw.order_line_uuid ?? ''),
     quantity: typeof raw.quantity === 'number' ? raw.quantity : 0,
     amount: typeof raw.amount === 'number' ? raw.amount : 0,
+    // Only when the server says: a refund from before glueful/commerce 1.21 has no answer.
+    ...(typeof raw.restock === 'boolean' ? { restock: raw.restock } : {}),
   }
+}
+
+// ── Refund line attribution (cost plan Task 8, spec §9) ─────────────────────────────────────
+// Both bounds count every NON-FAILED refund, pending included, exactly as Commerce's own bound
+// does (RefundRepository::returnedQuantityByLine / unassignedAmountSum), so the form never allows
+// what the server refuses. The server stays authoritative.
+
+const counts = (refund: CommerceRefund) => refund.status !== 'failed'
+
+/** Units each order line has left to return: its quantity less every earlier refund line's. */
+export function returnableByLine(
+  order: CommerceOrder,
+  refunds: CommerceRefund[],
+): Record<string, number> {
+  const returned: Record<string, number> = {}
+  for (const refund of refunds.filter(counts)) {
+    for (const line of refund.lines) {
+      returned[line.order_line_uuid] = (returned[line.order_line_uuid] ?? 0) + line.quantity
+    }
+  }
+  return Object.fromEntries(
+    order.lines.map((line) => [line.uuid, Math.max(0, line.quantity - (returned[line.uuid] ?? 0))]),
+  )
+}
+
+/** Shipping left to refund: the order's shipping less what earlier refunds left unassigned to
+ * lines. An older refund that went past shipping leaves 0, never a negative. */
+export function remainingShipping(order: CommerceOrder, refunds: CommerceRefund[]): number {
+  let unassigned = 0
+  for (const refund of refunds.filter(counts)) {
+    unassigned += refund.amount - refund.lines.reduce((sum, line) => sum + line.amount, 0)
+  }
+  return Math.max(0, order.shipping_total - unassigned)
+}
+
+/** One order line in the refund form: what came back and how much to refund for it. */
+export interface RefundLineForm {
+  order_line_uuid: string
+  /** The line's name, for messages. */
+  label: string
+  /** Units left to return ({@link returnableByLine}). */
+  returnable: number
+  /** Typed returned quantity ('' = 0). */
+  quantity: string
+  /** Typed amount in major units ('' = 0). */
+  amount: string
+  restock: boolean
+}
+
+/** The `lines` a refund sends, and their total in minor units. Every line with a returned
+ * quantity or an amount is sent (a money-only line as quantity 0); restock only on a line with
+ * something returned. */
+export function buildRefundLines(
+  rows: RefundLineForm[],
+  exponent: number,
+): { lines: CommerceRefundLine[]; total: number } | { error: string } {
+  const lines: CommerceRefundLine[] = []
+  let total = 0
+  for (const row of rows) {
+    const typedQuantity = row.quantity.trim()
+    if (typedQuantity !== '' && !/^\d+$/.test(typedQuantity)) {
+      return { error: `${row.label}: enter a whole number of returned items.` }
+    }
+    const quantity = typedQuantity === '' ? 0 : Number(typedQuantity)
+    if (quantity > row.returnable) {
+      return { error: `${row.label}: only ${row.returnable} left to return.` }
+    }
+    const typedAmount = row.amount.trim()
+    const parsed = typedAmount === '' ? 0n : parseMajorAmountToMinorUnits(typedAmount, exponent)
+    if (parsed === null || parsed < 0n) return { error: `${row.label}: enter a valid amount.` }
+    const amount = Number(parsed)
+    if (quantity === 0 && amount === 0) continue
+    lines.push({
+      order_line_uuid: row.order_line_uuid,
+      quantity,
+      amount,
+      ...(row.restock && quantity > 0 ? { restock: true } : {}),
+    })
+    total += amount
+  }
+  return { lines, total }
 }
 
 function normalizeRefund(raw: Record<string, unknown>): CommerceRefund {
@@ -779,7 +882,11 @@ export function useCommerceOrderMutations() {
         typeof vars === 'string'
           ? cancelOrder(vars)
           : cancelOrder(vars.uuid, vars.acceptLatePaymentRisk === true),
-      onSettled: (_d, _e, vars) => invalidate(typeof vars === 'string' ? vars : vars.uuid),
+      onSettled: (_d, _e, vars) => {
+        invalidate(typeof vars === 'string' ? vars : vars.uuid)
+        // Cancelling releases reserved stock: a "Released" row in stock history.
+        invalidateStockHistory(cache)
+      },
     }),
     markPaid: useMutation({
       mutation: (uuid: string) => markOrderPaid(uuid),
@@ -800,7 +907,11 @@ export function useCommerceOrderMutations() {
     refund: useMutation({
       mutation: (vars: { uuid: string; input: CreateRefundInput; idempotencyKey: string }) =>
         createRefund(vars.uuid, vars.input, vars.idempotencyKey),
-      onSettled: (_d, _e, vars) => invalidateRefund(vars.uuid),
+      onSettled: (_d, _e, vars) => {
+        invalidateRefund(vars.uuid)
+        // A restocking refund adds a "Refund restock" row to stock history.
+        invalidateStockHistory(cache)
+      },
     }),
     addNote: useMutation({
       mutation: (vars: { uuid: string; input: CreateOrderNoteInput }) =>

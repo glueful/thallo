@@ -12052,6 +12052,7 @@
                         "BearerAuth": []
                     }
                 ],
+                "description": "Optional `operation_id` (1-64 of letters, digits, `.`, `_`, `:`, `-`) makes the request apply once per draft: the first request with an ID is applied and recorded with it, and the response carries `operation: {id, line_uuid, replayed: false}`. A repeat with the same ID and the same change changes nothing and returns the current draft with `replayed: true` (200), even when it carries a now-stale `expected_revision` or the line was since removed. The same ID with a different change is a 409 with `conflict: operation_id`. A request refused by `expected_revision` records nothing, so the same ID can be sent again.",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -12084,6 +12085,12 @@
                                             "integer",
                                             "null"
                                         ]
+                                    },
+                                    "operation_id": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
                                     }
                                 }
                             }
@@ -12092,7 +12099,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "Successful response"
+                        "description": "Replay of an already-applied operation_id"
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -12379,6 +12386,7 @@
                         "BearerAuth": []
                     }
                 ],
+                "description": "Optional `operation_id` (1-64 of letters, digits, `.`, `_`, `:`, `-`) makes the request apply once per draft: the first request with an ID is applied and recorded with it, and the response carries `operation: {id, line_uuid, replayed: false}`. A repeat with the same ID and the same change changes nothing and returns the current draft with `replayed: true` (200), even when it carries a now-stale `expected_revision` or the line was since removed. The same ID with a different change is a 409 with `conflict: operation_id`. A request refused by `expected_revision` records nothing, so the same ID can be sent again.",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -12409,6 +12417,12 @@
                                     "expected_revision": {
                                         "type": [
                                             "integer",
+                                            "null"
+                                        ]
+                                    },
+                                    "operation_id": {
+                                        "type": [
+                                            "string",
                                             "null"
                                         ]
                                     }
@@ -14338,6 +14352,7 @@
                         "BearerAuth": []
                     }
                 ],
+                "description": "Requires an Idempotency-Key header. Omitting `amount` refunds the remaining balance. Each line returns `quantity` units (0 for a money-only line) and must stay within the order line's quantity less the units on that line's earlier non-failed refunds. When lines are sent, the amount not assigned to them must not exceed the order's shipping less what earlier refunds left unassigned; a refund with no lines, or on a marketplace-partitioned order (whose unassigned part is marketplace-funded), is not bound by this. Top-level `restock` is the default for every line; a line may set its own `restock` (boolean). A restocking line needs quantity greater than zero, and `restock: true` with no lines is refused.",
                 "requestBody": {
                     "required": false,
                     "content": {
@@ -18507,12 +18522,13 @@
                         "name": "sort",
                         "in": "query",
                         "required": false,
-                        "description": "Sort field: quantity or revenue. Defaults to revenue.",
+                        "description": "Sort field: quantity, revenue or net_sales. Defaults to revenue.",
                         "schema": {
                             "type": "string",
                             "enum": [
                                 "quantity",
-                                "revenue"
+                                "revenue",
+                                "net_sales"
                             ]
                         }
                     },
@@ -18540,7 +18556,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Each item also carries cost from the order lines' cost snapshots: `cost_minor` is the known cost of units sold minus units refunded in the window (null when no unit has a known cost); `sold_quantity_without_cost` and `refunded_quantity_without_cost` count units whose cost is unknown (never treated as 0, never netted); `gross_margin_minor` is `revenue_minor` - `attributed_refunded_minor` - `cost_minor`, or null when either unknown count is above 0.",
+                "description": "`revenue_minor` and `attributed_refunded_minor` are gross (price \u00d7 quantity; refund amounts as entered). `net_sales_minor` is sales after discounts, excluding tax, and `net_refunded_minor` the net part of the refunds. Each item also carries cost from the order lines' cost snapshots: `cost_minor` is the known cost of units sold minus units refunded in the window (null when no unit has a known cost); `sold_quantity_without_cost` and `refunded_quantity_without_cost` count units whose cost is unknown (never treated as 0, never netted); `gross_margin_minor` is `net_sales_minor` - `net_refunded_minor` - `cost_minor`, or null when either unknown count is above 0. Three reliability counts flag figures the margin cannot trust: `sold_quantity_without_net` (units sold in the window on order lines with no recorded net split, whose net sales fell back to the line total), `refund_lines_without_net` (refund lines, of any quantity, completed in the window against such order lines, whose net part fell back to the amount as entered) and `unattributed_refund_count` (refunds completed in the window with no refund lines, on orders containing the variant, which no row can account for). `gross_margin_minor` is also null whenever any of the three is above 0.",
                 "responses": {
                     "200": {
                         "description": "Product report retrieved"
@@ -22432,10 +22448,169 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Read-only stock movement history, newest first. Each row is `{uuid, variant_uuid, location_uuid, delta, reason, reference_uuid, unit_cost, note, created_at}`; `unit_cost` is the cost snapshot written with the movement (null when unknown) and `note` the manual-adjustment note. A transfer writes a `transfer_out` and a `transfer_in` row per line with `reference_uuid` = the transfer uuid. `write_off=1` returns only write-off reasons (built-in plus configured), combined with the other filters; while `commerce.stock.adjustment_reasons` is invalid that filter fails (500) and the unfiltered history still works.",
+                "description": "Read-only stock movement history, newest first. Each row is `{uuid, variant_uuid, product_uuid, product_name, sku, location_uuid, delta, reason, reference_uuid, unit_cost, note, created_at}`; `product_uuid`\/`product_name`\/`sku` name what moved (null when the variant no longer exists); `unit_cost` is the cost snapshot written with the movement (null when unknown) and `note` the manual-adjustment note. A transfer writes a `transfer_out` and a `transfer_in` row per line with `reference_uuid` = the transfer uuid. `write_off=1` returns only write-off reasons (built-in plus configured), combined with the other filters; while `commerce.stock.adjustment_reasons` is invalid that filter fails (500) and the unfiltered history still works.",
                 "responses": {
                     "200": {
                         "description": "Stock movements retrieved"
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation failed"
+                    }
+                }
+            }
+        },
+        "\/commerce\/admin\/stock\/write-offs": {
+            "get": {
+                "operationId": "getCommerceAdminStockWriteoffs",
+                "summary": "Write-off totals",
+                "tags": [
+                    "Commerce Admin"
+                ],
+                "parameters": [
+                    {
+                        "name": "variant_uuid",
+                        "in": "query",
+                        "required": false,
+                        "description": "Filter by variant uuid.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "location_uuid",
+                        "in": "query",
+                        "required": false,
+                        "description": "Filter by stock location uuid.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "from",
+                        "in": "query",
+                        "required": false,
+                        "description": "Only write-offs on\/after this date (Y-m-d, UTC), inclusive.",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "to",
+                        "in": "query",
+                        "required": false,
+                        "description": "Only write-offs on\/before this date (Y-m-d, UTC), inclusive.",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Totals of the write-off movements (built-in plus configured write-off reasons), optionally narrowed by `variant_uuid`, `location_uuid` and inclusive `from`\/`to` days (UTC). Returns `{reasons: [{reason, movement_count, quantity, cost_minor, quantity_without_cost}], totals: {...}}` with every effective write-off reason listed (zeros included). `quantity` is units written off; `cost_minor` values them at each movement's cost snapshot and `quantity_without_cost` counts the units with no snapshot, which `cost_minor` leaves out. The two cost figures are removed for callers the cost access policy does not let view costs. While `commerce.stock.adjustment_reasons` is invalid this endpoint fails (500).",
+                "responses": {
+                    "200": {
+                        "description": "Write-off totals retrieved"
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -24726,7 +24901,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Exact, case-sensitive barcode match within the tenant (at most 50 items); when no barcode matches, exact, case-sensitive SKU match. Returns `matched_on` (`barcode`, `sku` or null) and `items`; a miss is 200 with no items. Each item is `{variant_uuid, product_uuid, product_name, product_status, sku, barcode, price, currency, status, quantity, admin_draft_eligible, admin_draft_ineligible_reason}`; `quantity` is null for untracked stock. Variants of deleted products are not matched. Archived products and inactive variants are included but ineligible (`unavailable`). Items never include cost.",
+                "description": "Exact, case-sensitive barcode match within the tenant (at most 50 items); when no barcode matches, exact, case-sensitive SKU match. Returns `matched_on` (`barcode`, `sku` or null) and `items`; a miss is 200 with no items. Each item is `{variant_uuid, product_uuid, product_name, product_status, sku, barcode, option_values, price, currency, status, quantity, admin_draft_eligible, admin_draft_ineligible_reason}`; `option_values` is the variant's option map (e.g. `{\"Size\":\"M\",\"Colour\":\"Blue\"}`), `{}` when it has none; `quantity` is null for untracked stock. Variants of deleted products are not matched. Archived products and inactive variants are included but ineligible (`unavailable`). Items never include cost.",
                 "responses": {
                     "200": {
                         "description": "Lookup result"
@@ -49246,6 +49421,7 @@
                         "BearerAuth": []
                     }
                 ],
+                "description": "Optional `operation_id` (1-64 of letters, digits, `.`, `_`, `:`, `-`) makes the request apply once per draft: the first request with an ID is applied and recorded with it, and the response carries `operation: {id, line_uuid, replayed: false}`. A repeat with the same ID and the same change changes nothing and returns the current draft with `replayed: true` (200), even when it carries a now-stale `expected_revision` or the line was since removed. The same ID with a different change is a 409 with `conflict: operation_id`. A request refused by `expected_revision` records nothing, so the same ID can be sent again.",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -49278,6 +49454,12 @@
                                             "integer",
                                             "null"
                                         ]
+                                    },
+                                    "operation_id": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
                                     }
                                 }
                             }
@@ -49286,7 +49468,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "Successful response"
+                        "description": "Replay of an already-applied operation_id"
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -49573,6 +49755,7 @@
                         "BearerAuth": []
                     }
                 ],
+                "description": "Optional `operation_id` (1-64 of letters, digits, `.`, `_`, `:`, `-`) makes the request apply once per draft: the first request with an ID is applied and recorded with it, and the response carries `operation: {id, line_uuid, replayed: false}`. A repeat with the same ID and the same change changes nothing and returns the current draft with `replayed: true` (200), even when it carries a now-stale `expected_revision` or the line was since removed. The same ID with a different change is a 409 with `conflict: operation_id`. A request refused by `expected_revision` records nothing, so the same ID can be sent again.",
                 "requestBody": {
                     "required": true,
                     "content": {
@@ -49603,6 +49786,12 @@
                                     "expected_revision": {
                                         "type": [
                                             "integer",
+                                            "null"
+                                        ]
+                                    },
+                                    "operation_id": {
+                                        "type": [
+                                            "string",
                                             "null"
                                         ]
                                     }
@@ -52140,6 +52329,7 @@
                         "BearerAuth": []
                     }
                 ],
+                "description": "Requires an Idempotency-Key header. Omitting `amount` refunds the remaining balance. Each line returns `quantity` units (0 for a money-only line) and must stay within the order line's quantity less the units on that line's earlier non-failed refunds. When lines are sent, the amount not assigned to them must not exceed the order's shipping less what earlier refunds left unassigned; a refund with no lines, or on a marketplace-partitioned order (whose unassigned part is marketplace-funded), is not bound by this. Top-level `restock` is the default for every line; a line may set its own `restock` (boolean). A restocking line needs quantity greater than zero, and `restock: true` with no lines is refused.",
                 "requestBody": {
                     "required": false,
                     "content": {
@@ -56683,12 +56873,13 @@
                         "name": "sort",
                         "in": "query",
                         "required": false,
-                        "description": "Sort field: quantity or revenue. Defaults to revenue.",
+                        "description": "Sort field: quantity, revenue or net_sales. Defaults to revenue.",
                         "schema": {
                             "type": "string",
                             "enum": [
                                 "quantity",
-                                "revenue"
+                                "revenue",
+                                "net_sales"
                             ]
                         }
                     },
@@ -56716,7 +56907,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Each item also carries cost from the order lines' cost snapshots: `cost_minor` is the known cost of units sold minus units refunded in the window (null when no unit has a known cost); `sold_quantity_without_cost` and `refunded_quantity_without_cost` count units whose cost is unknown (never treated as 0, never netted); `gross_margin_minor` is `revenue_minor` - `attributed_refunded_minor` - `cost_minor`, or null when either unknown count is above 0.",
+                "description": "`revenue_minor` and `attributed_refunded_minor` are gross (price \u00d7 quantity; refund amounts as entered). `net_sales_minor` is sales after discounts, excluding tax, and `net_refunded_minor` the net part of the refunds. Each item also carries cost from the order lines' cost snapshots: `cost_minor` is the known cost of units sold minus units refunded in the window (null when no unit has a known cost); `sold_quantity_without_cost` and `refunded_quantity_without_cost` count units whose cost is unknown (never treated as 0, never netted); `gross_margin_minor` is `net_sales_minor` - `net_refunded_minor` - `cost_minor`, or null when either unknown count is above 0. Three reliability counts flag figures the margin cannot trust: `sold_quantity_without_net` (units sold in the window on order lines with no recorded net split, whose net sales fell back to the line total), `refund_lines_without_net` (refund lines, of any quantity, completed in the window against such order lines, whose net part fell back to the amount as entered) and `unattributed_refund_count` (refunds completed in the window with no refund lines, on orders containing the variant, which no row can account for). `gross_margin_minor` is also null whenever any of the three is above 0.",
                 "responses": {
                     "200": {
                         "description": "Product report retrieved"
@@ -60836,10 +61027,169 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Read-only stock movement history, newest first. Each row is `{uuid, variant_uuid, location_uuid, delta, reason, reference_uuid, unit_cost, note, created_at}`; `unit_cost` is the cost snapshot written with the movement (null when unknown) and `note` the manual-adjustment note. A transfer writes a `transfer_out` and a `transfer_in` row per line with `reference_uuid` = the transfer uuid. `write_off=1` returns only write-off reasons (built-in plus configured), combined with the other filters; while `commerce.stock.adjustment_reasons` is invalid that filter fails (500) and the unfiltered history still works.",
+                "description": "Read-only stock movement history, newest first. Each row is `{uuid, variant_uuid, product_uuid, product_name, sku, location_uuid, delta, reason, reference_uuid, unit_cost, note, created_at}`; `product_uuid`\/`product_name`\/`sku` name what moved (null when the variant no longer exists); `unit_cost` is the cost snapshot written with the movement (null when unknown) and `note` the manual-adjustment note. A transfer writes a `transfer_out` and a `transfer_in` row per line with `reference_uuid` = the transfer uuid. `write_off=1` returns only write-off reasons (built-in plus configured), combined with the other filters; while `commerce.stock.adjustment_reasons` is invalid that filter fails (500) and the unfiltered history still works.",
                 "responses": {
                     "200": {
                         "description": "Stock movements retrieved"
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Validation failed"
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/commerce\/stock\/write-offs": {
+            "get": {
+                "operationId": "thalloCommerceAdminStockWriteoffs",
+                "summary": "Write-off totals",
+                "tags": [
+                    "Commerce Admin"
+                ],
+                "parameters": [
+                    {
+                        "name": "variant_uuid",
+                        "in": "query",
+                        "required": false,
+                        "description": "Filter by variant uuid.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "location_uuid",
+                        "in": "query",
+                        "required": false,
+                        "description": "Filter by stock location uuid.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "from",
+                        "in": "query",
+                        "required": false,
+                        "description": "Only write-offs on\/after this date (Y-m-d, UTC), inclusive.",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    },
+                    {
+                        "name": "to",
+                        "in": "query",
+                        "required": false,
+                        "description": "Only write-offs on\/before this date (Y-m-d, UTC), inclusive.",
+                        "schema": {
+                            "type": "string",
+                            "format": "date"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Totals of the write-off movements (built-in plus configured write-off reasons), optionally narrowed by `variant_uuid`, `location_uuid` and inclusive `from`\/`to` days (UTC). Returns `{reasons: [{reason, movement_count, quantity, cost_minor, quantity_without_cost}], totals: {...}}` with every effective write-off reason listed (zeros included). `quantity` is units written off; `cost_minor` values them at each movement's cost snapshot and `quantity_without_cost` counts the units with no snapshot, which `cost_minor` leaves out. The two cost figures are removed for callers the cost access policy does not let view costs. While `commerce.stock.adjustment_reasons` is invalid this endpoint fails (500).",
+                "responses": {
+                    "200": {
+                        "description": "Write-off totals retrieved"
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -63130,7 +63480,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Exact, case-sensitive barcode match within the tenant (at most 50 items); when no barcode matches, exact, case-sensitive SKU match. Returns `matched_on` (`barcode`, `sku` or null) and `items`; a miss is 200 with no items. Each item is `{variant_uuid, product_uuid, product_name, product_status, sku, barcode, price, currency, status, quantity, admin_draft_eligible, admin_draft_ineligible_reason}`; `quantity` is null for untracked stock. Variants of deleted products are not matched. Archived products and inactive variants are included but ineligible (`unavailable`). Items never include cost.",
+                "description": "Exact, case-sensitive barcode match within the tenant (at most 50 items); when no barcode matches, exact, case-sensitive SKU match. Returns `matched_on` (`barcode`, `sku` or null) and `items`; a miss is 200 with no items. Each item is `{variant_uuid, product_uuid, product_name, product_status, sku, barcode, option_values, price, currency, status, quantity, admin_draft_eligible, admin_draft_ineligible_reason}`; `option_values` is the variant's option map (e.g. `{\"Size\":\"M\",\"Colour\":\"Blue\"}`), `{}` when it has none; `quantity` is null for untracked stock. Variants of deleted products are not matched. Archived products and inactive variants are included but ineligible (`unavailable`). Items never include cost.",
                 "responses": {
                     "200": {
                         "description": "Lookup result"
@@ -81510,7 +81860,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "The recurring jobs from config\/schedule.php \u2014 name, cron schedule, computed next run, configured enabled state, handler, and queue. Requires `system.access`.",
+                "description": "The recurring jobs from config\/schedule.php \u2014 name, cron schedule, computed next run, configured enabled state, handler, and queue \u2014 with each task's stable id, latest recorded success and failure, the error while it is failing, and the shell command that re-runs it. `id` and `rerun_command` are null for a task the scheduler does not run or that shares its id with another. When the outcomes can't be read the tasks are still listed, without them, and `outcomes_unavailable` is true. Requires `system.access`.",
                 "responses": {
                     "200": {
                         "description": "Scheduled tasks.",
@@ -81530,7 +81880,71 @@
                                             "properties": {
                                                 "tasks": {
                                                     "type": "array",
-                                                    "items": {}
+                                                    "items": {
+                                                        "type": "object",
+                                                        "properties": {
+                                                            "name": {
+                                                                "type": "string"
+                                                            },
+                                                            "description": {
+                                                                "type": "string"
+                                                            },
+                                                            "schedule": {
+                                                                "type": "string"
+                                                            },
+                                                            "next_run": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "enabled": {
+                                                                "type": "boolean"
+                                                            },
+                                                            "handler_class": {
+                                                                "type": "string"
+                                                            },
+                                                            "queue": {
+                                                                "type": "string"
+                                                            },
+                                                            "id": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "last_success_at": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "last_failure_at": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "failing": {
+                                                                "type": "boolean"
+                                                            },
+                                                            "last_error": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            },
+                                                            "rerun_command": {
+                                                                "type": [
+                                                                    "string",
+                                                                    "null"
+                                                                ]
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                "outcomes_unavailable": {
+                                                    "type": "boolean"
                                                 }
                                             }
                                         }

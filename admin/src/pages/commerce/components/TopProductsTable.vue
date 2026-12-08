@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import type { TableColumn } from '@nuxt/ui'
 import { useMoney } from '@/composables/useMoney'
-import type { ProductsReportItem } from '@/queries/commerceReports'
+import { useCommerceMeta } from '@/queries/commerceMeta'
+import { costReasons, marginReasons, type ProductsReportItem } from '@/queries/commerceReports'
 
 const props = defineProps<{
   rows: ProductsReportItem[]
@@ -10,6 +11,22 @@ const props = defineProps<{
 }>()
 
 const { format } = useMoney()
+// Cost of goods and Gross margin (cost plan Task 10, spec §8): View costs only. A figure shows
+// only when it is present and nothing marks it unreliable; otherwise "—" with every reason.
+const { data: meta } = useCommerceMeta()
+const showCosts = computed(() => meta.value?.can_view_costs === true)
+
+function costCell(item: ProductsReportItem): { value: string | null; reasons: string[] } {
+  const reasons = costReasons(item)
+  const known = typeof item.cost_minor === 'number' && reasons.length === 0
+  return { value: known ? money(item.cost_minor as number) : null, reasons }
+}
+
+function marginCell(item: ProductsReportItem): { value: string | null; reasons: string[] } {
+  const reasons = marginReasons(item)
+  const known = typeof item.gross_margin_minor === 'number' && reasons.length === 0
+  return { value: known ? money(item.gross_margin_minor as number) : null, reasons }
+}
 
 // useMoney().format() throws until /commerce/meta resolves — guard so an unsettled meta query
 // (still pending on first paint) never crashes the table render (mirrors CustomersTable.vue).
@@ -26,6 +43,12 @@ const columns = computed<TableColumn<ProductsReportItem>[]>(() => [
   { accessorKey: 'quantity', header: 'Units sold' },
   { accessorKey: 'revenue_minor', header: 'Revenue' },
   { accessorKey: 'attributed_refunded_minor', header: 'Refunded' },
+  ...(showCosts.value
+    ? [
+        { accessorKey: 'cost_minor', header: 'Cost of goods' },
+        { accessorKey: 'gross_margin_minor', header: 'Gross margin' },
+      ]
+    : []),
 ])
 </script>
 
@@ -78,6 +101,38 @@ const columns = computed<TableColumn<ProductsReportItem>[]>(() => [
       <span class="text-sm text-muted" data-test="top-product-refunded">
         {{ money(row.original.attributed_refunded_minor) }}
       </span>
+    </template>
+
+    <template #cost_minor-cell="{ row }">
+      <div class="text-sm" data-test="top-product-cost">
+        <template v-if="costCell(row.original).value">{{ costCell(row.original).value }}</template>
+        <template v-else>
+          <span>—</span>
+          <span
+            v-for="reason in costCell(row.original).reasons"
+            :key="reason"
+            class="block text-xs text-muted"
+            >{{ reason }}</span
+          >
+        </template>
+      </div>
+    </template>
+
+    <template #gross_margin_minor-cell="{ row }">
+      <div class="text-sm" data-test="top-product-margin">
+        <template v-if="marginCell(row.original).value">{{
+          marginCell(row.original).value
+        }}</template>
+        <template v-else>
+          <span>—</span>
+          <span
+            v-for="reason in marginCell(row.original).reasons"
+            :key="reason"
+            class="block text-xs text-muted"
+            >{{ reason }}</span
+          >
+        </template>
+      </div>
     </template>
   </UTable>
 </template>

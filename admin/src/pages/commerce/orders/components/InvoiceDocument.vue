@@ -5,6 +5,7 @@ import type { CommerceOrderLineAddon } from '@/queries/commerceOrders'
 import type { InvoicePaperPreset } from '@/queries/commerceSettings'
 import { formatMoney } from '@/composables/useMoney'
 import { taxRowLabel } from '@/utils/taxRow'
+import { totalsBreakdown, type TotalsRowKey } from '@/queries/manualDiscounts'
 
 // Orders-invoices-receipts spec §1.3/§2.3: the ONE printable document, parameterized by `preset`.
 // Everything rendered unconditionally here is the untoggleable core (order identity/date/status,
@@ -56,6 +57,36 @@ function addonLabel(addon: CommerceOrderLineAddon): string {
 
 function addonsText(addons: CommerceOrderLineAddon[]): string {
   return addons.map(addonLabel).join(', ')
+}
+
+// Manual draft discounts design §6: each line's discount in its own column when any line has
+// one, and the totals as the shared breakdown — the arithmetic rows add up to the total, and the
+// free-shipping part of the discount total is a saving printed below it. Never a reason, an author
+// or the word "manual": the invoice is the customer's document.
+const hasLineDiscounts = computed(() => props.invoice.lines.some((l) => l.discount_minor > 0))
+
+const ROW_LABELS: Record<TotalsRowKey, string> = {
+  subtotal: 'Subtotal',
+  merchandise_discounts: 'Merchandise discounts',
+  shipping: 'Shipping',
+  tax: taxRowLabel(false),
+  tax_included: taxRowLabel(true),
+}
+
+const breakdown = computed(() => {
+  const t = props.invoice.totals
+  return totalsBreakdown({
+    subtotal: t.subtotal_minor,
+    shipping_total: t.shipping_minor,
+    tax_total: t.tax_minor,
+    discount_total: t.discount_minor,
+    grand_total: t.grand_minor,
+    pricesIncludeTax: props.invoice.order.prices_include_tax,
+  })
+})
+
+function signed(minor: number): string {
+  return minor < 0 ? `−${money(-minor)}` : money(minor)
 }
 
 const orderDate = computed(
@@ -152,6 +183,7 @@ function addressLines(address: Record<string, unknown>): string[] {
           <th v-if="showSku">SKU</th>
           <th>Qty</th>
           <th>Unit price</th>
+          <th v-if="hasLineDiscounts">Discount</th>
           <th>Line total</th>
         </tr>
       </thead>
@@ -170,6 +202,9 @@ function addressLines(address: Record<string, unknown>): string[] {
           <td v-if="showSku" data-test="invoice-line-sku">{{ line.sku }}</td>
           <td data-test="invoice-line-qty">{{ line.quantity }}</td>
           <td data-test="invoice-line-unit">{{ money(line.unit_minor) }}</td>
+          <td v-if="hasLineDiscounts" data-test="invoice-line-discount">
+            {{ line.discount_minor > 0 ? signed(-line.discount_minor) : '' }}
+          </td>
           <td data-test="invoice-line-total">{{ money(line.subtotal_minor) }}</td>
         </tr>
       </tbody>
@@ -179,36 +214,37 @@ function addressLines(address: Record<string, unknown>): string[] {
 
     <!-- Totals + refunds — always printed (core). -->
     <section class="invoice-totals" data-test="invoice-totals">
-      <div>
-        <span>Subtotal</span>
-        <span data-test="invoice-total-subtotal">{{ money(invoice.totals.subtotal_minor) }}</span>
-      </div>
-      <div>
-        <span>Discount</span>
-        <span data-test="invoice-total-discount">{{ money(invoice.totals.discount_minor) }}</span>
-      </div>
-      <div>
-        <span>Shipping</span>
-        <span data-test="invoice-total-shipping">{{ money(invoice.totals.shipping_minor) }}</span>
-      </div>
       <!-- Tax-inclusive prices: the order's own stored mode — an inclusive total already holds its
-           tax, printed below the total rather than as a summed line. -->
-      <div v-if="!invoice.order.prices_include_tax">
-        <span>{{ taxRowLabel(false) }}</span>
-        <span data-test="invoice-total-tax">{{ money(invoice.totals.tax_minor) }}</span>
+           tax, listed but never summed. The amount span carries each row's data-test; the included
+           tax row carries it on the row. -->
+      <div
+        v-for="row in breakdown.rows"
+        :key="row.key"
+        data-invoice-row
+        :data-added="String(row.added)"
+        :data-test="row.key === 'tax_included' ? 'invoice-total-tax-included' : undefined"
+      >
+        <span>{{ ROW_LABELS[row.key] }}</span>
+        <span
+          :data-test="
+            row.key === 'tax_included' ? undefined : `invoice-total-${row.key.replace('_', '-')}`
+          "
+          >{{ signed(row.amount) }}</span
+        >
+      </div>
+      <div class="invoice-total-grand">
+        <span>Total</span>
+        <span data-test="invoice-total-grand">{{ money(breakdown.total) }}</span>
       </div>
       <div>
         <span>Refunded</span>
         <span data-test="invoice-total-refunded">{{ money(invoice.totals.refunded_minor) }}</span>
       </div>
-      <div class="invoice-total-grand">
-        <span>Total</span>
-        <span data-test="invoice-total-grand">{{ money(invoice.totals.grand_minor) }}</span>
-      </div>
-      <div v-if="invoice.order.prices_include_tax" data-test="invoice-total-tax-included">
-        <span>{{ taxRowLabel(true) }}</span>
-        <span>{{ money(invoice.totals.tax_minor) }}</span>
-      </div>
+      <p v-if="breakdown.savings" data-test="invoice-totals-savings">
+        {{
+          `Total savings: ${money(breakdown.savings.total)}, including free shipping of ${money(breakdown.savings.freeShipping)}`
+        }}
+      </p>
     </section>
 
     <section v-if="invoice.refunds.length > 0" class="invoice-refunds" data-test="invoice-refunds">

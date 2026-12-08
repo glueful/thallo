@@ -49,6 +49,7 @@ function invoice(overrides: Partial<CommerceInvoiceData> = {}): CommerceInvoiceD
         quantity: 2,
         unit_minor: 1000,
         subtotal_minor: 2000,
+        discount_minor: 0,
         addons: [],
       },
     ],
@@ -309,6 +310,7 @@ describe('InvoiceDocument', () => {
               quantity: 1,
               unit_minor: 1000,
               subtotal_minor: 1000,
+              discount_minor: 0,
               addons: [{ name: 'Color', choice_label: 'Red', price_delta: 0 }],
             },
           ],
@@ -391,6 +393,7 @@ describe('InvoiceDocument', () => {
               quantity: 1,
               unit_minor: 500,
               subtotal_minor: 500,
+              discount_minor: 0,
               addons: [],
             },
           ],
@@ -679,5 +682,123 @@ describe('layout print hooks (default.vue)', () => {
     expect(body).toMatch(/position:\s*static/)
     expect(body).toMatch(/overflow:\s*visible/)
     expect(body).toMatch(/height:\s*auto/)
+  })
+})
+
+describe('InvoiceDocument: line discounts (manual draft discounts design §6)', () => {
+  // Merchandise 100.00, 10.00 off the lines, a free-shipping code worth 5.00: discount_minor 15.00
+  // and shipping charged 0. Only line discounts are arithmetic; the waiver is a saving below.
+  function discounted(pricesIncludeTax: boolean) {
+    const base = invoice()
+    return invoice({
+      order: { ...base.order, prices_include_tax: pricesIncludeTax },
+      lines: [
+        {
+          ...base.lines[0]!,
+          quantity: 1,
+          unit_minor: 6000,
+          subtotal_minor: 6000,
+          discount_minor: 600,
+        },
+        {
+          ...base.lines[0]!,
+          name: 'Gadget',
+          quantity: 1,
+          unit_minor: 4000,
+          subtotal_minor: 4000,
+          discount_minor: 400,
+        },
+      ],
+      totals: {
+        subtotal_minor: 10000,
+        discount_minor: 1500,
+        shipping_minor: 0,
+        tax_minor: pricesIncludeTax ? 1500 : 800,
+        grand_minor: pricesIncludeTax ? 9000 : 9800,
+        refunded_minor: 0,
+      },
+    })
+  }
+  async function render(data: CommerceInvoiceData) {
+    const { default: InvoiceDocument } =
+      await import('@/pages/commerce/orders/components/InvoiceDocument.vue')
+    return mount(InvoiceDocument, { props: { invoice: data, preset: 'a4', ...baseDocumentProps } })
+  }
+  const minor = (text: string) => {
+    const amount = Math.round(Number(text.replace(/[^0-9.]/g, '')) * 100)
+    return /[−-]/.test(text) ? -amount : amount
+  }
+
+  it('hides the Discount column when no line has a discount', async () => {
+    const wrapper = await render(invoice())
+    expect(wrapper.find('[data-test="invoice-lines"] thead').text()).not.toContain('Discount')
+    expect(wrapper.find('[data-test="invoice-line-discount"]').exists()).toBe(false)
+  })
+
+  it("shows each line's discount", async () => {
+    const wrapper = await render(discounted(false))
+    expect(wrapper.find('[data-test="invoice-lines"] thead').text()).toContain('Discount')
+    expect(wrapper.findAll('[data-test="invoice-line-discount"]').map((c) => c.text())).toEqual([
+      '−$6.00',
+      '−$4.00',
+    ])
+  })
+
+  for (const pricesIncludeTax of [false, true]) {
+    it(`adds the printed rows up to the total (${pricesIncludeTax ? 'tax included' : 'tax added'})`, async () => {
+      const data = discounted(pricesIncludeTax)
+      const wrapper = await render(data)
+      const added = wrapper
+        .findAll('[data-invoice-row][data-added="true"]')
+        .reduce((sum, row) => sum + minor(row.findAll('span')[1]!.text()), 0)
+      expect(added).toBe(data.totals.grand_minor)
+      expect(minor(wrapper.find('[data-test="invoice-total-grand"]').text())).toBe(
+        data.totals.grand_minor,
+      )
+      expect(wrapper.find('[data-test="invoice-total-merchandise-discounts"]').text()).toBe(
+        '−$10.00',
+      )
+      expect(wrapper.findAll('[data-test="invoice-total-shipping"]').map((s) => s.text())).toEqual([
+        '$0.00',
+      ])
+      expect(wrapper.find('[data-test="invoice-totals-savings"]').text()).toBe(
+        'Total savings: $15.00, including free shipping of $5.00',
+      )
+    })
+  }
+
+  it('never prints a reason, an author or the word manual', async () => {
+    const wrapper = await render(discounted(false))
+    const text = wrapper.text().toLowerCase()
+    expect(text).not.toContain('manual')
+    expect(text).not.toContain('reason')
+    expect(text).not.toContain(' by ')
+  })
+})
+
+describe('InvoiceDocument: a storefront order (lines carry no discount figures)', () => {
+  it('prints a code discount as merchandise discounts that add up, not as free shipping', async () => {
+    const { default: InvoiceDocument } =
+      await import('@/pages/commerce/orders/components/InvoiceDocument.vue')
+    const base = invoice()
+    const wrapper = mount(InvoiceDocument, {
+      props: {
+        invoice: invoice({
+          totals: {
+            ...base.totals,
+            subtotal_minor: 2000,
+            discount_minor: 200,
+            shipping_minor: 500,
+            tax_minor: 0,
+            grand_minor: 2300,
+          },
+        }),
+        preset: 'a4',
+        ...baseDocumentProps,
+      },
+    })
+    expect(wrapper.find('[data-test="invoice-total-merchandise-discounts"]').text()).toBe('−$2.00')
+    expect(wrapper.find('[data-test="invoice-totals-savings"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="invoice-line-discount"]').exists()).toBe(false)
   })
 })

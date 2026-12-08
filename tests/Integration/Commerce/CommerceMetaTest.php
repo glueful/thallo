@@ -19,6 +19,7 @@ use Thallo\Commerce\Http\CommerceConfigurationException;
 use Thallo\Commerce\Http\CommerceMetaController;
 use Thallo\Commerce\Shop\StorefrontPreviewUrlBuilder;
 use Thallo\Contracts\Authorization\PermissionRequirementAuthority;
+use Glueful\Extensions\Commerce\Contracts\CostAccessPolicy;
 use Thallo\Tenancy\System\SystemFlags;
 
 /**
@@ -90,9 +91,11 @@ final class CommerceMetaTest extends AppTestCase
             [
                 'currency', 'currency_exponent', 'shop_index_url', 'low_stock_threshold',
                 'can_view', 'can_manage', 'can_attach_user', 'email_available',
+                'can_view_costs', 'can_edit_costs', 'manual_discount_max_bps',
             ],
             array_keys($data),
         );
+        self::assertSame(10000, $data['manual_discount_max_bps']);
         self::assertSame('USD', $data['currency']);
         self::assertSame(2, $data['currency_exponent']);
         self::assertSame($this->expectedOrigin() . '/shop', $data['shop_index_url']);
@@ -140,6 +143,7 @@ final class CommerceMetaTest extends AppTestCase
             $this->container()->get(PermissionRequirementAuthority::class),
             $this->container()->get(StorefrontPreviewUrlBuilder::class),
             new RichEmailAvailability(new ChannelManager()),
+            $this->container()->get(CostAccessPolicy::class),
         );
 
         $response = $controller->meta($this->userRequest($this->userGranted(['commerce.view'])));

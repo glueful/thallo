@@ -65,6 +65,7 @@ its own status and message, and any issues, warnings and recommendations the che
 | extensions | `pdo`, `json`, `mbstring` and `openssl` are loaded | Error, naming the missing ones |
 | config | `APP_KEY` and `JWT_KEY` are set and not the shipped placeholders, and `.env` exists | Error, listing each issue. In production it also folds in `APP_DEBUG` being on and keys shorter than 32 characters |
 | scheduler | How long ago the scheduler last ticked | Warning past five minutes, or when it has never ticked; the recommendation under the message is the cron line to add |
+| scheduled_tasks | Which scheduled tasks are failing now, from the outcome each run records | Warning, one issue per failing task and per group of tasks sharing an id; unknown when the outcomes can't be read. See [see a failing task](03-scheduler-and-queues.md#see-a-failing-task) |
 
 The overall status counts every check, the scheduler's included: error when any check errs,
 warning when any warns. The config check's recommendations are different — a wildcard
@@ -137,6 +138,7 @@ restart, so restarting PHP is not a way to clear it.
 | `/admin` answers 404 entirely | `ADMIN_ENABLED=false` in `.env`, or the bundle has no `index.html`; boot records the skipped mount as a warning in `framework.log` | Unset `ADMIN_ENABLED`, then `php glueful thallo:provision` |
 | Every request fails after a deploy, saying the extension cache is missing in production | `composer update` without provision | `php glueful extensions:cache`, or `php glueful thallo:provision` |
 | Scheduled publishing never fires | No cron entry ticking the scheduler — the **scheduler** check on **Utilities › Health** is a warning and names the line — or **Settings › General › Publish scheduler** is off | [The scheduler and the queue](03-scheduler-and-queues.md) |
+| The **scheduled_tasks** check warns that a task failed | The task threw on its last run; the issue gives the error | Fix the cause, then re-run it with the command on **Utilities › Scheduled Tasks**: [see a failing task](03-scheduler-and-queues.md#see-a-failing-task). **Run now** does not clear the warning |
 | An import or export stays "queued" | No worker is taking the `import-export` queue | [Import content from CSV, WordPress or Markdown](../guides/12-import-content.md) |
 | The preview bar's **Edit** and **Design** links go somewhere that is not the admin | **Settings › General › Admin URL** holds an address that is not where the admin runs. Left empty, it means this site's own admin | Clear the field, or set it to the admin's real address |
 | You changed a theme's templates or CSS on disk and the site still serves the old HTML | The rendered-page cache; nothing on disk raises an event | `php glueful render:cache:clear` |

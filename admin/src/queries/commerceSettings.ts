@@ -854,6 +854,8 @@ export const STORE_SETTING_KEYS = [
   'commerce.orders.expiry_minutes',
   'commerce.cart.ttl_days',
   'commerce.reports.low_stock_threshold',
+  // Manual discount limit (manual draft discounts design §2): basis points, 10000 = no limit.
+  'commerce.orders.draft_manual_discount_max_bps',
   'commerce.downloads.url_ttl',
   'commerce.seller.name',
   'commerce.seller.address',

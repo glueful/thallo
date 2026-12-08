@@ -79,9 +79,11 @@ env:
   # ~25s alone. The template tests left Render when A was killed again at 92% on CI at 241s locally
   # (CI ran ~3.7x slower than local that day: keep a shard under ~3 minutes locally). Their own
   # shard, not F's: beside Search they took F from 65s to 3m54s locally — paired, both sets ran
-  # several times slower — so they run in a process of their own.
+  # several times slower — so they run in a process of their own. The scheduler-outcome tests
+  # (~5s) ride along: merged, G took 25s locally (2026-12-08).
   INTEGRATION_SHARD_G: >-
     tests/Integration/Templates
+    tests/Integration/Scheduling
   # ~100s alone (2026-11-25): the docs sync's real queue workers and its 1,200-page run. Beside
   # Search it took F to ~184s locally, over the ~3 minute guideline, so it runs on its own.
   INTEGRATION_SHARD_H: >-

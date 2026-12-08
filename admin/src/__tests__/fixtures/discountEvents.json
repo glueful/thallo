@@ -1,0 +1,61 @@
+{
+  "line_uuid": "zxV5UfhZf8eH",
+  "set": {
+    "id": 7,
+    "uuid": "Z9AwHb99BP5p",
+    "order_uuid": "cPdqU6IJHIdZ",
+    "type": "draft_discount_set",
+    "payload": {
+      "type": "percentage",
+      "scope": "zxV5UfhZf8eH",
+      "value": 1000,
+      "amount": 200,
+      "reason": "Damaged box",
+      "actor_uuid": "6ANS4F7HJgp7",
+      "actor_name": "Ama Mensah"
+    },
+    "actor_uuid": "6ANS4F7HJgp7",
+    "visibility": "internal",
+    "created_at": "2026-12-08 07:02:53.656506",
+    "actor_name": "Ama Mensah"
+  },
+  "cleared": {
+    "id": 8,
+    "uuid": "WAtXaMa3XyPh",
+    "order_uuid": "cPdqU6IJHIdZ",
+    "type": "draft_discount_cleared",
+    "payload": {
+      "scope": "zxV5UfhZf8eH",
+      "previous": {
+        "type": "percentage",
+        "value": 1000,
+        "reason": "Damaged box"
+      },
+      "actor_uuid": "6ANS4F7HJgp7",
+      "actor_name": "Ama Mensah"
+    },
+    "actor_uuid": "6ANS4F7HJgp7",
+    "visibility": "internal",
+    "created_at": "2026-12-08 07:02:53.670468",
+    "actor_name": "Ama Mensah"
+  },
+  "order_set": {
+    "id": 9,
+    "uuid": "8z137hQzEE1X",
+    "order_uuid": "cPdqU6IJHIdZ",
+    "type": "draft_discount_set",
+    "payload": {
+      "type": "amount",
+      "scope": "order",
+      "value": 100,
+      "amount": 100,
+      "reason": "Loyal customer",
+      "actor_uuid": "UrVGToSKKQDA",
+      "actor_name": "kofi_UrVGTo"
+    },
+    "actor_uuid": "UrVGToSKKQDA",
+    "visibility": "internal",
+    "created_at": "2026-12-08 07:02:53.684755",
+    "actor_name": "kofi_UrVGTo"
+  }
+}

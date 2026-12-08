@@ -452,6 +452,10 @@
         "mode": "view"
     },
     {
+        "key": "stock.write_offs",
+        "mode": "view"
+    },
+    {
         "key": "stock.transfer",
         "mode": "manage"
     },

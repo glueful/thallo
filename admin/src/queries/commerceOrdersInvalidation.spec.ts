@@ -53,6 +53,9 @@ describe('useCommerceOrderMutations invalidation', () => {
     expect(cacheInvalidate.mock.calls).toEqual([
       [{ key: qk.commerceOrder('o1') }],
       [{ key: qk.commerceOrderSearch() }],
+      // Cancelling releases reserved stock: a "Released" row in stock history.
+      [{ key: ['commerce-stock-movements'] }],
+      [{ key: ['commerce-stock-write-offs'] }],
     ])
   })
 
@@ -100,6 +103,9 @@ describe('useCommerceOrderMutations invalidation', () => {
     expect(cacheInvalidate.mock.calls).toEqual([
       [{ key: qk.commerceOrder('o5') }],
       [{ key: qk.commerceOrderSearch() }],
+      // Cancelling releases reserved stock: a "Released" row in stock history.
+      [{ key: ['commerce-stock-movements'] }],
+      [{ key: ['commerce-stock-write-offs'] }],
     ])
   })
 
@@ -122,6 +128,9 @@ describe('useCommerceOrderMutations invalidation', () => {
       [{ key: qk.commerceOrderSearch() }],
       [{ key: qk.commerceOrderRefunds('o6') }],
       [{ key: qk.commerceRefunds() }],
+      // A restocking refund adds a "Refund restock" row to stock history.
+      [{ key: ['commerce-stock-movements'] }],
+      [{ key: ['commerce-stock-write-offs'] }],
     ])
   })
 
@@ -138,6 +147,9 @@ describe('useCommerceOrderMutations invalidation', () => {
       [{ key: qk.commerceOrderSearch() }],
       [{ key: qk.commerceOrderRefunds('o7') }],
       [{ key: qk.commerceRefunds() }],
+      // A restocking refund adds a "Refund restock" row to stock history.
+      [{ key: ['commerce-stock-movements'] }],
+      [{ key: ['commerce-stock-write-offs'] }],
     ])
   })
 
