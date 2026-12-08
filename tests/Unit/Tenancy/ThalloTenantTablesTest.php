@@ -37,6 +37,8 @@ final class ThalloTenantTablesTest extends TestCase
     {
         // thallo_system_flags MUST stay unscoped — it is read/written before tenant resolution.
         self::assertNotContains('thallo_system_flags', ThalloTenantTables::tableNames());
+        // Scheduled-task outcomes are install-wide: one scheduler serves every tenant.
+        self::assertNotContains('thallo_scheduler_task_outcomes', ThalloTenantTables::tableNames());
     }
 
     public function testSettingsIsInstanceNotDefinition(): void
