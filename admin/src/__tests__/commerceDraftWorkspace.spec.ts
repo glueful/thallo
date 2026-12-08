@@ -1374,6 +1374,32 @@ describe('manual discounts (manual draft discounts design §4)', () => {
     expect(wrapper.find('[data-test="draft-total-grand"]').text()).toContain('$90.00')
   })
 
+  it('puts the order discount above the discount code, in the order they apply', async () => {
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1' })
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    const html = wrapper.html()
+    const orderDiscountAt = html.indexOf('data-test="draft-order-discount"')
+    expect(orderDiscountAt).toBeGreaterThan(-1)
+    expect(orderDiscountAt).toBeLessThan(html.indexOf('data-test="draft-discount-code"'))
+  })
+
+  it('a finalize refused by the limit reloads the store limit shown beside the fields', async () => {
+    const { useQueryCache } = await import('@pinia/colada')
+    const invalidate = vi.spyOn(useQueryCache(), 'invalidateQueries')
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1', draft_revision: 3 })
+    finalizeDraftMock.mockRejectedValue(
+      new ApiError('Validation failed', 422, { manual_discount: 'at most 10%' }, null),
+    )
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    await wrapper.find('[data-test="draft-finalize"]').trigger('click')
+    await flushPromises()
+    expect(invalidate).toHaveBeenCalledWith({ key: ['commerce-meta'] })
+  })
+
   it("finalize refused by a limit lowered mid-draft shows Commerce's limit, not the page's", async () => {
     Object.assign(metaData.value, { manual_discount_max_bps: 2000 })
     routeState.query = { draft: 'd1' }

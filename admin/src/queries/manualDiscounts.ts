@@ -99,12 +99,30 @@ export function describeManualDiscount(
   return d.type === 'percentage' ? `${percentFromBps(d.value)}% off` : `${money(d.value)} off`
 }
 
-/** What a line's total discount holds besides its own discount, naming only what applies. */
+/** What a line's total discount holds besides its own discount, naming only what applies. A code
+ * whose saving is a shipping waiver (the totals show free shipping) gave the lines nothing, so it
+ * is left out; Commerce allows one code per order. */
 export function lineDiscountNote(order: {
   discount_code: string | null
   manual_discount: ManualDiscount | null
+  subtotal?: number
+  shipping_total?: number
+  tax_total?: number
+  discount_total?: number
+  grand_total?: number
+  prices_include_tax?: boolean
 }): string | null {
-  const code = order.discount_code !== null && order.discount_code !== ''
+  const waivesShipping =
+    order.subtotal !== undefined &&
+    totalsBreakdown({
+      subtotal: order.subtotal,
+      shipping_total: order.shipping_total ?? 0,
+      tax_total: order.tax_total ?? 0,
+      discount_total: order.discount_total ?? 0,
+      grand_total: order.grand_total ?? 0,
+      pricesIncludeTax: order.prices_include_tax === true,
+    }).savings !== null
+  const code = order.discount_code !== null && order.discount_code !== '' && !waivesShipping
   const orderDiscount = order.manual_discount !== null
   if (code && orderDiscount) {
     return "Includes this item's share of the discount code and the order discount."

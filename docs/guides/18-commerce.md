@@ -350,7 +350,7 @@ off in all, including the shipping waived.
 
 Store settings › **Manual discount limit** caps manual discounts as a share of the merchandise, and
 the limit shows beside the fields. A discount that would go over it is refused with the limit in
-force; the limit is checked again when you finalize, so lower or remove a discount if it has
+force; the limit is checked again when you finalise, so lower or remove a discount if it has
 changed since. At 0% the actions are hidden, but an existing discount can still be removed. Giving
 discounts needs Manage commerce.
 

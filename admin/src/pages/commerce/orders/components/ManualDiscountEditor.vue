@@ -5,7 +5,10 @@
 // under their fields, the store limit's refusal as Commerce wrote it plus what to do, and a draft
 // changed elsewhere reloads (the edit queue does that) and keeps the editor open to save again.
 import { computed, ref } from 'vue'
+import { useQueryCache } from '@pinia/colada'
 import { apiErrorDetails, toApiError } from '@/api/errors'
+import { minorToMajorInputString } from '@/composables/useMoney'
+import { qk } from '@/queries/keys'
 import {
   describeManualDiscount,
   limitLabel,
@@ -35,6 +38,7 @@ const STALE =
 const OVER_LIMIT =
   'Discounts on this order would total more than the limit. Reduce or remove a discount first.'
 
+const cache = useQueryCache()
 const open = ref(false)
 const busy = ref(false)
 const type = ref<ManualDiscountType>('percentage')
@@ -50,12 +54,6 @@ const amountLabel = computed(() =>
 )
 const reasonLength = computed(() => [...reason.value].length)
 
-function minorToMajor(minor: number): string {
-  if (props.exponent === 0) return String(minor)
-  const s = String(minor).padStart(props.exponent + 1, '0')
-  return `${s.slice(0, -props.exponent)}.${s.slice(-props.exponent)}`
-}
-
 function clearErrors() {
   fieldErrors.value = {}
   error.value = []
@@ -64,7 +62,11 @@ function clearErrors() {
 function start() {
   const d = props.discount
   type.value = d?.type ?? 'percentage'
-  value.value = d ? (d.type === 'percentage' ? percentFromBps(d.value) : minorToMajor(d.value)) : ''
+  value.value = d
+    ? d.type === 'percentage'
+      ? percentFromBps(d.value)
+      : minorToMajorInputString(d.value, props.exponent)
+    : ''
   reason.value = d?.reason ?? ''
   clearErrors()
   open.value = true
@@ -90,6 +92,8 @@ function showError(e: unknown) {
   fieldErrors.value = next
   if (fields.manual_discount) {
     error.value = [fields.manual_discount, OVER_LIMIT]
+    // The limit may have changed since the page loaded: show the one Commerce enforces.
+    void cache.invalidateQueries({ key: qk.commerceMeta() })
   } else if (typeError) {
     error.value = [typeError]
   } else if (!next.value && !next.reason) {
