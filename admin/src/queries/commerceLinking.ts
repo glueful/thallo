@@ -28,10 +28,10 @@ export interface CommerceProductLink {
 
 /** `GET /commerce/products/{productUuid}/link` — always 200 for an accessible product, `link`
  * nullable. `storefront_url` is server-built and ABSOLUTE; render it verbatim, never reassemble
- * it client-side. */
+ * it client-side. It is null while the store has no public address. */
 export interface ProductLinkProjection {
   product_uuid: string
-  storefront_url: string
+  storefront_url: string | null
   link: CommerceProductLink | null
 }
 
@@ -80,12 +80,15 @@ export async function fetchProductLink(productUuid: string): Promise<ProductLink
   const raw =
     (
       data as
-        | { data?: { product_uuid?: string; storefront_url?: string; link?: unknown } }
+        | { data?: { product_uuid?: string; storefront_url?: string | null; link?: unknown } }
         | undefined
     )?.data ?? {}
   return {
     product_uuid: String(raw.product_uuid ?? productUuid),
-    storefront_url: String(raw.storefront_url ?? ''),
+    storefront_url:
+      typeof raw.storefront_url === 'string' && raw.storefront_url !== ''
+        ? raw.storefront_url
+        : null,
     link: raw.link ? normalizeLink(raw.link as Record<string, unknown>) : null,
   }
 }
