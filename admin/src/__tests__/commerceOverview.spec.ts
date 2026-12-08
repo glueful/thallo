@@ -19,7 +19,7 @@ import type { CommerceCustomer, CustomerListPage } from '@/queries/commerceCusto
 // Mirrors commerceCustomers.spec.ts's established pattern: real refs (not plain objects) so
 // template-bound values get Vue's genuine ref auto-unwrap.
 
-const metaData = ref({
+const metaData = ref<Record<string, unknown>>({
   currency: 'USD',
   currency_exponent: 2,
   shop_index_url: '',
@@ -126,6 +126,9 @@ function productItem(overrides: Partial<ProductsReportItem> = {}): ProductsRepor
     revenue_minor: 10000,
     attributed_refunded_minor: 500,
     attributed_refunded_quantity: 1,
+    sold_quantity_without_net: 0,
+    refund_lines_without_net: 0,
+    unattributed_refund_count: 0,
     ...overrides,
   }
 }
@@ -273,6 +276,55 @@ describe('SalesSummaryCards', () => {
       },
     })
     expect(wrapper.find('[data-test="customers-summary-error"]').exists()).toBe(true)
+  })
+})
+
+// ── TopProductsTable: Cost of goods and Gross margin (cost plan Task 10, spec §8) ──────────────
+
+describe('TopProductsTable cost columns', () => {
+  const costed = (over: Partial<ProductsReportItem> = {}) =>
+    productItem({
+      cost_minor: 4000,
+      gross_margin_minor: 5500,
+      sold_quantity_without_cost: 0,
+      refunded_quantity_without_cost: 0,
+      ...over,
+    })
+  const viewCosts = () => (metaData.value = { ...metaData.value, can_view_costs: true })
+  const table = (row: ProductsReportItem) =>
+    mount(TopProductsTable, { props: { rows: [row], status: 'success' } })
+
+  it('has neither column without View costs', () => {
+    const w = table(productItem())
+    expect(w.text()).not.toContain('Cost of goods')
+    expect(w.text()).not.toContain('Gross margin')
+    expect(w.find('[data-test="top-product-cost"]').exists()).toBe(false)
+  })
+
+  it('shows both figures for a clean row', () => {
+    viewCosts()
+    const w = table(costed())
+    expect(w.text()).toContain('Cost of goods')
+    expect(w.find('[data-test="top-product-cost"]').text()).toBe('$40.00')
+    expect(w.find('[data-test="top-product-margin"]').text()).toBe('$55.00')
+  })
+
+  it('never shows a partial cost: missing cost gives a dash and the reason', () => {
+    viewCosts()
+    const w = table(costed({ sold_quantity_without_cost: 2, gross_margin_minor: null }))
+    expect(w.find('[data-test="top-product-cost"]').text()).toContain('—')
+    expect(w.find('[data-test="top-product-cost"]').text()).toContain('Cost missing for 2 units')
+    expect(w.find('[data-test="top-product-cost"]').text()).not.toContain('$40.00')
+    expect(w.find('[data-test="top-product-margin"]').text()).toContain('—')
+  })
+
+  it('shows cost but no margin when only an unattributed refund marks it unreliable', () => {
+    viewCosts()
+    const w = table(costed({ gross_margin_minor: null, unattributed_refund_count: 1 }))
+    expect(w.find('[data-test="top-product-cost"]').text()).toBe('$40.00')
+    const margin = w.find('[data-test="top-product-margin"]').text()
+    expect(margin).toContain('—')
+    expect(margin).toContain("Margin unavailable: some refunds aren't assigned to products.")
   })
 })
 
