@@ -393,85 +393,223 @@ never compensates with wording or client-side estimates.
 
 ---
 
-## Part B — gated (each expanded in a plan amendment when its gate opens)
+## Part B — gates open (amended 2026-12-08)
 
-### Task 7: Scanning in the draft order page (spec §7)
+All four gates were audited against the installed `glueful/commerce` 1.22.0 on 2026-12-08; every
+check holds, with evidence (`path:line`) in this plan's ledger (`Part B gate audit`). Thallo
+already requires `^1.22.0` (stock history plan, Task 1), so no task raises the constraint.
 
-**Gate checks against the published Commerce release. All must hold:**
-- Lookup items carry the variant's option values.
-- Draft add-line and update-line accept an `operation_id`.
-- Uniqueness of `operation_id` is enforced by a database constraint scoped to the workspace
-  (tenant) and the draft, not only in application code.
-- A request refused by `expected_revision` (409) records nothing, so the same ID can be sent
-  again and applied.
-- A replay is authorised like a new request: a user without access to the draft gets 403/404,
-  not the replayed draft.
-- A replay is recognised even after the line it created or changed was later deleted. The
-  record is the operation, not the line.
-- The replay check runs before the revision check.
-
-**Thallo work once open:**
-- The scan box and queue on `orders/create.vue`. Each Enter gets a new UUID, and every retry
-  reuses it.
-- Other page edits wait in the same queue.
-- Focus returns to the scan box after every outcome.
-- The choice list for multiple matches.
-- The "Stock shows N" warning.
-- After three failures an item stops with an error naming the code, and a manual retry reuses
-  the ID.
-
-**Tests:**
-- Spec §7's three integration cases (tab B adds the same variant after a failed first send;
-  tab B edits after a lost response; two Enters).
-- A 409 on the first send, then a successful resend with the same ID.
-
-### Task 8: Refund line attribution (spec §9)
-
-**Gate checks:**
-- Refund lines without restock are bounded to `0 ≤ quantity ≤` the line's remaining returnable
-  units.
-- The unassigned remainder is bounded by remaining refundable shipping. That is
-  `max(0, shipping_total − Σ earlier unassigned)`: an older unassigned refund that exceeded
-  shipping, because it included merchandise, gives 0, never a negative.
-- A refund fully assigned to lines is never refused by the shipping bound.
-
-**Thallo work:**
-- `RefundSlideover.vue` per-line quantity and amount. Every line with an amount or a quantity is
-  sent, and money-only lines are never omitted.
-- The remaining shipping is computed the same way, with the same `max(0, …)`.
-- Restock with any money-only line is blocked with: "A refund can either restock returned items
-  or refund money without a return, not both. Make two refunds."
-
-**Tests:** spec §9's, plus:
-- an older over-shipping unassigned refund, followed by a fully line-assigned refund, which
-  succeeds;
-- the same history followed by a refund with 1 unassigned, which is refused.
-
-**CHANGELOG and guide:** periods with refunds made before this ship show "—" for Gross margin,
-because those refunds lack product attribution.
-
-### Task 9: Mixed restock (spec §9, after per-line restock)
-
-**Gate check:** per-line `restock` on refund lines.
-
-**Thallo work:** each returned line gets its own restock choice, and the Task 8 block is
-removed.
-
-**Test:** one refund restocks line A (quantity 1) and refunds money on line B (quantity 0). Stock
-for A rises by 1; B's cost is unchanged.
+**Amendment decisions** (each ledgered as a Ruling when executed):
+- **Tasks 8 and 9 ship as one task (8).** Per-line restock (1.21) is published, so the interim
+  "two refunds" block in the original Task 8 would be removed by Task 9 before anyone used it.
+  The block's copy is never shipped. Task 9 below is kept as a pointer only.
+- **No default refund amount per line.** The spec has the amount default to "that share of the
+  line's charge". The admin order line carries `line_total` and `discount_amount` but not
+  `charged_amount` (tax included), so any client share would be an estimate, which the gates
+  forbid. The operator types each amount; the field shows the line's total as a hint. If the
+  default is wanted, Commerce adds `charged_amount` to admin order lines and a later change
+  fills it in. (Open question for the owner; see the amendment report.)
+- **Remaining shipping and returnable units count every non-failed refund** (pending included),
+  as Commerce's bound does (`RefundRepository::unassignedAmountSum`, `returnedQuantityByLine`).
+  The spec says "completed"; the form follows the server so it never allows what the server
+  refuses.
+- **Order: Task 10, then 8, then 7.** Smallest and most independent first; scanning last.
+- **Each task splices its own OpenAPI operations** (`docs/openapi.json`, both the
+  `/commerce/admin/*` and `/v1/admin/commerce/*` copies) and runs `pnpm gen:api`, as the stock
+  history plan did.
 
 ### Task 10: Dashboard Cost of goods and Gross margin (spec §8)
 
-**Gate checks:**
-- The products report rows carry `sold_quantity_without_net`, `refund_lines_without_net` (any
-  quantity) and `unattributed_refund_count`.
-- `gross_margin_minor` is null when any of them is above 0.
-- Commerce has its test: an old sale outside the range plus a quantity-0 refund inside it gives
-  `refund_lines_without_net = 1`.
+**Files:**
+- Modify: `admin/src/queries/commerceReports.ts` (`ProductsReportItem`, `normalizeProductsItem`)
+- Modify: `admin/src/pages/commerce/components/TopProductsTable.vue`
+- Modify: `docs/openapi.json` (products report item schema), then `pnpm gen:api`
+- Modify: `tests/Unit/Commerce/CostPrivacyGuardTest.php` ALLOWED (only files the guard flags)
+- Modify: `CHANGELOG.md`, `docs/guides/18-commerce.md`
+- Test: `admin/src/__tests__/commerceOverview.spec.ts`, `admin/src/queries/commerceReports.spec.ts`
 
-**Thallo work:**
-- `TopProductsTable.vue` columns, shown only with `can_view_costs`.
-- "—" with each applicable reason, in the exact copy from spec §8.
-- No eligibility inferred from the date range.
+**Interfaces:**
+- Produces: `ProductsReportItem` gains `cost_minor?: number | null`,
+  `gross_margin_minor?: number | null`, `sold_quantity_without_cost?: number`,
+  `refunded_quantity_without_cost?: number` (absent without View costs: Commerce strips them),
+  and always `sold_quantity_without_net: number`, `refund_lines_without_net: number`,
+  `unattributed_refund_count: number` (not cost fields).
+- Produces: `costReasons(item): string[]` and `marginReasons(item): string[]` in
+  `commerceReports.ts`, the exact spec §8 copy.
 
-**Tests:** each reason alone, all three together, and a clean row showing both figures.
+- [ ] **Step 1: Write the failing tests.** `commerceReports.spec.ts`: normalization keeps an
+  absent cost key absent (hidden) and a `null` null (unknown); the three counts default to 0.
+  `costReasons`: `sold_quantity_without_cost: 3` → `['Cost missing for 3 units']`;
+  `1` → `'Cost missing for 1 unit'`; only `refunded_quantity_without_cost: 2` →
+  `['Cost missing for 2 refunded units']`. `marginReasons`: each reason alone, all three
+  together (cost line, then "Margin unavailable for some older sales.", then "Margin
+  unavailable: some refunds aren't assigned to products."), and a clean row → `[]`.
+  `commerceOverview.spec.ts`: without `can_view_costs` neither column header exists; with it,
+  a clean row shows both figures formatted; a row with `sold_quantity_without_cost: 2` shows
+  "—" for Cost of goods (never the partial sum) and for Gross margin, with the reason lines;
+  a row with `gross_margin_minor: null` and only `unattributed_refund_count: 1` shows the cost
+  figure and "—" margin with that one reason.
+- [ ] **Step 2: Run** `cd admin && npx vitest run src/queries/commerceReports.spec.ts
+  src/__tests__/commerceOverview.spec.ts` — Expected: FAIL (fields and columns missing).
+- [ ] **Step 3: Implement.** Columns **Cost of goods** and **Gross margin** after Refunded, only
+  when `meta.can_view_costs === true`. A value shows only when the field is a number and its
+  reasons list is empty; otherwise "—" with each reason on its own line. Margin is shown only
+  when `gross_margin_minor` is a number and all three counts and both cost counts are 0. No
+  date-range logic.
+- [ ] **Step 4: Run** the two specs — Expected: PASS. Splice the products report item schema
+  into `docs/openapi.json`, `pnpm gen:api`, `pnpm type-check` — Expected: exit 0.
+- [ ] **Step 5: CHANGELOG** Added bullet "**Cost of goods and gross margin on the dashboard.**
+  … With View costs, Top products shows each product's cost of goods and gross margin, or "—"
+  with the reason when a figure can't be trusted. Periods with refunds made before line
+  attribution show "—" for gross margin, because those refunds aren't assigned to products."
+  Guide: same in "Costs and barcodes". Commit `feat(admin): cost of goods and gross margin
+  on the dashboard`.
+
+### Task 8: Refund line attribution with per-line restock (spec §9)
+
+**Files:**
+- Modify: `admin/src/queries/commerceOrders.ts` (`CommerceRefundLine.restock`,
+  `CreateRefundInput.lines`, new pure helpers)
+- Modify: `admin/src/pages/commerce/orders/components/RefundSlideover.vue`
+- Modify: `docs/openapi.json` (refund create body and refund line), then `pnpm gen:api`
+- Create: `tests/Integration/Commerce/RefundAttributionTest.php` (shard B covers the directory)
+- Modify: `CHANGELOG.md`, `docs/guides/18-commerce.md`
+- Test: `admin/src/queries/commerceRefundLines.spec.ts` (new), `admin/src/__tests__/commerceDiscounts.spec.ts`
+  (the existing RefundSlideover tests) or a new `commerceRefundSlideover.spec.ts`
+
+**Interfaces:**
+- Produces in `commerceOrders.ts`:
+  - `CommerceRefundLine { order_line_uuid: string; quantity: number; amount: number; restock?: boolean }`
+  - `returnableByLine(order: CommerceOrder, refunds: CommerceRefund[]): Record<string, number>`:
+    line quantity less Σ quantity on non-failed refunds' lines, never below 0.
+  - `remainingShipping(order: CommerceOrder, refunds: CommerceRefund[]): number`:
+    `max(0, shipping_total − Σ over non-failed refunds (amount − Σ its line amounts))`.
+  - `buildRefundLines(rows: RefundLineForm[], exponent): { lines: CommerceRefundLine[] } | { error: string }`
+    where a row is `{ order_line_uuid, quantity: number, amount: string, restock: boolean }`.
+    Every row with quantity > 0 or a non-zero amount is sent; `restock` is sent only as
+    `restock: true` on rows with quantity > 0.
+- Consumes: `useOrderRefunds(uuid)` (existing; rows carry `lines`).
+
+- [ ] **Step 1: Write the failing helper tests** (`commerceRefundLines.spec.ts`):
+  `returnableByLine` with an earlier completed refund of 1 and a pending refund of 1 on a
+  quantity-3 line → 1, and a failed refund ignored. `remainingShipping`: shipping 500 and a
+  first refund of 300 with no lines → 200; an older no-lines refund of 800 → 0 (never
+  negative); a refund whose lines cover its whole amount counts 0. `buildRefundLines`:
+  a money-only row (quantity 0, "2.50") → `{quantity: 0, amount: 250}` with no `restock`;
+  a row with nothing entered is omitted; restock on a quantity-0 row is impossible (the
+  builder never sends it); quantity above returnable is an error naming the product.
+- [ ] **Step 2: Write the failing slideover tests:** the slideover lists each order line with
+  **Returned** (0 to returnable), **Amount** and **Restock** (disabled until Returned > 0) and a
+  **Shipping** amount; the total shown is Σ line amounts + shipping. Submitting sends
+  `{amount: total, lines, restock: false, reason}`. Shipping above `remainingShipping` blocks
+  submit with "Shipping refund can be at most {money}." and sends nothing; the spec §9 case:
+  shipping 500, earlier refund leaving 300 unassigned → 200 allowed, 201 refused by the form.
+  A mixed refund (line A returned 1 with Restock, line B money-only) is allowed and sends
+  `[{A, quantity 1, amount, restock: true}, {B, quantity 0, amount}]`. An order with no lines
+  keeps the single Amount field and sends no `lines`. The ceiling check stays.
+- [ ] **Step 3: Write the failing integration test** `RefundAttributionTest` through Thallo's
+  mount (`/v1/admin/commerce/orders/{uuid}/refunds`): a money-only refund stores a quantity-0
+  line, leaves the report's `cost_minor` unchanged and raises `net_refunded_minor`; returning 2
+  at a recorded `unit_cost` of 300 lowers `cost_minor` by exactly 600; with shipping 500, a
+  first refund leaving 300 unassigned, a second leaving 201 unassigned is a 422 and 200
+  succeeds; an older over-shipping no-lines refund, then a fully line-assigned refund
+  succeeds, then one leaving 1 unassigned is a 422; one refund restocking line A (quantity 1)
+  and refunding money on line B (quantity 0) raises A's stock by 1 and leaves B's stock and
+  the report's cost for B unchanged; `restock: true` on a quantity-0 line is a 422.
+- [ ] **Step 4: Run** the specs and `vendor/bin/phpunit
+  tests/Integration/Commerce/RefundAttributionTest.php` — Expected: the admin tests FAIL; the
+  integration test PASSES except where it relies on the form (it pins Commerce's behaviour
+  through Thallo's mount; a failure there is a gate finding, not a Thallo fix).
+- [ ] **Step 5: Implement** the helpers and the slideover. Remove the disabled top-level
+  Restock checkbox and its comment. The submit error still surfaces the server's message
+  verbatim (`fieldErrors.refund ?? fieldErrors.lines ?? message`, plus `lines.{i}.*` keys).
+- [ ] **Step 6: Run** both specs, the integration test, `pnpm type-check`, phpcs on the new
+  test — Expected: PASS / exit 0. Splice the refund operations into `docs/openapi.json`,
+  `pnpm gen:api`.
+- [ ] **Step 7: CHANGELOG** Added bullet "**Refunds name what they refund.** **Issue refund**
+  lists the order's items: enter how many came back and how much to refund for each, restock
+  returned items line by line, and refund shipping separately. Refunds now count against each
+  product's sales and cost in reports." Guide: the refund paragraph in "See the order". Commit
+  `feat(admin): refunds by line with per-line restock`.
+
+### Task 9: Mixed restock
+
+Folded into Task 8 (see the amendment decisions). No separate work.
+
+### Task 7: Scanning in the draft order page (spec §7)
+
+**Files:**
+- Create: `admin/src/composables/useDraftEditQueue.ts` (one FIFO per draft uuid, module-level
+  so it survives the line list re-rendering)
+- Create: `admin/src/pages/commerce/orders/components/DraftScanBox.vue`
+- Modify: `admin/src/queries/commerceDrafts.ts` (`operation_id` on add/update line inputs,
+  `operation` on the response, `lookupVariants(code)`)
+- Modify: `admin/src/pages/commerce/orders/create.vue` and the three draft cards: every draft
+  mutation goes through the queue
+- Modify: `docs/openapi.json` (draft line bodies/response, lookup item), then `pnpm gen:api`
+- Create: `tests/Integration/Commerce/DraftScanIdempotencyTest.php`
+- Modify: `CHANGELOG.md`, `docs/guides/18-commerce.md`
+- Test: `admin/src/composables/useDraftEditQueue.spec.ts`, `admin/src/__tests__/commerceDraftScan.spec.ts`,
+  `admin/src/__tests__/commerceDraftWorkspace.spec.ts`
+
+**Interfaces:**
+- Produces: `useDraftEditQueue(draftUuid: () => string | null)` →
+  `{ run<T>(task: () => Promise<T>): Promise<T>; enqueueScan(code: string): void; pending: Ref<number>; choice: Ref<ScanChoice | null>; pick(variantUuid: string | null): void; failed: Ref<FailedScan[]>; retry(id: string): void }`.
+  `run` serializes ordinary edits with scans. A scan item is `{ id: crypto.randomUUID(), code, attempts }`.
+- Produces: `lookupVariants(code: string): Promise<VariantLookupItem[]>` with
+  `VariantLookupItem { variant_uuid; product_uuid; product_name; sku; barcode: string | null; option_values: Record<string, unknown>; price; quantity: number | null; admin_draft_eligible: boolean; admin_draft_ineligible_reason: string | null }`.
+- Produces: `AddDraftLineInput.operation_id?: string`, `UpdateDraftLineInput.operation_id?: string`,
+  and `CommerceDraft.operation?: { id: string; line_uuid: string | null; replayed: boolean }`.
+- Consumes: `qk.commerceDraft(uuid)` cache entry as the worker's source of the current
+  revision; `INELIGIBLE_LABELS` (move from `DraftLineItemsCard.vue` to `commerceDrafts.ts`).
+
+**Worker algorithm (spec §7; the plan fixes it because the tests cannot):**
+1. Look up the code. 0 items → message "No product with code {code}", next item. >1 →
+   set `choice` and wait for `pick` (null dismisses: next item). Ineligible → the existing
+   ineligible label, next item.
+2. Plan: a draft line with this `variant_uuid` and no addons → `updateLine(quantity + 1)`;
+   otherwise `addLine(quantity 1)`. Both carry the item's `operation_id` and the cached
+   draft's `draft_revision`.
+3. Send. Success (applied or `replayed`) → write the returned draft into the cache, done.
+   Network error or timeout → resend the **same body** (no re-plan). 409 `stale_revision` →
+   reload the draft, re-plan (step 2), resend with the same ID. Any other error, or the third
+   failed attempt → move the item to `failed` with "Couldn't add {code}: {message}".
+   `retry(id)` puts it back on the queue with the same ID and attempts reset.
+4. `quantity !== null && quantity <= 0` → after success, warning "Stock shows {quantity}".
+5. Focus returns to the scan input after every outcome, including when the choice list closes.
+
+- [ ] **Step 1: Write the failing queue tests** (fake fetch, real Colada, as
+  `commerceStockHistory.spec.ts` does): two quick Enters on one code → two sends with two
+  different `operation_id`s, run in order, two units; a network error then success → the
+  resend has the same `operation_id` and the same body; a 409 `stale_revision` → the draft is
+  reloaded and the resend has the same ID with the new revision (and switches to update when
+  the reload shows the variant now has a line); three failures → item in `failed`, nothing
+  dropped, and `retry` reuses the ID; an ordinary `run` edit queued behind a scan waits for it;
+  multiple matches pause the queue until `pick`; a dismissed choice moves on.
+- [ ] **Step 2: Write the failing page tests** (`commerceDraftScan.spec.ts`): Enter puts the
+  trimmed code on the queue; "No product with code X"; the choice list names product, options
+  and SKU; "Stock shows 0"; "processing N" while busy; focus back on the input after success,
+  failure and choice close. `commerceDraftWorkspace.spec.ts`: discount, recalculate and line
+  edits go through `run`.
+- [ ] **Step 3: Write the failing integration test** `DraftScanIdempotencyTest` through
+  Thallo's mount, spec §7's three cases: (a) send A never reaches the server, tab B adds the
+  same variant, A's send with its ID adds one more unit → 2 in total; (b) A lands, tab B
+  changes the quantity, A's resend with the same ID and stale revision is a replay and B's
+  quantity stands; (c) two IDs on one variant → 2 units. Plus a 409 on A's first send
+  (stale revision), then the same ID with the fresh revision applies.
+- [ ] **Step 4: Run** the specs and the integration test — Expected: admin FAIL; integration
+  PASS (it pins Commerce through Thallo's mount).
+- [ ] **Step 5: Implement** the composable, the scan box above `DraftLineItemsCard`, and route
+  every draft mutation on the page through `run`.
+- [ ] **Step 6: Run** the specs, `pnpm type-check`, the integration test, phpcs — Expected:
+  PASS / exit 0. Splice the draft line and lookup operations, `pnpm gen:api`.
+- [ ] **Step 7: CHANGELOG** Added bullet "**Scan to add items to an order.** The new order page
+  has a scan box: scan a barcode or type a SKU and press Enter to add one unit. Scanning the
+  same item again adds another, several matches ask you to pick, and a scan is never added
+  twice, even when the connection drops." Guide: a "Scan items into an order" subsection under "See the order". Commit
+  `feat(admin): scan items into draft orders`.
+
+### Part B close-out
+
+- [ ] Shard B, unit, the tenancy harness, phpcs on touched PHP, the admin suite and
+  `pnpm type-check`, one at a time; reset the test DB; one fresh whole-change reviewer.
