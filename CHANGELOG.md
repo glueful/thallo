@@ -5,6 +5,13 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [Unreleased]
+
+### Fixed
+- **Commerce no longer fails for a workspace without a web address.** Until a workspace had a
+  verified domain or the install set a base domain, the request every commerce page makes for
+  its permissions and store details failed. It now answers, without a link to the shop.
+
 ## [1.0.0-beta.114] - 2026-12-08 — Developer Preview
 
 Staff can discount an order by hand, scan barcodes into an order, record what each variant costs

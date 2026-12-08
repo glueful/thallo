@@ -18,6 +18,9 @@ use Thallo\Commerce\Email\RichEmailAvailability;
 use Thallo\Commerce\Http\CommerceConfigurationException;
 use Thallo\Commerce\Http\CommerceMetaController;
 use Thallo\Commerce\Shop\StorefrontPreviewUrlBuilder;
+use Thallo\Commerce\Shop\ShopUrlGenerator;
+use Thallo\Contracts\Delivery\CanonicalPublicOriginResolver;
+use Glueful\Bootstrap\ApplicationContext;
 use Thallo\Contracts\Authorization\PermissionRequirementAuthority;
 use Glueful\Extensions\Commerce\Contracts\CostAccessPolicy;
 use Thallo\Tenancy\System\SystemFlags;
@@ -152,6 +155,41 @@ final class CommerceMetaTest extends AppTestCase
         $data = $this->data($response);
         self::assertArrayHasKey('email_available', $data);
         self::assertFalse($data['email_available']);
+    }
+
+    /**
+     * A workspace with no public address yet (no verified domain, no base domain) has no
+     * storefront to link to. The meta endpoint still answers: the shop link is null, never a 500
+     * that takes the whole commerce admin down with it.
+     */
+    public function testShopIndexUrlIsNullWhenTheStoreHasNoPublicAddress(): void
+    {
+        $noOrigin = new class implements CanonicalPublicOriginResolver {
+            public function currentOrigin(ApplicationContext $c): string
+            {
+                throw new \RuntimeException('Cannot derive the tenant canonical origin.');
+            }
+
+            public function originForTenant(ApplicationContext $c, string $tenantUuid): string
+            {
+                throw new \RuntimeException('Cannot derive the tenant canonical origin.');
+            }
+        };
+        $controller = new CommerceMetaController(
+            $this->appContext(),
+            $this->container()->get(PermissionRequirementAuthority::class),
+            new StorefrontPreviewUrlBuilder($noOrigin, $this->container()->get(ShopUrlGenerator::class)),
+            $this->container()->get(RichEmailAvailability::class),
+            $this->container()->get(CostAccessPolicy::class),
+        );
+
+        $response = $controller->meta($this->userRequest($this->userGranted(['commerce.view'])));
+
+        self::assertSame(200, $response->getStatusCode(), (string) $response->getContent());
+        $data = $this->data($response);
+        self::assertArrayHasKey('shop_index_url', $data);
+        self::assertNull($data['shop_index_url']);
+        self::assertTrue($data['can_view']);
     }
 
     public function testUserWithNeitherPermissionSeesBothFlagsFalse(): void
