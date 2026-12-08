@@ -21,6 +21,9 @@ import {
 import { useMoney } from '@/composables/useMoney'
 import { useDraftEditQueue } from '@/composables/useDraftEditQueue'
 import { toApiError } from '@/api/errors'
+import { useCommerceMeta } from '@/queries/commerceMeta'
+import { lineDiscountNote, type ManualDiscountInput } from '@/queries/manualDiscounts'
+import ManualDiscountEditor from './ManualDiscountEditor.vue'
 
 const props = defineProps<{
   draft: CommerceDraft
@@ -29,6 +32,23 @@ const props = defineProps<{
 const { addLine, updateLine, deleteLine } = useCommerceDraftMutations()
 const queue = useDraftEditQueue(() => props.draft.uuid)
 const { format } = useMoney()
+const { data: meta } = useCommerceMeta()
+const limitBps = computed(() => meta.value?.manual_discount_max_bps ?? 10000)
+const note = computed(() => lineDiscountNote(props.draft))
+
+function saveLineDiscount(lineUuid: string) {
+  return (manual_discount: ManualDiscountInput | null) => {
+    const uuid = props.draft.uuid
+    const fallback = props.draft.draft_revision
+    return queue.run(() =>
+      updateLine.mutateAsync({
+        uuid,
+        lineUuid,
+        input: { manual_discount, expected_revision: queue.revision(fallback) },
+      }),
+    )
+  }
+}
 
 function money(minor: number): string {
   try {
@@ -163,6 +183,23 @@ async function removeLine(lineUuid: string) {
             >
               Remove
             </UButton>
+          </div>
+          <ManualDiscountEditor
+            :discount="line.manual_discount"
+            :exponent="meta?.currency_exponent ?? 2"
+            :prices-include-tax="draft.prices_include_tax"
+            :limit-bps="limitBps"
+            :can-manage="meta?.can_manage === true"
+            :money="money"
+            :save="saveLineDiscount(line.uuid)"
+          />
+          <div
+            v-if="line.discount_amount > 0"
+            class="flex flex-col text-xs text-muted"
+            data-test="draft-line-total-discount"
+          >
+            <span>Total line discount: −{{ money(line.discount_amount) }}</span>
+            <span v-if="note">{{ note }}</span>
           </div>
           <UAlert
             v-if="lineErrors[line.uuid]"

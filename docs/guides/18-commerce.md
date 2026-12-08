@@ -335,6 +335,25 @@ order** waits for any still in progress. Each scan is added exactly once: if the
 the scan is sent again and the store recognises the repeat. A scan that still fails stays on screen
 with **Retry**.
 
+### Give a discount
+
+On the new order page, each item has a **Discount** action and the summary has **Add order
+discount**. Choose **Amount off** or **Percent off**, enter the value and a reason, and save. When
+the store's prices include tax the field reads **Amount off (incl. tax)**. Item discounts come
+first, then any discount code, then the order discount; shipping is never reduced. Each item shows
+its **Total line discount**, with a note when it includes a share of the code or the order
+discount.
+
+The totals list **Merchandise discounts** between the subtotal and shipping, and the rows add up
+to the total. With a free-shipping code, **Total savings** below the total says how much was taken
+off in all, including the shipping waived.
+
+Store settings › **Manual discount limit** caps manual discounts as a share of the merchandise, and
+the limit shows beside the fields. A discount that would go over it is refused with the limit in
+force; the limit is checked again when you finalize, so lower or remove a discount if it has
+changed since. At 0% the actions are hidden, but an existing discount can still be removed. Giving
+discounts needs Manage commerce.
+
 ## Add the cron entries
 
 Commerce brings sweeps of its own. They are not in `config/schedule.php`, so add them to the

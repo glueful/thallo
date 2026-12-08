@@ -29,11 +29,12 @@ import { useCommerceMeta } from '@/queries/commerceMeta'
 import { invalidateStockHistory } from '@/queries/stockHistoryCache'
 import { useDraftEditQueue } from '@/composables/useDraftEditQueue'
 import { useMoney } from '@/composables/useMoney'
-import { taxRowLabel } from '@/utils/taxRow'
 import { toApiError, apiErrorDetails } from '@/api/errors'
 import DraftCustomerCard from './components/DraftCustomerCard.vue'
 import DraftFulfillmentCard from './components/DraftFulfillmentCard.vue'
 import DraftLineItemsCard from './components/DraftLineItemsCard.vue'
+import DraftOrderDiscount from './components/DraftOrderDiscount.vue'
+import OrderTotalsBreakdown from './components/OrderTotalsBreakdown.vue'
 import DraftScanBox from './components/DraftScanBox.vue'
 
 const route = useRoute()
@@ -180,6 +181,7 @@ type FinalizeConflict =
         | 'shipping_method'
         | 'discount'
     }
+  | { type: 'manual_discount_cap'; message: string }
   | { type: 'error'; message: string }
 
 // Review fix (round 1, minor): the closed per-line reasons split into two genuinely different
@@ -209,6 +211,10 @@ const finalizeConflict = ref<FinalizeConflict | null>(null)
 const finalizeErrorMessage = computed(() => {
   const conflict = finalizeConflict.value
   return conflict && conflict.type === 'error' ? conflict.message : ''
+})
+const manualDiscountCapMessage = computed(() => {
+  const conflict = finalizeConflict.value
+  return conflict && conflict.type === 'manual_discount_cap' ? conflict.message : ''
 })
 
 /** True only when at least one conflicting line has a reason recalculate can actually help with —
@@ -276,6 +282,16 @@ async function finalize() {
       conflict === 'discount'
     ) {
       finalizeConflict.value = { type: conflict }
+    } else if (
+      (e as { status?: unknown } | null)?.status === 422 &&
+      toApiError(e).fieldErrors.manual_discount
+    ) {
+      // The store limit, checked again at finalize (it may have been lowered, or quantities
+      // changed): Commerce's own message names the limit in force.
+      finalizeConflict.value = {
+        type: 'manual_discount_cap',
+        message: toApiError(e).fieldErrors.manual_discount!,
+      }
     } else {
       // Ambiguous network failure, or a 422 validation message (empty draft, missing delivery
       // address/shipping method) — the idempotency key is intentionally NOT cleared here, so a
@@ -361,20 +377,21 @@ async function finalize() {
               </div>
             </UFormField>
 
+            <DraftOrderDiscount :draft="draft" />
+
             <div
-              class="flex items-center justify-between gap-2 rounded-md border border-default p-3"
+              class="flex flex-col gap-2 rounded-md border border-default p-3"
               data-test="draft-totals-badge"
             >
-              <div class="text-sm">
-                <p class="text-muted">Estimated total (recalculate for the latest pricing)</p>
-                <p class="text-lg font-semibold text-default">{{ money(draft.grand_total) }}</p>
-                <!-- Tax-inclusive prices: worded by the draft's own stored mode, which changes only
-                     when the draft is repriced — never by the current store setting. -->
-                <p class="text-muted" data-test="draft-total-tax">
-                  {{ taxRowLabel(draft.prices_include_tax) }} {{ money(draft.tax_total) }}
-                </p>
-              </div>
+              <p class="text-sm text-muted">Estimated (recalculate for the latest pricing)</p>
+              <OrderTotalsBreakdown
+                :totals="draft"
+                :money="money"
+                prefix="draft"
+                total-label="Estimated total"
+              />
               <UButton
+                class="self-end"
                 color="neutral"
                 variant="outline"
                 :loading="recalculate.isLoading.value"
@@ -474,6 +491,11 @@ async function finalize() {
                 >
                   Cancel draft
                 </UButton>
+              </template>
+
+              <template v-else-if="finalizeConflict.type === 'manual_discount_cap'">
+                <p data-test="draft-conflict-manual-discount">{{ manualDiscountCapMessage }}</p>
+                <p>Reduce or remove a discount, then finalize.</p>
               </template>
 
               <template v-else-if="finalizeConflict.type === 'idempotency_key'">

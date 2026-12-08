@@ -1292,3 +1292,102 @@ describe('DraftFulfillmentCard: shipping-method USelect placeholder', () => {
     )
   })
 })
+
+describe('manual discounts (manual draft discounts design §4)', () => {
+  // Merchandise 100.00 with 10.00 of line discounts and a free-shipping code worth 5.00: Commerce
+  // returns discount_total 15.00 and shipping_total 0. The breakdown's added rows must sum to the
+  // total shown, with the free-shipping saving informational only.
+  function discountedLine(uuid: string, discount: number) {
+    return {
+      uuid,
+      variant_uuid: `v-${uuid}`,
+      product_name: 'Mug',
+      sku: `MUG-${uuid}`,
+      quantity: 1,
+      unit_price: 5000,
+      line_total: 5000,
+      option_values: {},
+      addons: [],
+      discount_amount: discount,
+      manual_discount: null,
+    }
+  }
+  const minor = (text: string) => {
+    const amount = Math.round(Number(text.replace(/[^0-9.]/g, '')) * 100)
+    return /[−-]/.test(text) ? -amount : amount
+  }
+
+  async function renderedBreakdown(over: Partial<CommerceDraft>) {
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({
+      uuid: 'd1',
+      discount_code: 'FREESHIP',
+      subtotal: 10000,
+      discount_total: 1500,
+      shipping_total: 0,
+      lines: [discountedLine('a', 600), discountedLine('b', 400)],
+      ...over,
+    })
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    const rows = wrapper.findAll('[data-test="draft-totals-row"]')
+    const added = rows
+      .filter((r) => r.attributes('data-added') === 'true')
+      .reduce((sum, r) => sum + minor(r.find('[data-test="totals-amount"]').text()), 0)
+    return { wrapper, rows, added }
+  }
+
+  it('adds up to the total shown when prices exclude tax', async () => {
+    const { wrapper, rows, added } = await renderedBreakdown({
+      tax_total: 800,
+      grand_total: 9800,
+      prices_include_tax: false,
+    })
+    expect(rows.map((r) => r.text())).toEqual([
+      'Subtotal$100.00',
+      'Merchandise discounts−$10.00',
+      'Shipping$0.00',
+      'Tax$8.00',
+    ])
+    expect(added).toBe(9800)
+    expect(wrapper.find('[data-test="draft-total"]').text()).toContain('$98.00')
+    expect(wrapper.find('[data-test="draft-totals-savings"]').text()).toBe(
+      'Total savings: $15.00, including free shipping of $5.00',
+    )
+  })
+
+  it('adds up to the total shown when prices include tax, listing the included tax apart', async () => {
+    const { wrapper, rows, added } = await renderedBreakdown({
+      tax_total: 1500,
+      grand_total: 9000,
+      prices_include_tax: true,
+    })
+    expect(rows.map((r) => [r.text(), r.attributes('data-added')])).toEqual([
+      ['Subtotal$100.00', 'true'],
+      ['Merchandise discounts−$10.00', 'true'],
+      ['Shipping$0.00', 'true'],
+      ['Includes tax$15.00', 'false'],
+    ])
+    expect(added).toBe(9000)
+    expect(wrapper.find('[data-test="draft-total"]').text()).toContain('$90.00')
+  })
+
+  it("finalize refused by a limit lowered mid-draft shows Commerce's limit, not the page's", async () => {
+    Object.assign(metaData.value, { manual_discount_max_bps: 2000 })
+    routeState.query = { draft: 'd1' }
+    draftData.value = draft({ uuid: 'd1', draft_revision: 3, grand_total: 8500 })
+    const message = 'Manual discounts may take at most 10% of the merchandise on this order.'
+    finalizeDraftMock.mockRejectedValue(
+      new ApiError('Validation failed', 422, { manual_discount: message }, null),
+    )
+    const wrapper = mount(DraftOrderCreate, { global: { stubs: pageStubs } })
+    await flushPromises()
+    await wrapper.find('[data-test="draft-finalize"]').trigger('click')
+    await flushPromises()
+
+    const panel = wrapper.find('[data-test="draft-finalize-conflict"]').text()
+    expect(panel).toContain(message)
+    expect(panel).toContain('Reduce or remove a discount, then finalize.')
+    expect(panel).not.toContain('20%')
+  })
+})
