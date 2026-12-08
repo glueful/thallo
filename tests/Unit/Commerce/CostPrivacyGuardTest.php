@@ -32,6 +32,10 @@ final class CostPrivacyGuardTest extends TestCase
         // figures (absent = hidden) and shows unit cost only with View costs.
         'admin/src/queries/commerceStock.ts',
         'admin/src/pages/commerce/components/StockHistoryList.vue',
+        // Dashboard Cost of goods and Gross margin (cost plan Task 10): the report item keeps an
+        // absent cost absent, and the table shows the columns only with View costs.
+        'admin/src/queries/commerceReports.ts',
+        'admin/src/pages/commerce/components/TopProductsTable.vue',
         // Generated OpenAPI types.
         'admin/src/api/*schema.d.ts',
     ];

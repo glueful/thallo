@@ -41,6 +41,10 @@ as the next release, never a mutated tag.
   reason. With View costs it shows their value, or what's known of it.
 - **Notes on stock changes.** Adjusting stock takes an optional **Note** (up to 255 characters),
   kept with the change in its history.
+- **Cost of goods and gross margin on the dashboard.** With View costs, **Top products** shows each
+  product's cost of goods and gross margin, or "—" with the reason when a figure can't be trusted.
+  Periods with refunds made before refunds named their products show "—" for gross margin,
+  because those refunds aren't assigned to products.
 - **A deleted product's page says so.** Opening a product that was deleted (from its stock
   history, say) shows "This product no longer exists" instead of an error asking you to try again.
 

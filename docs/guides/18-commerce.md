@@ -159,6 +159,13 @@ admins hold both by default, other roles need them added. On an install whose
 Cost never appears on the storefront, in order emails or invoices, in the order export, or in
 webhooks.
 
+With View costs, **Top products** on the Commerce overview also shows each product's **Cost of
+goods** and **Gross margin** for the period. When a figure can't be trusted it shows "—" with the
+reason: units sold without a recorded cost, sales made before Thallo recorded each line's net
+amount, or refunds that aren't assigned to products. Refunds made before refunds were issued line
+by line aren't assigned to products, so any period that includes one shows "—" for those
+products' gross margin.
+
 ## Stock history
 
 Every change to a variant's stock is kept: sales, released and refunded items, and each manual
