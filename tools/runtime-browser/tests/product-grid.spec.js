@@ -202,3 +202,17 @@ test('no movement with reduced motion; the forced preview draws the effects', as
   expect(await forced.evaluate((el) => getComputedStyle(el).transform)).not.toBe('none');
   await ctx.close();
 });
+
+// Custom type values design, browser case 4: a theme's card partial written before the title drew
+// through style_element() keeps the theme's lettering — a custom title size set on the grid is not
+// drawn there, and no custom class lands without its variable.
+test('an older card partial keeps the theme title size', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto(BASE + 'older-card.html');
+  const title = (n) => grid(page, n).locator('.shop-grid__name-link').first();
+  const sized = await title(0).evaluate((el) => ({ size: getComputedStyle(el).fontSize, classes: el.className }));
+  const plain = await title(1).evaluate((el) => getComputedStyle(el).fontSize);
+  expect(sized.classes).not.toContain('-custom');
+  expect(sized.size).toBe(plain);
+  expect(sized.size).not.toBe('40px');
+});
