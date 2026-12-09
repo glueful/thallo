@@ -249,14 +249,16 @@
   Also: the starter template passes `lint()`, and `TargetLint` accepts `style_element` as drawing the target.
 
   Against the real registered declarations and templates:
-  - `navigation`: `current` is drawn (via `also`) and is in `supported` after Task 7. Before Task 7 it isn't reported as undrawn by `TargetLint`.
+  - `navigation`: `current` is drawn through `also: ['current']` and is in `supported` after Task 7. Before Task 7, `style_classes('current')` draws it.
+  - `testOverWithoutAlsoDoesNotDraw`: a template whose only reference to `current` is `style_element('item', 'x', over: 'current')` leaves `current` undrawn, so `TargetLint` reports it. The same holds for `style_classes('item', 'current')` alone.
   - `social_links`: `icon` is `supported` when `social_link.twig` uses `style_element('icon', …, parent: 'icon')`.
   - A DB child-template override of `social_link` that still uses `parent_style_classes('icon','icon') ~ style_classes('icon')` makes `icon` `unsupported` for both types.
 - [ ] **Step 2: Run them and see them fail.**
 - [ ] **Step 3: Implement** by walking Twig nodes and collecting **every source** each call draws:
-  - for `style_element`: the `target`, each entry of `also`, `over`, and `parent`;
-  - for `style_classes`: its first and second arguments;
-  - for `parent_style_classes`: the part.
+  - for `style_element`: the `target` and each entry of `also` are drawn; `parent` names the parent block's part drawn beneath (attributed below);
+  - `over` (on `style_element` or as `style_classes()`'s second argument) only suppresses the lower source's values. It does **not** draw the part it names;
+  - for `style_classes`: its first argument only;
+  - for `parent_style_classes`: the parent part.
 
   A part drawn through a `parent` source is attributed to the **parent** block type. Its support is decided from the child template that renders it (Social link's template decides Social links' `icon`), so `customValueTargets` for a parent type consults the child types the registry says render its parts.
 - [ ] **Step 4: Run them and see them pass,** together with `tests/Unit/Render/TemplateLinter*`.
