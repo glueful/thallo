@@ -12,6 +12,22 @@ namespace Thallo\Contracts\Style;
  */
 final class LiteralValue
 {
+    /** What each literal path is called in a refusal, so an API or import error says which size. */
+    private const NAMES = [
+        'layout.min_height' => 'minimum height',
+        'width' => 'width',
+        'layout.content_width' => 'content width',
+        'spacing.padding.top' => 'top padding',
+        'spacing.padding.right' => 'right padding',
+        'spacing.padding.bottom' => 'bottom padding',
+        'spacing.padding.left' => 'left padding',
+        'spacing.margin.top' => 'top margin',
+        'spacing.margin.bottom' => 'bottom margin',
+        'layout.gap.column' => 'column gap',
+        'layout.gap.row' => 'row gap',
+        'radius' => 'corner radius',
+    ];
+
     /**
      * @return array{0: array{type: string, number: int|float, unit: string}|null, 1: string|null}
      *         the normalised value and null, or null and why not
@@ -38,12 +54,19 @@ final class LiteralValue
         }
         $unit = $value['unit'] ?? null;
         if (!is_string($unit) || !isset($units[$unit])) {
-            return [null, sprintf('a custom value takes one of: %s', implode(', ', array_keys($units)))];
+            $allowed = implode(', ', array_keys($units));
+            return [null, sprintf('a custom %s takes one of: %s', self::name($path), $allowed)];
         }
         $rounded = round((float) $number, 3);
         ['min' => $min, 'max' => $max] = $units[$unit];
         if ($rounded < $min || $rounded > $max) {
-            return [null, sprintf('must be between %s and %s %s', self::format($min), self::format($max), $unit)];
+            return [null, sprintf(
+                'a custom %s must be between %s and %s %s',
+                self::name($path),
+                self::format($min),
+                self::format($max),
+                $unit,
+            )];
         }
         return [['type' => 'literal', 'number' => self::compact($rounded), 'unit' => $unit], null];
     }
@@ -52,6 +75,11 @@ final class LiteralValue
     public static function css(array $literal): string
     {
         return self::format((float) $literal['number']) . $literal['unit'];
+    }
+
+    private static function name(string $path): string
+    {
+        return self::NAMES[$path] ?? 'value';
     }
 
     /** A whole number stored as an int, `-0` as `0`. */

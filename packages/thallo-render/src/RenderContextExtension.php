@@ -44,6 +44,7 @@ use Thallo\Render\Style\ThemeStylesheetArtifact;
 use Thallo\Render\Style\BlockStyleEmitter;
 use Thallo\Render\Style\ClassNames;
 use Thallo\Render\Style\ElementStyle;
+use Thallo\Render\Style\LiteralAvailability;
 use Thallo\Render\Style\CompiledStyleArtifacts;
 use Thallo\Render\Style\ThemeStylesheetArtifacts;
 use Thallo\Render\Cache\RenderCacheHints;
@@ -164,7 +165,7 @@ final class RenderContextExtension extends AbstractExtension
      * not a scalar: nested blocks() calls run inside parent templates.
      * Reset-family (resetBlockFrames): cleared before every render.
      *
-     * @var list<array{id: mixed, editable_field: ?string}>
+     * @var list<array{id: mixed, editable_field: ?string, attributes_drawn?: array<string,true>}>
      */
     private array $blockFrames = [];
 
@@ -616,7 +617,10 @@ final class RenderContextExtension extends AbstractExtension
         $above = $over === null ? null : ($settings['parts'][$over] ?? null);
         $layered = $over !== null && $targets->isPart($target) && $targets->isPart($over);
         if ($layered && is_array($own) && is_array($above)) {
-            $settings['parts'][$target] = self::withoutValuesSetIn($own, self::withHoverOf($above));
+            $settings['parts'][$target] = self::withoutValuesSetIn(
+                $own,
+                self::withHoverOf(self::drawnValues($above, false)),
+            );
         }
         $classes = $this->styleEmitter->classesFor(
             $settings,
@@ -658,7 +662,10 @@ final class RenderContextExtension extends AbstractExtension
             ? null
             : ($this->blockFrames[count($this->blockFrames) - 1]['settings']['parts'][$ownPart] ?? null);
         if (is_array($own) && is_array($settings['parts'][$part] ?? null)) {
-            $settings['parts'][$part] = self::withoutValuesSetIn($settings['parts'][$part], $own);
+            $settings['parts'][$part] = self::withoutValuesSetIn(
+                $settings['parts'][$part],
+                self::drawnValues($own, false),
+            );
         }
         $classes = $this->styleEmitter->classesFor(
             $settings,
@@ -669,6 +676,23 @@ final class RenderContextExtension extends AbstractExtension
             $this->palette(),
         );
         return $classes === [] ? '' : ' ' . implode(' ', $classes);
+    }
+
+    /**
+     * `$set` without the custom lengths that will not be drawn — every one where the element carries
+     * no variables (`$literals` false), an invalid one anywhere — so a layer above subtracts only what
+     * it shows, and a refused custom value never hides the value beneath it (custom style values
+     * spec §4).
+     *
+     * @param array<string,mixed> $set
+     * @return array<string,mixed>
+     */
+    private static function drawnValues(array $set, bool $literals): array
+    {
+        foreach (StyleSchema::LITERAL_PATHS as $path) {
+            $set = LiteralAvailability::strip($set, $path, $literals);
+        }
+        return $set;
     }
 
     /**
@@ -866,8 +890,12 @@ final class RenderContextExtension extends AbstractExtension
             $classes = [...$classes, ...$element->classes];
             $variables = [...$variables, ...$element->variables];
         }
-        if ($own !== null) {
+        // A target's Advanced attributes name one element — an anchor is an id — so they go on the
+        // first element this block draws for it; a second element for the same target gets none.
+        $top = count($this->blockFrames) - 1;
+        if ($own !== null && $top >= 0 && !isset($this->blockFrames[$top]['attributes_drawn'][$target])) {
             $attributes = $own->attributes;
+            $this->blockFrames[$top]['attributes_drawn'][$target] = true;
         }
         $classes = [...$classes, ...array_filter($annotations)];
         $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -908,7 +936,10 @@ final class RenderContextExtension extends AbstractExtension
         $above = $over === null ? null : ($settings['parts'][$over] ?? null);
         $bothParts = $over !== null && $targets->isPart($target) && $targets->isPart($over);
         if ($bothParts && is_array($own) && is_array($above)) {
-            $settings['parts'][$target] = self::withoutValuesSetIn($own, self::withHoverOf($above));
+            $settings['parts'][$target] = self::withoutValuesSetIn(
+                $own,
+                self::withHoverOf(self::drawnValues($above, true)),
+            );
         }
         $element = $this->styleEmitter->elementFor(
             $settings,
@@ -939,7 +970,10 @@ final class RenderContextExtension extends AbstractExtension
         $settings = $frame['settings'];
         $own = $this->blockFrames[count($this->blockFrames) - 1]['settings']['parts'][$ownPart] ?? null;
         if (is_array($own) && is_array($settings['parts'][$part] ?? null)) {
-            $settings['parts'][$part] = self::withoutValuesSetIn($settings['parts'][$part], $own);
+            $settings['parts'][$part] = self::withoutValuesSetIn(
+                $settings['parts'][$part],
+                self::drawnValues($own, true),
+            );
         }
         $element = $this->styleEmitter->elementFor(
             $settings,
@@ -1506,7 +1540,7 @@ final class RenderContextExtension extends AbstractExtension
      *
      * `$class` is the card's extra classes, or — from `style_element()` — the card element's whole
      * attribute set, so a styled card part carries its custom values (custom style values spec
-     * §3.4); its base then names `thallo-loop-card` itself.
+     * §3.4); its base then names `thallo-loop-card` itself. Any other safe text is a class name.
      *
      * @param array<string,mixed> $context
      */
@@ -1525,7 +1559,7 @@ final class RenderContextExtension extends AbstractExtension
         if ($items === [] && $this->annotateBlocks && is_array($layoutContext['placeholder_item'] ?? null)) {
             $items = [$layoutContext['placeholder_item']];
         }
-        $open = $class instanceof \Twig\Markup
+        $open = $class instanceof StyleElementMarkup
             ? '<li' . $class
             : '<li class="'
                 . htmlspecialchars(trim('thallo-loop-card ' . $class), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"';

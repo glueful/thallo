@@ -392,4 +392,20 @@ final class EntryLoopRenderTest extends AppTestCase
             self::assertStringContainsString("[{$item['uuid']}|none|{$item['uuid']}]", $html);
         }
     }
+
+    /** Only `style_element()` output is an attribute set; other safe text is a class name, as a string is. */
+    public function testAMarkupClassThatIsNotAStyleElementIsAClassName(): void
+    {
+        $card = [['id' => 'cardprobe001', 'type' => 'item_probe', 'data' => [], 'settings' => []]];
+        $html = $this->render(
+            [],
+            'none',
+            ['card' => $card],
+            // A capture block is Markup, as a theme's own `{% set %}` of a class list would be.
+            "{% set extra %}grid-card{% endset %}"
+                . "{{ loop_cards(card, layout_context.items, 'product', 'card', extra) }}",
+        );
+        self::assertStringContainsString('<li class="thallo-loop-card grid-card">', $html);
+        self::assertStringNotContainsString('<ligrid-card', $html);
+    }
 }

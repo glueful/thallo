@@ -4,14 +4,21 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Templates;
 
+use Glueful\Cache\CacheStore;
 use Thallo\Contracts\Style\BlockTemplateTargetCheck;
 use Thallo\Contracts\Style\StyleTargets;
+use Thallo\Contracts\Style\StyleSchema;
 use Thallo\Render\ThemeLocator;
 
 /**
  * The renderer's answer to {@see BlockTemplateTargetCheck}: finds the template the active theme
  * renders the block with — its DB override first, else the theme's own file — and runs the
  * style-target lint over it with the PROSPECTIVE targets.
+ *
+ * What a template offers custom values on is kept per source: the block-type list asks it of every
+ * type on every load, and parsing each template costs milliseconds. The key is the template's
+ * source, the targets it is judged against and the code that judges it, so a saved template, an
+ * edited declaration or an upgrade is a new key, never a stale answer.
  */
 final class BlockTemplateTargetChecker implements BlockTemplateTargetCheck
 {
@@ -19,8 +26,14 @@ final class BlockTemplateTargetChecker implements BlockTemplateTargetCheck
         private readonly TemplateLinter $linter,
         private readonly ThemeLocator $theme,
         private readonly ?TemplateRepository $templates = null,
+        /** @var CacheStore<mixed>|null */
+        private readonly ?CacheStore $cache = null,
     ) {
     }
+
+    private const TTL = 86400;
+
+    private static ?string $codeVersion = null;
 
     public function problems(string $blockSlug, StyleTargets $targets): array
     {
@@ -41,7 +54,13 @@ final class BlockTemplateTargetChecker implements BlockTemplateTargetCheck
         $source = $this->sourceOf($name);
         $own = $source === null
             ? ['supported' => [], 'unsupported' => []]
-            : $this->linter->customValueTargets($source, $name, $targets);
+            : $this->remember(
+                'own',
+                $name,
+                $source,
+                serialize($targets),
+                fn (): array => $this->linter->customValueTargets($source, $name, $targets),
+            );
         // A part the children draw: each child template that renders it decides (spec §3.4.1).
         $drawn = [];
         foreach (array_unique($childSlugs) as $child) {
@@ -50,7 +69,14 @@ final class BlockTemplateTargetChecker implements BlockTemplateTargetCheck
             if ($childSource === null) {
                 continue;
             }
-            foreach ($this->linter->parentCustomValueParts($childSource, $childName) as $verdict => $parts) {
+            $verdicts = $this->remember(
+                'parent',
+                $childName,
+                $childSource,
+                '',
+                fn (): array => $this->linter->parentCustomValueParts($childSource, $childName),
+            );
+            foreach ($verdicts as $verdict => $parts) {
                 foreach ($parts as $part) {
                     $drawn[$part][] = $verdict;
                 }
@@ -67,6 +93,49 @@ final class BlockTemplateTargetChecker implements BlockTemplateTargetCheck
             $out[in_array('unsupported', $drawn[$part], true) ? 'unsupported' : 'supported'][] = $part;
         }
         return $out;
+    }
+
+    /**
+     * @param \Closure(): array{supported: list<string>, unsupported: list<string>} $work
+     * @return array{supported: list<string>, unsupported: list<string>}
+     */
+    private function remember(string $kind, string $name, string $source, string $targets, \Closure $work): array
+    {
+        if ($this->cache === null) {
+            return $work();
+        }
+        $key = 'thallo:template-custom:' . $kind . ':'
+            . hash('sha256', self::codeVersion() . "\0" . $name . "\0" . $targets . "\0" . $source);
+        try {
+            $hit = $this->cache->get($key);
+        } catch (\Throwable) {
+            return $work();
+        }
+        if (is_array($hit) && is_array($hit['supported'] ?? null) && is_array($hit['unsupported'] ?? null)) {
+            /** @var array{supported: list<string>, unsupported: list<string>} $hit */
+            return $hit;
+        }
+        $verdict = $work();
+        try {
+            $this->cache->set($key, $verdict, self::TTL);
+        } catch (\Throwable) {
+            // The answer stands without the cache; the next load works it out again.
+        }
+        return $verdict;
+    }
+
+    /** The judging code's version: the files whose rules decide a verdict, so an upgrade re-judges. */
+    private static function codeVersion(): string
+    {
+        if (self::$codeVersion !== null) {
+            return self::$codeVersion;
+        }
+        $stamp = (string) StyleSchema::VERSION;
+        foreach ([TemplateLinter::class, StyleCalls::class, StyleTargets::class, StyleSchema::class] as $class) {
+            $file = (string) (new \ReflectionClass($class))->getFileName();
+            $stamp .= '|' . $file . (is_file($file) ? ':' . filemtime($file) . ':' . filesize($file) : '');
+        }
+        return self::$codeVersion = hash('sha256', $stamp);
     }
 
     private function sourceOf(string $name): ?string

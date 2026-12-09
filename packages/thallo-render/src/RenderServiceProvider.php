@@ -709,6 +709,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(TemplateLinter::class),
             $container->get(ThemeLocator::class),
             $container->has(TemplateRepository::class) ? $container->get(TemplateRepository::class) : null,
+            $container->has(CacheStore::class) ? $container->get(CacheStore::class) : null,
         );
     }
 

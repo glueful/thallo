@@ -8,10 +8,17 @@ use Thallo\Contracts\Style\BlockStyleRegistry;
 use Thallo\Contracts\Style\BlockTemplateTargetCheck;
 use Thallo\Contracts\Style\StyleTargets;
 use Symfony\Component\HttpFoundation\Request;
+use Glueful\Cache\Drivers\ArrayCacheDriver;
+use Thallo\Core\Content\Blocks\BlockFactory;
+use Thallo\Core\Content\Blocks\BlockTypeRepository;
+use Thallo\Core\Content\Blocks\BlockUsageScanner;
+use Thallo\Core\Content\Blocks\Migration\BlockMigrationRepository;
 use Thallo\Core\Content\Http\Controllers\BlockTypeController;
+use Thallo\Core\Content\Starter\Kinds\BlockTypeKind;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\SyncsBlockStyleDeclarations;
 use Thallo\Render\Http\Controllers\TemplatesAdminController;
+use Thallo\Render\Templates\BlockTemplateTargetChecker;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\ThemeLocator;
@@ -255,5 +262,59 @@ final class TemplateLinterCustomTargetsTest extends AppTestCase
         $button = array_values(array_filter($rows, static fn (array $r): bool => $r['slug'] === 'button'))[0];
         self::assertSame(['root'], $button['custom_targets']);
         self::assertSame(['control'], $button['custom_unsupported']);
+    }
+
+    /** What a template offers is worked out once per source: the block-type list reads every one. */
+    public function testATemplatesVerdictIsWorkedOutOncePerSource(): void
+    {
+        $driver = new ArrayCacheDriver();
+        $checker = new BlockTemplateTargetChecker(
+            $this->linter(),
+            $this->container()->get(ThemeLocator::class),
+            new TemplateRepository($this->connection()),
+            $driver,
+        );
+        $first = $checker->customTargets('button', $this->targets('button'));
+        $second = $checker->customTargets('button', $this->targets('button'));
+        self::assertSame($first, $second);
+        self::assertSame(1, $driver->getKeyCount('*'));
+
+        // A changed template is a new source, so its verdict is its own.
+        $this->override('blocks/button.twig', '<div class="b{{ style_classes(\'root\') }}"></div>');
+        self::assertSame(['supported' => [], 'unsupported' => ['root']], $checker->customTargets(
+            'button',
+            $this->targets('button'),
+        ));
+        self::assertSame(2, $driver->getKeyCount('*'));
+    }
+
+    /** The custom-value answer is advice for the inspector: when it fails, the list still loads. */
+    public function testABlockTypeIsListedWhenItsTemplateCheckFails(): void
+    {
+        $failing = new class implements BlockTemplateTargetCheck {
+            public function problems(string $blockSlug, StyleTargets $targets): array
+            {
+                return [];
+            }
+
+            public function customTargets(string $blockSlug, StyleTargets $targets, array $childSlugs = []): array
+            {
+                throw new \RuntimeException('template store unavailable');
+            }
+        };
+        $get = fn (string $id): object => $this->container()->get($id);
+        $controller = new BlockTypeController(
+            $get(BlockTypeRepository::class),
+            $get(BlockUsageScanner::class),
+            $get(BlockMigrationRepository::class),
+            $get(BlockTypeKind::class),
+            $get(BlockFactory::class),
+            $failing,
+        );
+        $shown = $controller->show(Request::create('/x', 'GET'), 'button');
+        self::assertSame(200, $shown->getStatusCode());
+        $row = json_decode((string) $shown->getContent(), true)['data']['block_type'];
+        self::assertSame([], $row['custom_targets']);
+        self::assertSame([], $row['custom_unsupported']);
     }
 }

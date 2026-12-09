@@ -124,6 +124,45 @@ final class StyleElementTest extends AppTestCase
         self::assertNull($link['style']);
     }
 
+    /** A custom value that will not be drawn sets nothing, so it hides nothing beneath it (spec §4). */
+    public function testAChildLiteralThatIsRefusedLeavesTheParentsValue(): void
+    {
+        $link = self::link($this->social(self::padding(self::token('spacing.sm')), self::padding(self::lit(5000))));
+        self::assertStringContainsString('t-pt-sm', $link['class']);
+        self::assertStringNotContainsString('t-pt-custom', $link['class']);
+        self::assertNull($link['style']);
+    }
+
+    /** A Social link template written before `style_element()`: its parent's part through `parent_style_classes()`. */
+    private function olderSocial(array $parentIcon, array $childIcon): string
+    {
+        return $this->render(
+            ['blocks/social_link.twig' => '<a class="icon{{ parent_style_classes("icon", "icon") }}'
+                . '{{ style_classes("icon") }}">x</a>'],
+            [[
+                'id' => 'social000001', 'type' => 'social_links', 'settings' => ['parts' => ['icon' => $parentIcon]],
+                'data' => ['items' => [[
+                    'id' => 'sociallink01', 'type' => 'social_link', 'data' => ['icon' => 'brand:github', 'url' => '/'],
+                    'settings' => ['parts' => ['icon' => $childIcon]],
+                ]]],
+            ]],
+        );
+    }
+
+    public function testAnOlderChildTemplateDropsItsParentsLiteral(): void
+    {
+        $link = self::link($this->olderSocial(self::padding(self::lit(12)), []));
+        self::assertSame('icon', $link['class']);
+        self::assertNull($link['style']);
+    }
+
+    public function testAnOlderChildTemplateKeepsItsParentsValueUnderALiteralItCannotDraw(): void
+    {
+        $link = self::link($this->olderSocial(self::padding(self::token('spacing.sm')), self::padding(self::lit(12))));
+        self::assertSame('icon t-pt-sm', $link['class']);
+        self::assertNull($link['style']);
+    }
+
     /** A Navigation whose one element draws `item` with `current` over it, as the active link does. */
     private function navigation(array $parts): string
     {
@@ -149,6 +188,30 @@ final class StyleElementTest extends AppTestCase
         self::assertStringContainsString('style="--t-custom-radius:4px"', $html);
     }
 
+    public function testACurrentLiteralThatIsRefusedLeavesTheItemsValue(): void
+    {
+        $html = $this->navigation([
+            'item' => ['radius' => self::token('radius.md')],
+            'current' => ['radius' => self::lit(5000)],
+        ]);
+        self::assertStringContainsString('t-radius-md', $html);
+        self::assertStringNotContainsString(' style="', $html);
+    }
+
+    /** An older template's `style_classes()` never draws a custom value, so the part beneath keeps its own. */
+    public function testACurrentLiteralAnOlderTemplateCannotDrawLeavesTheItemsValue(): void
+    {
+        $html = $this->render(
+            ['blocks/navigation.twig' => '<a class="nav{{ style_classes("item", "current") }}'
+                . '{{ style_classes("current") }}">x</a>'],
+            [['id' => 'navigation01', 'type' => 'navigation', 'data' => [], 'settings' => ['parts' => [
+                'item' => ['radius' => self::token('radius.md')],
+                'current' => ['radius' => self::lit(8)],
+            ]]]],
+        );
+        self::assertStringContainsString('class="nav t-radius-md"', $html);
+    }
+
     public function testNoStyleAttributeWithoutLiterals(): void
     {
         $html = $this->navigation(['item' => ['radius' => self::token('radius.md')]]);
@@ -166,6 +229,18 @@ final class StyleElementTest extends AppTestCase
             ]],
             $scope,
         );
+    }
+
+    /** An anchor names one element: a target drawn twice in one block carries its attributes once. */
+    public function testATargetDrawnTwiceWritesItsAdvancedAttributesOnce(): void
+    {
+        $html = $this->button(
+            ['advanced' => ['anchor' => 'go', 'accessibility' => ['label' => 'Go now']]],
+            '<div{{ style_element("root", "a") }}></div><div{{ style_element("root", "b") }}></div>',
+        );
+        self::assertSame(1, substr_count($html, 'id="go"'), $html);
+        self::assertStringContainsString('<div class="a" id="go"', $html);
+        self::assertStringContainsString('<div class="b"></div>', $html);
     }
 
     public function testStageAnnotationClassIsPresent(): void

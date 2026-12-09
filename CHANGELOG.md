@@ -18,7 +18,8 @@ as the next release, never a mutated tag.
   take them, replace that with `{{ style_element('x', '…') }}`. Saving such a template in
   **Site › Theme editor** lists the elements that would ignore them. An override of a partial a
   block hands its elements to — `shop/_grid_card.twig`, `search/_form.twig` — also keeps working,
-  with either the block template or the partial older than the other.
+  with either the block template or the partial older than the other. A template that draws one
+  target on two elements puts its **Advanced** attributes — the anchor among them — on the first.
 
 ### Added
 - **Type an exact size on a block.** Padding, the top and bottom margins, Width, Content width,

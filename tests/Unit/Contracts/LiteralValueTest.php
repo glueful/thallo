@@ -40,6 +40,26 @@ final class LiteralValueTest extends TestCase
         self::assertSame(self::lit(420, 'px'), LiteralValue::check('layout.min_height', self::lit(420, 'px'))[0]);
     }
 
+    public function testAUnitOrRangeRefusalNamesTheSetting(): void
+    {
+        self::assertSame(
+            'a custom minimum height takes one of: px, rem, vh, svh, dvh',
+            LiteralValue::check('layout.min_height', self::lit(4, 'pt'))[1],
+        );
+        self::assertSame(
+            'a custom top padding must be between 0 and 1000 px',
+            LiteralValue::check('spacing.padding.top', self::lit(1001, 'px'))[1],
+        );
+        self::assertSame(
+            'a custom corner radius must be between 0 and 50 %',
+            LiteralValue::check('radius', self::lit(60, '%'))[1],
+        );
+        self::assertSame(
+            'a custom row gap takes one of: px, rem, em',
+            LiteralValue::check('layout.gap.row', self::lit(4, 'vw'))[1],
+        );
+    }
+
     /** @return iterable<string, array{mixed}> */
     public static function malformed(): iterable
     {
