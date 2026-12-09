@@ -93,25 +93,21 @@ test.describe('stage', () => {
 const TYPE_FRAGMENT = path.join(__dirname, '..', 'fixtures', 'custom-values', 'type-fragment.json');
 const px = (value) => parseFloat(value);
 
-/** The type page's cases, in document order on the published page. */
+/**
+ * The type page's cases, each found by its own custom value rather than its place on the page; no
+ * first() or nth(), so a selector that matched two elements would fail (Playwright's strict mode).
+ */
+const TYPE_CASES = {
+  size: '.thallo-block-rich_text[style*="--t-custom-size:2em"]',
+  marker: '.thallo-block-feature__marker[style*="--t-custom-msize:2em"]',
+  unitless: '.thallo-block-rich_text[style*="--t-custom-leading:1.4"]',
+  fixed: '.thallo-block-rich_text[style*="--t-custom-leading:24px"]',
+  'tracking-em': '.thallo-block-rich_text[style*="--t-custom-tracking:-0.02em"]',
+  'tracking-px': '.thallo-block-rich_text[style*="--t-custom-tracking:-1px"]',
+};
 const typeCase = (page, name) => {
-  const main = page.locator('main');
-  switch (name) {
-    case 'size':
-      return main.locator('.proof-20 > .thallo-block-rich_text.t-size-custom, .proof-20 .thallo-block-rich_text.t-size-custom').first();
-    case 'marker':
-      return main.locator('.thallo-block-feature__marker').first();
-    case 'unitless':
-      return main.locator('.proof-lh').nth(0);
-    case 'fixed':
-      return main.locator('.proof-lh').nth(1);
-    case 'tracking-em':
-      return main.locator('.thallo-block-rich_text[style*="-0.02em"]').first();
-    case 'tracking-px':
-      return main.locator('.thallo-block-rich_text').last();
-    default:
-      throw new Error(`no type case ${name}`);
-  }
+  if (!TYPE_CASES[name]) throw new Error(`no type case ${name}`);
+  return page.locator('main').locator(TYPE_CASES[name]);
 };
 const style = (locator, property) => locator.evaluate((el, p) => getComputedStyle(el)[p], property);
 const parentStyle = (locator, property) =>

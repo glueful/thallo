@@ -17,6 +17,11 @@ as the next release, never a mutated tag.
   limits are in the
   [style settings reference](docs/reference/05-style-settings.md#custom-values).
 
+### Fixed
+- **A Product grid title's line height now applies when it is tighter than the card's.** The
+  title's Line height, preset or custom, could only make its line taller; a long title still ends
+  in an ellipsis on one line.
+
 ## [1.0.0-beta.116] - 2026-12-09 — Developer Preview
 
 Type an exact size on a block, and choose the site's colour mode in Appearance.

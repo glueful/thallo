@@ -216,3 +216,34 @@ test('an older card partial keeps the theme title size', async ({ page }) => {
   expect(sized.size).toBe(plain);
   expect(sized.size).not.toBe('40px');
 });
+
+// A title's own line height sets the height of its line, tighter than the card's too: the link is
+// the heading's whole line, not an inline box inside the heading's taller one.
+test('a title line height tighter than the card sets the title line', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto(BASE + 'public.html');
+  const heading = grid(page, 4).locator('.shop-grid__name').first();
+  const link = heading.locator('.shop-grid__name-link');
+  expect(await link.evaluate((el) => getComputedStyle(el).lineHeight)).toBe('20px');
+  expect(await heading.evaluate((el) => el.getBoundingClientRect().height)).toBeCloseTo(20, 0);
+});
+
+test('a long title still ends in an ellipsis on one line', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto(BASE + 'public.html');
+  const link = grid(page, 1).locator('.shop-grid__name-link').first();
+  const box = await link.evaluate((el) => {
+    // text-overflow draws on the block whose own line holds the name: the link when it is a
+    // block, else the heading around it.
+    const line = getComputedStyle(el).display === 'inline' ? el.parentElement : el;
+    const cs = getComputedStyle(line);
+    return {
+      clipped: cs.textOverflow === 'ellipsis' && cs.overflowX === 'hidden' && cs.whiteSpace === 'nowrap'
+        && line.scrollWidth > line.clientWidth,
+      height: el.getBoundingClientRect().height,
+      line: parseFloat(getComputedStyle(el).lineHeight),
+    };
+  });
+  expect(box.clipped).toBe(true);
+  expect(box.height).toBeLessThan(1.5 * box.line);
+});
