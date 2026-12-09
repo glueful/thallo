@@ -5,7 +5,9 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
-## [Unreleased]
+## [1.0.0-beta.116] - 2026-12-09 — Developer Preview
+
+Type an exact size on a block, and choose the site's colour mode in Appearance.
 
 ### Changed
 - **Block templates write their styled elements with `style_element()`.** Every built-in block —
