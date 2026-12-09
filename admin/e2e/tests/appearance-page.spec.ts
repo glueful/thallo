@@ -36,6 +36,9 @@ const SETTINGS = {
   theme_font_body: '',
   theme_font_display: '',
   theme_background: 'plain',
+  // The server always answers with the effective mode; without it the form's own default reads
+  // as an unsaved change on the Design tab.
+  theme_color_mode: 'system',
   admin_url: '',
   listing_types: [],
 }
@@ -137,6 +140,7 @@ test('Appearance is in the Site group, and saves only its own settings', async (
     theme_font_text_family: '',
     theme_font_headings_family: '',
     theme_background: 'plain',
+    theme_color_mode: 'system',
     site_logo: '',
     site_logo_dark: '',
     site_favicon: '',

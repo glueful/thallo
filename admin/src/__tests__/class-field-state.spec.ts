@@ -219,3 +219,27 @@ describe('a stored value the contract does not offer', () => {
     expect(classFieldState(display, style, 'base')).toMatchObject({ kind: 'invalid' })
   })
 })
+
+// Custom style values spec §5: a class's literal is a value it declares, where the path's units
+// take it; a unit the path lacks is shown as what is stored.
+describe('classFieldState — custom values', () => {
+  const padding: PropertyDefinition = {
+    path: 'spacing.padding.top',
+    group: 'spacing',
+    responsive: true,
+    tokenDomain: 'spacing',
+    choices: null,
+    kinds: ['token', 'reset', 'literal'],
+  }
+  const at = (value: unknown) => ({ spacing: { padding: { top: { base: value } } } })
+
+  it('reads a literal the path takes as set', () => {
+    const state = classFieldState(padding, at({ type: 'literal', number: 12, unit: 'px' }), 'base')
+    expect(state.kind).toBe('set')
+  })
+
+  it('reads a unit the path lacks as invalid', () => {
+    const state = classFieldState(padding, at({ type: 'literal', number: 50, unit: '%' }), 'base')
+    expect(state.kind).toBe('invalid')
+  })
+})

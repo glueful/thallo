@@ -118,9 +118,15 @@ Per slot and per mode the render derives:
 
 - **Light:** the hex as entered.
 - **Dark:** as the accent does today (`ThemeColors::accentVars`): mixed toward white in 5% steps
-  until it reaches 4.5:1 against the effective dark Background, at most 20 steps.
-- **Contrast colour** (`brand-N-contrast`), per mode: black or white, whichever contrasts more
-  with that mode's brand fill — what text and icons on a Brand 1 button or card use.
+  until it reaches 4.5:1 against the effective dark Background, at most 20 steps. This is the
+  **text value**: what text, borders and icons in that colour use.
+- **Fill** (`--brand-N-fill`, amended 2026-12-09): the hex as entered, in both modes. A brand colour
+  painted as a background (`colors.surface`, `aside.surface`, `marker.background`, `overlay.color`)
+  reads the fill, so a near-black header stays near-black in dark mode instead of being lightened
+  to text contrast (it turned mid-grey). A background only has to be what the author chose; text
+  on it has to be readable, and the contrast colour sees to that.
+- **Contrast colour** (`brand-N-contrast`): black or white, whichever contrasts more with the fill
+  — what text and icons on a Brand 1 button or card use. The same in both modes.
 
 ## 3. The style vocabulary
 

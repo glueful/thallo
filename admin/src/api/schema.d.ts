@@ -7501,6 +7501,10 @@ export interface operations {
                 starter_content?: unknown[] | null
                 /** @description What the block (`block`) and each part (`parts`) offer, expanded, in schema order. */
                 style_paths?: unknown[] | null
+                /** @description The targets and parts the active theme's template can give custom lengths to. */
+                custom_targets?: unknown[]
+                /** @description The ones its template draws the older way, where Custom is shown disabled. */
+                custom_unsupported?: unknown[]
               }[]
             }
           }
@@ -7689,6 +7693,10 @@ export interface operations {
                 starter_content?: unknown[] | null
                 /** @description What the block (`block`) and each part (`parts`) offer, expanded, in schema order. */
                 style_paths?: unknown[] | null
+                /** @description The targets and parts the active theme's template can give custom lengths to. */
+                custom_targets?: unknown[]
+                /** @description The ones its template draws the older way, where Custom is shown disabled. */
+                custom_unsupported?: unknown[]
               }
             }
           }
@@ -7837,6 +7845,10 @@ export interface operations {
                 starter_content?: unknown[] | null
                 /** @description What the block (`block`) and each part (`parts`) offer, expanded, in schema order. */
                 style_paths?: unknown[] | null
+                /** @description The targets and parts the active theme's template can give custom lengths to. */
+                custom_targets?: unknown[]
+                /** @description The ones its template draws the older way, where Custom is shown disabled. */
+                custom_unsupported?: unknown[]
               }
             }
           }
@@ -8139,6 +8151,10 @@ export interface operations {
                 starter_content?: unknown[] | null
                 /** @description What the block (`block`) and each part (`parts`) offer, expanded, in schema order. */
                 style_paths?: unknown[] | null
+                /** @description The targets and parts the active theme's template can give custom lengths to. */
+                custom_targets?: unknown[]
+                /** @description The ones its template draws the older way, where Custom is shown disabled. */
+                custom_unsupported?: unknown[]
               }
             }
           }
@@ -8304,6 +8320,10 @@ export interface operations {
                 starter_content?: unknown[] | null
                 /** @description What the block (`block`) and each part (`parts`) offer, expanded, in schema order. */
                 style_paths?: unknown[] | null
+                /** @description The targets and parts the active theme's template can give custom lengths to. */
+                custom_targets?: unknown[]
+                /** @description The ones its template draws the older way, where Custom is shown disabled. */
+                custom_unsupported?: unknown[]
               }
             }
           }
@@ -8452,6 +8472,10 @@ export interface operations {
                 starter_content?: unknown[] | null
                 /** @description What the block (`block`) and each part (`parts`) offer, expanded, in schema order. */
                 style_paths?: unknown[] | null
+                /** @description The targets and parts the active theme's template can give custom lengths to. */
+                custom_targets?: unknown[]
+                /** @description The ones its template draws the older way, where Custom is shown disabled. */
+                custom_unsupported?: unknown[]
               }
             }
           }
@@ -34682,6 +34706,7 @@ export interface operations {
          *       "theme_font_text_family": "example",
          *       "theme_font_headings_family": "example",
          *       "theme_background": "example",
+         *       "theme_color_mode": "example",
          *       "theme_neutral_custom": "example",
          *       "theme_dark_base": "example",
          *       "theme_brand_colors": "example",
@@ -34721,6 +34746,8 @@ export interface operations {
           theme_font_headings_family?: string | null
           /** @description Page ground: plain | tinted; enum-validated in the controller. */
           theme_background?: string | null
+          /** @description Colour mode: system | light | dark; enum-validated in the controller. */
+          theme_color_mode?: string | null
           /** @description Custom neutral: JSON {bg,surface,surface_2,ink,muted,line} of hex; '' resets it. */
           theme_neutral_custom?: string | null
           /** @description Dark-mode base family under Custom; enum-validated in the controller. */

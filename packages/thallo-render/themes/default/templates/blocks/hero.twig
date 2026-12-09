@@ -29,23 +29,23 @@
   orientation == 'horizontal' and split != 'equal' ? 'thallo-block-hero--split-' ~ split : '',
   reverse ? 'thallo-block-hero--reverse' : '',
 ]|join(' ')|trim %}
-<header class="{{ rootClass }}{{ style_classes('root') }}"{{ style_attrs('root') }}>
+<header{{ style_element('root', (rootClass)) }}>
   <div class="thallo-block-hero__inner">
     <div class="thallo-block-hero__wrapper">
       {% if data.headline %}<p class="thallo-block-hero__headline">{{ data.headline|editable_text('headline') }}</p>{% endif %}
       {% set headingLevel = data.heading_level|default('h1') %}
-      {% if headingLevel == 'h2' %}<h2 class="thallo-block-hero__title{{ style_classes('title') }}"{{ style_attrs('title') }}>{{ data.title|editable_text('title') }}</h2>
-      {% elseif headingLevel == 'h3' %}<h3 class="thallo-block-hero__title{{ style_classes('title') }}"{{ style_attrs('title') }}>{{ data.title|editable_text('title') }}</h3>
-      {% else %}<h1 class="thallo-block-hero__title{{ style_classes('title') }}"{{ style_attrs('title') }}>{{ data.title|editable_text('title') }}</h1>
+      {% if headingLevel == 'h2' %}<h2{{ style_element('title', 'thallo-block-hero__title') }}>{{ data.title|editable_text('title') }}</h2>
+      {% elseif headingLevel == 'h3' %}<h3{{ style_element('title', 'thallo-block-hero__title') }}>{{ data.title|editable_text('title') }}</h3>
+      {% else %}<h1{{ style_element('title', 'thallo-block-hero__title') }}>{{ data.title|editable_text('title') }}</h1>
       {% endif %}
       {% if data.description %}<p class="thallo-block-hero__description">{{ data.description|editable_text('description') }}</p>{% endif %}
       {% if data.links|default([]) is not empty or is_canvas() %}<div class="thallo-block-hero__links"{{ slot_attrs('links') }}>{{ blocks(data.links|default([])) }}</div>{% endif %}
     </div>
     {% if aside is not empty or is_canvas() %}
-      <div class="thallo-block-hero__media thallo-block-hero__media--blocks{{ style_classes('media') }}"{{ style_attrs('media') }}{{ slot_attrs('aside') }}>{{ blocks(aside|default([])) }}</div>
+      <div{{ style_element('media', 'thallo-block-hero__media thallo-block-hero__media--blocks') }}{{ slot_attrs('aside') }}>{{ blocks(aside|default([])) }}</div>
     {% elseif img %}
       {% set priority = claim_priority_image() %}
-      <div class="thallo-block-hero__media{{ style_classes('media') }}"{{ style_attrs('media') }}>
+      <div{{ style_element('media', 'thallo-block-hero__media') }}>
         {% set sizes = '(max-width: 48rem) 100vw, 40rem' %}
         {% if img.webp ?? null %}<picture class="thallo-picture"><source type="image/webp" srcset="{{ img.webp }}" sizes="{{ sizes }}">{% endif -%}
         <img src="{{ img.src }}"

@@ -22,6 +22,7 @@ import ChoiceControl from './ChoiceControl.vue'
 import SetChoiceControl from './SetChoiceControl.vue'
 import { CHOICE_SETS } from '@/style/choiceSets'
 import FontFamilyControl from './FontFamilyControl.vue'
+import { customOffer, isLiteral, type CustomAvailability } from '@/style/literal'
 
 const props = defineProps<{
   def: StylePropertyRow
@@ -52,6 +53,11 @@ const props = defineProps<{
   palette?: StyleSchemaResult['palette']
   /** The block sits in a Style block that re-skins accent or neutral. */
   scopedSkin?: boolean
+  /**
+   * Whether the row offers Custom (custom style values spec §5): on, or shown disabled because the
+   * block's template cannot draw it. Absent — page, region and layout frame styles — offers none.
+   */
+  custom?: CustomAvailability
 }>()
 const emit = defineEmits<{
   /** Set (or clear with null) the value at one breakpoint (null breakpoint = non-responsive). */
@@ -126,6 +132,24 @@ const currentValue = computed(() => {
   const v = current.value.value
   return v && 'value' in v ? v.value : null
 })
+/** The literal in force here, under the same rule as a preset: none while mixed or not supplied. */
+const literalValue = computed(() => {
+  if (mixed.value) return null
+  if (inClass.value) {
+    const kind = classState.value.kind
+    if (kind !== 'set' && kind !== 'inherited') return null
+  }
+  const v = current.value.value
+  return isLiteral(v) ? v : null
+})
+/** The Custom entry the control shows after its presets, or none. */
+const custom = computed(() =>
+  customOffer(props.def.literal_units, props.custom, literalValue.value),
+)
+function onLiteral(value: StyleValue): void {
+  emit('set', props.def.path, breakpoint.value, value)
+}
+
 /** A stored value the contract does not offer, in words: it is never shown as a choice. */
 const invalidValue = computed(() => {
   const v = classState.value.value
@@ -165,6 +189,10 @@ function clear(): void {
 }
 
 function applyToAll(): void {
+  if (literalValue.value !== null) {
+    emit('set-all', props.def.path, literalValue.value)
+    return
+  }
   if (currentValue.value === null) return
   emit('set-all', props.def.path, toValue(currentValue.value))
 }
@@ -288,8 +316,10 @@ const sourceLabel = computed(() => {
           :model-value="currentValue !== null ? currentValue : null"
           :palette="palette"
           :scoped-skin="scopedSkin"
+          :custom="custom"
           @update:model-value="onPick"
           @clear="clear()"
+          @custom="onLiteral"
         />
         <SetChoiceControl
           v-else-if="CHOICE_SETS[def.path]"
@@ -307,7 +337,9 @@ const sourceLabel = computed(() => {
           :marks="marks"
           :model-value="currentValue"
           :name="def.path"
+          :custom="custom"
           @update:model-value="onPick"
+          @custom="onLiteral"
         />
       </slot>
     </div>
@@ -353,7 +385,7 @@ const sourceLabel = computed(() => {
         </button>
       </template>
       <button
-        v-if="def.responsive && currentValue !== null"
+        v-if="def.responsive && (currentValue !== null || literalValue !== null)"
         type="button"
         class="text-muted hover:text-default"
         data-test="style-apply-all"

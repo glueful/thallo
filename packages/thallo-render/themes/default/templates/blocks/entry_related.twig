@@ -7,7 +7,7 @@
   {% if item.uuid != entry.uuid|default('') and others|length < count %}{% set others = others|merge([item]) %}{% endif %}
 {% endfor %}
 {% if others is not empty %}
-<section class="thallo-block thallo-block-entry_related thallo-block-entry_related--{{ style }}{{ style_classes('root') }}"{{ style_attrs('root') }}>
+<section{{ style_element('root', 'thallo-block thallo-block-entry_related thallo-block-entry_related--' ~ (style)) }}>
   {%- if style == 'cards' -%}
   <div class="thallo-block-entry_related__grid">
     {%- for item in others -%}

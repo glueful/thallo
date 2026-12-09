@@ -24,4 +24,19 @@ final class ColorMode
     {
         return '<script>' . self::RESOLVER_JS . '</script>';
     }
+
+    /**
+     * A site fixed to Dark (Appearance › Colour mode): no visitor choice to resolve, the page is dark
+     * before it paints. Byte-stable like the resolver — do NOT edit without updating DARK_SHA256.
+     */
+    public const DARK_JS = "document.documentElement.dataset.theme='dark';";
+
+    /** base64(sha256(DARK_JS)) — for a strict CSP `script-src`, beside RESOLVER_SHA256. */
+    public const DARK_SHA256 = 'IL7rwv2VOjU6vInkRwJTvFERJLVY80azmQFKaT/moJg=';
+
+    /** The <script> a Dark site's layout emits where the resolver would be. */
+    public static function darkScriptTag(): string
+    {
+        return '<script>' . self::DARK_JS . '</script>';
+    }
 }

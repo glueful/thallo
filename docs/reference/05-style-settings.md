@@ -152,6 +152,38 @@ For **Typeface** the reset is labelled **Use theme default**, and it returns the
 Appearance assigns, and an element the theme sets no font on inherits its parent's. To ask for the
 theme's own face whatever surrounds it, choose **Theme**.
 
+## Custom values
+
+Twelve settings take a typed length beside their presets: padding (each side), the top and bottom
+margins, **Width**, **Content width**, **Minimum height**, both **Gaps** and **Corners**. In the
+inspector each shows a **Custom** entry after its presets: type a number and pick a unit. The value
+is written when you press Enter or leave the field, and only while it is inside the bounds; outside
+them the field says which, and nothing is written.
+
+| Setting | Units and bounds |
+|---|---|
+| Minimum height | `px` 0–4000, `rem` 0–250, `vh` `svh` `dvh` 0–100 |
+| Width, Content width | `px` 1–4000, `rem` 1–250, `%` 1–100, `vw` 1–100 |
+| Padding, Gaps | `px` 0–1000, `rem` 0–60, `em` 0–60 |
+| Margin top, bottom | `px` −1000–1000, `rem` −60–60, `em` −60–60 |
+| Corners | `px` 0–1000, `rem` 0–60, `%` 0–50 |
+
+There is no `%` on minimum height (it would resolve against a height that is usually unset) nor on
+spacing and gaps (they would resolve against the width). Numbers keep three decimal places.
+
+A custom value is stored as `{"type": "literal", "number": 420, "unit": "px"}`, per breakpoint like
+any other value, and drawn as one class and one variable per property and breakpoint:
+`t-minh-custom` with `style="--t-custom-minh:420px"`, `md:t-pt-custom` with `--t-custom-pt-md`. A
+reset, a style class and the breakpoint cascade treat it as they treat a preset.
+
+Custom is for blocks: a block's own settings, its parts, and style classes. Page styles, the header
+and footer frames and layout frames do not offer it, and the server refuses one there. A block
+offers it only on targets its template draws with `style_element()`; on a template that has not
+moved to it, the entry is shown disabled with **This block's template needs updating to use custom
+values**, and a value already stored there is not applied — the theme's own value stays. A
+Shortcode's content area takes no custom values: the shortcode's own template draws it. See
+[template functions](03-template-functions.md).
+
 ## The Style tab
 
 The tab shows a group only where the block declares at least one of its settings; a block that
@@ -705,8 +737,14 @@ A target's kind decides what may land on it, and the declaration is refused othe
 Placement needs a `box` or a `text` target; the item settings need a `box`, `row` or `text`
 target; Distribute needs a `row` or a `stack`. Everything else may land on any kind.
 
-A template styles a target by putting `{{ style_classes('name') }}` inside that element's class
-attribute and `{{ style_attrs('name') }}` on its tag. The template lint holds it to the
+A template styles a target by writing `{{ style_element('name', 'its classes') }}` after the
+element's tag name: it writes the class list, the `style` attribute with any custom sizes, and the
+target's attributes together. An older template that puts `{{ style_classes('name') }}` inside the
+class attribute and `{{ style_attrs('name') }}` on the tag still works, but a custom size is not
+drawn there and the theme's own value stays; the inspector offers **Custom** only on targets every
+element of the active template draws with `style_element()`. A target whose element the block
+cannot write whole — a Shortcode's `content`, drawn by the shortcode's own template — is declared
+with `'custom' => false`, and the inspector offers no Custom there at all. The template lint holds it to the
 declaration: every declared target is styled, no undeclared target is used, and no template
 writes a `style` attribute or a `<style>` element. Which blocks declare what is in
 [the block library](04-block-library.md).
@@ -715,8 +753,8 @@ A block may also declare **parts** under `style_targets`: repeated elements styl
 such as a Links block's links. A part is not a target: none of the block's settings land on it.
 It has its own capability list and its own record, in the block's settings under
 `parts.<name>`, and the Style tab shows it as a section of its own under the block's settings,
-named by the part's label. A template styles a part with `{{ style_classes('name') }}` on every
-element the part names, and the lint requires each declared part to be styled. The block's
+named by the part's label. A template styles a part with `{{ style_element('name', '…') }}` on
+every element the part names, and the lint requires each declared part to be styled. The block's
 style classes never reach a part.
 
 ```php
@@ -756,11 +794,14 @@ the content, everything else on the bar. See
 
 A page's own style frame, on the **Page** tab, takes `spacing` and `colors.surface` only.
 
+Neither takes a custom value: the Custom entry is a block's (see [Custom values](#custom-values)).
+A block placed inside a region or a layout takes them as it does anywhere.
+
 ## Style classes declare the same things
 
 A [style class](../guides/05-style-classes.md) holds a `style` object in exactly the schema
 above, sparse breakpoints and resets included, and it is validated against the whole contract
-rather than against any block's capabilities. Applied to a block, each declaration lands where
+rather than against any block's capabilities, custom values included. Applied to a block, each declaration lands where
 the block has the capability and lies dormant everywhere else, so a theme never sees classes as
 such — only the utilities the cascade resolves to.
 

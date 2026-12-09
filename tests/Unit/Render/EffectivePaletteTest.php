@@ -33,6 +33,17 @@ final class EffectivePaletteTest extends TestCase
         self::assertCount(2 * (6 + 2 + 2), $rows);
     }
 
+    public function testABrandsTextColourIsCheckedAgainstTheColourAsEnteredInBothModes(): void
+    {
+        $p = new Palette(brands: [1 => new BrandSlot('Noir', '#11100f')]);
+        $rows = EffectivePalette::of('blue', 'stone', 'plain', $p)->contrastRows();
+        foreach ($rows as $row) {
+            if ($row['fg'] === 'brand-1-contrast') {
+                self::assertSame(round(ThemeColors::contrast('#ffffff', '#11100f'), 2), $row['ratio'], $row['mode']);
+            }
+        }
+    }
+
     public function testTintedSwapsBackgroundAndSurfaceBeforeChecking(): void
     {
         $plain = EffectivePalette::of('blue', 'slate', 'plain', Palette::empty())->values('light');

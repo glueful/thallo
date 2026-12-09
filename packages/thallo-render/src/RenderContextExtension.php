@@ -43,6 +43,8 @@ use Twig\TwigFunction;
 use Thallo\Render\Style\ThemeStylesheetArtifact;
 use Thallo\Render\Style\BlockStyleEmitter;
 use Thallo\Render\Style\ClassNames;
+use Thallo\Render\Style\ElementStyle;
+use Thallo\Render\Style\LiteralAvailability;
 use Thallo\Render\Style\CompiledStyleArtifacts;
 use Thallo\Render\Style\ThemeStylesheetArtifacts;
 use Thallo\Render\Cache\RenderCacheHints;
@@ -163,7 +165,7 @@ final class RenderContextExtension extends AbstractExtension
      * not a scalar: nested blocks() calls run inside parent templates.
      * Reset-family (resetBlockFrames): cleared before every render.
      *
-     * @var list<array{id: mixed, editable_field: ?string}>
+     * @var list<array{id: mixed, editable_field: ?string, attributes_drawn?: array<string,true>}>
      */
     private array $blockFrames = [];
 
@@ -506,6 +508,7 @@ final class RenderContextExtension extends AbstractExtension
             new TwigFunction('style_classes', $this->styleClasses(...)),
             new TwigFunction('parent_style_classes', $this->parentStyleClasses(...)),
             new TwigFunction('style_attrs', $this->styleAttrs(...), ['is_safe' => ['html']]),
+            new TwigFunction('style_element', $this->styleElement(...), ['is_safe' => ['html']]),
             new TwigFunction('token_class', $this->tokenClass(...)),
             // Slot geometry (visual builder spec §5.4): the element a template renders a blocks
             // field into names its slot in canvas mode, so the bridge derives drop zones from
@@ -614,7 +617,10 @@ final class RenderContextExtension extends AbstractExtension
         $above = $over === null ? null : ($settings['parts'][$over] ?? null);
         $layered = $over !== null && $targets->isPart($target) && $targets->isPart($over);
         if ($layered && is_array($own) && is_array($above)) {
-            $settings['parts'][$target] = self::withoutValuesSetIn($own, self::withHoverOf($above));
+            $settings['parts'][$target] = self::withoutValuesSetIn(
+                $own,
+                self::withHoverOf(self::drawnValues($above, false)),
+            );
         }
         $classes = $this->styleEmitter->classesFor(
             $settings,
@@ -656,7 +662,10 @@ final class RenderContextExtension extends AbstractExtension
             ? null
             : ($this->blockFrames[count($this->blockFrames) - 1]['settings']['parts'][$ownPart] ?? null);
         if (is_array($own) && is_array($settings['parts'][$part] ?? null)) {
-            $settings['parts'][$part] = self::withoutValuesSetIn($settings['parts'][$part], $own);
+            $settings['parts'][$part] = self::withoutValuesSetIn(
+                $settings['parts'][$part],
+                self::drawnValues($own, false),
+            );
         }
         $classes = $this->styleEmitter->classesFor(
             $settings,
@@ -667,6 +676,23 @@ final class RenderContextExtension extends AbstractExtension
             $this->palette(),
         );
         return $classes === [] ? '' : ' ' . implode(' ', $classes);
+    }
+
+    /**
+     * `$set` without the custom lengths that will not be drawn — every one where the element carries
+     * no variables (`$literals` false), an invalid one anywhere — so a layer above subtracts only what
+     * it shows, and a refused custom value never hides the value beneath it (custom style values
+     * spec §4).
+     *
+     * @param array<string,mixed> $set
+     * @return array<string,mixed>
+     */
+    private static function drawnValues(array $set, bool $literals): array
+    {
+        foreach (StyleSchema::LITERAL_PATHS as $path) {
+            $set = LiteralAvailability::strip($set, $path, $literals);
+        }
+        return $set;
     }
 
     /**
@@ -813,6 +839,151 @@ final class RenderContextExtension extends AbstractExtension
             $out .= ' ' . $name . '="' . htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"';
         }
         return $out;
+    }
+
+    /**
+     * Everything an element carries from its style sources, written at once (custom style values
+     * spec §3.4): ` class="…"`, then ` style="…"` with its custom-length variables, then the
+     * target's attributes. Classes and variables come from one resolution per source, so a `custom`
+     * class never lands without its variable — the one place a custom length is drawn.
+     *
+     * Sources, in the order their classes follow each other on the element:
+     * - `parent`: the parent block's part drawn beneath this one, less what `target` sets (as
+     *   `parent_style_classes(parent, target)`);
+     * - `target`, less what `over` sets (as `style_classes(target, over)`); `over` only subtracts;
+     * - each of `also`, drawn on the same element after it (as `style_classes(name)`).
+     * Each subtraction is the classes' own, so for any property and breakpoint at most one source
+     * writes a variable, and it is the source whose class the element carries.
+     *
+     * The whole attribute set is returned as Markup: a part map may carry it into a partial, which
+     * writes it as the element's attributes (`<li{{ part.card }}>`), never inside another class.
+     *
+     * @param list<string> $also
+     */
+    public function styleElement(
+        string $target,
+        string $base = '',
+        ?string $over = null,
+        array $also = [],
+        ?string $parent = null,
+        bool $hover = true,
+    ): StyleElementMarkup {
+        $classes = $base === '' ? [] : [$base];
+        $variables = [];
+        $attributes = [];
+        $sources = [];
+        if ($parent !== null) {
+            $sources[] = $this->parentElement($parent, $target);
+        }
+        [$own, $annotation] = $this->ownElement($target, $over, $hover);
+        $sources[] = $own;
+        $annotations = [$annotation];
+        foreach ($also as $name) {
+            [$element, $annotation] = $this->ownElement((string) $name, null, $hover);
+            $sources[] = $element;
+            $annotations[] = $annotation;
+        }
+        foreach ($sources as $element) {
+            if ($element === null) {
+                continue;
+            }
+            $classes = [...$classes, ...$element->classes];
+            $variables = [...$variables, ...$element->variables];
+        }
+        // A target's Advanced attributes name one element — an anchor is an id — so they go on the
+        // first element this block draws for it; a second element for the same target gets none.
+        $top = count($this->blockFrames) - 1;
+        if ($own !== null && $top >= 0 && !isset($this->blockFrames[$top]['attributes_drawn'][$target])) {
+            $attributes = $own->attributes;
+            $this->blockFrames[$top]['attributes_drawn'][$target] = true;
+        }
+        $classes = [...$classes, ...array_filter($annotations)];
+        $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $out = $classes === [] ? '' : ' class="' . $escape(implode(' ', $classes)) . '"';
+        $style = (new ElementStyle([], $variables))->styleAttribute();
+        if ($style !== '') {
+            $out .= ' style="' . $escape($style) . '"';
+        }
+        foreach ($attributes as $name => $value) {
+            if ($name === 'id' && $this->cardCopy) {
+                continue;
+            }
+            $out .= ' ' . $name . '="' . $escape($value) . '"';
+        }
+        // Markup, not a string: every value in it is escaped here, and as Markup it stays safe when
+        // a part map hands it to a partial (`{% set part = {card: style_element(…)} %}`).
+        return new StyleElementMarkup(
+            $out,
+            fn (): string => $this->styleClasses($target, $over, $hover),
+            fn (): string => $this->styleAttrs($target),
+        );
+    }
+
+    /**
+     * The current block's own source for `$target`, less what part `$over` sets, and its stage
+     * marker (null on a public page).
+     *
+     * @return array{0: ElementStyle|null, 1: string|null}
+     */
+    private function ownElement(string $target, ?string $over, bool $hover): array
+    {
+        [$frame, $targets] = $this->styleFrame($target);
+        if ($frame === null || $targets === null) {
+            return [null, null];
+        }
+        $settings = $frame['settings'];
+        $own = $settings['parts'][$target] ?? null;
+        $above = $over === null ? null : ($settings['parts'][$over] ?? null);
+        $bothParts = $over !== null && $targets->isPart($target) && $targets->isPart($over);
+        if ($bothParts && is_array($own) && is_array($above)) {
+            $settings['parts'][$target] = self::withoutValuesSetIn(
+                $own,
+                self::withHoverOf(self::drawnValues($above, true)),
+            );
+        }
+        $element = $this->styleEmitter->elementFor(
+            $settings,
+            $targets,
+            $target,
+            $this->classRefsFor($frame['settings']['classes'] ?? null),
+            $this->fontSnapshot(),
+            $this->palette(),
+            $hover,
+        );
+        $annotation = $this->annotateBlocks
+            ? (in_array($target, $targets->names(), true) ? 'thallo-stage-target--' : 'thallo-stage-part--') . $target
+            : null;
+        return [$element, $annotation];
+    }
+
+    /** The parent block's part `$part`, less what this block's own part `$ownPart` sets; no attributes. */
+    private function parentElement(string $part, string $ownPart): ?ElementStyle
+    {
+        if (count($this->blockFrames) < 2 || $this->styleRegistry === null) {
+            return null;
+        }
+        $frame = $this->blockFrames[count($this->blockFrames) - 2];
+        $targets = $this->styleRegistry->targetsFor($frame['type']);
+        if ($targets === null || !$targets->isPart($part)) {
+            return null;
+        }
+        $settings = $frame['settings'];
+        $own = $this->blockFrames[count($this->blockFrames) - 1]['settings']['parts'][$ownPart] ?? null;
+        if (is_array($own) && is_array($settings['parts'][$part] ?? null)) {
+            $settings['parts'][$part] = self::withoutValuesSetIn(
+                $settings['parts'][$part],
+                self::drawnValues($own, true),
+            );
+        }
+        $element = $this->styleEmitter->elementFor(
+            $settings,
+            $targets,
+            $part,
+            $this->classRefsFor($frame['settings']['classes'] ?? null),
+            $this->fontSnapshot(),
+            $this->palette(),
+        );
+        return new ElementStyle($element->classes, $element->variables);
     }
 
     /**
@@ -1002,10 +1173,22 @@ final class RenderContextExtension extends AbstractExtension
         return $this->customCssUrl?->url();
     }
 
-    /** Color-mode enablement (color-mode spec §3.4): gates the resolver, the marker, and the toggle block. */
+    /**
+     * Whether visitors choose the colour mode (color-mode spec §3.4): only under System. Gates the
+     * resolver, the marker and the switch block; a fixed Light or Dark site shows no switch.
+     */
     public function colorModeEnabled(): bool
     {
-        return $this->colorModeEnabled;
+        return $this->colorMode() === \Thallo\Contracts\Settings\ColorModeSetting::SYSTEM;
+    }
+
+    /** The site's colour mode (system | light | dark); without an appearance source, the constructor's switch. */
+    public function colorMode(): string
+    {
+        return $this->appearance?->colorMode()
+            ?? ($this->colorModeEnabled
+                ? \Thallo\Contracts\Settings\ColorModeSetting::SYSTEM
+                : \Thallo\Contracts\Settings\ColorModeSetting::LIGHT);
     }
 
     /** Stable logical URL of the package theme runtime (theme-runtime spec §2.3). */
@@ -1050,7 +1233,11 @@ final class RenderContextExtension extends AbstractExtension
     /** The verbatim no-flash resolver (color-mode spec §3.1), or empty markup when disabled. */
     public function colorModeScript(): \Twig\Markup
     {
-        $html = $this->colorModeEnabled ? \Thallo\Render\ColorMode::scriptTag() : '';
+        $html = match ($this->colorMode()) {
+            \Thallo\Contracts\Settings\ColorModeSetting::SYSTEM => \Thallo\Render\ColorMode::scriptTag(),
+            \Thallo\Contracts\Settings\ColorModeSetting::DARK => \Thallo\Render\ColorMode::darkScriptTag(),
+            default => '',
+        };
         return new \Twig\Markup($html, 'UTF-8');
     }
 
@@ -1100,7 +1287,12 @@ final class RenderContextExtension extends AbstractExtension
         // Design tokens (website plan phase 1b) ride in the same block, after the colours.
         // A previewed value wins when it is one of the enum's; junk falls through to the saved one.
         $design = $this->appearanceDesignOverride;
-        $css = ThemeColors::paletteCss($accent, $neutral, $palette, $this->colorModeEnabled) . ThemeDesign::css(
+        $css = ThemeColors::paletteCss(
+            $accent,
+            $neutral,
+            $palette,
+            $this->colorMode() !== \Thallo\Contracts\Settings\ColorModeSetting::LIGHT,
+        ) . ThemeDesign::css(
             ThemeDesign::normalizeRadius($design['radius'] ?? '')
                 ?? $this->appearance?->radius() ?? ThemeDesign::DEFAULT_RADIUS,
             $this->effectiveFont(),
@@ -1346,6 +1538,10 @@ final class RenderContextExtension extends AbstractExtension
      * appears twice and nothing drops there. With no items, the stage shows one annotated card for
      * the frame's placeholder item; the site shows none.
      *
+     * `$class` is the card's extra classes, or — from `style_element()` — the card element's whole
+     * attribute set, so a styled card part carries its custom values (custom style values spec
+     * §3.4); its base then names `thallo-loop-card` itself. Any other safe text is a class name.
+     *
      * @param array<string,mixed> $context
      */
     public function loopCards(
@@ -1355,7 +1551,7 @@ final class RenderContextExtension extends AbstractExtension
         mixed $items,
         string $name,
         string $field = 'card',
-        string $class = '',
+        string|\Twig\Markup $class = '',
     ): \Twig\Markup {
         $card = is_array($card) && array_is_list($card) ? $card : [];
         $items = is_array($items) && array_is_list($items) ? $items : [];
@@ -1363,7 +1559,10 @@ final class RenderContextExtension extends AbstractExtension
         if ($items === [] && $this->annotateBlocks && is_array($layoutContext['placeholder_item'] ?? null)) {
             $items = [$layoutContext['placeholder_item']];
         }
-        $classes = trim('thallo-loop-card ' . $class);
+        $open = $class instanceof StyleElementMarkup
+            ? '<li' . $class
+            : '<li class="'
+                . htmlspecialchars(trim('thallo-loop-card ' . $class), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"';
         $saved = $this->annotateBlocks;
         $savedCopy = $this->cardCopy;
         $savedPath = $this->cardPath;
@@ -1382,8 +1581,7 @@ final class RenderContextExtension extends AbstractExtension
                 if ($name === 'entry') {
                     $cardContext['entry'] = $item;
                 }
-                $html[] = '<li class="' . htmlspecialchars($classes, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"'
-                    . $attributes . '>' . $this->blocks($env, $cardContext, $card) . '</li>';
+                $html[] = $open . $attributes . '>' . $this->blocks($env, $cardContext, $card) . '</li>';
             }
         } finally {
             $this->annotateBlocks = $saved;

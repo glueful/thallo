@@ -154,7 +154,7 @@ final class ThemeColors
      * `--thallo-dark-ink`, …): a white background keeps the light set in dark mode and a black one
      * the dark set in light mode (THEMING.md, "Fixed backgrounds"), so both must be readable at
      * once. Written whether colour mode is on or not: a black background needs the dark set either
-     * way. Brand colours are not included; they keep the current mode's fill.
+     * way. Brand colours are not included: their background value is the same in both modes.
      *
      * @param array<string,string> $light
      * @param array<string,string> $dark
@@ -198,6 +198,8 @@ final class ThemeColors
             [$fill, $ink] = self::brandVars($brand->hex, 'light', $ground);
             $light["--brand-{$slot}"] = $fill;
             $light["--brand-{$slot}-ink"] = $ink;
+            // The background value: the hex as entered in every mode, so it is written once.
+            $light["--brand-{$slot}-fill"] = $brand->hex;
             [$fill, $ink] = self::brandVars($brand->hex, 'dark', $ground);
             $dark["--brand-{$slot}"] = $fill;
             $dark["--brand-{$slot}-ink"] = $ink;
@@ -208,9 +210,11 @@ final class ThemeColors
     }
 
     /**
-     * A brand colour's fill and its black-or-white text colour for one mode (custom palette spec
-     * §2.3): the hex as entered in light mode; in dark mode mixed toward white in 5% steps until it
-     * reaches 4.5:1 against the dark ground, at most 20 steps.
+     * A brand colour's text value and the black-or-white text colour for its background, for one
+     * mode (custom palette spec §2.3). The text value is the hex as entered in light mode; in dark
+     * mode it is mixed toward white in 5% steps until it reaches 4.5:1 against the dark ground, at
+     * most 20 steps. A brand colour used as a background is the hex as entered in every mode
+     * (`--brand-N-fill`), so the text colour is worked out against the hex, not the text value.
      *
      * @return array{0:string,1:string}
      */
@@ -222,7 +226,7 @@ final class ThemeColors
                 $fill = self::mix($hex, '#ffffff', $step * 0.05);
             }
         }
-        $ink = self::contrast($fill, '#000000') > self::contrast($fill, '#ffffff') ? '#000000' : '#ffffff';
+        $ink = self::contrast($hex, '#000000') > self::contrast($hex, '#ffffff') ? '#000000' : '#ffffff';
         return [$fill, $ink];
     }
 

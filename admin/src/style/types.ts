@@ -11,7 +11,11 @@ export type StyleValue =
   | { type: 'identifier'; value: string }
   // A typeface ID (block typeface spec §1): a reserved built-in or a font library family.
   | { type: 'font'; value: string }
+  // A typed length (custom style values spec §1): on the twelve paths whose `literal_units` say so.
+  | { type: 'literal'; number: number; unit: string }
   | { type: 'reset' }
+
+export type LiteralValue = Extract<StyleValue, { type: 'literal' }>
 
 export type ResolutionState = 'explicit' | 'inherited' | 'theme-default' | 'reset'
 

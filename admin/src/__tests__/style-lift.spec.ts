@@ -57,3 +57,26 @@ describe('save as style class', () => {
     expect(liftPreservesAppearance([], instance, { id: 'new', style: {} }, spacing)).toBe(false)
   })
 })
+
+// Custom style values spec §5 (Review Focus 1): a literal lifts with its unit, and never onto a path
+// whose units lack it.
+describe('save as style class — custom values', () => {
+  const literal = (number: number, unit: string) => ({ type: 'literal', number, unit })
+  const widthOnly = capabilityPaths(['width', 'spacing'])
+
+  it('lifts a literal as it is', () => {
+    const style = { spacing: { padding: { top: { base: literal(12, 'px') } } } }
+    expect(liftedDeclarations(style)).toEqual([
+      { path: 'spacing.padding.top', breakpoint: 'base', value: literal(12, 'px') },
+    ])
+    const lifted = { id: 'new', style }
+    expect(liftPreservesAppearance([], style, lifted, widthOnly)).toBe(true)
+  })
+
+  it('refuses to lift a % width literal onto padding', () => {
+    const style = { spacing: { padding: { top: { base: literal(50, '%') } } } }
+    expect(liftedDeclarations(style)).toEqual([])
+    const lifted = { id: 'new', style: {} }
+    expect(liftPreservesAppearance([], style, lifted, widthOnly)).toBe(false)
+  })
+})

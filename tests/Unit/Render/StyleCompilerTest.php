@@ -807,7 +807,7 @@ final class StyleCompilerTest extends TestCase
         self::assertStringContainsString('.t-ovcolor-accent { --thallo-overlay-color: var(--t-color-accent); }', $css);
         // A Brand colour's utility comes with the workspace's colours stylesheet.
         self::assertStringContainsString(
-            '.t-ovcolor-brand-2 { --thallo-overlay-color: var(--t-color-brand-2); }',
+            '.t-ovcolor-brand-2 { --thallo-overlay-color: var(--t-color-brand-2-fill); }',
             ColorsArtifact::compile([2]),
         );
     }
