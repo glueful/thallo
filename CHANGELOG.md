@@ -18,6 +18,9 @@ as the next release, never a mutated tag.
   [style settings reference](docs/reference/05-style-settings.md#custom-values).
 
 ### Fixed
+- **Previews work again on a site whose Neutral is Custom.** The Appearance page's preview, and
+  the entry previews it opens, answered `unknown neutral color`; they now take Custom as a save does
+  and paint its colours.
 - **A Product grid title's line height now applies when it is tighter than the card's.** The
   title's Line height, preset or custom, could only make its line taller; a long title still ends
   in an ellipsis on one line.
