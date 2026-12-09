@@ -120,16 +120,17 @@ block's template needs updating to use custom values**, and a size already store
 **Custom 12px — not applied** while the theme's own value stays. The units and limits each setting
 allows are under [Custom values](../reference/05-style-settings.md#custom-values).
 
-Background can fade into a second colour. Under it, **Fade to** picks the colour the gradient ends
-in, with **None** to keep a style class's gradient off this block; then each colour's opacity, the
-**Direction** — down, across, diagonal, radial or a custom angle — and the **Blend**, a strip with
-two handles for where the first colour stops being solid and where the second becomes solid. The
-opacities, direction and blend appear once a gradient is on; then Background reads **From** and
-Background opacity steps aside. **Clear** removes this block's own gradient settings; **Reset**
-turns off any a style class supplies. A part drawn over another — a Navigation's **Current page**
-over its **Menu item** — shows the gradient the two make together. The gradient's settings apply at
-every width, and like custom values they are for blocks: page styles and the header, footer and
-layout frames do not offer them.
+Background can fade into a second colour. The Gradient field's **From** line names the colour it
+starts from — the Background, the theme's colour, or none — with **Change** to go to Background.
+Under it, **Fade to** picks the colour the gradient ends in, with **None** to keep a style class's
+gradient off this block; then each colour's opacity, the **Direction** — down, across, diagonal,
+radial or a custom angle — and the **Blend**, a strip with two handles for where the first colour
+stops being solid and where the second becomes solid. The opacities, direction and blend appear once
+a gradient is on; then Background reads **From** and Background opacity steps aside. **Clear**
+removes this block's own gradient settings; **Reset** turns off any a style class supplies. A part
+drawn over another — a Navigation's **Current page** over its **Menu item** — shows the gradient the
+two make together. The gradient's settings apply at every width, and like custom values they are for
+blocks: page styles and the header, footer and layout frames do not offer them.
 
 ## Settings are the theme's vocabulary, not CSS
 
