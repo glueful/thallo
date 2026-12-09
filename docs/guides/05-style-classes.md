@@ -58,6 +58,12 @@ too: it stops resolution and hands the property back to the theme.
 A class declares no capabilities, so it may carry a setting a block does not offer. On such a
 block the declaration is kept and unused.
 
+A class takes custom sizes too — a padding of `18px`, a minimum height of `60vh` — set with the
+**Custom** entry in the class editor, or moved in by **Save as style class** with the block's other
+declarations. Like a block's own, a class's custom size shows only on a block whose template draws
+it with `style_element()`; elsewhere the theme's value stays. See
+[Custom values](../reference/05-style-settings.md#custom-values).
+
 A class can carry a **Typeface** too: a "Brand type" class set in one of the site's families puts
 every block it is applied to in that family. The class editor offers the same Typeface list a block
 does, but says nothing about weights the family lacks — a class renders nowhere until it is applied,
