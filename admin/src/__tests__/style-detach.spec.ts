@@ -51,3 +51,18 @@ describe('detach fixtures', () => {
     expect(capabilityPaths(['nope']).size).toBe(0)
   })
 })
+
+// Custom style values spec §5: a class's custom value survives a detach as the same literal.
+describe('detach — custom values', () => {
+  it('writes the class literal into the block', () => {
+    const literal = { type: 'literal', number: 420, unit: 'px' }
+    const out = detachStyleClass(
+      [{ id: 'tall', style: { layout: { min_height: { base: literal } } } }],
+      {},
+      'tall',
+      capabilityPaths(['layout.min_height']),
+    )
+    // Every width the class held it at, as detach writes a token.
+    expect(out).toEqual({ layout: { min_height: { base: literal, md: literal, lg: literal } } })
+  })
+})

@@ -7,6 +7,7 @@
 // how it sits in its parent are layout decisions, not styling ones.
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import type { BlockType } from '@/queries/blockTypes'
+import { customAvailability } from './customAvailability'
 import type { StylePropertyRow, StyleSchemaResult } from '@/queries/styleSchema'
 import type { Breakpoint, StyleClassRef, StyleValue } from '@/style/types'
 import type { BlockInstance } from '@/fields/components/blocks/useBlockListOps'
@@ -60,6 +61,10 @@ const props = defineProps<{
 }>()
 
 const multi = computed(() => (props.blocks?.length ?? 0) > 1)
+/** Whether a row offers Custom here (custom style values spec §5): by the selected blocks' types. */
+const selectedTypes = computed(() => (multi.value ? (props.blockTypes ?? []) : [props.blockType]))
+const customFor = (def: StylePropertyRow) =>
+  customAvailability(props.context, selectedTypes.value, def.path, def.group, props.part ?? null)
 const emit = defineEmits<{
   set: [path: string, breakpoint: Breakpoint | null, value: StyleValue | null]
   'set-all': [path: string, value: StyleValue]
@@ -514,6 +519,7 @@ function setCount(rows: StylePropertyRow[]): number {
               :re-resolving="reResolving"
               :active-breakpoint="activeBreakpoint"
               :vocabulary="schema.vocabulary"
+              :custom="customFor(item.sides[0]!.def)"
               @set="(path, bp, value) => emit('set', path, bp, value)"
               @set-all="(path, value) => emit('set-all', path, value)"
             />
@@ -532,6 +538,7 @@ function setCount(rows: StylePropertyRow[]): number {
               :palette="schema.palette"
               :scoped-skin="scopedSkin"
               :marks="WEIGHT_PATHS.has(item.def.path) ? weightMarks : undefined"
+              :custom="customFor(item.def)"
               :fonts="fonts"
               :computed-typography="item.def.path === 'typography.family' ? measured : undefined"
               :all-sizes-note="group.responsive"

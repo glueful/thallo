@@ -6,6 +6,7 @@
 // block the class is applied to is decided somewhere this editor cannot see.
 import { declarationOrigin, resolve } from '@/style/resolver'
 import type { Breakpoint, PropertyDefinition, Resolution, StyleValue } from '@/style/types'
+import { placeable } from '@/style/literal'
 
 export type ClassFieldKind =
   | 'set'
@@ -67,6 +68,8 @@ const FONT_ID = /^(?:theme|serif|humanist|geometric|slab|mono|system|[A-Za-z0-9]
 /** Whether the contract offers this value for the property. Tokens are judged only when named. */
 function offered(def: PropertyDefinition, value: StyleValue, tokens?: readonly string[]): boolean {
   if (value.type === 'reset') return true
+  // A typed length (custom style values spec §1): offered where the path's units take it.
+  if (value.type === 'literal') return placeable(def.path, value)
   if (isFontProperty(def)) return value.type === 'font' && FONT_ID.test(value.value)
   if (def.choices !== null) return value.type === 'choice' && def.choices.includes(value.value)
   if (def.tokenDomain !== null) {

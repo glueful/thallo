@@ -1,7 +1,7 @@
 // The style schema as the class editor receives it, built from the admin's own mirror of the
 // contract (`styleProperties()`), so a property added to the contract reaches these tests without
 // an edit here — which is what lets them prove "every Layout path has a control".
-import { styleProperties } from '@/style/schema'
+import { literalUnits, styleProperties } from '@/style/schema'
 import type { StylePropertyRow, StyleSchemaResult } from '@/queries/styleSchema'
 
 export const VOCABULARY = {
@@ -32,6 +32,7 @@ export function classEditorSchema(extra: StyleSchemaResult['properties'] = []): 
           responsive: def.responsive,
           token_domain: def.tokenDomain,
           choices: def.choices,
+          literal_units: literalUnits(def.path),
         }),
       ),
       ...extra,

@@ -148,7 +148,9 @@ the flag hides nothing, so every block is simply shown. See
 own settings — the theme colours and design settings, a Style block's scoped tokens, and the
 theme's `@font-face` block — so no fixed hash covers them, and a page that is cached cannot
 carry a per-request nonce. What varies is generated from closed lists of choices, not from free
-CSS.
+CSS. Custom values on blocks are a fourth reason: a block with a custom size carries it in a
+`style` attribute (`style="--t-custom-minh:420px"`). Those attributes hold only variables, each
+a number and a unit the server has checked against a fixed list, never free CSS.
 
 Everything else the theme loads is same-origin: the stylesheets under `/theme-assets/`, the
 runtime and the site's custom stylesheet under `/_thallo/`. Add a CDN's origin to `img-src` if

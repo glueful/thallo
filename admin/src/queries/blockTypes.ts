@@ -42,6 +42,11 @@ export interface BlockType {
   starter_content: Record<string, unknown> | null
   /** What the type offers, expanded by the server (hover state spec §2.2.1); absent on a synthetic type. */
   style_paths?: BlockStylePaths | null
+  /**
+   * The targets and parts whose every element the active template draws with `style_element()`, so
+   * a custom value there renders (custom style values spec §3.4.1); absent on a synthetic type.
+   */
+  custom_targets?: string[]
 }
 
 export async function fetchBlockTypes(): Promise<BlockType[]> {
