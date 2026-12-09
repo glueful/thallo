@@ -66,6 +66,12 @@
         "block": [
           "colors.surface",
           "colors.text",
+          "gradient.to",
+          "gradient.from_opacity",
+          "gradient.to_opacity",
+          "gradient.direction",
+          "gradient.from_stop",
+          "gradient.to_stop",
           "hover.colors.surface"
         ],
         "parts": {}
@@ -99,6 +105,12 @@
         "block": [
           "colors.surface",
           "colors.text",
+          "gradient.to",
+          "gradient.from_opacity",
+          "gradient.to_opacity",
+          "gradient.direction",
+          "gradient.from_stop",
+          "gradient.to_stop",
           "hover.colors.text"
         ],
         "parts": {}
@@ -152,6 +164,12 @@
           "colors.surface",
           "colors.text",
           "colors.border",
+          "gradient.to",
+          "gradient.from_opacity",
+          "gradient.to_opacity",
+          "gradient.direction",
+          "gradient.from_stop",
+          "gradient.to_stop",
           "hover.colors.text",
           "hover.colors.surface",
           "hover.colors.border"
@@ -183,6 +201,12 @@
           "colors.surface",
           "colors.text",
           "colors.border",
+          "gradient.to",
+          "gradient.from_opacity",
+          "gradient.to_opacity",
+          "gradient.direction",
+          "gradient.from_stop",
+          "gradient.to_stop",
           "hover.colors.text",
           "hover.colors.surface",
           "hover.colors.border"
@@ -224,7 +248,13 @@
             "hover.colors.text"
           ],
           "b": [
-            "colors.surface"
+            "colors.surface",
+            "gradient.to",
+            "gradient.from_opacity",
+            "gradient.to_opacity",
+            "gradient.direction",
+            "gradient.from_stop",
+            "gradient.to_stop"
           ]
         }
       }
@@ -331,6 +361,12 @@
           "colors.surface",
           "colors.text",
           "colors.border",
+          "gradient.to",
+          "gradient.from_opacity",
+          "gradient.to_opacity",
+          "gradient.direction",
+          "gradient.from_stop",
+          "gradient.to_stop",
           "opacity"
         ],
         "parts": {}

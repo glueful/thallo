@@ -40,6 +40,16 @@ const font = (path: string, group: string, responsive: boolean): PropertyDefinit
   kinds: ['font', 'reset'],
 })
 
+// A path that takes only a typed value (or a reset): a gradient's opacities and stops.
+const literalOnly = (path: string, group: string): PropertyDefinition => ({
+  path,
+  group,
+  responsive: false,
+  tokenDomain: null,
+  choices: null,
+  kinds: ['reset'],
+})
+
 const BASE_PROPERTIES: PropertyDefinition[] = [
   ...['top', 'right', 'bottom', 'left'].map((s) =>
     token(`spacing.padding.${s}`, 'spacing', true, 'spacing'),
@@ -133,6 +143,15 @@ const BASE_PROPERTIES: PropertyDefinition[] = [
   // shows (a percentage), and how much of what lies behind the element is blurred.
   choice('colors.surface_opacity', 'backdrop', false, ['100', '90', '80', '70', '60', '50']),
   choice('backdrop.blur', 'backdrop', false, ['none', 'sm', 'md', 'lg']),
+  // Settings version 26 (gradient backgrounds spec): Background fading to a second colour,
+  // anchored to `colors.surface` (capabilities.ts ANCHORED), one value for every width. The
+  // opacities and stops take only a typed value (LITERAL_UNITS adds the kind).
+  token('gradient.to', 'gradient', false, 'color'),
+  literalOnly('gradient.from_opacity', 'gradient'),
+  literalOnly('gradient.to_opacity', 'gradient'),
+  choice('gradient.direction', 'gradient', false, ['down', 'across', 'diagonal', 'radial']),
+  literalOnly('gradient.from_stop', 'gradient'),
+  literalOnly('gradient.to_stop', 'gradient'),
   // The third typography property: how far apart a text's lines sit. Responsive, as size is.
   choice('typography.line_height', 'typography', true, [
     'tight',
@@ -276,6 +295,11 @@ const LETTER_SPACING: LiteralUnits = {
   px: { min: -20, max: 40 },
 }
 
+// Settings version 26 (gradient backgrounds): the two colours' opacities and the blend's stops,
+// and the angle.
+const PERCENT: LiteralUnits = { '%': { min: 0, max: 100 } }
+const ANGLE: LiteralUnits = { deg: { min: 0, max: 360 } }
+
 const LITERAL_UNITS: Record<string, LiteralUnits> = {
   'layout.min_height': MIN_HEIGHT,
   width: WIDTH,
@@ -293,6 +317,11 @@ const LITERAL_UNITS: Record<string, LiteralUnits> = {
   'typography.line_height': LINE_HEIGHT,
   'typography.letter_spacing': LETTER_SPACING,
   'marker.size': FONT_SIZE,
+  'gradient.from_opacity': PERCENT,
+  'gradient.to_opacity': PERCENT,
+  'gradient.direction': ANGLE,
+  'gradient.from_stop': PERCENT,
+  'gradient.to_stop': PERCENT,
 }
 
 /** A path's custom-length units and bounds, or null for a path that takes none. */

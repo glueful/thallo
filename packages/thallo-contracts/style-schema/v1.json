@@ -1,5 +1,5 @@
 {
-    "version": 25,
+    "version": 26,
     "properties": [
         {
             "path": "spacing.padding.top",
@@ -642,6 +642,78 @@
             "kinds": [
                 "choice",
                 "reset"
+            ]
+        },
+        {
+            "path": "gradient.to",
+            "group": "gradient",
+            "responsive": false,
+            "token_domain": "color",
+            "choices": null,
+            "kinds": [
+                "token",
+                "reset"
+            ]
+        },
+        {
+            "path": "gradient.from_opacity",
+            "group": "gradient",
+            "responsive": false,
+            "token_domain": null,
+            "choices": null,
+            "kinds": [
+                "reset",
+                "literal"
+            ]
+        },
+        {
+            "path": "gradient.to_opacity",
+            "group": "gradient",
+            "responsive": false,
+            "token_domain": null,
+            "choices": null,
+            "kinds": [
+                "reset",
+                "literal"
+            ]
+        },
+        {
+            "path": "gradient.direction",
+            "group": "gradient",
+            "responsive": false,
+            "token_domain": null,
+            "choices": [
+                "down",
+                "across",
+                "diagonal",
+                "radial"
+            ],
+            "kinds": [
+                "choice",
+                "reset",
+                "literal"
+            ]
+        },
+        {
+            "path": "gradient.from_stop",
+            "group": "gradient",
+            "responsive": false,
+            "token_domain": null,
+            "choices": null,
+            "kinds": [
+                "reset",
+                "literal"
+            ]
+        },
+        {
+            "path": "gradient.to_stop",
+            "group": "gradient",
+            "responsive": false,
+            "token_domain": null,
+            "choices": null,
+            "kinds": [
+                "reset",
+                "literal"
             ]
         },
         {

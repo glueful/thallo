@@ -68,7 +68,13 @@ final class BlockStyleEmitter
         bool $hover = true,
     ): ElementStyle {
         $emitted = $this->emit($settings, $targets, $target, $classDefinitions, $fonts, $palette, $hover, true);
-        return new ElementStyle($emitted->classes, $emitted->variables, $this->attrsFor($settings, $targets, $target));
+        return new ElementStyle(
+            $emitted->classes,
+            $emitted->variables,
+            $this->attrsFor($settings, $targets, $target),
+            $emitted->gradient,
+            $emitted->opacityClasses,
+        );
     }
 
     /** CSS for a stored custom length at a path, or null when today's rules for the path refuse it. */
@@ -95,6 +101,8 @@ final class BlockStyleEmitter
     ): ElementStyle {
         $classes = [];
         $variables = [];
+        $gradient = [];
+        $opacityClasses = [];
         if ($targets->isPart($target)) {
             // A part's own record and capabilities (a links block's links); the block's style
             // classes are the block's, and never reach a part.
@@ -112,6 +120,12 @@ final class BlockStyleEmitter
         foreach ($paths as $path) {
             $def = StyleSchema::property($path);
             if ($def === null || (!$hover && StyleSchema::restingPathOf($path) !== null)) {
+                continue;
+            }
+            // A gradient is drawn only through style_element() (gradient backgrounds spec): the
+            // legacy helper draws none of it, so the ordinary Background shows.
+            $isGradient = in_array($path, StyleSchema::GRADIENT_PATHS, true);
+            if ($isGradient && !$literals) {
                 continue;
             }
             // An unavailable brand colour is taken out of every layer first (custom palette spec §3.2),
@@ -138,6 +152,16 @@ final class BlockStyleEmitter
                 );
             }
             $resolved = $this->resolver->resolve($path, $classDefinitions, $instance, $def);
+            // A gradient setting is reported, not drawn: whether a gradient draws is decided once
+            // the element's sources are combined (GradientComposer). None is per screen size.
+            if ($isGradient) {
+                $base = $resolved['base'] ?? null;
+                if ($base !== null && $base->state !== 'theme-default') {
+                    $gradient[$path] = $base->state === 'reset' ? null : $base->value;
+                }
+                continue;
+            }
+            $before = count($classes);
             // Layout is emitted RESOLVED: a class at every breakpoint the property resolves to a
             // value or a reset, not only where it is declared (container-layout spec §3.3). The
             // compiled rules for dormancy and for span pairing read the parent's mode and track
@@ -162,6 +186,9 @@ final class BlockStyleEmitter
                     default => ClassNames::for($path, $value, $breakpoint),
                 };
             }
+            if ($path === 'colors.surface_opacity') {
+                $opacityClasses = [...$opacityClasses, ...array_slice($classes, $before)];
+            }
             // A container that declares no track count still needs a track class at every
             // breakpoint: a span pairs with it, and `auto` is the default track state (one track).
             // A target whose theme gives it tracks of its own (declared `defaults.columns`: the
@@ -183,7 +210,7 @@ final class BlockStyleEmitter
                 }
             }
         }
-        return new ElementStyle($classes, $variables);
+        return new ElementStyle($classes, $variables, [], $gradient, $opacityClasses);
     }
 
     /**

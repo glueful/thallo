@@ -18,9 +18,18 @@ export const HOVER_OF: Record<string, string> = Object.fromEntries(
 
 /**
  * Companion → the path it modifies (StyleSchema::ANCHORED): it exists exactly where its anchor does.
- * Which corners the Corners size rounds.
+ * Which corners the Corners size rounds; and (settings version 26) a gradient's six settings,
+ * which ride on Background.
  */
-export const ANCHORED: Record<string, string> = { corners: 'radius' }
+export const ANCHORED: Record<string, string> = {
+  corners: 'radius',
+  'gradient.to': 'colors.surface',
+  'gradient.from_opacity': 'colors.surface',
+  'gradient.to_opacity': 'colors.surface',
+  'gradient.direction': 'colors.surface',
+  'gradient.from_stop': 'colors.surface',
+  'gradient.to_stop': 'colors.surface',
+}
 
 /** A declaration's paths: a path, or a group naming its paths; then the hover and companion rules. */
 export function expandDeclaration(declaration: readonly string[] | null | undefined): Set<string> {

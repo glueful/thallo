@@ -53,6 +53,10 @@ final class StyleSchemaTest extends TestCase
             // colour shows, and how much of what lies behind it is blurred.
             // Which corners Corners rounds (settings version 18), after the radius it modifies.
             'border.sides', 'corners', 'colors.surface_opacity', 'backdrop.blur',
+            // A gradient from Background to a second colour (settings version 26), after the
+            // Background and opacity utilities its drawing rule must follow.
+            'gradient.to', 'gradient.from_opacity', 'gradient.to_opacity', 'gradient.direction',
+            'gradient.from_stop', 'gradient.to_stop',
             // The third typography property: how far apart a text's lines sit.
             'typography.line_height',
             // The fourth: the typeface, a font ID (block typeface spec §1); one value for every width.
@@ -96,7 +100,7 @@ final class StyleSchemaTest extends TestCase
             // from the palette for it (settings version 23).
             'overlay.tone', 'overlay.opacity', 'overlay.color',
         ], $paths);
-        self::assertSame(25, StyleSchema::VERSION);
+        self::assertSame(26, StyleSchema::VERSION);
         self::assertSame(['base', 'md', 'lg'], StyleSchema::BREAKPOINTS);
     }
 
@@ -238,7 +242,7 @@ final class StyleSchemaTest extends TestCase
             StyleSchema::pathsInGroup('layout.item'),
             StyleCapabilities::fromDeclaration(['layout.item'])->paths(),
         );
-        self::assertSame(25, StyleSchema::VERSION);
+        self::assertSame(26, StyleSchema::VERSION);
     }
 
     public function testMotionIsABlocksOwnGroupAndStaggerIsTheArrangersAlone(): void
