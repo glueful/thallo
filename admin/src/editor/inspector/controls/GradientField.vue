@@ -345,7 +345,7 @@ const strip = computed(() => {
           :icons="DIRECTION_ICONS"
           :labels="DIRECTION_LABELS"
           :model-value="directionChoice"
-          :default-value="'down'"
+          :default-value="direction?.type === 'literal' ? null : 'down'"
           :disabled="disabled"
           name="Direction"
           @update:model-value="

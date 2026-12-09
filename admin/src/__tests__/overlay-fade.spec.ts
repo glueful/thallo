@@ -42,6 +42,8 @@ function mountTab(
     data?: Record<string, unknown>
     bp?: Breakpoint
     palette?: unknown
+    context?: string
+    others?: Record<string, unknown>[]
   } = {},
 ) {
   return mount(StyleTab, {
@@ -52,6 +54,24 @@ function mountTab(
       classes: opts.classes ?? [],
       classNames: { c1: 'Scrim' },
       activeBreakpoint: opts.bp ?? 'base',
+      ...(opts.context ? { context: opts.context } : {}),
+      ...(opts.others
+        ? {
+            blocks: [
+              { id: 'b1', type: 'container', data: opts.data ?? {}, settings: { style } },
+              ...opts.others.map((o, i) => ({
+                id: `o${i}`,
+                type: 'container',
+                data: {},
+                settings: { style: o },
+              })),
+            ],
+            blockTypes: [
+              opts.type ?? container(),
+              ...opts.others.map(() => opts.type ?? container()),
+            ],
+          }
+        : {}),
     } as never,
   })
 }
@@ -196,5 +216,60 @@ describe('review fixes', () => {
     })
     const row = field(w, 'overlay.direction')
     expect(row.html()).not.toContain("the theme's default, in force")
+  })
+})
+
+describe('deferred minors', () => {
+  const IN_FORCE = "the theme's default, in force"
+  const lit = (number: number, unit: string) => ({ type: 'literal', number, unit })
+
+  it('a style class without a direction marks no preset as the default in force', () => {
+    const w = mountTab(LINEAR, { context: 'class' })
+    expect(field(w, 'overlay.direction').html()).not.toContain(IN_FORCE)
+  })
+
+  it('a selection whose blocks disagree on direction marks no preset as the default', () => {
+    const w = mountTab(LINEAR, {
+      others: [{ overlay: { fade: { base: ch('linear') }, direction: { base: ch('across') } } }],
+    })
+    expect(field(w, 'overlay.direction').html()).not.toContain(IN_FORCE)
+  })
+
+  it('a block with no direction anywhere still marks Down as the default in force', () => {
+    expect(field(mountTab(LINEAR), 'overlay.direction').html()).toContain(IN_FORCE)
+  })
+
+  it('with several blocks selected, the rows show when any of them fades', () => {
+    const w = mountTab({}, { others: [LINEAR] })
+    expect(field(w, 'overlay.direction').exists()).toBe(true)
+    expect(field(w, 'overlay.fade_end').exists()).toBe(true)
+  })
+
+  it("ignores the Content field's opacity where its Overlay is None, as the template does", () => {
+    const w = mountTab(
+      { overlay: { tone: { base: ch('dark') }, fade: { base: ch('linear') } } },
+      { data: { overlay: 'none', overlay_opacity: '75' } },
+    )
+    const bg = preview(w).find('[data-test="overlay-fade-swatch"]').attributes('style') ?? ''
+    // 50%, color-mix()'s default, which the serialiser leaves out: black, not the field's 75%.
+    expect(bg).toContain('color-mix(in srgb, rgb(0, 0, 0), transparent) 0%')
+    expect(bg).not.toContain('75%')
+  })
+
+  it('on a template that cannot draw custom values, the preview shows what the page draws', () => {
+    const w = mountTab(
+      {
+        overlay: {
+          tone: { base: ch('dark') },
+          fade: { base: ch('linear') },
+          direction: { base: ch('up'), md: lit(45, 'deg') },
+          fade_end: { md: lit(30, '%') },
+        },
+      },
+      { type: container({ custom_targets: [], custom_unsupported: ['root'] }), bp: 'md' },
+    )
+    expect(preview(w).attributes('title')).toBe('Solid at the bottom, clear at the top')
+    const bg = preview(w).find('[data-test="overlay-fade-swatch"]').attributes('style') ?? ''
+    expect(bg).toContain('transparent 100%')
   })
 })
