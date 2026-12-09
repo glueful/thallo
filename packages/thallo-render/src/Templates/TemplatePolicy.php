@@ -86,7 +86,9 @@ final class TemplatePolicy
     //         workspace's fonts stylesheet is linked after the compiled style artifact).
     // bumped: parent_style_classes joined the function allowlist (a Social link draws its parent
     //         Social links block's Icon section — a part declared `children: true`).
-    public const CACHE_VERSION = 32;
+    // bumped: style_element joined the function allowlist (custom style values spec §3.4 — an
+    //         element's classes and custom-length variables written together).
+    public const CACHE_VERSION = 33;
 
     public const TAGS = ['if', 'for', 'set', 'block', 'extends', 'include', 'verbatim', 'macro', 'import'];
 
@@ -104,7 +106,8 @@ final class TemplatePolicy
         'runtime_script', 'seo_head', 'font_faces_style',
         'shop_wishlist_scope', 'shop_wishlist_url', 'search_scope_state', 'layers_stylesheet_url', 'product_grid',
         'theme_stylesheet_url',
-        'settings_stylesheet_url', 'fonts_stylesheet_url', 'style_classes', 'style_attrs', 'token_class', 'slot_attrs',
+        'settings_stylesheet_url', 'fonts_stylesheet_url', 'style_classes', 'style_attrs', 'style_element',
+        'token_class', 'slot_attrs',
         'parent_style_classes',
         'is_canvas',
         'canvas_scope', 'region_stage', 'region_slot_attrs',

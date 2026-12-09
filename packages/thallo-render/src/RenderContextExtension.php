@@ -43,6 +43,7 @@ use Twig\TwigFunction;
 use Thallo\Render\Style\ThemeStylesheetArtifact;
 use Thallo\Render\Style\BlockStyleEmitter;
 use Thallo\Render\Style\ClassNames;
+use Thallo\Render\Style\ElementStyle;
 use Thallo\Render\Style\CompiledStyleArtifacts;
 use Thallo\Render\Style\ThemeStylesheetArtifacts;
 use Thallo\Render\Cache\RenderCacheHints;
@@ -506,6 +507,7 @@ final class RenderContextExtension extends AbstractExtension
             new TwigFunction('style_classes', $this->styleClasses(...)),
             new TwigFunction('parent_style_classes', $this->parentStyleClasses(...)),
             new TwigFunction('style_attrs', $this->styleAttrs(...), ['is_safe' => ['html']]),
+            new TwigFunction('style_element', $this->styleElement(...), ['is_safe' => ['html']]),
             new TwigFunction('token_class', $this->tokenClass(...)),
             // Slot geometry (visual builder spec §5.4): the element a template renders a blocks
             // field into names its slot in canvas mode, so the bridge derives drop zones from
@@ -813,6 +815,132 @@ final class RenderContextExtension extends AbstractExtension
             $out .= ' ' . $name . '="' . htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"';
         }
         return $out;
+    }
+
+    /**
+     * Everything an element carries from its style sources, written at once (custom style values
+     * spec §3.4): ` class="…"`, then ` style="…"` with its custom-length variables, then the
+     * target's attributes. Classes and variables come from one resolution per source, so a `custom`
+     * class never lands without its variable — the one place a custom length is drawn.
+     *
+     * Sources, in the order their classes follow each other on the element:
+     * - `parent`: the parent block's part drawn beneath this one, less what `target` sets (as
+     *   `parent_style_classes(parent, target)`);
+     * - `target`, less what `over` sets (as `style_classes(target, over)`); `over` only subtracts;
+     * - each of `also`, drawn on the same element after it (as `style_classes(name)`).
+     * Each subtraction is the classes' own, so for any property and breakpoint at most one source
+     * writes a variable, and it is the source whose class the element carries.
+     *
+     * @param list<string> $also
+     */
+    public function styleElement(
+        string $target,
+        string $base = '',
+        ?string $over = null,
+        array $also = [],
+        ?string $parent = null,
+        bool $hover = true,
+    ): string {
+        $classes = $base === '' ? [] : [$base];
+        $variables = [];
+        $attributes = [];
+        $sources = [];
+        if ($parent !== null) {
+            $sources[] = $this->parentElement($parent, $target);
+        }
+        [$own, $annotation] = $this->ownElement($target, $over, $hover);
+        $sources[] = $own;
+        $annotations = [$annotation];
+        foreach ($also as $name) {
+            [$element, $annotation] = $this->ownElement((string) $name, null, $hover);
+            $sources[] = $element;
+            $annotations[] = $annotation;
+        }
+        foreach ($sources as $element) {
+            if ($element === null) {
+                continue;
+            }
+            $classes = [...$classes, ...$element->classes];
+            $variables = [...$variables, ...$element->variables];
+        }
+        if ($own !== null) {
+            $attributes = $own->attributes;
+        }
+        $classes = [...$classes, ...array_filter($annotations)];
+        $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $out = $classes === [] ? '' : ' class="' . $escape(implode(' ', $classes)) . '"';
+        $style = (new ElementStyle([], $variables))->styleAttribute();
+        if ($style !== '') {
+            $out .= ' style="' . $escape($style) . '"';
+        }
+        foreach ($attributes as $name => $value) {
+            if ($name === 'id' && $this->cardCopy) {
+                continue;
+            }
+            $out .= ' ' . $name . '="' . $escape($value) . '"';
+        }
+        return $out;
+    }
+
+    /**
+     * The current block's own source for `$target`, less what part `$over` sets, and its stage
+     * marker (null on a public page).
+     *
+     * @return array{0: ElementStyle|null, 1: string|null}
+     */
+    private function ownElement(string $target, ?string $over, bool $hover): array
+    {
+        [$frame, $targets] = $this->styleFrame($target);
+        if ($frame === null || $targets === null) {
+            return [null, null];
+        }
+        $settings = $frame['settings'];
+        $own = $settings['parts'][$target] ?? null;
+        $above = $over === null ? null : ($settings['parts'][$over] ?? null);
+        $bothParts = $over !== null && $targets->isPart($target) && $targets->isPart($over);
+        if ($bothParts && is_array($own) && is_array($above)) {
+            $settings['parts'][$target] = self::withoutValuesSetIn($own, self::withHoverOf($above));
+        }
+        $element = $this->styleEmitter->elementFor(
+            $settings,
+            $targets,
+            $target,
+            $this->classRefsFor($frame['settings']['classes'] ?? null),
+            $this->fontSnapshot(),
+            $this->palette(),
+            $hover,
+        );
+        $annotation = $this->annotateBlocks
+            ? (in_array($target, $targets->names(), true) ? 'thallo-stage-target--' : 'thallo-stage-part--') . $target
+            : null;
+        return [$element, $annotation];
+    }
+
+    /** The parent block's part `$part`, less what this block's own part `$ownPart` sets; no attributes. */
+    private function parentElement(string $part, string $ownPart): ?ElementStyle
+    {
+        if (count($this->blockFrames) < 2 || $this->styleRegistry === null) {
+            return null;
+        }
+        $frame = $this->blockFrames[count($this->blockFrames) - 2];
+        $targets = $this->styleRegistry->targetsFor($frame['type']);
+        if ($targets === null || !$targets->isPart($part)) {
+            return null;
+        }
+        $settings = $frame['settings'];
+        $own = $this->blockFrames[count($this->blockFrames) - 1]['settings']['parts'][$ownPart] ?? null;
+        if (is_array($own) && is_array($settings['parts'][$part] ?? null)) {
+            $settings['parts'][$part] = self::withoutValuesSetIn($settings['parts'][$part], $own);
+        }
+        $element = $this->styleEmitter->elementFor(
+            $settings,
+            $targets,
+            $part,
+            $this->classRefsFor($frame['settings']['classes'] ?? null),
+            $this->fontSnapshot(),
+            $this->palette(),
+        );
+        return new ElementStyle($element->classes, $element->variables);
     }
 
     /**
