@@ -5,6 +5,17 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [Unreleased]
+
+### Added
+- **Custom type values.** A block's **Size**, **Line height** and **Letter spacing**, and a Feature
+  marker's **Size**, take an exact value beside their presets, as padding and widths already do:
+  `px`, `rem` or `em` for a size, a plain number (**Unitless**), `px` or `rem` for a line height,
+  and `em` or `px` — negative too — for letter spacing. The Product grid's title, price and meta
+  take them as well. A theme's override of the grid's card partial keeps working unchanged; on it,
+  these three keep the theme's lettering. Units and limits are in the
+  [style settings reference](docs/reference/05-style-settings.md#custom-values).
+
 ## [1.0.0-beta.116] - 2026-12-09 — Developer Preview
 
 Type an exact size on a block, and choose the site's colour mode in Appearance.

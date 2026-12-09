@@ -93,7 +93,58 @@ final class StyleCompilerCustomTest extends TestCase
         self::assertSame($expected, $m[1], 'one registration per variable, derived from responsiveness');
         foreach ($m[2] as $i => $body) {
             self::assertStringContainsString('inherits: false', $body, $m[1][$i]);
-            self::assertStringContainsString("syntax: '<length-percentage>'", $body, $m[1][$i]);
+        }
+    }
+
+    /**
+     * Each path's registration (custom type values design, "Variable registration per path"): a
+     * line height that may be a bare number; sizes unparsed, so `2em` reaches `font-size` as written
+     * and resolves against the parent instead of forming a cycle; every other path as before.
+     */
+    public function testRegistrationsPerPath(): void
+    {
+        $css = self::css();
+        $registrations = [
+            "@property --t-custom-leading { syntax: '<number> | <length>'; inherits: false; initial-value: 0; }",
+            "@property --t-custom-leading-md { syntax: '<number> | <length>'; inherits: false; initial-value: 0; }",
+            "@property --t-custom-size { syntax: '*'; inherits: false; }",
+            "@property --t-custom-size-lg { syntax: '*'; inherits: false; }",
+            "@property --t-custom-msize { syntax: '*'; inherits: false; }",
+            "@property --t-custom-msize-lg { syntax: '*'; inherits: false; }",
+            "@property --t-custom-tracking { syntax: '<length-percentage>'; inherits: false; initial-value: 0px; }",
+            "@property --t-custom-pt { syntax: '<length-percentage>'; inherits: false; initial-value: 0px; }",
+            "@property --t-custom-radius { syntax: '<length-percentage>'; inherits: false; initial-value: 0px; }",
+        ];
+        foreach ($registrations as $registration) {
+            self::assertStringContainsString($registration . "\n", $css);
+        }
+    }
+
+    public function testTypeCustomRules(): void
+    {
+        $css = self::css();
+        $declarations = [
+            'typography.line_height' => 'line-height: var(--t-custom-leading);',
+            'typography.letter_spacing' => 'letter-spacing: var(--t-custom-tracking);',
+            'typography.size' => 'font-size: var(--t-custom-size);',
+            'marker.size' => 'font-size: var(--t-custom-msize);',
+        ];
+        foreach ($declarations as $path => $declaration) {
+            $rule = ClassNames::selector(ClassNames::for($path, 'custom', 'base')) . ' { ' . $declaration . ' }';
+            self::assertStringContainsString($rule, self::block($css, 'base'), $path);
+        }
+        $md = ClassNames::selector(ClassNames::for('typography.size', 'custom', 'md'))
+            . ' { font-size: var(--t-custom-size-md); }';
+        self::assertStringContainsString($md, self::block($css, 'md'));
+    }
+
+    public function testLetterSpacingHasNoBreakpointCustom(): void
+    {
+        $css = self::css();
+        foreach (['md', 'lg'] as $bp) {
+            $selector = ClassNames::selector(ClassNames::for('typography.letter_spacing', 'custom', $bp));
+            self::assertStringNotContainsString($selector, $css, $bp);
+            self::assertStringNotContainsString("--t-custom-tracking-{$bp}", $css, $bp);
         }
     }
 
@@ -136,8 +187,8 @@ final class StyleCompilerCustomTest extends TestCase
         self::assertGreaterThan(strpos($css, '.t-radius-custom {'), strpos($css, '.t-corners-tl-bl {'));
     }
 
-    public function testVersionIs35(): void
+    public function testVersionIs36(): void
     {
-        self::assertSame(35, StyleCompiler::VERSION);
+        self::assertSame(36, StyleCompiler::VERSION);
     }
 }

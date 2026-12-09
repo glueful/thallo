@@ -73,6 +73,15 @@ describe('save as style class — custom values', () => {
     expect(liftPreservesAppearance([], style, lifted, widthOnly)).toBe(true)
   })
 
+  it('lifts a unitless line height, and refuses a unitless font size', () => {
+    const leading = { typography: { line_height: { base: literal(1.4, '') } } }
+    expect(liftedDeclarations(leading)).toEqual([
+      { path: 'typography.line_height', breakpoint: 'base', value: literal(1.4, '') },
+    ])
+    const size = { typography: { size: { base: literal(1.4, '') } } }
+    expect(liftedDeclarations(size)).toEqual([])
+  })
+
   it('refuses to lift a % width literal onto padding', () => {
     const style = { spacing: { padding: { top: { base: literal(50, '%') } } } }
     expect(liftedDeclarations(style)).toEqual([])

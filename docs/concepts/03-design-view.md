@@ -108,8 +108,9 @@ Visibility. A block type declares which settings it offers, so no block shows a 
 cannot honour. Every setting, its choices and the CSS it becomes are in
 [the style settings reference](../reference/05-style-settings.md).
 
-Twelve settings across the two tabs also take an exact size: padding on each side, the top and
-bottom margins, **Width**, **Content width**, **Minimum height**, both gaps and **Corners**. Each
+Sixteen settings across the two tabs also take an exact value: padding on each side, the top and
+bottom margins, **Width**, **Content width**, **Minimum height**, both gaps, **Corners**, and the
+lettering's **Size**, **Line height** and **Letter spacing** and a Feature marker's **Size**. Each
 shows a **Custom** entry after its presets: type a number, pick a unit, and press Enter or leave the
 field. A custom size is written at the breakpoint you are editing and resolves like any preset. It
 is for blocks only — page styles, the header and footer frames and layout frames keep their presets.

@@ -96,7 +96,7 @@ final class StyleSchemaTest extends TestCase
             // from the palette for it (settings version 23).
             'overlay.tone', 'overlay.opacity', 'overlay.color',
         ], $paths);
-        self::assertSame(24, StyleSchema::VERSION);
+        self::assertSame(25, StyleSchema::VERSION);
         self::assertSame(['base', 'md', 'lg'], StyleSchema::BREAKPOINTS);
     }
 
@@ -238,7 +238,7 @@ final class StyleSchemaTest extends TestCase
             StyleSchema::pathsInGroup('layout.item'),
             StyleCapabilities::fromDeclaration(['layout.item'])->paths(),
         );
-        self::assertSame(24, StyleSchema::VERSION);
+        self::assertSame(25, StyleSchema::VERSION);
     }
 
     public function testMotionIsABlocksOwnGroupAndStaggerIsTheArrangersAlone(): void
@@ -303,7 +303,11 @@ final class StyleSchemaTest extends TestCase
             self::assertNotNull($def, $path);
             self::assertSame('typography', $def->group, $path);
             self::assertSame($choices, $def->choices, $path);
-            self::assertSame([ValueKind::Choice, ValueKind::Reset], $def->kinds, $path);
+            // Letter spacing also takes a custom value (settings version 25).
+            $kinds = $path === 'typography.letter_spacing'
+                ? [ValueKind::Choice, ValueKind::Reset, ValueKind::Literal]
+                : [ValueKind::Choice, ValueKind::Reset];
+            self::assertSame($kinds, $def->kinds, $path);
             self::assertFalse($def->responsive, $path . ' applies at all sizes');
         }
     }

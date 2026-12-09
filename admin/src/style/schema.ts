@@ -258,6 +258,23 @@ const RADIUS: LiteralUnits = {
   rem: { min: 0, max: 60 },
   '%': { min: 0, max: 50 },
 }
+// Settings version 25 (custom type values): the lettering's size, line height and spacing, and a
+// Feature marker's size. `''` is a line height without a unit — a factor of the text's size — and
+// is listed first; the Custom control calls it Unitless.
+const FONT_SIZE: LiteralUnits = {
+  px: { min: 1, max: 400 },
+  rem: { min: 0.1, max: 25 },
+  em: { min: 0.1, max: 25 },
+}
+const LINE_HEIGHT: LiteralUnits = {
+  '': { min: 0.5, max: 5 },
+  px: { min: 1, max: 400 },
+  rem: { min: 0.1, max: 25 },
+}
+const LETTER_SPACING: LiteralUnits = {
+  em: { min: -0.5, max: 1 },
+  px: { min: -20, max: 40 },
+}
 
 const LITERAL_UNITS: Record<string, LiteralUnits> = {
   'layout.min_height': MIN_HEIGHT,
@@ -272,6 +289,10 @@ const LITERAL_UNITS: Record<string, LiteralUnits> = {
   'layout.gap.column': SPACE,
   'layout.gap.row': SPACE,
   radius: RADIUS,
+  'typography.size': FONT_SIZE,
+  'typography.line_height': LINE_HEIGHT,
+  'typography.letter_spacing': LETTER_SPACING,
+  'marker.size': FONT_SIZE,
 }
 
 /** A path's custom-length units and bounds, or null for a path that takes none. */

@@ -2,6 +2,7 @@
 // A typed length (custom style values spec §5): a number and a unit from the row's own units. The
 // value is written when it is committed (Enter or leaving the field, or a unit change) and only
 // while it is valid; an invalid one says what is wrong, from the unit's bounds, and writes nothing.
+// A line height's plain number is the unit `''`, shown as Unitless (custom type values design).
 import { computed, ref, watch } from 'vue'
 import type { LiteralUnits } from '@/style/schema'
 import type { LiteralValue } from '@/style/types'
@@ -81,7 +82,7 @@ function onUnit(): void {
         data-test="custom-length-unit"
         @change="onUnit"
       >
-        <option v-for="u in unitNames" :key="u" :value="u">{{ u }}</option>
+        <option v-for="u in unitNames" :key="u" :value="u">{{ u === '' ? 'Unitless' : u }}</option>
       </select>
     </div>
     <p v-if="error" class="text-[11px] text-error" role="alert" data-test="custom-length-error">

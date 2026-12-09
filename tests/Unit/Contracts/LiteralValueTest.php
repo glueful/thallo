@@ -21,10 +21,64 @@ final class LiteralValueTest extends TestCase
         self::assertNotNull(LiteralValue::check('spacing.padding.top', self::lit(50, '%'))[1]);
     }
 
-    public function testNegativeOnlyOnMargin(): void
+    public function testNegativeOnlyOnMarginAndLetterSpacing(): void
     {
         self::assertNull(LiteralValue::check('spacing.margin.top', self::lit(-12, 'px'))[1]);
+        self::assertNull(LiteralValue::check('typography.letter_spacing', self::lit(-1, 'px'))[1]);
         self::assertNotNull(LiteralValue::check('spacing.padding.top', self::lit(-12, 'px'))[1]);
+        self::assertNotNull(LiteralValue::check('typography.size', self::lit(-12, 'px'))[1]);
+    }
+
+    public function testUnitlessLineHeight(): void
+    {
+        [$value, $error] = LiteralValue::check('typography.line_height', self::lit(1.4, ''));
+        self::assertNull($error);
+        self::assertSame(self::lit(1.4, ''), $value);
+        self::assertSame('1.4', LiteralValue::css($value));
+    }
+
+    public function testUnitlessOnlyOnLineHeight(): void
+    {
+        self::assertSame(
+            'a custom font size takes one of: px, rem, em',
+            LiteralValue::check('typography.size', self::lit(18, ''))[1],
+        );
+    }
+
+    public function testUnitlessRangeMessage(): void
+    {
+        self::assertSame(
+            'a custom line height must be between 0.5 and 5',
+            LiteralValue::check('typography.line_height', self::lit(6, ''))[1],
+        );
+    }
+
+    public function testLineHeightUnitList(): void
+    {
+        self::assertSame(
+            'a custom line height takes one of: a plain number, px, rem',
+            LiteralValue::check('typography.line_height', self::lit(120, '%'))[1],
+        );
+    }
+
+    public function testNegativeLetterSpacing(): void
+    {
+        $tight = LiteralValue::check('typography.letter_spacing', self::lit(-0.02, 'em'))[0];
+        self::assertSame(self::lit(-0.02, 'em'), $tight);
+        self::assertSame(self::lit(-1, 'px'), LiteralValue::check('typography.letter_spacing', self::lit(-1, 'px'))[0]);
+        self::assertSame(
+            'a custom letter spacing must be between -0.5 and 1 em',
+            LiteralValue::check('typography.letter_spacing', self::lit(-0.6, 'em'))[1],
+        );
+    }
+
+    public function testMarkerSize(): void
+    {
+        self::assertSame(self::lit(2, 'em'), LiteralValue::check('marker.size', self::lit(2, 'em'))[0]);
+        self::assertSame(
+            'a custom marker size must be between 0.1 and 25 rem',
+            LiteralValue::check('marker.size', self::lit(0.05, 'rem'))[1],
+        );
     }
 
     public function testAPathThatNeverAdmittedLiteralRefusesIt(): void
