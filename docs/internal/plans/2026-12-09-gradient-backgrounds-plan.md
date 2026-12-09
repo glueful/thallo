@@ -4,7 +4,7 @@
 
 **Goal:** Give every element that offers Background an optional two-colour gradient — Fade to, an opacity per colour, a direction or custom angle, and two blend stops — drawn only through `style_element()`.
 
-**Architecture:** Six new style paths in a `gradient` group, anchored to `colors.surface` (`StyleSchema::ANCHORED`), so capabilities offer them wherever Background is. Five of them take typed values and join `LITERAL_PATHS`, which also makes the template linter, custom availability and the built-in guard cover them. The compiler draws the gradient from one rule per direction class that reads registered, non-inheriting variables. The emitter decides once per element, after palette stripping, whether a gradient is active; if so, it writes the gradient classes and variables and drops Background Opacity's class.
+**Architecture:** Six new style paths in a `gradient` group, anchored to `colors.surface` (`StyleSchema::ANCHORED`), so capabilities offer them wherever Background is. Five of them take typed values and join `LITERAL_PATHS`, which also makes the template linter, custom availability and the built-in guard cover them. The compiler draws the gradient from one rule per direction class that reads registered, non-inheriting variables. The emitter resolves each style source's gradient settings (within the target's capabilities, after palette stripping) and hands them back unrendered; `style_element()` combines every source's settings on the element, then decides once whether a gradient is active, which direction it draws, and whether Background Opacity's class is dropped.
 
 **Tech Stack:** PHP 8.4, Twig, PHPUnit, Vue 3 + TypeScript + Nuxt UI (vitest), Playwright (`tools/runtime-browser`).
 
@@ -49,19 +49,52 @@
   - After template or CSS changes, rebuild the runtime-browser fixtures (`DB_PGSQL_DATABASE=app_test APP_ENV=testing CACHE_DRIVER=array php scripts/build-<name>-fixtures`) and run `tools/runtime-browser`. Theme CSS changes move the pre-palette snapshot's theme hash (`tests/fixtures/palette/pre-palette-page.html`).
   - No commit trailers. Never push.
 - **Commits:**
-  - **Task 4** (theme resting fills) commits on its own. It is independent, and it changes Background Opacity on painted elements, which has its own changelog line.
-  - **Tasks 1, 2, 3 and 5** are one feature commit, made in Task 6 once every check is green. Before that, the schema parity guard and the compiler pin are red.
-  - **Task 7** (browser) commits separately.
+  - **Task 0** (theme resting fills) runs first, on a clean tree, and commits on its own with its snapshot hash and changelog line. It is independent, and it changes Background Opacity on painted elements.
+  - **Tasks 1–5** are one feature commit, made in Task 5 once every check is green. Before that, the schema parity guard and the compiler pin are red.
+  - **Task 6** (browser) commits separately.
 
 ## Review Focus
 
-1. **Rule order against the brand colour stylesheet.** A brand colour as From loads `.t-bg-brand-N { background: … }` from the colours stylesheet, which comes after the settings artifact, and it would overwrite the gradient. Expected: the gradient still draws. The direction rules are re-emitted in `colorUtilities()`, as the opacity rules are. Tests: Task 2 (`testColorUtilitiesRepeatTheDirectionRules`) and Task 7 (case 1 uses two brand colours).
-2. **Background Opacity on painted elements changes.** Once a card declares `--t-surface-default`, an opacity alone fades the card's own colour instead of doing nothing. Expected: a soft card at 50% shows its card colour at 50%. This is the documented opacity behaviour, and the changelog says so. Test: Task 7 case 16.
-3. **A theme gradient on the same element.** The Hero's `--bg-gradient` variant paints `background`. Expected: a Fade to on that Hero replaces the theme's gradient, as a Background colour does. Test: Task 7 case 17.
-4. **Save as style class.** Expected: a block's gradient moves into the class whole, and the block looks the same after the lift. Test: Task 5 `lifts a gradient whole`.
-5. **A style class's crossed stops.** A class with start 80% and an end left to the block, plus a block end of 20%. Expected: the server accepts both records, the page draws a hard edge at 80%, and the inspector shows the note. Tests: Task 1 (`testStopOrderIsCheckedPerRecordOnly`), Task 7 case 13, Task 5 crossed-note spec.
+1. **Rule order against the brand colour stylesheet.** A brand colour as From loads `.t-bg-brand-N { background: … }` from the colours stylesheet, which comes after the settings artifact, and it would overwrite the gradient. Expected: the gradient still draws. The direction rules are re-emitted in `colorUtilities()`, as the opacity rules are. Tests: Task 2 (`testColorUtilitiesRepeatTheDirectionRules`) and Task 6 (case 1 uses two brand colours).
+2. **Background Opacity on painted elements changes.** Once a card declares `--t-surface-default`, an opacity alone fades the card's own colour instead of doing nothing. Expected: a soft card at 50% shows its card colour at 50%. This is the documented opacity behaviour, and the changelog says so. Test: Task 0 Step 5 (soft, ghost and Hero cases).
+3. **A theme gradient on the same element.** The Hero's `--bg-gradient` variant paints `background`. Expected: a Fade to on that Hero replaces the theme's gradient, as a Background colour does. Test: Task 6 case 17.
+4. **Save as style class.** Expected: a block's gradient moves into the class whole, and the block looks the same after the lift. Test: Task 4 `lifts a gradient whole`.
+5. **Several sources on one element.** Navigation draws `item` less `current`, plus `current`. Expected: per setting, the highest source that states it wins; activity, direction and opacity suppression are decided once for the element. Tests: Task 3 `GradientCompositionTest`.
+6. **Editing crossed stops.** A two-handle slider returns both values. Expected: moving the block's own end from 20% to 30% writes only `gradient.to_stop`; the inherited 80% start stays inherited, and the save is accepted. Test: Task 4 `edits one handle only`, plus its save-and-reload integration case.
+7. **A style class's crossed stops.** A class with start 80% and an end left to the block, plus a block end of 20%. Expected: the server accepts both records, the page draws a hard edge at 80%, and the inspector shows the note. Tests: Task 1 (`testStopOrderIsCheckedPerRecordOnly`), Task 6 case 13, Task 4 crossed-note spec.
 
 ---
+
+### Task 0: Theme resting fills (first, own commit)
+
+Runs before Task 1, on a clean tree, so its commit is checked alone.
+
+**Files:**
+- Modify:
+  - `packages/thallo-render/themes/default/assets/blocks.css`, `navigation.css`, `docs.css`
+  - `packages/thallo-commerce/assets/shop.css` (only if the test flags a rule there)
+  - `packages/thallo-render/docs/THEMING.md`, `CHANGELOG.md`
+- Update: `tests/fixtures/palette/pre-palette-page.html` (theme hash)
+- Test: `tests/Unit/Render/ThemeRestingFillTest.php` (new); browser cases in `tools/runtime-browser/tests/resting-fill.spec.js` (new) with fixtures added to `scripts/build-custom-values-fixtures`
+
+`--t-surface-default` must always be a **colour**: `color-mix()` cannot take an image or gradient.
+
+- [ ] **Step 1: Audit and write the table into the test.** List every resting rule (no `:hover`, `:focus`, `[data-thallo-hover]`, `::`, `:active` in its selector) in the four stylesheets that declares `background`/`background-color`. Classify each:
+  - **Colour fill** (`var(--surface)`, `color-mix(...)`, `var(--ink)`, …): declares `--t-surface-default` with the same value.
+  - **Image or gradient fill**: declares `--t-surface-default` with an explicit colour fallback. The Hero's `--bg-gradient` uses its top stop, `color-mix(in srgb, var(--hero-gradient, var(--accent)) var(--hero-gradient-strength, 9%), var(--bg))`.
+  - **Transparent/none on an element whose base rule declares a default** (card `--variant-ghost`, `--variant-naked`, Hero `--bg-none`): declares `--t-surface-default: transparent`, so the base card's `var(--bg)` doesn't survive.
+  - **Decorative** (a scrim, a pseudo-element, a rule no style target lands on): exempt, listed by selector in the test's allowlist with a one-line reason.
+- [ ] **Step 2: Write the failing test** `ThemeRestingFillTest`:
+  - `testEveryColourFillNamesItself`: each colour fill declares `--t-surface-default` equal to its `background` value.
+  - `testImageFillsNameAColour`: each image/gradient fill declares `--t-surface-default` whose value contains no `gradient(` and no `url(`.
+  - `testTransparentVariantsClearTheDefault`: each transparent/none rule whose element's base rule declares the variable declares `--t-surface-default: transparent`.
+  - `testTheAllowlistIsCurrent`: every allowlisted selector still exists.
+- [ ] **Step 3: Run it.** Expected: FAIL, listing the card and button variants, the base card, the Hero variants and others.
+- [ ] **Step 4: Implement** per the table.
+- [ ] **Step 5: Write the browser cases** in `resting-fill.spec.js` (fixtures in `build-custom-values-fixtures`): a soft card at Background Opacity 50% shows `var(--surface)` at 50%; a ghost card at 50% stays transparent (computed background alpha 0); a Hero with the gradient background at 50% shows its top-stop colour at 50%, not transparent. Run them: they pass on the new CSS, and the ghost and soft cases fail with the Step 4 change reverted.
+- [ ] **Step 6: Document** the variable in `THEMING.md`: the colour a gradient or Background Opacity starts from; always a colour, never an image; a transparent variant clears it; an element without it starts from transparent.
+- [ ] **Step 7: CHANGELOG `### Changed`:** "Background opacity on a card, button or hero now fades its own colour, as it does on the header and footer."
+- [ ] **Step 8: Verify and commit.** Update the pre-palette snapshot hash, rebuild all runtime-browser fixtures, run the runtime-browser suite, unit `Render` and Integration `Render`. Expected: PASS on a tree with nothing else changed (`git status` shows only this task's files). Commit: `fix(theme): built-in fills name their colour for opacity and gradients`.
 
 ### Task 1: Schema, units and validation
 
@@ -138,12 +171,12 @@
 **Interfaces:**
 - Consumes: Task 1's paths and units.
 - Produces:
-  - Classes `t-gto-<token>`, `t-gdir-{down,across,diagonal,radial,custom}`, `t-gdir-reset`.
+  - Classes `ClassNames::for('gradient.to', <token>)` (`color.accent` → `t-gto-accent`), `t-gdir-{down,across,diagonal,radial,custom}`, `t-gdir-reset`.
   - `StyleCompiler::customVariable()` for the five literal paths, for example `--t-custom-gdir`.
 
 - [ ] **Step 1: Write the failing tests** in `StyleCompilerGradientTest`, each asserting `assertStringContainsString` on `StyleCompiler::compile($vocabulary)`.
   - `testRegistrations`: the six `@property` lines, exactly as in Global Constraints.
-  - `testFadeToNamesItsColour`: `.t-gto-color-accent { --t-gradient-to: var(--t-color-accent); }`.
+  - `testFadeToNamesItsColour`: `.t-gto-accent { --t-gradient-to: var(--t-color-accent); }`.
   - `testDirectionRulesDrawTheGradient`:
     - `.t-gdir-down` declares `background: linear-gradient(180deg, color-mix(in srgb, var(--t-surface, var(--t-surface-default, transparent)) var(--t-custom-gfop), transparent) var(--t-custom-gfs), color-mix(in srgb, var(--t-gradient-to) var(--t-custom-gtop), transparent) var(--t-custom-gts));`
     - `across` uses `90deg`; `diagonal` uses `135deg`.
@@ -152,7 +185,7 @@
   - `testDirectionRulesFollowTheBackgroundRules`: the offset of `.t-gdir-down {` is greater than the offset of the last `.t-bgo-` rule.
   - `testNoBreakpointGradientRules`: there is no `md\:t-gdir` and no `md\:t-gto`.
   - `testColorUtilitiesRepeatTheDirectionRules`:
-    - `StyleCompiler::colorUtilities(['brand-1'])` contains `.t-gto-color-brand-1 { --t-gradient-to: var(--t-color-brand-1-fill); }`;
+    - `StyleCompiler::colorUtilities(['brand-1'])` contains `.t-gto-brand-1 { --t-gradient-to: var(--t-color-brand-1-fill); }`;
     - it contains the five `.t-gdir-` rules, after every `.t-bg-` rule in it.
   - `testVersionIs37`.
 - [ ] **Step 2: Run them.**
@@ -174,99 +207,65 @@
 
   Expected: PASS.
 
-### Task 3: Emitter and gating
+### Task 3: Emitter, element composition and gating
 
 **Files:**
-- Modify: `packages/thallo-render/src/Style/BlockStyleEmitter.php`
+- Create: `packages/thallo-render/src/Style/GradientComposer.php`
+- Modify: `packages/thallo-render/src/Style/BlockStyleEmitter.php`, `packages/thallo-render/src/Style/ElementStyle.php`, `packages/thallo-render/src/RenderContextExtension.php` (`styleElement`, `ownElement`, `parentElement`), `packages/thallo-render/src/Templates/TemplateLinter.php`
 - Test:
   - `tests/Unit/Render/BlockStyleEmitterGradientTest.php` (new)
+  - `tests/Unit/Render/GradientComposerTest.php` (new)
+  - `tests/Integration/Render/GradientCompositionTest.php` (new; renders real templates)
   - `tests/Integration/Http/GradientRoundTripTest.php` (new; the pattern of `CustomTypeValueRoundTripTest`)
   - `tests/Integration/Content/Palette/GradientBrandColourTest.php` (new)
 
 **Interfaces:**
-- Consumes: Task 1's `GRADIENT_PATHS`, and Task 2's class names and variables.
-- Produces: `ElementStyle` classes in this order: `t-gto-<token>`, then `t-gdir-<choice|custom>`. Its variables are the five `--t-custom-g*` that resolve to a literal.
+- Consumes: Task 1's `GRADIENT_PATHS`; Task 2's class names and variables.
+- Produces:
+  - `ElementStyle` gains two fields, both defaulting to empty:
+    - `gradient: array<string, array<string,mixed>|null>` — per gradient path this source states, its resolved value, or `null` for a reset. A path the source says nothing about is absent.
+    - `opacityClasses: list<string>` — the Background Opacity classes among `classes`.
+  - `GradientComposer::compose(list<ElementStyle> $sources): ElementStyle` — `$sources` lowest first. Combines `gradient` per path (the last source that states a path wins, reset included). When the combined `gradient.to` is a value: returns the sources' classes less every `opacityClasses` entry, plus `t-gto-<name>` and the direction class (choice; `custom` with `--t-custom-gdir`; else `down`), plus the four `%` variables that are literals. Otherwise returns the sources' classes and variables untouched.
 
-- [ ] **Step 1: Write the failing emitter tests** in `BlockStyleEmitterGradientTest`, calling `elementFor()` unless noted.
-  - `testAnActiveGradientDrawsItsClassesAndVariables`:
-    - Input: `gradient.to` `color.accent`, direction literal `45 deg`, `from_opacity` `30 %`.
-    - Expected classes include `t-gto-color-accent` and `t-gdir-custom`.
-    - Expected variables: `--t-custom-gdir: 45deg`, `--t-custom-gfop: 30%`.
-  - `testNoDirectionDrawsDown`: Fade to only gives `t-gdir-down`.
-  - `testWithoutFadeToNothingDraws`: direction, stops and opacities set with no Fade to give no `t-gdir-*` or `t-gto-*` class, and no `--t-custom-g*` variable.
-  - `testStyleClassesDrawsNoGradient`: `classesFor()`, given Fade to plus choice `down`, has no `t-gto-` and no `t-gdir-` class.
-  - `testGradientSuppressesBackgroundOpacity`:
-    - With `colors.surface_opacity` `50` plus Fade to: no `t-bgo-50`.
-    - Without Fade to: `t-bgo-50` is present.
-  - `testClearInheritsAndNoneResets`:
-    - A class supplies Fade to `color.accent` and direction `radial`.
-    - The block has no `gradient.to`: classes include `t-gto-color-accent` and `t-gdir-radial`.
-    - The block has `gradient.to` `{type: reset}`: there's no gradient class.
-    - The block has a reset on all six: there's no gradient class, and the block's own `colors.surface` class remains.
-  - `testCompositionIsPerSetting`: class direction `radial` plus block Fade to `color.brand-2` gives `t-gto-color-brand-2` and `t-gdir-radial`.
-  - `testAnUnavailableFadeToFallsThrough`. The palette has brand-1 unconfigured.
-    - Block Fade to `color.brand-1`, class Fade to `color.accent`: gives `t-gto-color-accent`.
-    - With no class: no gradient, and the block's `t-bgo-50` is present again.
-  - `testAnUnavailableFromKeepsTheGradient`: block `colors.surface` `color.brand-1` (unconfigured) plus Fade to `color.accent`. Gives no `t-bg-` class, and `t-gto-color-accent` plus `t-gdir-down` are present.
-- [ ] **Step 2: Write the failing integration tests.**
-  - `GradientRoundTripTest::testAGradientSavesReloadsAndRenders`:
-    - Save a `rich_text` block's style through `EntryController::saveDraft`.
-    - Reload it with `getDraft`. The stored record equals what was sent (compare with `ksort`).
-    - Render the block. The output contains `t-gto-color-accent t-gdir-custom` and `style="--t-custom-gdir:45deg"`.
-  - `GradientRoundTripTest::testAPageStyleRefusesAGradient`: saving a page style with Fade to plus direction `down` gives 422, with both keys in `error.details`.
-  - `GradientBrandColourTest`, two tests:
-    - `testUsageCountsFadeTo`: brand usage for an entry whose only use is `gradient.to` reports it.
-    - `testReplaceRewritesFadeTo`: Replace brand-2 → brand-3 rewrites `settings.style.gradient.to`.
+- [ ] **Step 1: Write the failing emitter tests** in `BlockStyleEmitterGradientTest`, calling `elementFor()` unless noted. The emitter renders no gradient classes itself; these assert its `gradient` and `opacityClasses` output.
+  - `testASourceReportsItsGradientSettings`: Fade to `color.accent`, direction literal `45 deg`, `from_opacity` `30 %` → `gradient` is exactly those three paths with their values; no `t-gto-`/`t-gdir-` class and no `--t-custom-g*` variable in `classes`/`variables`.
+  - `testAResetIsReported`: block `gradient.to` `{type: reset}` over a class Fade to → `gradient['gradient.to'] === null`.
+  - `testCompositionIsPerSettingWithinOneSource`: class direction `radial` plus block Fade to `color.brand-2` → both paths reported.
+  - `testAnUnavailableFadeToFallsThroughToALowerLayer`: brand-1 unconfigured; block Fade to `color.brand-1`, class Fade to `color.accent` → `gradient.to` reports `color.accent`. With no class → `gradient.to` absent.
+  - `testOnlyTheTargetsCapabilitiesResolve`: a multi-target type (root offers `colors`, `title` offers only typography). Block root and a style class both set Fade to. `elementFor(..., 'title')` reports an empty `gradient`; `elementFor(..., 'root')` reports it.
+  - `testStyleClassesReportsNothing`: `classesFor()` with Fade to plus direction `down` has no gradient class and is unaffected otherwise.
+  - `testOpacityClassesAreMarked`: `colors.surface_opacity` `50` → `opacityClasses === ['t-bgo-50']`, and `t-bgo-50` is in `classes`.
+- [ ] **Step 2: Write the failing composer tests** in `GradientComposerTest`, on hand-built `ElementStyle`s.
+  - `testOneSourceDraws`: `{to: accent, direction: 45deg}` → `t-gto-accent`, `t-gdir-custom`, `--t-custom-gdir: 45deg`.
+  - `testNoDirectionDrawsDown`.
+  - `testWithoutFadeToNothingDraws`: direction, stops and opacities, no Fade to → classes and variables unchanged, `t-bgo-50` kept.
+  - `testActiveDropsOpacityFromEverySource`: a lower source's `t-bgo-50` is removed when a higher source's Fade to activates.
+  - `testHigherSourceOverridesOnlyWhatItStates`: lower `{to: accent, direction: radial}`, higher `{to: brand-2}` → `t-gto-brand-2`, `t-gdir-radial`.
+  - `testHigherSourceResetTurnsItOff`: lower `{to: accent, direction: radial}`, higher `{to: null}` → no gradient class, the lower's `t-bgo-50` kept.
+  - `testHigherSourceUnavailableColourFallsThrough`: higher reports nothing for `to` (its brand was stripped) → the lower's `t-gto-accent` with `radial`.
+- [ ] **Step 3: Write the failing integration tests.**
+  - `GradientCompositionTest` renders the navigation block with an active item whose `item` part has Fade to `color.accent` plus direction `radial`, and whose `current` part has:
+    - Fade to `color.brand-2` → the active link carries `t-gto-brand-2 t-gdir-radial` once each, and no `t-gdir-down`;
+    - `gradient.to` reset → the active link carries no `t-gto-`/`t-gdir-` class;
+    - Fade to `color.brand-1` with brand-1 unconfigured → `t-gto-accent t-gdir-radial`.
+  - `GradientCompositionTest::testAStyleClassGradientStaysOnTheRoot`: a block type with a root and a title target, only root offering Background; a style class with Fade to on the block → root carries `t-gto-`, the title element doesn't.
+  - `GradientRoundTripTest::testAGradientSavesReloadsAndRenders`: save a `rich_text` block's style through `EntryController::saveDraft`, reload with `getDraft` (record equals what was sent, compared with `ksort`), render: `t-gto-accent t-gdir-custom` and `style="--t-custom-gdir:45deg"`.
+  - `GradientRoundTripTest::testAPageStyleRefusesAGradient`: a page style with Fade to plus direction `down` → 422 with both keys in `error.details`.
+  - `GradientBrandColourTest::testUsageCountsFadeTo` and `testReplaceRewritesFadeTo` (brand-2 → brand-3 rewrites `settings.style.gradient.to`); set up as the existing tests in `tests/Integration/Content/Palette` do.
+- [ ] **Step 4: Run them.**
 
-    Follow the existing brand usage/Replace tests in `tests/Integration/Content/Palette` for setup.
-- [ ] **Step 3: Run them.**
+  Expected: emitter, composer and composition tests FAIL. `GradientBrandColourTest` is expected to PASS already, because `ColorTokenWalker` walks every style path. Ledger that as a ruling, and prove the test can fail by making the walker skip `gradient.` locations.
+- [ ] **Step 5: Implement the emitter.** In `BlockStyleEmitter::emit()`, when `$literals` is true, for the gradient paths among the target's own capability paths (`partCapabilities($target)->paths()` for a part, `stylePathsFor($target)` otherwise — the same list the per-path loop walks): strip as the loop does (`PaletteAvailability`, `LiteralAvailability`), resolve, and record the base resolution in `gradient` (a value, `null` for reset, absent for theme-default). Draw no gradient class or variable. Record Background Opacity classes in `opacityClasses`. When `$literals` is false, skip the gradient paths entirely.
+- [ ] **Step 6: Implement the composition.**
+  - `GradientComposer::compose()` as in Interfaces.
+  - `RenderContextExtension::styleElement()` passes its sources (parent, own, each `also`, in that order) through `compose()` instead of concatenating them.
+  - `ownElement()` and `parentElement()` leave the gradient paths out of the set they subtract (`withoutValuesSetIn`), so a higher source's unavailable or reset Fade to is decided by `compose()`, not by subtraction.
+  - `TemplateLinter::holdsCustomPath()` intersects `[...LITERAL_PATHS, ...GRADIENT_PATHS]`, so a target offered only `gradient.to` counts as needing `style_element()`. Add `testFadeToAloneNeedsStyleElement` to the linter's existing unit test file.
+- [ ] **Step 7: Run the tests.**
+  - Unit `Render`, the four integration tests, and `tests/Integration/Render/BuiltInTemplatesCustomTargetsTest.php`.
+  - Expected: PASS. The built-in guard stays green: every built-in target offering Background is already drawn through `style_element()` (checked while planning).
 
-  Expected: emitter tests FAIL. `GradientBrandColourTest` is expected to PASS already, because `ColorTokenWalker` is generic. Record that in the ledger as a ruling, and prove the test can fail by making the walker skip `gradient.` locations.
-- [ ] **Step 4: Implement in `BlockStyleEmitter::emit()`.**
-  1. Before the per-path loop, when `$literals` is true, compute the gradient once:
-     - strip `gradient.to` through `PaletteAvailability::strip` on the instance and every class record;
-     - strip the five literal paths through `LiteralAvailability::strip(…, true)`;
-     - resolve every gradient path with the resolver.
-  2. It is active when `gradient.to`'s base resolution carries a token value.
-  3. In the loop, skip every path in `GRADIENT_PATHS`. Also skip `colors.surface_opacity` when the gradient is active.
-  4. After the loop, when active, append:
-     - `t-gto-<token>`;
-     - the direction class: the resolved choice, `custom` for a literal (with `--t-custom-gdir`), else `down`;
-     - a variable for each of the four `%` paths whose resolution is a literal.
-
-  Put this in one private method, `gradient(array $instance, array $classDefinitions, ?Palette $palette): ?array{classes: list<string>, variables: array<string,string>}`.
-  Also make `TemplateLinter::holdsCustomPath()` intersect `[...LITERAL_PATHS, ...GRADIENT_PATHS]`, so even a target offered only `gradient.to` counts as needing `style_element()`. Add the case `testFadeToAloneNeedsStyleElement` to the linter's existing unit test file.
-- [ ] **Step 5: Run the tests.**
-  - Unit `Render`, the two integration tests, and `tests/Integration/Render/BuiltInTemplatesCustomTargetsTest.php`.
-  - Expected: PASS. The built-in guard stays green: every built-in target with Background is already drawn through `style_element()`. This was checked while planning.
-
-### Task 4: Theme resting fills (own commit)
-
-**Files:**
-- Modify:
-  - `packages/thallo-render/themes/default/assets/blocks.css`, `navigation.css`, `docs.css`
-  - `packages/thallo-commerce/assets/shop.css` (only if the test flags a rule there)
-  - `packages/thallo-render/docs/THEMING.md`, `CHANGELOG.md`
-- Update: `tests/fixtures/palette/pre-palette-page.html` (theme hash)
-- Test: `tests/Unit/Render/ThemeRestingFillTest.php` (new)
-
-- [ ] **Step 1: Write the failing test**, `ThemeRestingFillTest::testEveryRestingFillIsDeclared`.
-  - For each of the four stylesheets, parse each rule (selector and body). Take rules whose selector has no `:hover`, `:focus`, `[data-thallo-hover]`, `::` or `:active`, and whose body declares `background:` or `background-color:` with a value other than `transparent`, `none` or `inherit`.
-  - Assert the body also declares `--t-surface-default:` with the same value.
-  - Collect the failures as `file:line selector` and assert the list is `[]`.
-- [ ] **Step 2: Run it.**
-
-  Expected: FAIL, listing the card variants (`blocks.css` near line 1354), the button variants (near line 709) and others.
-- [ ] **Step 3: Implement.** Add `--t-surface-default: <same value>;` to each flagged rule.
-  - If a flagged rule is not a fill a block could take Background on (for example a decorative pseudo-surface), it still gets the declaration. That's harmless, because the variable does not inherit.
-- [ ] **Step 4: Document the variable in `THEMING.md`.** It is the resting fill a gradient or Background Opacity starts from; an element without it starts from transparent.
-- [ ] **Step 5: Add a CHANGELOG `### Changed` bullet:** "Background opacity on a card or button now fades its own colour, as it does on the header and footer."
-- [ ] **Step 6: Update the snapshot hash, rebuild the fixtures, and run the tests.**
-  - Update the pre-palette snapshot hash.
-  - Rebuild all runtime-browser fixtures, and run the runtime-browser suite plus Integration `Render`.
-  - Expected: PASS. Then commit: `fix(theme): built-in fills name themselves for opacity and gradients`.
-
-### Task 5: Inspector
+### Task 4: Inspector
 
 **Files:**
 - Create: `admin/src/style/gradient.ts`, `admin/src/editor/inspector/controls/GradientField.vue`
@@ -295,6 +294,10 @@
   - **Hover note:** under Hover, the Background row shows `Shows this flat colour instead of the gradient`.
   - **Older template:** the block type has `custom_unsupported: ['root']`, so the group is disabled with `CUSTOM_NEEDS_TEMPLATE`.
   - **Region context:** the group is absent.
+- [ ] **Step 2b: Write the failing crossed-stop editing cases** in `gradient-field.spec.ts` and the round trip.
+  - `edits one handle only`: a class gives start 80%, the block's own end is 20%. Drag/arrow the end handle to 30% → exactly one emit, `set('gradient.to_stop', null, {type: 'literal', number: 30, unit: '%'})`; no `gradient.from_stop` emit. Moving the start handle likewise emits only `gradient.from_stop`.
+  - `the inherited start stays inherited`: after that emit, the start still reports source `class`.
+  - `GradientRoundTripTest::testEditingAnOwnEndUnderAnInheritedStartSaves` (Task 3's file): save a block record `{to_stop: 30%}` under a class `{from_stop: 80%}` → 200; reload equals `{to_stop: 30%}` with no `from_stop`; render carries `--t-custom-gts:30%` and no `--t-custom-gfs`.
 - [ ] **Step 3: Add the lift case to `style-lift.spec.ts`,** `lifts a gradient whole`: the six declarations lift as given, and `liftPreservesAppearance` is true.
 - [ ] **Step 4: Run them.**
 
@@ -321,7 +324,7 @@
 
   Expected: all green.
 
-### Task 6: Docs, changelog, the feature commit
+### Task 5: Docs, changelog, the feature commit
 
 - [ ] **Step 1: Write the docs.**
   - `docs/reference/05-style-settings.md`:
@@ -334,9 +337,9 @@
   - phpcs on the touched PHP (exit 0).
   - Admin vitest and type-check.
   - Reset the test DB.
-- [ ] **Step 3: Commit Tasks 1, 2, 3, 5 and 6 together:** `feat(style): gradient backgrounds`.
+- [ ] **Step 3: Commit Tasks 1–5 together:** `feat(style): gradient backgrounds`.
 
-### Task 7: Browser acceptance
+### Task 6: Browser acceptance
 
 **Files:**
 - Create: `scripts/build-gradient-fixtures`, `tools/runtime-browser/tests/gradient.spec.js`
@@ -361,7 +364,8 @@
   13. Class start 80% plus block end 20%: a hard edge at 80%.
   14. A removed brand Fade to falls through to the class's.
   15. Background Opacity 50% saved: the gradient is unaffected, and with the gradient off the 50% returns.
-  16. A soft card with only Background Opacity 50%: its card colour at 50% (Review Focus 2).
+  16. A ghost card with Fade to and no From: the top is transparent, not the base card's colour.
+  16b. A Hero with the gradient background, Fade to and no From: the top is the Hero's top-stop colour.
   17. A Hero with the `gradient` background variant plus a Fade to draws ours (Review Focus 3).
   18. The stage: swapping Fade to via a fragment patches without a reload. Model it on `custom-values.spec.js`'s stage test.
 - [ ] **Step 3: Run the negative control.**
@@ -369,7 +373,7 @@
   - Revert, and confirm `git diff` is empty on `StyleCompiler.php`.
 - [ ] **Step 4: Rebuild all fixture builders and run the full runtime-browser suite.** Then commit: `test(browser): gradient backgrounds in Chromium`.
 
-### Task 8: Whole-change verification
+### Task 7: Whole-change verification
 
 - [ ] Run every PHP shard attached: Unit and Integration `Render`, `Content`, `Commerce`, `Http`, `Settings`. Run phpcs (exit 0), admin vitest and type-check.
 - [ ] Rebuild the admin e2e fixtures (`build-builder-proof-fixtures`, `CACHE_DRIVER=array`). Run the inspector e2e specs that touch the Style tab's colours.
