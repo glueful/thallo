@@ -38,6 +38,7 @@
     color-mix(in srgb, var(--hero-gradient, var(--accent)) var(--hero-gradient-strength, 9%), var(--bg)),
     var(--bg)
   );
+  --t-surface-default: color-mix(in srgb, var(--hero-gradient, var(--accent)) var(--hero-gradient-strength, 9%), var(--bg));
 }
 .thallo-block-hero--gradient-strength-medium { --hero-gradient-strength: 18%; }
 .thallo-block-hero--gradient-strength-strong { --hero-gradient-strength: 32%; }
@@ -77,12 +78,12 @@ html[data-theme="dark"] .thallo-block-hero--gradient-purple { --hero-gradient: #
 html[data-theme="dark"] .thallo-block-hero--gradient-fuchsia { --hero-gradient: #d946ef; }
 html[data-theme="dark"] .thallo-block-hero--gradient-pink { --hero-gradient: #ec4899; }
 html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f43f5e; }
-.thallo-block-hero--bg-none { background: transparent; }
-.thallo-block-hero--bg-muted { background: var(--surface-2); }
+.thallo-block-hero--bg-none { background: transparent; --t-surface-default: transparent; }
+.thallo-block-hero--bg-muted { background: var(--surface-2); --t-surface-default: var(--surface-2); }
 /* An ink fill takes the page ground as its text: the pair that inverts in BOTH colour modes.
    Never --accent-ink here — that is the label on the accent, and on a light brand colour it is
    black. */
-.thallo-block-hero--bg-inverted { background: var(--ink); color: var(--bg); }
+.thallo-block-hero--bg-inverted { background: var(--ink); --t-surface-default: var(--ink); color: var(--bg); }
 .thallo-block-hero--bg-inverted .thallo-block-hero__title { color: var(--bg); }
 .thallo-block-hero--bg-inverted .thallo-block-hero__description {
   color: color-mix(in srgb, var(--bg) 72%, transparent);
@@ -212,13 +213,14 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
   margin-top: var(--space-4);
 }
 /* variants — solid (inverted band), outline (ring), soft (tint), subtle (tint+ring), naked */
-.thallo-block-cta--solid .thallo-block-cta__inner { background: var(--ink); color: var(--bg); }
-.thallo-block-cta--outline .thallo-block-cta__inner { background: var(--bg); border: 1px solid var(--line); box-shadow: var(--shadow); }
-.thallo-block-cta--soft .thallo-block-cta__inner { background: var(--surface); }
-.thallo-block-cta--subtle .thallo-block-cta__inner { background: var(--surface); border: 1px solid var(--line); }
+.thallo-block-cta--solid .thallo-block-cta__inner { background: var(--ink); --t-surface-default: var(--ink); color: var(--bg); }
+.thallo-block-cta--outline .thallo-block-cta__inner { background: var(--bg); --t-surface-default: var(--bg); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.thallo-block-cta--soft .thallo-block-cta__inner { background: var(--surface); --t-surface-default: var(--surface); }
+.thallo-block-cta--subtle .thallo-block-cta__inner { background: var(--surface); --t-surface-default: var(--surface); border: 1px solid var(--line); }
 .thallo-block-cta--naked .thallo-block-cta__inner { padding-inline: 0; }
 .thallo-block-cta--solid .thallo-block-cta__links .thallo-block-button__link--solid {
   background: var(--bg);
+  --t-surface-default: var(--bg);
   color: var(--ink);
 }
 
@@ -313,6 +315,7 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
   pointer-events: none;
   border-radius: inherit;
   background: var(--thallo-overlay-bg, transparent);
+  --t-surface-default: var(--thallo-overlay-bg, transparent);
   opacity: var(--thallo-overlay-opacity, 0.5);
 }
 /* Each container starts from no overlay: a nested container's layer must not take its parent's. */
@@ -493,13 +496,14 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
   display: inline-flex; align-items: center; justify-content: center;
   min-width: 2.5rem; height: 2.5rem; padding-inline: var(--space-2);
   border-radius: var(--radius-md); background: var(--surface-2);
+  --t-surface-default: var(--surface-2);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.875rem; font-weight: 600;
 }
-.thallo-block-feature__marker--bg-transparent { background: transparent; }
-.thallo-block-feature__marker--bg-surface { background: var(--surface); }
-.thallo-block-feature__marker--bg-surface-2 { background: var(--surface-2); }
-.thallo-block-feature__marker--bg-accent { background: var(--accent); }
-.thallo-block-feature__marker--bg-text { background: var(--ink); }
+.thallo-block-feature__marker--bg-transparent { background: transparent; --t-surface-default: transparent; }
+.thallo-block-feature__marker--bg-surface { background: var(--surface); --t-surface-default: var(--surface); }
+.thallo-block-feature__marker--bg-surface-2 { background: var(--surface-2); --t-surface-default: var(--surface-2); }
+.thallo-block-feature__marker--bg-accent { background: var(--accent); --t-surface-default: var(--accent); }
+.thallo-block-feature__marker--bg-text { background: var(--ink); --t-surface-default: var(--ink); }
 /* An icon on a background is a chip, whether the background is the Marker field's or the Style tab's
    (t-mbg-*); the Style tab's Marker corners, when set, win over this radius. */
 .thallo-block-feature__marker--icon:is([class*="--bg-"], [class*="t-mbg-"]) { padding: var(--space-2); border-radius: var(--radius-md); }
@@ -540,9 +544,9 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
 .thallo-block-feature--subtle {
   height: 100%; box-sizing: border-box; padding: var(--space-5); border-radius: var(--radius-lg);
 }
-.thallo-block-feature--outline { background: var(--bg); border: 1px solid var(--line); }
-.thallo-block-feature--soft { background: var(--surface); }
-.thallo-block-feature--subtle { background: var(--surface); border: 1px solid var(--line); }
+.thallo-block-feature--outline { background: var(--bg); --t-surface-default: var(--bg); border: 1px solid var(--line); }
+.thallo-block-feature--soft { background: var(--surface); --t-surface-default: var(--surface); }
+.thallo-block-feature--subtle { background: var(--surface); --t-surface-default: var(--surface); border: 1px solid var(--line); }
 
 /* tabs — CSS-only radio tabs (Tabs pill recipe; authoring cap: 12 — theme-runtime spec §4) */
 :where(.thallo-block-tabs, thallo-tabs) { max-width: var(--container); margin-inline: auto; padding-inline: var(--space-4); }
@@ -564,6 +568,7 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
   padding: 0.25rem;
   border-radius: var(--radius-md);
   background: var(--tabs-list-bg);
+  --t-surface-default: var(--tabs-list-bg);
 }
 .thallo-block-tabs__label {
   padding: 0.4rem 0.9rem;
@@ -600,7 +605,7 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
 }
 .thallo-block-tabs--boxed .thallo-block-tabs__list { padding: 0; gap: 0; border-radius: 0; }
 .thallo-block-tabs--boxed .thallo-block-tabs__label { border: 1px solid var(--line); border-bottom: 0; border-radius: var(--radius-sm) var(--radius-sm) 0 0; margin-inline-end: -1px; }
-.thallo-block-tabs--boxed .thallo-block-tabs__panels { margin-top: 0; border: 1px solid var(--line); border-radius: 0 var(--radius-md) var(--radius-md) var(--radius-md); background: var(--surface); }
+.thallo-block-tabs--boxed .thallo-block-tabs__panels { margin-top: 0; border: 1px solid var(--line); border-radius: 0 var(--radius-md) var(--radius-md) var(--radius-md); background: var(--surface); --t-surface-default: var(--surface); }
 /* chosen colours (theme tokens) override the variant's */
 .thallo-block-tabs--list-bg-transparent { --tabs-list-bg: transparent; }
 .thallo-block-tabs--list-bg-surface { --tabs-list-bg: var(--surface); }
@@ -642,6 +647,7 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
 .thallo-block-tabs__radio:nth-of-type(11):checked ~ .thallo-block-tabs__list .thallo-block-tabs__label:nth-of-type(11),
 .thallo-block-tabs__radio:nth-of-type(12):checked ~ .thallo-block-tabs__list .thallo-block-tabs__label:nth-of-type(12) {
   background: var(--tabs-active-bg);
+  --t-surface-default: var(--tabs-active-bg);
   color: var(--tabs-active-fg);
   box-shadow: var(--shadow-tabs-active);
   border-bottom: 2px solid var(--tabs-active-underline);
@@ -706,19 +712,21 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
 .thallo-block-button__link--lg { padding: 0.7rem 1.6rem; font-size: 1rem; }
 .thallo-block-button__link--xl { padding: 0.85rem 1.9rem; font-size: 1.05rem; }
 /* variants (all read --btn-accent) */
-.thallo-block-button__link--solid { background: var(--btn-accent); color: var(--btn-accent-ink); box-shadow: var(--shadow); }
+.thallo-block-button__link--solid { background: var(--btn-accent); --t-surface-default: var(--btn-accent); color: var(--btn-accent-ink); box-shadow: var(--shadow); }
 .thallo-block-button__link--outline {
   background: transparent;
+  --t-surface-default: transparent;
   color: var(--btn-accent);
   border-color: color-mix(in srgb, var(--btn-accent) 55%, transparent);
 }
-.thallo-block-button__link--soft { background: color-mix(in srgb, var(--btn-accent) 12%, var(--bg)); color: var(--btn-accent); }
+.thallo-block-button__link--soft { background: color-mix(in srgb, var(--btn-accent) 12%, var(--bg)); --t-surface-default: color-mix(in srgb, var(--btn-accent) 12%, var(--bg)); color: var(--btn-accent); }
 .thallo-block-button__link--subtle {
   background: color-mix(in srgb, var(--btn-accent) 12%, var(--bg));
+  --t-surface-default: color-mix(in srgb, var(--btn-accent) 12%, var(--bg));
   color: var(--btn-accent);
   border-color: color-mix(in srgb, var(--btn-accent) 25%, transparent);
 }
-.thallo-block-button__link--ghost { background: transparent; color: var(--btn-accent); }
+.thallo-block-button__link--ghost { background: transparent; --t-surface-default: transparent; color: var(--btn-accent); }
 @media (hover: hover) {
   .thallo-block-button__link--ghost:hover,
   .thallo-block-button__link--soft:hover,
@@ -730,6 +738,7 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
 /* link variant reads like an inline text link, not a pill */
 .thallo-block-button__link--link {
   background: transparent;
+  --t-surface-default: transparent;
   color: var(--btn-accent);
   padding-inline: 0;
   border-radius: 0;
@@ -884,7 +893,7 @@ main > article > :where(.thallo-preview-block):first-child > .thallo-block-carou
    the unconditional on-media ink (rule 5) readable instead of white-on-near-white.
    Uses the theme-invariant --hero-fallback-bg (NOT --ink, which flips light in dark
    mode) because --on-media stays light in both modes and under every setting. */
-.thallo-block-carousel--hero .thallo-block-hero { background: var(--hero-fallback-bg); }
+.thallo-block-carousel--hero .thallo-block-hero { background: var(--hero-fallback-bg); --t-surface-default: var(--hero-fallback-bg); }
 
 .thallo-block-carousel__prev, .thallo-block-carousel__next {
   position: absolute;
@@ -895,6 +904,7 @@ main > article > :where(.thallo-preview-block):first-child > .thallo-block-carou
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--bg);
+  --t-surface-default: var(--bg);
   color: var(--ink);
   cursor: pointer;
   box-shadow: var(--shadow);
@@ -932,10 +942,11 @@ main > article > :where(.thallo-preview-block):first-child > .thallo-block-carou
   border-radius: 999px;
   border: 0;
   background: var(--line);
+  --t-surface-default: var(--line);
   cursor: pointer;
   padding: 0;
 }
-.thallo-block-carousel__dot[aria-current="true"] { background: var(--accent); }
+.thallo-block-carousel__dot[aria-current="true"] { background: var(--accent); --t-surface-default: var(--accent); }
 /* Autoplay pause/play toggle (runtime-injected, appended to the root like the
    arrows): same circular-chip language as prev/next, anchored bottom-right. */
 .thallo-block-carousel__pause {
@@ -947,6 +958,7 @@ main > article > :where(.thallo-preview-block):first-child > .thallo-block-carou
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--bg);
+  --t-surface-default: var(--bg);
   color: var(--ink);
   cursor: pointer;
   box-shadow: var(--shadow);
@@ -967,8 +979,8 @@ main > article > :where(.thallo-preview-block):first-child > .thallo-block-carou
   margin-top: 0;
   z-index: 1;
 }
-.thallo-block-carousel--hero .thallo-block-carousel__dot { background: rgba(255, 255, 255, 0.55); }
-.thallo-block-carousel--hero .thallo-block-carousel__dot[aria-current="true"] { background: #fff; }
+.thallo-block-carousel--hero .thallo-block-carousel__dot { background: rgba(255, 255, 255, 0.55); --t-surface-default: rgba(255, 255, 255, 0.55); }
+.thallo-block-carousel--hero .thallo-block-carousel__dot[aria-current="true"] { background: #fff; --t-surface-default: #fff; }
 .thallo-block-carousel--hero .thallo-block-carousel__pause { right: var(--space-4); bottom: var(--space-4); }
 /* visually-hidden 'Slide N of M' status region injected by the runtime carousel module */
 .thallo-block-carousel__status { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
@@ -1005,20 +1017,23 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
    preference; the pill re-skins automatically under html[data-theme]. */
 :where(.thallo-block-color_mode, thallo-color-mode-toggle) {
   display: inline-flex; gap: 2px; padding: 3px;
-  background: var(--surface); border: 1px solid var(--line);
+  background: var(--surface);
+  --t-surface-default: var(--surface); border: 1px solid var(--line);
   border-radius: 999px;
 }
 .thallo-block-color_mode__option {
   display: inline-flex; align-items: center; justify-content: center;
   width: 2rem; height: 2rem; padding: 0;
-  border: 0; background: transparent; color: var(--muted);
+  border: 0; background: transparent;
+  --t-surface-default: transparent; color: var(--muted);
   border-radius: 999px; cursor: pointer;
   transition: background-color .15s ease, color .15s ease;
 }
 .thallo-block-color_mode__option svg { width: 1.1rem; height: 1.1rem; }
 .thallo-block-color_mode__option:hover { color: var(--ink); }
 .thallo-block-color_mode__option[aria-checked="true"] {
-  background: var(--bg); color: var(--ink); box-shadow: var(--shadow);
+  background: var(--bg);
+  --t-surface-default: var(--bg); color: var(--ink); box-shadow: var(--shadow);
 }
 
 /* copyright shortcode — muted small print */
@@ -1053,6 +1068,7 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
   background: var(--surface);
+  --t-surface-default: var(--surface);
 }
 .thallo-block-video--full { max-width: none; padding-inline: 0; }
 .thallo-block-video--full .thallo-block-video__frame,
@@ -1073,6 +1089,7 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow);
   background: var(--surface);
+  --t-surface-default: var(--surface);
   overflow: hidden;
 }
 .thallo-block-map--small .thallo-block-map__frame { height: 15rem; }
@@ -1091,6 +1108,7 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
   text-align: center;
   color: var(--muted);
   background: var(--surface);
+  --t-surface-default: var(--surface);
 }
 .thallo-block-map__pin {
   display: grid;
@@ -1100,9 +1118,10 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
   border-radius: 50%;
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
+  --t-surface-default: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 .thallo-block-map__pin .thallo-icon { width: 1.5rem; height: 1.5rem; }
-.thallo-block-map__consent--loaded { padding: 0; background: var(--surface); }
+.thallo-block-map__consent--loaded { padding: 0; background: var(--surface); --t-surface-default: var(--surface); }
 .thallo-block-map__notice { margin: 0; max-width: 28rem; font-size: 0.9rem; }
 .thallo-block-map__load {
   font: inherit;
@@ -1112,6 +1131,7 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
   border-radius: var(--radius-sm);
   color: var(--accent-ink);
   background: var(--accent);
+  --t-surface-default: var(--accent);
   cursor: pointer;
 }
 .thallo-block-map__load:hover { filter: brightness(1.08); }
@@ -1180,7 +1200,8 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
   /* No border until one is asked for — but with a style and a colour, so a width set in the Style
      tab shows by itself. */
   border: 0 solid var(--line);
-  background: var(--version-bg); color: var(--version-fg);
+  background: var(--version-bg);
+  --t-surface-default: var(--version-bg); color: var(--version-fg);
   font-family: var(--font-mono, ui-monospace, monospace); font-size: 0.8rem; line-height: 1.4;
   width: max-content; max-width: 100%;
 }
@@ -1334,7 +1355,8 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
   display: flex; flex-direction: column; align-items: flex-start;
   flex: 1; gap: var(--space-1);
   padding: var(--space-4); border-radius: var(--radius-lg);
-  background: var(--bg); color: var(--ink);
+  background: var(--bg);
+  --t-surface-default: var(--bg); color: var(--ink);
 }
 .thallo-block-card__icon {
   display: inline-flex; align-items: center;
@@ -1351,17 +1373,17 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
 }
 .thallo-block-card__title + .thallo-block-card__description { margin-top: var(--space-1); }
 .thallo-block-card__body { flex: 1; width: 100%; margin-top: var(--space-3); }
-.thallo-block-card--variant-solid { background: var(--ink); color: var(--bg); }
+.thallo-block-card--variant-solid { background: var(--ink); --t-surface-default: var(--ink); color: var(--bg); }
 .thallo-block-card--variant-solid .thallo-block-card__title { color: var(--bg); }
 .thallo-block-card--variant-solid .thallo-block-card__icon,
 .thallo-block-card--variant-solid .thallo-block-card__description {
   color: color-mix(in srgb, var(--bg) 70%, transparent);
 }
-.thallo-block-card--variant-soft { background: var(--surface); }
-.thallo-block-card--variant-subtle { background: var(--surface); border: 1px solid var(--line); }
-.thallo-block-card--variant-outline { background: var(--bg); border: 1px solid var(--line); }
-.thallo-block-card--variant-ghost { background: transparent; }
-.thallo-block-card--variant-naked { background: transparent; padding: 0; }
+.thallo-block-card--variant-soft { background: var(--surface); --t-surface-default: var(--surface); }
+.thallo-block-card--variant-subtle { background: var(--surface); --t-surface-default: var(--surface); border: 1px solid var(--line); }
+.thallo-block-card--variant-outline { background: var(--bg); --t-surface-default: var(--bg); border: 1px solid var(--line); }
+.thallo-block-card--variant-ghost { background: transparent; --t-surface-default: transparent; }
+.thallo-block-card--variant-naked { background: transparent; --t-surface-default: transparent; padding: 0; }
 @media (min-width: 64rem) {
   .thallo-block-card--horizontal {
     display: grid; grid-template-columns: 1fr 1fr;
@@ -1382,6 +1404,7 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
 .thallo-block-collapsible {
   border: 1px solid var(--line);
   background: var(--surface);
+  --t-surface-default: var(--surface);
 }
 .thallo-block-collapsible__summary {
   display: flex; align-items: center; justify-content: space-between;
@@ -1521,7 +1544,8 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
 .thallo-block-stepper_item { display: flex; gap: var(--space-3); align-items: flex-start; }
 .thallo-block-stepper_item__marker {
   flex-shrink: 0; width: 1.75rem; height: 1.75rem; border-radius: 999px;
-  background: var(--accent); color: var(--accent-ink);
+  background: var(--accent);
+  --t-surface-default: var(--accent); color: var(--accent-ink);
 }
 .thallo-block-stepper_item__step-title { margin: 0; font-size: 1.05rem; color: var(--ink); }
 .thallo-block-stepper_item__description { margin: var(--space-2) 0 0; color: var(--muted); font-size: 0.95rem; }
@@ -1544,15 +1568,17 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
   padding: var(--space-4);
   border-radius: var(--radius-lg);
   background: var(--bg);
+  --t-surface-default: var(--bg);
   border: 1px solid var(--line);
 }
 .thallo-block-pricing_plan--variant-solid {
   background: var(--ink);
+  --t-surface-default: var(--ink);
   color: var(--bg);
   border-color: transparent;
 }
-.thallo-block-pricing_plan--variant-soft { background: var(--surface); border-color: transparent; }
-.thallo-block-pricing_plan--variant-subtle { background: var(--surface); border-color: var(--line); }
+.thallo-block-pricing_plan--variant-soft { background: var(--surface); --t-surface-default: var(--surface); border-color: transparent; }
+.thallo-block-pricing_plan--variant-subtle { background: var(--surface); --t-surface-default: var(--surface); border-color: var(--line); }
 .thallo-block-pricing_plan--highlight {
   border: 2px solid var(--accent);
 }
@@ -1561,6 +1587,7 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
   padding: 0.15rem 0.6rem;
   border-radius: var(--radius);
   background: var(--accent);
+  --t-surface-default: var(--accent);
   color: var(--accent-ink);
   font-size: 0.8rem;
   font-weight: 600;
@@ -1597,9 +1624,10 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
   text-decoration: none;
   cursor: pointer;
 }
-.thallo-block-pricing_plan__cta--solid { background: var(--accent); color: var(--accent-ink); }
+.thallo-block-pricing_plan__cta--solid { background: var(--accent); --t-surface-default: var(--accent); color: var(--accent-ink); }
 .thallo-block-pricing_plan__cta--outline {
-  background: transparent; color: var(--accent); border-color: var(--accent);
+  background: transparent;
+  --t-surface-default: transparent; color: var(--accent); border-color: var(--accent);
 }
 .thallo-block-pricing_plan__terms { margin: 0; font-size: 0.75rem; color: var(--muted); text-align: center; }
 /* solid variant dims secondary text */
@@ -1655,7 +1683,8 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
 }
 .thallo-block-pricing_table__tier-badge {
   display: inline-block; padding: 0.1rem 0.5rem; border-radius: var(--radius);
-  background: var(--accent); color: var(--accent-ink); font-size: 0.75rem; font-weight: 600;
+  background: var(--accent);
+  --t-surface-default: var(--accent); color: var(--accent-ink); font-size: 0.75rem; font-weight: 600;
 }
 .thallo-block-pricing_table__tier-title { display: block; font-size: 1.125rem; font-weight: 600; color: var(--ink); }
 .thallo-block-pricing_table__tier-description { display: block; font-size: 0.85rem; color: var(--muted); }
@@ -1678,13 +1707,14 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
   padding: 0.4rem 0.9rem; border: 1px solid transparent; border-radius: var(--radius);
   font-size: 0.85rem; font-weight: 600; text-decoration: none;
 }
-.thallo-block-pricing_table__cta--solid { background: var(--accent); color: var(--accent-ink); }
+.thallo-block-pricing_table__cta--solid { background: var(--accent); --t-surface-default: var(--accent); color: var(--accent-ink); }
 .thallo-block-pricing_table__cta--outline {
-  background: transparent; color: var(--accent); border-color: var(--accent);
+  background: transparent;
+  --t-surface-default: transparent; color: var(--accent); border-color: var(--accent);
 }
 /* featured column shading (only when the table opts into highlight) */
 .thallo-block-pricing_table--highlight .thallo-block-pricing_table__tier.is-highlighted,
-.thallo-block-pricing_table--highlight .thallo-block-pricing_table__cell.is-highlighted { background: var(--surface); }
+.thallo-block-pricing_table--highlight .thallo-block-pricing_table__cell.is-highlighted { background: var(--surface); --t-surface-default: var(--surface); }
 .thallo-block-pricing_table--highlight .thallo-block-pricing_table__tier.is-highlighted {
   border-top-left-radius: var(--radius-lg); border-top-right-radius: var(--radius-lg);
 }
@@ -1716,19 +1746,21 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
 }
 .thallo-block-blog_posts__card {
   display: flex; flex-direction: column; overflow: hidden;
-  border-radius: var(--radius-lg); background: var(--bg); border: 1px solid var(--line);
+  border-radius: var(--radius-lg); background: var(--bg);
+  --t-surface-default: var(--bg); border: 1px solid var(--line);
 }
-.thallo-block-blog_posts--variant-soft .thallo-block-blog_posts__card { background: var(--surface); border-color: transparent; }
-.thallo-block-blog_posts--variant-subtle .thallo-block-blog_posts__card { background: var(--surface); border-color: var(--line); }
+.thallo-block-blog_posts--variant-soft .thallo-block-blog_posts__card { background: var(--surface); --t-surface-default: var(--surface); border-color: transparent; }
+.thallo-block-blog_posts--variant-subtle .thallo-block-blog_posts__card { background: var(--surface); --t-surface-default: var(--surface); border-color: var(--line); }
 .thallo-block-blog_posts--variant-ghost .thallo-block-blog_posts__card,
-.thallo-block-blog_posts--variant-naked .thallo-block-blog_posts__card { background: transparent; border-color: transparent; }
+.thallo-block-blog_posts--variant-naked .thallo-block-blog_posts__card { background: transparent; --t-surface-default: transparent; border-color: transparent; }
 .thallo-block-blog_posts__image { display: block; aspect-ratio: 16 / 9; overflow: hidden; }
 .thallo-block-blog_posts__image img { width: 100%; height: 100%; object-fit: cover; }
 .thallo-block-blog_posts__body { display: flex; flex-direction: column; gap: 0.5rem; padding: var(--space-4); }
 .thallo-block-blog_posts__meta { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .thallo-block-blog_posts__badge {
   padding: 0.1rem 0.5rem; border-radius: var(--radius);
-  background: var(--surface-2); color: var(--muted); font-size: 0.75rem; font-weight: 600;
+  background: var(--surface-2);
+  --t-surface-default: var(--surface-2); color: var(--muted); font-size: 0.75rem; font-weight: 600;
 }
 .thallo-block-blog_posts__title { margin: 0; font-size: 1.25rem; font-weight: 600; color: var(--ink); }
 .thallo-block-blog_posts__title a { color: inherit; text-decoration: none; }
@@ -1768,6 +1800,7 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
   border: 1px solid color-mix(in srgb, var(--line) 85%, var(--ink));
   border-radius: 0.5rem;
   background: var(--bg);
+  --t-surface-default: var(--bg);
   color: var(--ink);
   font: inherit;
   font-size: 0.95rem;
@@ -1791,8 +1824,8 @@ html[data-theme="dark"] .thallo-block-logo--has-dark .thallo-block-logo__image--
 .thallo-block-form__hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
 .thallo-block-form__result { padding: 0.6rem 0.75rem; border-radius: 0.5rem; }
 .thallo-block-form__result:empty { display: none; }
-.thallo-block-form__result--error { background: color-mix(in srgb, #dc2626 12%, var(--bg)); color: #b91c1c; }
-.thallo-block-form__result--ok { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); color: var(--accent); }
+.thallo-block-form__result--error { background: color-mix(in srgb, #dc2626 12%, var(--bg)); --t-surface-default: color-mix(in srgb, #dc2626 12%, var(--bg)); color: #b91c1c; }
+.thallo-block-form__result--ok { background: color-mix(in srgb, var(--accent) 12%, var(--bg)); --t-surface-default: color-mix(in srgb, var(--accent) 12%, var(--bg)); color: var(--accent); }
 .thallo-block-form--disabled {
   padding: var(--space-4); border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted);
 }
@@ -1890,6 +1923,7 @@ html:not([data-color-mode-enabled="true"]) thallo-color-mode-toggle { display: n
 .thallo-block-gallery--landscape .thallo-block-image figcaption {
   position: absolute; inset: auto 0 0; margin: 0; padding: var(--space-2);
   color: var(--on-media); background: rgb(0 0 0 / 0.62);
+  --t-surface-default: rgb(0 0 0 / 0.62);
 }
 /* Lightbox (2026-08 modernization): the dialog IS the full-viewport stage —
    near-opaque blurred backdrop so the page never glares through, a contained
@@ -1900,6 +1934,7 @@ html:not([data-color-mode-enabled="true"]) thallo-color-mode-toggle { display: n
   border: 0;
   padding: 0;
   background: transparent;
+  --t-surface-default: transparent;
   width: 100vw;
   height: 100svh;
   max-width: none;
@@ -1936,6 +1971,7 @@ html:not([data-color-mode-enabled="true"]) thallo-color-mode-toggle { display: n
   border: 0;
   border-radius: 999px;
   background: rgb(255 255 255 / 0.14);
+  --t-surface-default: rgb(255 255 255 / 0.14);
   color: #fff;
   font-size: 1.35rem;
   line-height: 1;
@@ -1962,6 +1998,7 @@ html:not([data-color-mode-enabled="true"]) thallo-color-mode-toggle { display: n
   padding: 0.3rem 0.85rem;
   border-radius: 999px;
   background: rgb(0 0 0 / 0.5);
+  --t-surface-default: rgb(0 0 0 / 0.5);
   color: rgb(255 255 255 / 0.92);
   font-size: 0.85rem;
   letter-spacing: 0.02em;
@@ -1988,6 +2025,7 @@ html:not([data-color-mode-enabled="true"]) thallo-color-mode-toggle { display: n
 .thallo-block-code__panel {
   margin: 0; border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden;
   background: var(--bg);
+  --t-surface-default: var(--bg);
 }
 /* The title bar of a window: tinted, over a light body, with its three lights. */
 .thallo-block-code__caption {
@@ -1995,6 +2033,7 @@ html:not([data-color-mode-enabled="true"]) thallo-color-mode-toggle { display: n
   padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--line);
   background: var(--surface);
+  --t-surface-default: var(--surface);
   font-size: 0.8125rem; color: var(--muted);
 }
 .thallo-block-code__label { font-family: var(--font-mono, ui-monospace, monospace); text-transform: lowercase; }
@@ -2030,7 +2069,8 @@ html:not([data-color-mode-enabled="true"]) thallo-color-mode-toggle { display: n
 /* size: compact — a dense snippet set smaller and closer. */
 .thallo-block-code--compact .thallo-block-code__pre { font-size: 0.8rem; line-height: 1.55; padding: 0.875rem 1.125rem; }
 .thallo-block-code__copy {
-  font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line);
+  font: inherit; color: inherit; background: var(--bg);
+  --t-surface-default: var(--bg); border: 1px solid var(--line);
   border-radius: var(--radius-sm, 6px); padding: 0.125rem var(--space-2); cursor: pointer;
 }
 .thallo-block-code__copy:hover, .thallo-block-code__copy:focus-visible { border-color: var(--accent); color: var(--accent); }
@@ -2077,6 +2117,7 @@ html:not([data-color-mode-enabled="true"]) thallo-color-mode-toggle { display: n
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
+  --t-surface-default: var(--surface);
   font-size: 0.85rem;
   text-decoration: none;
 }

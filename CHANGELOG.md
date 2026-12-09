@@ -17,6 +17,14 @@ as the next release, never a mutated tag.
   limits are in the
   [style settings reference](docs/reference/05-style-settings.md#custom-values).
 
+### Changed
+- **The default theme names every resting fill.** Each built-in element that paints a background
+  — cards, buttons, heroes, panels, the Commerce pack's buttons and badges — now declares the
+  colour it paints in `--t-surface-default`, as the header and footer already did; a transparent
+  variant (a ghost card, an outline button) declares `transparent`. Nothing looks different. A
+  third-party theme can do the same: the [theming guide](packages/thallo-render/docs/THEMING.md)
+  describes the variable.
+
 ### Fixed
 - **Previews work again on a site whose Neutral is Custom.** The Appearance page's preview, and
   the entry previews it opens, answered `unknown neutral color`; they now take Custom as a save does

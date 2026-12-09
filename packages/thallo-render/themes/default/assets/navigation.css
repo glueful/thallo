@@ -43,7 +43,8 @@
   display: inline-flex; align-items: center; gap: 0.4em;
   padding: 0.4em 0.7em; border-radius: var(--radius);
   color: var(--muted); text-decoration: none; cursor: pointer;
-  font: inherit; background: none; border: 0; white-space: nowrap;
+  font: inherit; background: none;
+  --t-surface-default: transparent; border: 0; white-space: nowrap;
   transition: color .15s ease, background-color .15s ease;
 }
 .thallo-block-navigation__link:hover,
@@ -57,7 +58,8 @@
 /* ── variant: pill (filled hover/active chip) ────────────────────────────── */
 .thallo-block-navigation--pill .thallo-block-navigation__link:hover { background: var(--surface); }
 .thallo-block-navigation--pill .thallo-block-navigation__item--active > .thallo-block-navigation__link {
-  background: var(--nav-accent); color: var(--nav-accent-ink);
+  background: var(--nav-accent);
+  --t-surface-default: var(--nav-accent); color: var(--nav-accent-ink);
 }
 /* ── variant: link (plain text, accent on active) ────────────────────────── */
 .thallo-block-navigation--link .thallo-block-navigation__item--active > .thallo-block-navigation__link {
@@ -102,7 +104,8 @@
 .thallo-block-navigation__submenu {
   list-style: none; margin: 0; padding: var(--space-2);
   min-width: 12rem; display: none; z-index: 30;
-  background: var(--bg); border: 1px solid var(--line);
+  background: var(--bg);
+  --t-surface-default: var(--bg); border: 1px solid var(--line);
   border-radius: var(--radius); box-shadow: var(--shadow-lg);
 }
 /* Floating dropdown panels are desktop-only — under the breakpoint panels
@@ -159,6 +162,7 @@
   --bar: max(2px, calc(var(--thallo-menu-icon, 1.125rem) / 9));
   position: relative; display: inline-block;
   width: var(--thallo-menu-icon, 1.125rem); height: var(--bar); border-radius: 1px; background: currentColor;
+  --t-surface-default: currentColor;
 }
 .thallo-block-navigation__hamburger-icon::before,
 .thallo-block-navigation__hamburger-icon::after {
@@ -167,7 +171,7 @@
 }
 .thallo-block-navigation__hamburger-icon::before { top: calc(var(--thallo-menu-icon, 1.125rem) * -0.28); }
 .thallo-block-navigation__hamburger-icon::after { top: calc(var(--thallo-menu-icon, 1.125rem) * 0.28); }
-details[open] > .thallo-block-navigation__hamburger .thallo-block-navigation__hamburger-icon { background: transparent; }
+details[open] > .thallo-block-navigation__hamburger .thallo-block-navigation__hamburger-icon { background: transparent; --t-surface-default: transparent; }
 details[open] > .thallo-block-navigation__hamburger .thallo-block-navigation__hamburger-icon::before { top: 0; transform: rotate(45deg); }
 details[open] > .thallo-block-navigation__hamburger .thallo-block-navigation__hamburger-icon::after { top: 0; transform: rotate(-45deg); }
 @media (prefers-reduced-motion: no-preference) {
@@ -222,6 +226,7 @@ details[open] > .thallo-block-navigation__hamburger .thallo-block-navigation__ha
     max-height: 75vh; overflow-y: auto;
     padding: var(--space-2) var(--space-4) var(--space-3);
     background: var(--thallo-menu-panel, var(--bg));
+    --t-surface-default: var(--thallo-menu-panel, var(--bg));
     border-bottom: 1px solid var(--line); box-shadow: var(--shadow-lg);
   }
   .thallo-block-navigation__hamburger { margin-inline-start: auto; width: max-content; }

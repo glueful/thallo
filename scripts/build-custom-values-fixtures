@@ -312,6 +312,30 @@ try {
         file_put_contents($out . '/type-stage.html', $typeStage);
         file_put_contents($out . '/type-fragment.json', $typeFragment);
 
+        // Resting fills (gradient backgrounds spec, "No From"): a soft card, a ghost card and a Hero
+        // drawing its gradient band, each naming its resting colour in --t-surface-default (the
+        // colour a gradient or Background Opacity starts from); the ghost names transparent.
+        $card = static fn (string $id, string $variant): array => [
+            'id' => $id, 'type' => 'card', 'data' => ['title' => ucfirst($variant), 'variant' => $variant],
+            'settings' => [],
+        ];
+        $fillFields = ['title' => 'Resting fills', 'body' => [
+            $card('rfsoftcard01', 'soft'),
+            $card('rfghostcard1', 'ghost'),
+            [
+                'id' => 'rfherogradi1', 'type' => 'hero',
+                'data' => ['title' => 'Band', 'background' => 'gradient', 'gradient_strength' => 'strong'],
+                'settings' => [],
+            ],
+        ]];
+        (new ListingPageSeed($container, $context))
+            ->publish($type, 'resting-fills', $fillFields, '2026-07-01 09:00:00');
+        $fillPublic = $app->handle(Request::create('/landing/resting-fills', 'GET'));
+        if ($fillPublic->getStatusCode() !== 200) {
+            throw new RuntimeException("/landing/resting-fills answered {$fillPublic->getStatusCode()}");
+        }
+        file_put_contents($out . '/fill-public.html', $selfContained((string) $fillPublic->getContent()));
+
         throw new CustomValuesFixturesWritten();
     });
 } catch (CustomValuesFixturesWritten) {
@@ -324,6 +348,7 @@ try {
 
 fwrite(
     STDOUT,
-    "Wrote public.html, stage.html, fragment.json, type-public.html, type-stage.html, type-fragment.json"
+    "Wrote public.html, stage.html, fragment.json, type-public.html, type-stage.html, type-fragment.json,"
+        . " fill-public.html"
         . " to tools/runtime-browser/fixtures/custom-values.\n",
 );

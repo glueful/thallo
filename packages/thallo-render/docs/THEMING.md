@@ -478,6 +478,26 @@ against the theme's design tokens and shipped as a plain `assets/blocks.css`
 `stepper.css`). There is **no build step and no toolchain** — you edit CSS by
 hand and the browser loads it.
 
+**Name each resting fill.** Wherever a rule paints an element's `background`, declare the
+colour it paints in `--t-surface-default` beside it. It is what a block's Style settings start
+from when no Background colour is chosen: the first colour of a gradient, and the colour
+Background opacity fades. Three rules:
+
+- It is always a **colour** — it is mixed with `color-mix()`, which takes no image. An element
+  painted with a gradient or an image names a colour that stands for it (the built-in Hero's
+  gradient band names its top colour).
+- A **transparent** variant names `transparent`, so a base rule's fill doesn't survive onto it:
+  `.card--ghost { background: transparent; --t-surface-default: transparent; }`.
+- It does not inherit, so it is harmless on an element no style setting lands on.
+
+An element without it starts from transparent.
+
+```css
+.thallo-block-card { background: var(--bg); --t-surface-default: var(--bg); }
+.thallo-block-card--variant-soft { background: var(--surface); --t-surface-default: var(--surface); }
+.thallo-block-card--variant-ghost { background: transparent; --t-surface-default: transparent; }
+```
+
 **The class namespace is BEM under `thallo-block-{slug}`:**
 - root: `thallo-block thallo-block-{slug}`
 - elements: `thallo-block-{slug}__{element}` (e.g. `__inner`, `__title`, `__links`)
