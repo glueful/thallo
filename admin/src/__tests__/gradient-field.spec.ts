@@ -415,3 +415,17 @@ describe('the gradient direction', () => {
     expect(first.attributes('aria-label') ?? first.attributes('title')).toContain('Up')
   })
 })
+
+describe('the gradient direction with a custom angle', () => {
+  it('marks no preset as the default in force', () => {
+    const w = mountTab({
+      gradient: {
+        to: tok('color.accent'),
+        direction: { type: 'literal', number: 45, unit: 'deg' },
+      },
+    })
+    expect(w.find('[data-test="style-field-gradient.direction"]').html()).not.toContain(
+      "the theme's default, in force",
+    )
+  })
+})

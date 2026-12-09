@@ -5,7 +5,7 @@
 // Only properties `tabMap` assigns to Style appear here; width, placement and content
 // distribution moved to the Layout tab (container-layout spec §5), because how wide a box is and
 // how it sits in its parent are layout decisions, not styling ones.
-import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, toRaw, watch } from 'vue'
 import type { BlockType } from '@/queries/blockTypes'
 import { customAvailability } from './customAvailability'
 import type { StylePropertyRow, StyleSchemaResult } from '@/queries/styleSchema'
@@ -333,10 +333,21 @@ const hidden = (r: StylePropertyRow) =>
  * Overlay fade spec, "Inspector": a property's value in force at a width, through the same cascade
  * the rows show — the block's classes, then its own style; a reset falls to the theme default.
  */
-function effective(path: string, bp: Breakpoint): StyleValue | null {
+function effective(
+  path: string,
+  bp: Breakpoint,
+  opts: { of?: Record<string, unknown>; drawn?: boolean } = {},
+): StyleValue | null {
   const row = props.schema.properties.find((r) => r.path === path)
   if (!row) return null
-  const resolved = resolve(path, props.classes, style.value, {
+  // As drawn: where the template cannot draw a custom value, the page drops it with its class and
+  // the width falls through to the next layer or a narrower width — so drop it here too.
+  const drop = opts.drawn === true && row.literal_units != null && customFor(row) !== 'on'
+  const own = opts.of ?? style.value
+  const classes = drop
+    ? props.classes.map((c) => ({ ...c, style: withoutLiterals(c.style ?? {}, path) }))
+    : props.classes
+  const resolved = resolve(path, classes, drop ? withoutLiterals(own, path) : own, {
     path,
     group: row.group,
     responsive: row.responsive,
@@ -346,11 +357,46 @@ function effective(path: string, bp: Breakpoint): StyleValue | null {
   }) as Record<string, { value: StyleValue | null }>
   return (resolved[bp] ?? resolved.base)?.value ?? null
 }
+/** A style with the literal values at one path removed, every width; the rest untouched. */
+function withoutLiterals(s: Record<string, unknown>, path: string): Record<string, unknown> {
+  const parts = path.split('.')
+  const copy = structuredClone(toRaw(s)) as Record<string, unknown>
+  let node: unknown = copy
+  for (const part of parts.slice(0, -1)) {
+    if (typeof node !== 'object' || node === null) return copy
+    node = (node as Record<string, unknown>)[part]
+  }
+  const leaf = parts[parts.length - 1]!
+  const values =
+    typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[leaf] : null
+  if (typeof values === 'object' && values !== null) {
+    const byWidth = values as Record<string, unknown>
+    for (const [bp, v] of Object.entries(byWidth)) {
+      if ((v as { type?: string } | null)?.type === 'literal') delete byWidth[bp]
+    }
+  }
+  return copy
+}
 const choiceOf = (v: StyleValue | null): string | null =>
   v?.type === 'choice' ? (v as { value: string }).value : null
 const FADE_ROWS = new Set(['overlay.direction', 'overlay.fade_end'])
-const fadesAt = (bp: Breakpoint) => choiceOf(effective('overlay.fade', bp)) === 'linear'
-const fadesAnywhere = computed(() => BREAKPOINTS.some(fadesAt))
+const fadesAt = (bp: Breakpoint, of?: Record<string, unknown>) =>
+  choiceOf(effective('overlay.fade', bp, { of })) === 'linear'
+/** With several blocks selected, any of them fading offers the rows, which write to them all. */
+const fadesAnywhere = computed(() =>
+  (styles.value ?? [style.value]).some((s) => BREAKPOINTS.some((bp) => fadesAt(bp, s))),
+)
+/**
+ * Down is marked "the theme's default, in force" only where it is: one block, its own style (not a
+ * class's), and no direction — preset or custom — at this width or a narrower one.
+ */
+const directionDefault = computed(() =>
+  !multi.value &&
+  (props.context ?? 'block') !== 'class' &&
+  effective('overlay.direction', props.activeBreakpoint) === null
+    ? 'down'
+    : null,
+)
 const OVERLAY_DIRECTIONS = ['up', 'down', 'across', 'diagonal']
 const TONES: Record<string, string> = { light: '#fff', dark: '#000' }
 /** The active width's fade as the preview draws it, or null where that width is flat. */
@@ -360,7 +406,11 @@ const fadePreview = computed(() => {
   const data = (props.block.data ?? {}) as Record<string, unknown>
   // Tone and opacity: this width's settings, else the Container's Content fields, as its template.
   const tone = choiceOf(effective('overlay.tone', bp)) ?? String(data.overlay ?? 'none')
-  const opacity = choiceOf(effective('overlay.opacity', bp)) ?? String(data.overlay_opacity ?? '50')
+  // The template reads the field's opacity only with the field's Overlay on (light or dark).
+  const fieldOn = data.overlay === 'light' || data.overlay === 'dark'
+  const opacity =
+    choiceOf(effective('overlay.opacity', bp)) ??
+    (fieldOn ? String(data.overlay_opacity ?? '50') : '50')
   let colour = TONES[tone] ?? 'transparent'
   if (tone === 'color') {
     const token = effective('overlay.color', 'base')
@@ -377,8 +427,8 @@ const fadePreview = computed(() => {
   }
   const literal = (v: StyleValue | null): number | null =>
     v?.type === 'literal' ? (v as { number: number }).number : null
-  const dir = effective('overlay.direction', bp)
-  const end = effective('overlay.fade_end', bp)
+  const dir = effective('overlay.direction', bp, { drawn: true })
+  const end = effective('overlay.fade_end', bp, { drawn: true })
   return {
     colour,
     opacity: (Number(opacity) || 50) / 100,
@@ -733,7 +783,7 @@ function setCount(rows: StylePropertyRow[]): number {
                     :icons="DIRECTION_ICONS"
                     :labels="DIRECTION_LABELS"
                     :model-value="value"
-                    :default-value="offer?.value ? null : 'down'"
+                    :default-value="directionDefault"
                     name="Direction"
                     @update:model-value="pick"
                   />
