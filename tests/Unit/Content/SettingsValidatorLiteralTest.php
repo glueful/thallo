@@ -112,6 +112,21 @@ final class SettingsValidatorLiteralTest extends TestCase
         self::assertSame(self::lit(6, 'px'), $clean['style']['radius']);
     }
 
+    /**
+     * Letter spacing does not change with width: a custom value at a breakpoint is refused as its
+     * presets are, and a bare one is kept (custom type values design, review focus 4).
+     */
+    public function testLetterSpacingRefusesABreakpointMap(): void
+    {
+        foreach ([['md' => self::lit(-1, 'px')], ['base' => self::lit(-0.02, 'em')]] as $map) {
+            [, $errors] = self::validate(['typography' => ['letter_spacing' => $map]]);
+            self::assertSame(['settings.style.typography.letter_spacing' => 'is not responsive'], $errors);
+        }
+        [$clean, $errors] = self::validate(['typography' => ['letter_spacing' => self::lit(-1, 'px')]]);
+        self::assertSame([], $errors);
+        self::assertSame(self::lit(-1, 'px'), $clean['style']['typography']['letter_spacing']);
+    }
+
     /** @return array<string,mixed> */
     private static function nest(string $path, mixed $value): array
     {

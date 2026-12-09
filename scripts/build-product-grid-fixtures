@@ -171,6 +171,14 @@ try {
                 'source' => 'manual', 'products' => 'tall-mug',
                 'show_title' => false, 'show_add_to_cart' => false, 'show_wishlist' => false,
             ]),
+            // Last, so the grids above keep their places: a title set tighter than the card's own
+            // line height (20px at a unitless 1).
+            $grid('gridtitlelh1', ['source' => 'manual', 'products' => 'tall-mug', 'columns' => '2'], [
+                'parts' => ['title' => ['typography' => [
+                    'size' => ['base' => ['type' => 'literal', 'number' => 20, 'unit' => 'px']],
+                    'line_height' => ['base' => ['type' => 'literal', 'number' => 1, 'unit' => '']],
+                ]]],
+            ]),
         ];
 
         $type = (string) $container->get(ContentTypeRepository::class)->create([
