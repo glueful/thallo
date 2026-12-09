@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render\Templates;
 
 use Thallo\Contracts\Style\BlockStyleRegistry;
+use Thallo\Contracts\Style\StyleSchema;
 use Thallo\Contracts\Style\StyleTargets;
 use Thallo\Render\RenderContextExtension;
 use Twig\Environment;
@@ -77,15 +78,21 @@ final class TemplateLinter
         $inline = ($this->styleRegistry?->flagsFor($type)['renders_children_inline'] ?? false) === true;
         $slots = $inline ? [] : ($this->styleRegistry?->regionsFor($type) ?? []);
 
-        $style = static fn (string $target): string
-            => "{{ style_classes('{$target}') }}\"{{ style_attrs('{$target}') }}";
+        // style_element() writes an element's classes, its custom-length variables and its target's
+        // attributes together (custom style values spec §3.4).
         $lines = ["{# {$type}: this block's fields are under data, for example {{ data.title }} #}"];
         $lines[] = $outer === null
             ? "<div class=\"thallo-block thallo-block-{$type}\">"
-            : "<div class=\"thallo-block thallo-block-{$type}" . $style($outer) . '>';
+            : "<div{{ style_element('{$outer}', 'thallo-block thallo-block-{$type}') }}>";
         foreach ($names as $name) {
             if ($name !== $outer) {
-                $lines[] = '  <div class="' . $style($name) . '></div>';
+                $lines[] = "  <div{{ style_element('{$name}') }}></div>";
+            }
+        }
+        // Each part the template draws itself (a links block's links); the children draw theirs.
+        foreach ($targets?->parts() ?? [] as $part) {
+            if (!$targets->drawnByChildren($part)) {
+                $lines[] = "  <div{{ style_element('{$part}') }}></div>";
             }
         }
         foreach ($slots as $slot) {
@@ -94,6 +101,114 @@ final class TemplateLinter
         $lines[] = '</div>';
 
         return implode("\n", $lines) . "\n";
+    }
+
+    /**
+     * Which of a block template's own targets can carry custom lengths (custom style values spec
+     * §3.4.1, §3.6). Only targets that hold a custom-capable path are listed: `supported` when
+     * every element drawing one does so through `style_element()`, `unsupported` when any draws
+     * it through `style_classes()` — that element would never carry the variables. A target the
+     * template does not draw is in neither; a part the block's children draw is decided by their
+     * templates ({@see parentCustomValueParts()}). Declaration order. A source that does not parse
+     * lists nothing.
+     *
+     * @return array{supported: list<string>, unsupported: list<string>}
+     */
+    public function customValueTargets(string $source, string $name, StyleTargets $targets): array
+    {
+        $module = $this->parse($source, $name);
+        $helpers = [];
+        foreach ($module === null ? [] : StyleCalls::in($module) as ['helper' => $helper, 'args' => $args]) {
+            if ($helper !== 'style_classes' && $helper !== 'style_element') {
+                continue;
+            }
+            $drawn = [StyleCalls::constant($args['target'] ?? null)];
+            if ($helper === 'style_element') {
+                $drawn = [...$drawn, ...(StyleCalls::constantList($args['also'] ?? null) ?? [])];
+            }
+            foreach (array_filter($drawn, 'is_string') as $target) {
+                $helpers[$target][] = $helper;
+            }
+        }
+        $out = ['supported' => [], 'unsupported' => []];
+        foreach ([...$targets->names(), ...$targets->parts()] as $target) {
+            if (!isset($helpers[$target]) || !self::holdsCustomPath($targets, $target)) {
+                continue;
+            }
+            $out[in_array('style_classes', $helpers[$target], true) ? 'unsupported' : 'supported'][] = $target;
+        }
+        return $out;
+    }
+
+    /**
+     * The parent block's parts a child template draws (`style_element(…, parent: part)` or
+     * `parent_style_classes(part)`), split the same way: `unsupported` when any drawing goes through
+     * `parent_style_classes()`. Whether the part can hold a custom path is the parent type's to say.
+     *
+     * @return array{supported: list<string>, unsupported: list<string>}
+     */
+    public function parentCustomValueParts(string $source, string $name): array
+    {
+        $module = $this->parse($source, $name);
+        $helpers = [];
+        foreach ($module === null ? [] : StyleCalls::in($module) as ['helper' => $helper, 'args' => $args]) {
+            $part = match ($helper) {
+                'style_element' => StyleCalls::constant($args['parent'] ?? null),
+                'parent_style_classes' => StyleCalls::constant($args['part'] ?? null),
+                default => null,
+            };
+            if ($part !== null) {
+                $helpers[$part][] = $helper;
+            }
+        }
+        $out = ['supported' => [], 'unsupported' => []];
+        foreach ($helpers as $part => $used) {
+            $out[in_array('parent_style_classes', $used, true) ? 'unsupported' : 'supported'][] = (string) $part;
+        }
+        return $out;
+    }
+
+    /**
+     * The save advisory (custom style values spec §3.6): one line per declared target or part of
+     * the block type this template renders that holds a custom-capable path but is drawn through
+     * the older helpers. Never blocks a save; empty for anything but a block template.
+     *
+     * @return list<string>
+     */
+    public function customValueWarnings(string $source, string $name): array
+    {
+        if (preg_match('~\Ablocks/([a-z][a-z0-9_-]*)\.twig\z~', $name, $m) !== 1) {
+            return [];
+        }
+        $targets = $this->styleRegistry?->targetsFor($m[1]);
+        if ($targets === null) {
+            return [];
+        }
+        return array_map(
+            static fn (string $target): string
+                => "{$target}: custom values will not apply until this element uses style_element()",
+            $this->customValueTargets($source, $name, $targets)['unsupported'],
+        );
+    }
+
+    /** Whether a target or part owns a path that takes a custom length (custom style values spec §2). */
+    public static function holdsCustomPath(StyleTargets $targets, string $target): bool
+    {
+        $paths = $targets->isPart($target)
+            ? $targets->partCapabilities($target)->paths()
+            : $targets->stylePathsFor($target);
+        return array_intersect($paths, StyleSchema::LITERAL_PATHS) !== [];
+    }
+
+    private function parse(string $source, string $name): ?Node
+    {
+        $env = new Environment(new ArrayLoader([]), ['autoescape' => 'html']);
+        $env->addExtension($this->extension);
+        try {
+            return $env->parse($env->tokenize(new Source($source, $name)));
+        } catch (SyntaxError) {
+            return null;
+        }
     }
 
     /** @return list<array{line:int,message:string}> empty = clean */

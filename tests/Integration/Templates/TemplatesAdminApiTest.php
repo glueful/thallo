@@ -173,7 +173,7 @@ final class TemplatesAdminApiTest extends AppTestCase
 
         self::assertSame('starter', $shown['data']['origin'] ?? null);
         $source = (string) $shown['data']['source'];
-        self::assertStringContainsString("style_attrs('root')", $source);
+        self::assertStringContainsString("style_element('root', 'thallo-block thallo-block-promo-strip')", $source);
         self::assertStringContainsString("slot_attrs('items')", $source);
         $saved = $this->api()->save($this->putReq($source), 'blocks/promo-strip.twig');
         self::assertSame(200, $saved->getStatusCode(), (string) $saved->getContent());
