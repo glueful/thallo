@@ -22,6 +22,7 @@ on:
       - 'scripts/build-product-grid-fixtures'
       - 'scripts/build-header-layout-fixtures'
       - 'scripts/build-overlay-fixtures'
+      - 'scripts/build-custom-values-fixtures'
       - 'packages/thallo-commerce/assets/shop.js'
       - 'packages/thallo-commerce/src/Shop/ShopAssetMap.php'
       - 'tests/fixtures/render/**'
@@ -65,6 +66,7 @@ on:
       - 'scripts/build-product-grid-fixtures'
       - 'scripts/build-header-layout-fixtures'
       - 'scripts/build-overlay-fixtures'
+      - 'scripts/build-custom-values-fixtures'
       - 'packages/thallo-commerce/assets/shop.js'
       - 'packages/thallo-commerce/src/Shop/ShopAssetMap.php'
       - 'tests/fixtures/render/**'
@@ -268,6 +270,13 @@ jobs:
       - name: Build the container overlay fixture
         working-directory: .
         run: php scripts/build-overlay-fixtures
+
+      # Custom style values as a browser draws them (custom-values.spec.js): a custom minimum height
+      # on one Container only, a custom padding per width, and a stage swap to a preset that clears
+      # it without a reload, then rolled back.
+      - name: Build the custom values fixtures
+        working-directory: .
+        run: php scripts/build-custom-values-fixtures
 
       - uses: actions/setup-node@v6
         with:

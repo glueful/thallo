@@ -1,0 +1,233 @@
+#!/usr/bin/env php
+<?php
+/**
+ * Build the fixtures of custom style values (custom style values spec §6): one page — a Container
+ * with a custom minimum height of 420px holding a nested Container with none, and a Container whose
+ * top padding is 8px, then 40px from the md breakpoint — rendered by the real render pack published
+ * (`public.html`) and on the editor's canvas stage (`stage.html`), with stylesheets inlined, the
+ * page's scripts dropped and the real preview bridge put back by its repo path; and `fragment.json`,
+ * the `thallo:fragments` message the editor posts once a second accepted apply changes the outer
+ * Container's minimum height to Half — the root FragmentRenderer answers, with the working copy's
+ * epoch and revisions, the stage displaying revision 1 of that working copy. Written into
+ * `tools/runtime-browser/fixtures/custom-values/` (gitignored). Seeded inside a transaction that is
+ * rolled back. Read by custom-values.spec.js.
+ *
+ *   CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing php scripts/build-custom-values-fixtures
+ */
+
+declare(strict_types=1);
+
+use Glueful\Bootstrap\ApplicationContext;
+use Glueful\Database\Connection;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Thallo\Contracts\Delivery\PublicRouteResolver;
+use Thallo\Contracts\Style\BlockStyleRegistry;
+use Thallo\Core\Content\Blocks\BlockTypeRepository;
+use Thallo\Core\Content\Blocks\StarterBlockTypeSeeder;
+use Thallo\Core\Content\Http\Controllers\PreviewController;
+use Thallo\Core\Content\Http\DTOs\MintPreviewData;
+use Thallo\Core\Content\Preview\PreviewWorkingCopyStore;
+use Thallo\Core\Content\Repositories\ContentTypeRepository;
+use Thallo\Core\Content\Starter\Kinds\BlockTypeKind;
+use Thallo\Core\Tests\Support\ListingPageSeed;
+use Thallo\Core\Tests\Support\TestApplication;
+use Thallo\Render\Fragments\DocumentIndex;
+use Thallo\Render\Fragments\FragmentRenderer;
+use Thallo\Render\Http\Controllers\RenderController;
+
+require __DIR__ . '/../vendor/autoload.php';
+require __DIR__ . '/lib/layout-thumbnails.php';
+
+foreach (getenv() as $key => $value) {
+    $_ENV[$key] ??= $value;
+}
+$_ENV['DB_POOLING_ENABLED'] = 'false';
+$root = dirname(__DIR__);
+if (is_file($root . '/.env')) {
+    Dotenv\Dotenv::createImmutable($root)->safeLoad();
+}
+$env = static fn (string $key, ?string $default = null): ?string => $_ENV[$key] ?? (getenv($key) === false ? $default : getenv($key));
+if ($env('APP_ENV', 'development') !== 'testing') {
+    fwrite(STDERR, "Refusing to build outside APP_ENV=testing (it seeds the test database).\n");
+    exit(1);
+}
+$database = (string) $env('DB_PGSQL_DATABASE', '');
+if ($database !== 'app_test' && !str_ends_with($database, '_test')) {
+    fwrite(STDERR, "Refusing to seed non-test database '{$database}'.\n");
+    exit(1);
+}
+
+$out = $root . '/tools/runtime-browser/fixtures/custom-values';
+if (!is_dir($out) && !mkdir($out, 0755, true)) {
+    fwrite(STDERR, "cannot create {$out}\n");
+    exit(1);
+}
+
+$app = TestApplication::instance();
+$container = $app->getContainer();
+$context = $container->get(ApplicationContext::class);
+$db = $container->get(Connection::class);
+
+/** The page as a self-contained document: stylesheets and fonts inlined, scripts dropped. */
+$selfContained = static fn (string $html): string => layout_self_contained(
+    $html,
+    static fn (Request $request): Response => $app->handle($request),
+    ListingPageSeed::IMAGES,
+    $root,
+);
+
+/** Thrown to roll the seeding back once the pages are written. */
+final class CustomValuesFixturesWritten extends RuntimeException
+{
+}
+
+$container->get(StarterBlockTypeSeeder::class)->seedMissing();
+
+try {
+    $db->transaction(static function () use ($container, $context, $app, $selfContained, $out): void {
+        // The shipped starters' style declarations, as the test suite syncs them.
+        $blockTypes = $container->get(BlockTypeRepository::class);
+        foreach ($container->get(BlockTypeKind::class)->definitions() as $definition) {
+            $payload = $definition->payload;
+            $row = $blockTypes->findBySlug((string) $payload['slug']);
+            if ($row !== null) {
+                $blockTypes->updateStyle(
+                    (string) $row['uuid'],
+                    $payload['style_capabilities'] ?? null,
+                    $payload['style_targets'] ?? null,
+                    $payload['flags'] ?? null,
+                    $row['starter_content'] ?? $payload['starter_content'] ?? null,
+                );
+            }
+        }
+        $container->get(BlockStyleRegistry::class)->reset();
+
+        $literal = static fn (int|float $number, string $unit): array => [
+            'type' => 'literal', 'number' => $number, 'unit' => $unit,
+        ];
+        $text = static fn (string $id, string $words): array => [
+            'id' => $id, 'type' => 'rich_text', 'data' => ['body' => '<p>' . $words . '</p>'], 'settings' => [],
+        ];
+        /** The page, with the outer Container's minimum height as given. */
+        $body = static fn (array $minHeight): array => [
+            ['id' => 'cvouter00001', 'type' => 'container', 'data' => ['content' => [
+                ['id' => 'cvinner00001', 'type' => 'container', 'data' => ['content' => [
+                    $text('cvtext000001', 'Inside'),
+                ]], 'settings' => []],
+            ]], 'settings' => ['style' => ['layout' => ['min_height' => ['base' => $minHeight]]]]],
+            ['id' => 'cvpadded0001', 'type' => 'container', 'data' => ['content' => [
+                $text('cvtext000002', 'Padded'),
+            ]], 'settings' => ['style' => ['spacing' => ['padding' => ['top' => [
+                'base' => $literal(8, 'px'),
+                'md' => $literal(40, 'px'),
+            ]]]]]],
+        ];
+
+        $type = (string) $container->get(ContentTypeRepository::class)->create([
+            'slug' => 'landing', 'name' => 'Landing pages', 'public_delivery' => true, 'schema' => [
+                ['name' => 'title', 'type' => 'string', 'required' => true],
+                ['name' => 'body', 'type' => 'blocks'],
+            ],
+        ]);
+        $fields = ['title' => 'Custom values', 'body' => $body($literal(420, 'px'))];
+        $entry = (new ListingPageSeed($container, $context))
+            ->publish($type, 'custom-values', $fields, '2026-07-01 09:00:00');
+
+        // Published: what a visitor receives.
+        $public = $app->handle(Request::create('/landing/custom-values', 'GET'));
+        if ($public->getStatusCode() !== 200) {
+            throw new RuntimeException("/landing/custom-values answered {$public->getStatusCode()}");
+        }
+        file_put_contents($out . '/public.html', $selfContained((string) $public->getContent()));
+
+        $mint = static function (string $entry) use ($container): string {
+            $response = $container->get(PreviewController::class)->mint(
+                new MintPreviewData(),
+                Request::create('/x', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], '{}'),
+                $entry,
+                'en',
+            );
+            $token = (string) (json_decode((string) $response->getContent(), true)['data']['token'] ?? '');
+            if ($token === '') {
+                throw new RuntimeException('mint returned no token');
+            }
+            return $token;
+        };
+
+        // The canvas stage the editor frames, from the same entry, once an apply has been accepted:
+        // the stage then carries the working copy's pair, which a fragment swap is checked against.
+        $copies = $container->get(PreviewWorkingCopyStore::class);
+        $first = $copies->accept($entry, 'en', null, null, $fields, [], 3600);
+        if (!$first['accepted']) {
+            throw new RuntimeException('the first apply was refused');
+        }
+        $token = $mint($entry);
+        $stage = $container->get(RenderController::class)->preview(
+            Request::create('/_preview/' . $token . '?canvas=1', 'GET'),
+            $token,
+        );
+        if ($stage->getStatusCode() !== 200) {
+            throw new RuntimeException("the stage returned {$stage->getStatusCode()}");
+        }
+        $html = $selfContained((string) $stage->getContent());
+        // The real bridge, served from the repo by the runtime-browser server.
+        $bridge = '<script src="/packages/thallo-render/assets/preview/preview-bridge.js"></script>';
+        $html = preg_replace('~</body\s*>~i', $bridge . '</body>', $html, 1, $count);
+        if ($count !== 1 || !str_contains((string) $html, 'data-thallo-revision="1"')) {
+            throw new RuntimeException('the stage has no body to take the bridge, or no revision');
+        }
+        file_put_contents($out . '/stage.html', (string) $html);
+
+        // A second apply makes the outer Container's minimum height Half; the root the renderer
+        // answers for it is what the editor hands the bridge, as the same block ids.
+        $second = $copies->accept(
+            $entry,
+            'en',
+            $first['epoch'],
+            $first['revision'],
+            ['title' => 'Custom values', 'body' => $body(['type' => 'choice', 'value' => 'half'])],
+            [],
+            3600,
+        );
+        if (!$second['accepted']) {
+            throw new RuntimeException('the second apply was refused');
+        }
+        $resolved = $container->get(PublicRouteResolver::class)->resolvePreview($token);
+        if (($resolved['kind'] ?? null) !== 'content') {
+            throw new RuntimeException('the preview did not resolve to content');
+        }
+        $registry = $container->get(BlockStyleRegistry::class);
+        $index = DocumentIndex::of(
+            $resolved['content']['fields'],
+            ['body'],
+            static fn (string $t): array => $registry->regionsFor($t),
+        );
+        $fragments = $container->get(FragmentRenderer::class)
+            ->render($resolved['content'], 'en', $index, ['cvouter00001']);
+        if (!str_contains($fragments['cvouter00001'] ?? '', 't-minh-half')) {
+            throw new RuntimeException('no Half fragment for the outer Container');
+        }
+        file_put_contents($out . '/fragment.json', json_encode([
+            'type' => 'thallo:fragments',
+            'baseline_epoch' => $first['epoch'],
+            'baseline_revision' => $first['revision'],
+            'epoch' => $second['epoch'],
+            'revision' => $second['revision'],
+            'fragments' => $fragments,
+        ], JSON_PRETTY_PRINT) . "\n");
+
+        // The working copy outlives the rollback in a file or Redis cache; it goes with the entry.
+        $copies->clear($entry, 'en');
+
+        throw new CustomValuesFixturesWritten();
+    });
+} catch (CustomValuesFixturesWritten) {
+    // Written, and rolled back.
+} catch (Throwable $e) {
+    $detail = $e instanceof \Thallo\Core\Content\Validation\ValidationException ? ' ' . json_encode($e->errors()) : '';
+    fwrite(STDERR, 'the custom values fixtures failed: ' . $e::class . ': ' . $e->getMessage() . $detail . "\n");
+    exit(1);
+}
+
+fwrite(STDOUT, "Wrote public.html, stage.html, fragment.json to tools/runtime-browser/fixtures/custom-values.\n");
