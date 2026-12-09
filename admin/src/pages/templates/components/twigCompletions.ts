@@ -35,6 +35,7 @@ const FUNCTIONS = [
   'fonts_stylesheet_url',
   'style_classes',
   'style_attrs',
+  'style_element',
   'parent_style_classes',
   'token_class',
   'slot_attrs',
