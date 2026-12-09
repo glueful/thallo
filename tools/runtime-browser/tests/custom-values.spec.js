@@ -135,6 +135,20 @@ test.describe('type, published', () => {
     expect(await style(marker, 'fontSize')).toBe('40px');
   });
 
+  test('a number badge grows with its custom size and holds its number', async ({ page }) => {
+    const box = await typeCase(page, 'marker').evaluate((el) => ({
+      height: el.getBoundingClientRect().height,
+      width: el.getBoundingClientRect().width,
+      clientHeight: el.clientHeight,
+      scrollHeight: el.scrollHeight,
+      font: parseFloat(getComputedStyle(el).fontSize),
+    }));
+    // The default badge's proportion: a 2.5rem box for 0.875rem text.
+    expect(box.height).toBeCloseTo(2.85 * box.font, 0);
+    expect(box.width).toBeGreaterThanOrEqual(box.height - 0.5);
+    expect(box.scrollHeight).toBeLessThanOrEqual(box.clientHeight);
+  });
+
   test('a unitless line height follows a larger descendant', async ({ page }) => {
     const paragraph = typeCase(page, 'unitless').locator('p');
     expect(await style(paragraph, 'fontSize')).toBe('30px');

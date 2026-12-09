@@ -112,8 +112,9 @@ Sixteen settings across the two tabs also take an exact value: padding on each s
 bottom margins, **Width**, **Content width**, **Minimum height**, both gaps, **Corners**, and the
 lettering's **Size**, **Line height** and **Letter spacing** and a Feature marker's **Size**. Each
 shows a **Custom** entry after its presets: type a number, pick a unit, and press Enter or leave the
-field. A custom size is written at the breakpoint you are editing and resolves like any preset. It
-is for blocks only — page styles, the header and footer frames and layout frames keep their presets.
+field. A custom size is written at the breakpoint you are editing and resolves like any preset;
+Letter spacing, which does not change with width, is written once for every width.
+Custom is for blocks only — page styles, the header and footer frames and layout frames keep their presets.
 On a block whose template has not moved to `style_element()`, the entry is disabled with **This
 block's template needs updating to use custom values**, and a size already stored there shows as
 **Custom 12px — not applied** while the theme's own value stays. The units and limits each setting

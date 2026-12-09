@@ -515,6 +515,9 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
 .thallo-block-feature__marker--number.thallo-block-feature__marker--size-sm { min-width: 2rem; height: 2rem; font-size: 0.75rem; }
 .thallo-block-feature__marker--number.thallo-block-feature__marker--size-lg { min-width: 3rem; height: 3rem; font-size: 1rem; }
 .thallo-block-feature__marker--number.thallo-block-feature__marker--size-xl { min-width: 3.75rem; height: 3.75rem; font-size: 1.25rem; }
+/* A badge given a custom size (Style tab → Marker → Size → Custom) keeps the default badge's
+   proportion — a 2.5rem box for 0.875rem text — around its own text, so any size holds its number. */
+.thallo-block-feature__marker--number[class*="t-msize-custom"] { min-width: 2.85em; height: 2.85em; }
 /* A badge given a padding (Style tab → Marker) is its number and that padding, not a fixed box. */
 .thallo-block-feature__marker--number[class*="t-mpad-"] { min-width: 0; height: auto; line-height: 1.2; }
 .thallo-block-feature__body { min-width: 0; flex: 1; }
