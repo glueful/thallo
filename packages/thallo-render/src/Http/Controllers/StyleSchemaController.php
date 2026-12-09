@@ -72,6 +72,8 @@ final class StyleSchemaController
                 'responsive' => $def->responsive,
                 'token_domain' => $def->tokenDomain,
                 'choices' => $def->choices,
+                // Custom style values spec §2: the units a typed length may use, with bounds.
+                'literal_units' => StyleSchema::literalUnits($def->path),
             ];
         }
         $domains = [];

@@ -12,7 +12,7 @@ namespace Thallo\Contracts\Style;
 final class StyleSchema
 {
     /** The settings representation version, stamped on documents as `_schema.settings`. */
-    public const VERSION = 23;
+    public const VERSION = 24;
 
     /**
      * Paths that were once properties and are no longer. A stored value at one is dropped when a
@@ -51,6 +51,31 @@ final class StyleSchema
     public const BREAKPOINTS = ['base', 'md', 'lg'];
 
     public const BREAKPOINT_MIN_WIDTH = ['base' => 0, 'md' => 768, 'lg' => 1024];
+
+    /**
+     * Settings version 24 (custom style values spec §1–2): the paths that take a typed length,
+     * `{type: literal, number, unit}`, beside their presets, on a block's style only. Per path, not
+     * per token domain: `aside.padding.*`, `marker.*`, `tabs.*`, `layout.gutter` and `feature.gap`
+     * share a domain with some of these and still refuse it.
+     */
+    public const LITERAL_PATHS = [
+        'layout.min_height', 'width', 'layout.content_width',
+        'spacing.padding.top', 'spacing.padding.right', 'spacing.padding.bottom', 'spacing.padding.left',
+        'spacing.margin.top', 'spacing.margin.bottom', 'layout.gap.column', 'layout.gap.row', 'radius',
+    ];
+
+    /**
+     * Each family's units and inclusive bounds (spec §2). No `%` on min-height (it resolves against
+     * a height that is usually auto) nor on spacing and gaps (they resolve against the width, or an
+     * axis that is usually indefinite); `em` only where it follows the element's own type.
+     */
+    private const LITERAL_UNITS = [
+        'min_height' => ['px' => [0, 4000], 'rem' => [0, 250], 'vh' => [0, 100], 'svh' => [0, 100], 'dvh' => [0, 100]],
+        'width' => ['px' => [1, 4000], 'rem' => [1, 250], '%' => [1, 100], 'vw' => [1, 100]],
+        'space' => ['px' => [0, 1000], 'rem' => [0, 60], 'em' => [0, 60]],
+        'margin' => ['px' => [-1000, 1000], 'rem' => [-60, 60], 'em' => [-60, 60]],
+        'radius' => ['px' => [0, 1000], 'rem' => [0, 60], '%' => [0, 50]],
+    ];
 
     /** @var array<string, PropertyDefinition>|null */
     private static ?array $properties = null;
@@ -334,7 +359,42 @@ final class StyleSchema
         // Brand colours included. One colour serves every width, as every colour setting does; the
         // tone above decides per width whether it shows.
         $byPath['overlay.color'] = new PropertyDefinition('overlay.color', 'overlay', $token, false, 'color');
+        foreach (self::LITERAL_PATHS as $path) {
+            $def = $byPath[$path];
+            $byPath[$path] = new PropertyDefinition(
+                $def->path,
+                $def->group,
+                [...$def->kinds, ValueKind::Literal],
+                $def->responsive,
+                $def->tokenDomain,
+                $def->choices,
+            );
+        }
         return self::$properties = $byPath;
+    }
+
+    /**
+     * A path's custom-length units and their inclusive bounds, or null for a path that takes none.
+     *
+     * @return array<string, array{min: float, max: float}>|null
+     */
+    public static function literalUnits(string $path): ?array
+    {
+        if (!in_array($path, self::LITERAL_PATHS, true)) {
+            return null;
+        }
+        $family = match (true) {
+            $path === 'layout.min_height' => 'min_height',
+            $path === 'width', $path === 'layout.content_width' => 'width',
+            str_starts_with($path, 'spacing.margin.') => 'margin',
+            $path === 'radius' => 'radius',
+            default => 'space',
+        };
+        $units = [];
+        foreach (self::LITERAL_UNITS[$family] as $unit => [$min, $max]) {
+            $units[$unit] = ['min' => (float) $min, 'max' => (float) $max];
+        }
+        return $units;
     }
 
     /**
