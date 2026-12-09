@@ -831,6 +831,9 @@ final class RenderContextExtension extends AbstractExtension
      * Each subtraction is the classes' own, so for any property and breakpoint at most one source
      * writes a variable, and it is the source whose class the element carries.
      *
+     * The whole attribute set is returned as Markup: a part map may carry it into a partial, which
+     * writes it as the element's attributes (`<li{{ part.card }}>`), never inside another class.
+     *
      * @param list<string> $also
      */
     public function styleElement(
@@ -840,7 +843,7 @@ final class RenderContextExtension extends AbstractExtension
         array $also = [],
         ?string $parent = null,
         bool $hover = true,
-    ): string {
+    ): Markup {
         $classes = $base === '' ? [] : [$base];
         $variables = [];
         $attributes = [];
@@ -879,7 +882,9 @@ final class RenderContextExtension extends AbstractExtension
             }
             $out .= ' ' . $name . '="' . $escape($value) . '"';
         }
-        return $out;
+        // Markup, not a string: every value in it is escaped here, and as Markup it stays safe when
+        // a part map hands it to a partial (`{% set part = {card: style_element(…)} %}`).
+        return new Markup($out, 'UTF-8');
     }
 
     /**
@@ -1495,6 +1500,10 @@ final class RenderContextExtension extends AbstractExtension
      * appears twice and nothing drops there. With no items, the stage shows one annotated card for
      * the frame's placeholder item; the site shows none.
      *
+     * `$class` is the card's extra classes, or — from `style_element()` — the card element's whole
+     * attribute set, so a styled card part carries its custom values (custom style values spec
+     * §3.4); its base then names `thallo-loop-card` itself.
+     *
      * @param array<string,mixed> $context
      */
     public function loopCards(
@@ -1504,7 +1513,7 @@ final class RenderContextExtension extends AbstractExtension
         mixed $items,
         string $name,
         string $field = 'card',
-        string $class = '',
+        string|\Twig\Markup $class = '',
     ): \Twig\Markup {
         $card = is_array($card) && array_is_list($card) ? $card : [];
         $items = is_array($items) && array_is_list($items) ? $items : [];
@@ -1512,7 +1521,10 @@ final class RenderContextExtension extends AbstractExtension
         if ($items === [] && $this->annotateBlocks && is_array($layoutContext['placeholder_item'] ?? null)) {
             $items = [$layoutContext['placeholder_item']];
         }
-        $classes = trim('thallo-loop-card ' . $class);
+        $open = $class instanceof \Twig\Markup
+            ? '<li' . $class
+            : '<li class="'
+                . htmlspecialchars(trim('thallo-loop-card ' . $class), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"';
         $saved = $this->annotateBlocks;
         $savedCopy = $this->cardCopy;
         $savedPath = $this->cardPath;
@@ -1531,8 +1543,7 @@ final class RenderContextExtension extends AbstractExtension
                 if ($name === 'entry') {
                     $cardContext['entry'] = $item;
                 }
-                $html[] = '<li class="' . htmlspecialchars($classes, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"'
-                    . $attributes . '>' . $this->blocks($env, $cardContext, $card) . '</li>';
+                $html[] = $open . $attributes . '>' . $this->blocks($env, $cardContext, $card) . '</li>';
             }
         } finally {
             $this->annotateBlocks = $saved;

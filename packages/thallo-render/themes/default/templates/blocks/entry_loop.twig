@@ -4,10 +4,10 @@
    card's content, which sits in the card's own block flow. No entries: the empty text on the site,
    and on the stage one placeholder card, so the card stays editable. #}
 {% set items = layout_context.items|default([]) %}
-<div class="thallo-block thallo-block-entry_loop{{ style_classes('root') }}"{{ style_attrs('root') }}>
+<div{{ style_element('root', 'thallo-block thallo-block-entry_loop') }}>
   {%- if items is empty and not is_canvas() %}
   <p class="listing-empty">{{ data.empty_text|default('') != '' ? data.empty_text : 'Nothing here yet.' }}</p>
   {%- else %}
-  <ul class="thallo-block-entry_loop__cards listing-rows{{ style_classes('cards') }}"{{ style_attrs('cards') }}>{{ loop_cards(data.card|default([]), items, 'entry', 'card', 'listing-row') }}</ul>
+  <ul{{ style_element('cards', 'thallo-block-entry_loop__cards listing-rows') }}>{{ loop_cards(data.card|default([]), items, 'entry', 'card', 'listing-row') }}</ul>
   {%- endif %}
 </div>

@@ -6,6 +6,6 @@
    safe_url, so an unsafe one adds nothing; `new_tab` opens it in a new tab. The block's hover look
    is drawn only while it is a link: plain text keeps its colour under the pointer. #}
 {% set href = data.url|default('')|safe_url %}
-<div class="thallo-block thallo-block-rich_text{{ href ? ' thallo-block-rich_text--linked' }}{{ style_classes('root', hover: href is not empty) }}"{{ style_attrs('root') }}>{{ data.body|default('')|safe_html }}
+<div{{ style_element('root', 'thallo-block thallo-block-rich_text' ~ (href ? ' thallo-block-rich_text--linked' : ''), hover=href is not empty) }}>{{ data.body|default('')|safe_html }}
   {%- if href %}<a class="thallo-block-link" href="{{ href }}"{% if data.new_tab %} target="_blank" rel="noopener noreferrer"{% endif %} aria-label="{{ data.body|default('')|replace({'</p>': ' ', '</li>': ' ', '<br>': ' '})|striptags|trim }}"></a>{% endif -%}
 </div>

@@ -21,8 +21,8 @@
    short text on the caption's right, before the actions the runtime fills with Copy. #}
 {% set size = data.size|default('default') == 'compact' ? ' thallo-block-code--compact' : '' %}
 {% set note = data.note|default('')|trim %}
-<div class="thallo-block thallo-block-code{{ size }}{{ style_classes('root') }}"{{ style_attrs('root') }} data-language="{{ language }}" data-copy="{{ copy ? '1' : '0' }}">
-  <figure class="thallo-block-code__panel{{ style_classes('panel') }}"{{ style_attrs('panel') }}>
+<div{{ style_element('root', 'thallo-block thallo-block-code' ~ (size)) }} data-language="{{ language }}" data-copy="{{ copy ? '1' : '0' }}">
+  <figure{{ style_element('panel', 'thallo-block-code__panel') }}>
     <figcaption class="thallo-block-code__caption">
       <span class="thallo-block-code__label">{{ label ?: language }}</span>
       {%- if note %}<span class="thallo-block-code__note">{{ note }}</span>{% endif %}

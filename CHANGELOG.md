@@ -7,6 +7,17 @@ as the next release, never a mutated tag.
 
 ## [Unreleased]
 
+### Changed
+- **Block templates write their styled elements with `style_element()`.** Every built-in block —
+  and the Commerce, Account and Search blocks — now writes each styled element with one call,
+  `<div{{ style_element('root', 'thallo-block thallo-block-hero') }}>`, which puts the element's
+  classes, its custom sizes and its **Advanced** attributes on it together. A theme that overrides
+  a block template keeps working as it is, with one exception: a custom padding, margin, width,
+  content width, gap, corner radius or minimum height is ignored on an element that still writes
+  `class="…{{ style_classes('x') }}"{{ style_attrs('x') }}`, and the theme's own value stays. To
+  take them, replace that with `{{ style_element('x', '…') }}`. Saving such a template in
+  **Site › Theme editor** lists the elements that would ignore them.
+
 ### Added
 - **Choose the site's colour mode in Appearance.** **Design › Colour mode** sets **System** (each
   visitor's device decides, and the Color mode block lets them switch), **Light** or **Dark**.

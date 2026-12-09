@@ -215,6 +215,42 @@ final class SearchBlockTest extends AppTestCase
         }
     }
 
+    /**
+     * Custom style values spec §3.4: the field (the block's look) and the button part each carry their
+     * custom radius with its variable, in both displays, through the form the block shares with /search.
+     */
+    public function testTheFieldAndButtonCarryCustomValues(): void
+    {
+        $literal = static fn (int $px): array => ['type' => 'literal', 'number' => $px, 'unit' => 'px'];
+        foreach (['field', 'icon'] as $display) {
+            $container = $this->on->getContainer();
+            $extension = $container->get(RenderContextExtension::class);
+            $extension->resetPerRenderState();
+            $extension->setAnnotationScope('none');
+            $extension->setLocale('en');
+            $html = (string) $extension->blocks(
+                $container->get(TwigFactory::class)->environment(),
+                ['entry' => null, 'site' => ['locale' => 'en', 'locales' => ['en']]],
+                [[
+                    'id' => 'blk1', 'type' => 'search', 'data' => ['display' => $display],
+                    'settings' => [
+                        'style' => ['radius' => $literal(9)],
+                        'parts' => ['button' => ['radius' => $literal(4)]],
+                    ],
+                ]],
+            );
+            self::assertSame(1, preg_match('~<form method="get" action="/search" role="search"[^>]*>~', $html, $form));
+            self::assertStringContainsString('t-radius-custom', $form[0], $display);
+            self::assertSame(1, substr_count($form[0], ' style="'), $display);
+            self::assertStringContainsString('style="--t-custom-radius:9px"', $form[0], $display);
+            preg_match_all('~<button type="submit"[^>]*>~', $html, $buttons);
+            self::assertNotSame([], $buttons[0], $display);
+            foreach ($buttons[0] as $button) {
+                self::assertStringContainsString('style="--t-custom-radius:4px"', $button, $display);
+            }
+        }
+    }
+
     public function testTheIconsSizeIsASetting(): void
     {
         $targets = $this->on->getContainer()->get(BlockStyleRegistry::class)->targetsFor('search');
