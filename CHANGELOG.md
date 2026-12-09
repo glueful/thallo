@@ -5,7 +5,10 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
-## [Unreleased]
+## [1.0.0-beta.117] - 2026-12-09 — Developer Preview
+
+Fade a block's background into a second colour, and give its type an exact size, line height
+and letter spacing.
 
 ### Added
 - **Custom type values.** A block's **Size**, **Line height** and **Letter spacing**, and a Feature
