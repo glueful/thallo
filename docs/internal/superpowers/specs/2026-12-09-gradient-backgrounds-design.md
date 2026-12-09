@@ -70,34 +70,72 @@ edits and the dark-mode base all flow through. Style classes carry the whole gra
 | Blend start | `gradient.from_stop` | typed value, unit `%` | 0–100, default 0 |
 | Blend end | `gradient.to_stop` | typed value, unit `%` | 0–100, default 100 |
 
-- `from_stop` ≤ `to_stop`, enforced by the server (the inspector's two-handle slider cannot
-  cross them anyway). Equal stops are a hard edge.
+- **Stop order** is checked only on a pair one record supplies itself: a block's (or a class's)
+  own `from_stop` and `to_stop`, when both are present, must satisfy start ≤ end. A record that
+  supplies only one stop is not checked against the other's source. Stops crossed by composition
+  (below) are allowed and drawn as a hard edge at the earlier one.
 - The geometry and opacity settings do nothing without `gradient.to`; the inspector shows them only
   when Fade to is set, and the server keeps them (so clearing and re-picking Fade to restores the
   shape).
-- A gradient with no From starts from what the element already shows, by the chain Background
-  Opacity uses today: the managed surface, else the theme's own (`--t-surface-default`), else
-  transparent. A card keeps its card colour; a plain section fades in from see-through. *(My call:
-  `--bg` is not a variable every theme must define.)*
+- **A gradient with no From** starts from the element's resting fill, by the chain Background
+  Opacity uses today: the managed surface (`--t-surface`), else the theme's declared resting fill
+  (`--t-surface-default`), else transparent.
+  - **Built-in themes must declare it.** Every element they paint at rest that can take Background
+    sets `--t-surface-default` to that fill beside its `background` — the card variants (soft,
+    subtle, outline, solid), buttons and their variants, badges, and any other painted part. Today
+    only the header and footer do.
+  - **Third-party themes:** an element whose theme does not declare `--t-surface-default` starts
+    from transparent. Thallo does not read the computed background. THEMING.md documents the
+    variable as the way to opt in.
 - Each colour draws exactly as it does as a Background: a brand colour is its entered fill
   (`--brand-N-fill`) in both modes, and palette neutrals follow the colour mode. *(My call: From
   must look the same in a gradient as as a plain fill.)*
 - Background's existing **Opacity** (`colors.surface_opacity`) is hidden while a gradient is set
   and does not apply to it; the per-colour opacities replace it.
-- **Reset** on the group clears all six.
-- **Style classes and the block mix setting by setting**, as every other setting does: a block that
-  sets only Fade to keeps the class's direction, blend and opacities. Stops that cross once mixed
-  need no handling — CSS draws a later stop below an earlier one at the earlier one (a hard edge).
-  *(My call.)*
+- **Style classes and the block compose setting by setting**, as every other setting does: a block
+  that sets only Fade to keeps the class's direction, blend and opacities.
+- **Clearing versus resetting**, the two distinct states the system already has:
+  - **Clear** a setting (remove the block's own value — the field's ✕): the block inherits it
+    again, so clearing a block's Fade to over a class that sets one shows the class's gradient.
+  - **Turn off** (Fade to → **None**): writes an explicit `reset` on `gradient.to`; no gradient
+    draws, whatever a class supplies, and the ordinary Background returns.
+  - **Group Reset**: writes an explicit `reset` on all six paths, so no class-supplied gradient
+    value applies; the theme's look returns. Clearing the group (removing the six own values) is
+    the separate "inherit everything" action.
+- **Crossed stops in the inspector.** A class with Blend start 80% and a block with Blend end 20%:
+  the strip shows what is drawn (a hard edge at 80%); the start handle is marked inherited, the
+  end handle shows the block's own 20% with the note *Drawn at 80% — before the start*. Saving is
+  allowed.
+- **Whether a gradient is active is decided after palette resolution.** A Fade to naming a colour
+  that is not available (a removed brand colour) is dropped before anything else is decided: a
+  lower layer's available Fade to (a class's) then applies; with none, no gradient draws and the
+  ordinary Background with its saved Opacity returns. The same holds for From.
+- **Background Opacity while a gradient is active** is hidden in the inspector and its class is not
+  emitted, so its `background` shorthand can never override the gradient. The saved value is kept
+  and applies again when the gradient is off.
+- **Brand colours:** usage tracking and Replace count and rewrite `gradient.to` exactly as they do
+  `colors.surface`.
 - **Hover Background** (`hover.colors.surface`) still works on a gradient block and, being the
-  `background` shorthand, swaps the gradient for that flat colour on hover. The inspector says so
-  under the hover Background control while a gradient is set. *(My call: predictable, and no new
-  rule.)*
+  `background` shorthand, swaps the gradient for that flat colour in every state that draws hover —
+  pointer hover, keyboard focus, and the stage's forced hover preview. The inspector says so under
+  the hover Background control while a gradient is set.
 - The white/black text reset (`fixedSurfaceRules`) follows From, as it follows Background today.
+
+## Where it is refused
+
+The whole group is gated, not only its typed values — a gradient of just Fade to and a preset
+direction (a token and a choice) is still a gradient:
+
+- All six paths are **refused by the server** on page styles, region (header/footer) frames and
+  layout frames, with the same message custom values use.
+- **Legacy helpers ignore all six**: `style_classes()` and any other pre-`style_element()` path
+  draws no gradient class, variable or rule, and keeps drawing the ordinary Background.
+- The template linter treats any gradient path as needing `style_element()`, so the inspector
+  disables the group on targets that have not moved.
 
 ## Drawing
 
-Through `style_element()` only, like every typed value. Each colour and typed value is a variable
+Through `style_element()` only. Each colour and typed value is a variable
 on the element; one rule draws:
 
 ```css
@@ -145,7 +183,21 @@ with the same message custom values use.
 5. A nested block inside a gradient block has no gradient.
 6. Dark mode: a palette neutral (Surface) in the gradient follows the mode; a brand colour draws
    the same fill it draws as a Background.
-9. A hover Background on a gradient block shows that flat colour on hover.
+9. A hover Background on a gradient block shows that flat colour on pointer hover, on keyboard
+   focus and in the stage's forced hover preview.
+10. No From: a soft card fades from its card colour, a solid button from its button colour, a plain
+    section from transparent.
+11. Fade to plus a preset direction only (no typed value): refused on a page style and a header
+    frame; drawn nothing through `style_classes()`; disabled in the inspector on an older template.
+12. Clear vs reset over a class gradient: clearing the block's Fade to shows the class's gradient;
+    Fade to → None shows no gradient and the ordinary Background; group Reset suppresses every
+    class-supplied gradient value.
+13. Class Blend start 80% + block Blend end 20%: a hard edge at 80%, and the inspector note.
+14. A removed brand colour as the block's Fade to: the class's Fade to draws where it has one;
+    otherwise the ordinary Background returns with its saved Opacity. Replace rewrites a
+    `gradient.to` that uses the replaced colour.
+15. Saved Background Opacity 50% on a gradient block: the gradient draws unaffected; turning the
+    gradient off brings the 50% back.
 7. A style class carrying a gradient draws it on two blocks; a block's own Fade to beats the
    class's.
 8. An older template (no `style_element()`): settings disabled, nothing drawn.
