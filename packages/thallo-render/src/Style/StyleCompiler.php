@@ -54,10 +54,18 @@ final class StyleCompiler
     //     registered, non-inheriting `--t-custom-*` variable (custom style values spec §3).
     // 36: custom type values — font size, line height, letter spacing and marker size, each
     //     variable registered for what it holds (customRegistration()).
-    public const VERSION = 36;
+    // 37: gradient backgrounds — Fade to (`t-gto-*`, `--t-gradient-to`) and one drawing rule per
+    //     direction (`t-gdir-*`), reading the registered opacity, stop and angle variables; the
+    //     brand colours stylesheet repeats the drawing rules (gradientRules()).
+    public const VERSION = 37;
 
     /** The colour properties that paint a background: a brand colour keeps its entered value there. */
-    private const BACKGROUND_PATHS = ['colors.surface', 'aside.surface', 'marker.background', 'overlay.color'];
+    private const BACKGROUND_PATHS = [
+        'colors.surface', 'aside.surface', 'marker.background', 'overlay.color', 'gradient.to',
+    ];
+
+    /** A gradient direction's angle; `radial` draws a circle, `custom` reads its own variable. */
+    private const GRADIENT_ANGLES = ['down' => '180deg', 'across' => '90deg', 'diagonal' => '135deg'];
 
     /** The built-in typefaces' synthesis: the browser's default (an uploaded family's is `style`). */
     private const BUILT_IN_SYNTHESIS = 'weight style';
@@ -257,6 +265,8 @@ final class StyleCompiler
         // The shorthand: the surface colour owns the whole background, so a theme's gradient
         // (a background-image) yields to a managed colour exactly like a flat theme fill does.
         'colors.surface' => 'background',
+        // Fade to only names its colour: the direction's drawing rule paints it (gradientRules()).
+        'gradient.to' => '--t-gradient-to',
         'colors.text' => 'color',
         'colors.border' => 'border-color',
         'footer.divider_color' => 'border-bottom-color',
@@ -289,7 +299,7 @@ final class StyleCompiler
         $out .= "}\n";
         // The surface variables do not inherit: a child given only an opacity must not mix its
         // PARENT's colour.
-        foreach (['--t-surface', '--t-surface-default'] as $name) {
+        foreach (['--t-surface', '--t-surface-default', '--t-gradient-to'] as $name) {
             $out .= "@property {$name} { syntax: '*'; inherits: false; }\n";
         }
         // A custom value applies only on the element that sets it, never to a nested block that
@@ -394,6 +404,13 @@ final class StyleCompiler
     private static function customRegistration(string $path): string
     {
         return match ($path) {
+            // A gradient's values (gradient backgrounds spec): the defaults the drawing rule falls
+            // back to when a block sets Fade to and leaves these — the colours whole, the blend the
+            // whole height, downward.
+            'gradient.from_opacity', 'gradient.to_opacity', 'gradient.to_stop'
+                => "syntax: '<percentage>'; inherits: false; initial-value: 100%;",
+            'gradient.from_stop' => "syntax: '<percentage>'; inherits: false; initial-value: 0%;",
+            'gradient.direction' => "syntax: '<angle>'; inherits: false; initial-value: 180deg;",
             'typography.line_height' => "syntax: '<number> | <length>'; inherits: false; initial-value: 0;",
             'typography.size', 'marker.size' => "syntax: '*'; inherits: false;",
             default => "syntax: '<length-percentage>'; inherits: false; initial-value: 0px;",
@@ -449,6 +466,9 @@ final class StyleCompiler
             $out .= ClassNames::selector(ClassNames::for('colors.surface_opacity', $value))
                 . ' { ' . self::declarations('colors.surface_opacity', $value) . " }\n";
         }
+        // The drawing rules too: a brand Background here sets `background` after the settings
+        // artifact's, which would paint over a gradient whose From is a brand colour.
+        $out .= self::gradientRules();
         $pointer = '';
         $other = '';
         foreach (StyleSchema::HOVER as $hover => $resting) {
@@ -464,6 +484,30 @@ final class StyleCompiler
             }
         }
         return $out . "@media (hover: hover) {\n{$pointer}}\n{$other}";
+    }
+
+    /**
+     * The gradient's drawing rules (gradient backgrounds spec, "Drawing"), one per direction:
+     * From is Background's colour — the block's, else the theme's resting fill, else transparent —
+     * mixed to its opacity; Fade to is `--t-gradient-to`, mixed to its own; each at its stop.
+     */
+    private static function gradientRules(): string
+    {
+        $stops = 'color-mix(in srgb, var(--t-surface, var(--t-surface-default, transparent)) var('
+            . self::customVariable('gradient.from_opacity', 'base') . '), transparent) var('
+            . self::customVariable('gradient.from_stop', 'base') . '), '
+            . 'color-mix(in srgb, var(--t-gradient-to) var(' . self::customVariable('gradient.to_opacity', 'base')
+            . '), transparent) var(' . self::customVariable('gradient.to_stop', 'base') . ')';
+        $out = '';
+        foreach (StyleSchema::property('gradient.direction')?->choices ?? [] as $name) {
+            $image = $name === 'radial'
+                ? "radial-gradient(circle, {$stops})"
+                : 'linear-gradient(' . self::GRADIENT_ANGLES[$name] . ", {$stops})";
+            $out .= ClassNames::selector(ClassNames::for('gradient.direction', $name)) . " { background: {$image}; }\n";
+        }
+        return $out . ClassNames::selector(ClassNames::for('gradient.direction', 'custom'))
+            . ' { background: linear-gradient(var(' . self::customVariable('gradient.direction', 'base')
+            . "), {$stops}); }\n";
     }
 
     private static function rules(string $bp): string
@@ -484,6 +528,20 @@ final class StyleCompiler
             }
             // The hover state has rules of its own (hoverRules()), written once after the base utilities.
             if (StyleSchema::restingPathOf($path) !== null) {
+                continue;
+            }
+            // A gradient (gradient backgrounds spec): Fade to's colour classes, then the drawing
+            // rules, once, in Fade to's place in the table — after Background and its opacity. The
+            // other five are values the drawing rules read; the renderer writes them as variables
+            // and never writes a reset class for any of the six.
+            if (in_array($path, StyleSchema::GRADIENT_PATHS, true)) {
+                if ($path === 'gradient.to') {
+                    foreach (self::valuesFor($path, $def->tokenDomain, $def->choices) as $value) {
+                        $out .= ClassNames::selector(ClassNames::for($path, $value))
+                            . ' { ' . self::declarations($path, $value) . " }\n";
+                    }
+                    $out .= self::gradientRules();
+                }
                 continue;
             }
             foreach (self::valuesFor($path, $def->tokenDomain, $def->choices) as $value) {

@@ -64,6 +64,11 @@ final class StyleCompilerCustomTest extends TestCase
         foreach (StyleSchema::LITERAL_PATHS as $path) {
             foreach (StyleSchema::BREAKPOINTS as $bp) {
                 $rule = self::rule($css, ClassNames::for($path, 'custom', $bp), $bp);
+                // A gradient's opacities and stops are variables its drawing rule reads, no class.
+                if (in_array($path, StyleSchema::GRADIENT_PATHS, true) && $path !== 'gradient.direction') {
+                    self::assertNull($rule, "{$path} {$bp} draws through the direction's rule");
+                    continue;
+                }
                 if (!in_array($bp, self::breakpointsOf($path), true)) {
                     self::assertNull($rule, "{$path} is not responsive: no {$bp} custom class");
                     continue;
@@ -187,8 +192,8 @@ final class StyleCompilerCustomTest extends TestCase
         self::assertGreaterThan(strpos($css, '.t-radius-custom {'), strpos($css, '.t-corners-tl-bl {'));
     }
 
-    public function testVersionIs36(): void
+    public function testVersionIs37(): void
     {
-        self::assertSame(36, StyleCompiler::VERSION);
+        self::assertSame(37, StyleCompiler::VERSION);
     }
 }

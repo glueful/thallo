@@ -16,6 +16,12 @@ as the next release, never a mutated tag.
   unchanged; there these three keep their presets, and a custom value is not drawn. Units and
   limits are in the
   [style settings reference](docs/reference/05-style-settings.md#custom-values).
+- **Gradient backgrounds.** A block's Background can fade into a second palette colour: **Fade
+  to**, each colour's opacity, a direction (down, across, diagonal, radial or a custom angle) and a
+  two-handle **Blend** for where the fade starts and ends. A style class can carry a gradient, and a
+  block can turn a class's off with **None**. Gradients are for blocks drawn with
+  `style_element()`; page styles and the header, footer and layout frames refuse them. See
+  [Gradients](docs/reference/05-style-settings.md#gradients).
 
 ### Changed
 - **The default theme names every resting fill.** Each built-in element that paints a background

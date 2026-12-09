@@ -290,6 +290,12 @@ block's style classes never reach a part.
 | Border colour | `colors.border` | no | `t-bc-{name}` | `border-color: var(--t-color-{name})` |
 | Background opacity | `colors.surface_opacity` | no | `t-bgo-{100,90,80,70,60,50}` | `background: color-mix(in srgb, var(--t-surface, var(--t-surface-default, transparent)) {n}%, transparent)` |
 | Backdrop blur | `backdrop.blur` | no | `t-blur-{value}` | `backdrop-filter` and `-webkit-backdrop-filter:` `none`, `blur(4px)`, `blur(12px)`, `blur(24px)` |
+| Fade to | `gradient.to` | no | `t-gto-{name}` | `--t-gradient-to: var(--t-color-{name})` |
+| From opacity | `gradient.from_opacity` | no | — | `--t-custom-gfop`, a typed `%` 0–100 (default 100%) |
+| Fade to opacity | `gradient.to_opacity` | no | — | `--t-custom-gtop`, a typed `%` 0–100 (default 100%) |
+| Direction | `gradient.direction` | no | `t-gdir-{down,across,diagonal,radial,custom}` | the gradient itself (below); Custom is a typed `deg` 0–360 in `--t-custom-gdir` |
+| Blend start | `gradient.from_stop` | no | — | `--t-custom-gfs`, a typed `%` 0–100 (default 0%) |
+| Blend end | `gradient.to_stop` | no | — | `--t-custom-gts`, a typed `%` 0–100 (default 100%) |
 
 Background compiles to the `background` shorthand, so it owns the whole background: a theme rule
 that paints the block with a gradient or an image yields to it, `color.transparent` clears it,
@@ -300,6 +306,42 @@ variable inherits, so a child given only an opacity never mixes its parent's col
 
 A blur only shows through a background that is not opaque. Background opacity and Backdrop blur
 are the `backdrop` group, which a block type opts into separately from `colors`.
+
+#### Gradients
+
+The six `gradient` settings (settings version 26) turn Background into a gradient: Background is
+the start colour, **From**, and **Fade to** is the second palette colour. They come with
+Background — a block or part that offers `colors.surface` offers them — and none of them varies by
+screen width. Fade to is a colour token, `color.transparent` included; the opacities and stops are
+typed values in `%`, stored as `{"type": "literal", "number": 30, "unit": "%"}`; Direction is a
+choice, `down`, `across`, `diagonal` or `radial`, or a typed angle in `deg`.
+
+A gradient draws only while an available Fade to is in force. The element then carries
+`t-gto-{name}`, a direction class and the typed values as variables, and the direction class draws:
+
+```css
+background: linear-gradient(180deg,  /* across 90deg, diagonal 135deg, custom var(--t-custom-gdir) */
+  color-mix(in srgb, var(--t-surface, var(--t-surface-default, transparent)) var(--t-custom-gfop), transparent) var(--t-custom-gfs),
+  color-mix(in srgb, var(--t-gradient-to) var(--t-custom-gtop), transparent) var(--t-custom-gts));
+```
+
+`radial` draws `radial-gradient(circle, …)` with the same stops. A gradient with no From starts
+from the element's resting fill, through `--t-surface-default` as Background opacity does. While a
+gradient draws, Background opacity's class is left off, so its `background` cannot cover the
+gradient; the saved value applies again when the gradient is off. With no direction set the
+gradient runs down. A blend end before its start draws a hard edge at the start.
+
+The settings combine per setting across the element's sources — its classes, its own style, and a
+part drawn over a parent's — the highest stating one winning, before it is decided whether a
+gradient draws. A Fade to naming a brand colour the palette no longer has falls through to a lower
+source's; with none, the ordinary Background returns. Clearing a block's Fade to shows a class's
+gradient again; **None** writes a reset, so no gradient draws there; the group's **Reset** writes a
+reset on all six. A hover Background is the `background` shorthand, so on hover it shows that flat
+colour instead of the gradient.
+
+A gradient is drawn only through `style_element()`, and only for blocks: page styles, the header
+and footer frames and layout frames refuse every gradient setting, presets included, and a
+template that draws its target with `style_classes()` shows the ordinary Background.
 
 ### Effects
 

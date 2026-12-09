@@ -108,3 +108,27 @@ describe('save as style class — custom values', () => {
     expect(liftPreservesAppearance([], style, lifted, widthOnly)).toBe(false)
   })
 })
+
+describe('a gradient', () => {
+  it('lifts a gradient whole', () => {
+    const gradient = {
+      to: { type: 'token', value: 'color.accent' },
+      from_opacity: { type: 'literal', number: 30, unit: '%' },
+      to_opacity: { type: 'literal', number: 90, unit: '%' },
+      direction: { type: 'literal', number: 45, unit: 'deg' },
+      from_stop: { type: 'literal', number: 20, unit: '%' },
+      to_stop: { type: 'literal', number: 70, unit: '%' },
+    }
+    const style = { gradient }
+    expect(liftedDeclarations(style)).toEqual(
+      Object.entries(gradient).map(([key, value]) => ({
+        path: `gradient.${key}`,
+        breakpoint: null,
+        value,
+      })),
+    )
+    const paths = capabilityPaths(['colors'])
+    expect(paths).toContain('gradient.to')
+    expect(liftPreservesAppearance([], style, { id: 'new', style }, paths)).toBe(true)
+  })
+})

@@ -30,6 +30,11 @@ final class LiteralValue
         'typography.line_height' => 'line height',
         'typography.letter_spacing' => 'letter spacing',
         'marker.size' => 'marker size',
+        'gradient.from_opacity' => 'from opacity',
+        'gradient.to_opacity' => 'fade-to opacity',
+        'gradient.direction' => 'gradient angle',
+        'gradient.from_stop' => 'blend start',
+        'gradient.to_stop' => 'blend end',
     ];
 
     /**

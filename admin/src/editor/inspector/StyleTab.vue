@@ -13,6 +13,8 @@ import type { Breakpoint, StyleClassRef, StyleValue } from '@/style/types'
 import type { BlockInstance } from '@/fields/components/blocks/useBlockListOps'
 import ResponsiveField from './controls/ResponsiveField.vue'
 import BoxField from './controls/BoxField.vue'
+import GradientField from './controls/GradientField.vue'
+import { gradientState } from '@/style/gradient'
 import { BREAKPOINT_LABELS } from '@/editor/breakpoint'
 import { readPath, settingSegments } from '@/editor/ops/apply'
 import { BREAKPOINTS } from '@/style/types'
@@ -90,7 +92,7 @@ const GROUPS: { key: string; label: string; match: (row: StylePropertyRow) => bo
   {
     key: 'colors',
     label: 'Colours',
-    match: (r) => r.group === 'colors' || r.group === 'backdrop',
+    match: (r) => r.group === 'colors' || r.group === 'backdrop' || r.group === 'gradient',
   },
   {
     key: 'effects',
@@ -208,9 +210,16 @@ const BOXES: { label: string; prefix: string }[] = [
 type Item =
   | { kind: 'box'; label: string; sides: { key: string; def: StylePropertyRow }[] }
   | { kind: 'row'; def: StylePropertyRow }
+  | { kind: 'gradient'; rows: StylePropertyRow[] }
 function itemsOf(rows: StylePropertyRow[]): Item[] {
   const items: Item[] = []
   const boxed = new Set<StylePropertyRow>()
+  // The gradient's settings are one field, right after the Background they fade from.
+  const gradient = rows.filter((r) => r.group === 'gradient')
+  if (gradient.length > 0) {
+    for (const r of gradient) boxed.add(r)
+    items.push({ kind: 'gradient', rows: gradient })
+  }
   for (const box of BOXES) {
     const sides = rows
       .filter((r) => r.path.startsWith(box.prefix))
@@ -221,7 +230,11 @@ function itemsOf(rows: StylePropertyRow[]): Item[] {
   }
   for (const def of rows) if (!boxed.has(def)) items.push({ kind: 'row', def })
   // Keep the schema's order: a box sits where its first side sat.
-  const position = (item: Item) => rows.indexOf(item.kind === 'box' ? item.sides[0]!.def : item.def)
+  const surface = rows.findIndex((r) => r.path === 'colors.surface')
+  const position = (item: Item) => {
+    if (item.kind === 'gradient') return surface >= 0 ? surface + 0.5 : rows.indexOf(item.rows[0]!)
+    return rows.indexOf(item.kind === 'box' ? item.sides[0]!.def : item.def)
+  }
   return items.sort((a, b) => position(a) - position(b))
 }
 
@@ -250,10 +263,35 @@ const HOVER_FOR: Record<string, string> = Object.fromEntries(
   Object.entries(HOVER_OF).map(([hover, resting]) => [resting, hover]),
 )
 
+/**
+ * The gradient (gradient backgrounds spec): offered where a block's own values are — a block, a part
+ * or a style class, never a region's frame — and off, with the reason, where the template cannot
+ * draw it. While one is active, Background reads From and Background Opacity steps aside.
+ */
+const gradientOffered = computed(() => (props.context ?? 'block') !== 'region')
+const gradientDisabled = computed(() => {
+  const row = props.schema.properties.find((r) => r.path === 'gradient.to')
+  return row !== undefined && customFor(row) === 'needs-template'
+})
+const gradientActive = computed(
+  () =>
+    gradientOffered.value &&
+    allowed.value.has('gradient.to') &&
+    gradientState(style.value, props.classes, props.schema.palette).active,
+)
+const hidden = (r: StylePropertyRow) =>
+  (r.group === 'gradient' && !gradientOffered.value) ||
+  (r.path === 'colors.surface_opacity' && gradientActive.value)
+function labelOf(path: string): string {
+  if (path === 'colors.surface' && gradientActive.value) return 'From'
+  return LABELS[path] ?? path
+}
+const HOVER_NOTE = 'Shows this flat colour instead of the gradient'
+
 const groups = computed(() =>
   GROUPS.map((g) => {
     const resting = ordered(
-      props.schema.properties.filter((r) => allowed.value.has(r.path) && g.match(r)),
+      props.schema.properties.filter((r) => allowed.value.has(r.path) && g.match(r) && !hidden(r)),
     )
     // The hover counterparts this target offers, in their resting rows' order: each row keeps its
     // place, so the first row is the background in Normal and in Hover alike.
@@ -505,11 +543,29 @@ function setCount(rows: StylePropertyRow[]): number {
         <div v-if="!isFolded(group.key)" :id="`style-group-body-${group.key}`" class="space-y-3">
           <template
             v-for="item in group.items"
-            :key="item.kind === 'box' ? item.label : item.def.path"
+            :key="
+              item.kind === 'box'
+                ? item.label
+                : item.kind === 'gradient'
+                  ? 'gradient'
+                  : item.def.path
+            "
           >
+            <GradientField
+              v-if="item.kind === 'gradient'"
+              :rows="item.rows"
+              :style="style"
+              :classes="classes"
+              :class-names="classNames"
+              :vocabulary="schema.vocabulary"
+              :palette="schema.palette"
+              :scoped-skin="scopedSkin"
+              :disabled="gradientDisabled"
+              @set="(path, bp, value) => emit('set', path, bp, value)"
+            />
             <BoxField
               :context="context"
-              v-if="item.kind === 'box'"
+              v-else-if="item.kind === 'box'"
               :label="item.label"
               :sides="item.sides"
               :style="style"
@@ -527,7 +583,10 @@ function setCount(rows: StylePropertyRow[]): number {
               :context="context"
               v-else
               :def="item.def"
-              :label="LABELS[item.def.path] ?? item.def.path"
+              :label="labelOf(item.def.path)"
+              :note="
+                item.def.path === 'hover.colors.surface' && gradientActive ? HOVER_NOTE : undefined
+              "
               :style="style"
               :styles="styles"
               :classes="classes"
