@@ -7,7 +7,11 @@
  *
  *   public.html  — published, stylesheets and images inlined, scripts dropped (the no-JS reader);
  *   grid-js.html — the same page with the runtime core and shop.js inlined back in;
- *   stage.html   — the editor's canvas stage of the same entry.
+ *   stage.html   — the editor's canvas stage of the same entry;
+ *   older-card.html — published with the card partial overridden by one written before the title,
+ *                  price and meta drew through style_element() (tests/fixtures/older-templates/shop/
+ *                  _grid_card.twig, saved as a theme override): two grids, one whose title has a
+ *                  custom size of 40px and one with none (custom type values design, case 4).
  *
  * Grids: 0 styled (Card background, Title black turning accent on hover, Button black, lift, zoom,
  * portrait cover images, badges top-right); 1 a product with five long category names at 4 columns;
@@ -221,6 +225,39 @@ try {
         }
         file_put_contents($out . '/stage.html', $selfContained((string) $stage->getContent()));
 
+        // A theme's override of the card partial, written before the title, price and meta drew
+        // through style_element(): the rows a template save writes (TemplateRepository::save(), which
+        // opens a transaction of its own and so cannot run inside this one that rolls back).
+        $older = (string) file_get_contents(dirname(__DIR__) . '/tests/fixtures/older-templates/shop/_grid_card.twig');
+        $now = gmdate('Y-m-d H:i:s');
+        $db->table('render_templates')->insert([
+            'uuid' => 'gridoldertpl', 'theme' => 'default', 'path' => 'shop/_grid_card.twig',
+            'current_version_uuid' => null, 'active' => 1, 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $db->table('render_template_versions')->insert([
+            'uuid' => 'gridolderver', 'template_uuid' => 'gridoldertpl', 'source' => $older,
+            'created_by' => null, 'created_at' => $now,
+        ]);
+        $db->table('render_templates')->where('uuid', '=', 'gridoldertpl')
+            ->update(['current_version_uuid' => 'gridolderver']);
+        $titleSize = ['parts' => ['title' => ['typography' => ['size' => ['base' => [
+            'type' => 'literal', 'number' => 40, 'unit' => 'px',
+        ]]]]]];
+        $one = ['source' => 'manual', 'products' => 'tall-mug', 'columns' => '2'];
+        (new ListingPageSeed($container, $context))->publish($type, 'older-card', ['title' => 'Older card', 'body' => [
+            $grid('gridoldersz1', $one, $titleSize),
+            $grid('gridolderno1', $one),
+        ]], '2026-07-01 09:00:00');
+        $olderPage = $get('/landing/older-card');
+        if ($olderPage->getStatusCode() !== 200) {
+            throw new RuntimeException("/landing/older-card answered {$olderPage->getStatusCode()}");
+        }
+        $olderHtml = (string) $olderPage->getContent();
+        if (substr_count($olderHtml, 'shop-grid__name-link') !== 2 || str_contains($olderHtml, '-custom')) {
+            throw new RuntimeException('the older card page did not render through the older partial');
+        }
+        file_put_contents($out . '/older-card.html', $selfContained($olderHtml));
+
         throw new ProductGridFixturesWritten();
     });
 } catch (ProductGridFixturesWritten) {
@@ -234,4 +271,4 @@ try {
     $seed->restoreTenant($previous);
 }
 
-fwrite(STDOUT, "Wrote public.html, grid-js.html, stage.html to tools/runtime-browser/fixtures/product-grid.\n");
+fwrite(STDOUT, "Wrote public.html, grid-js.html, stage.html, older-card.html to tools/runtime-browser/fixtures/product-grid.\n");

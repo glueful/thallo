@@ -12,6 +12,13 @@
  * `tools/runtime-browser/fixtures/custom-values/` (gitignored). Seeded inside a transaction that is
  * rolled back. Read by custom-values.spec.js.
  *
+ * Custom type values (custom type values design, "Browser acceptance"): a second page, published
+ * (`type-public.html`) and on the stage (`type-stage.html`), with a `2em` size and a `2em` marker
+ * under 20px parents, a unitless and a `24px` line height over 30px paragraphs, and a negative
+ * letter spacing in `em` and in `px`; and `type-fragment.json`, the apply that swaps the `px` one for
+ * the Wide preset. The parents' and paragraphs' sizes come from a small `<style>` written into the
+ * page (`PROOF_CONTEXT_CSS`), on elements other than the ones under test.
+ *
  *   CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing php scripts/build-custom-values-fixtures
  */
 
@@ -76,6 +83,12 @@ $selfContained = static fn (string $html): string => layout_self_contained(
     ListingPageSeed::IMAGES,
     $root,
 );
+
+/**
+ * The sizes the type cases are measured against: a 20px parent, a 30px paragraph inside a block.
+ * Only ever on a parent or a descendant — never a property of the element under test.
+ */
+const PROOF_CONTEXT_CSS = '<style id="proof-context">.proof-20 { font-size: 20px; } .proof-lh p { font-size: 30px; }</style>';
 
 /** Thrown to roll the seeding back once the pages are written. */
 final class CustomValuesFixturesWritten extends RuntimeException
@@ -155,70 +168,149 @@ try {
             return $token;
         };
 
-        // The canvas stage the editor frames, from the same entry, once an apply has been accepted:
-        // the stage then carries the working copy's pair, which a fragment swap is checked against.
-        $copies = $container->get(PreviewWorkingCopyStore::class);
-        $first = $copies->accept($entry, 'en', null, null, $fields, [], 3600);
-        if (!$first['accepted']) {
-            throw new RuntimeException('the first apply was refused');
-        }
-        $token = $mint($entry);
-        $stage = $container->get(RenderController::class)->preview(
-            Request::create('/_preview/' . $token . '?canvas=1', 'GET'),
-            $token,
-        );
-        if ($stage->getStatusCode() !== 200) {
-            throw new RuntimeException("the stage returned {$stage->getStatusCode()}");
-        }
-        $html = $selfContained((string) $stage->getContent());
-        // The real bridge, served from the repo by the runtime-browser server.
-        $bridge = '<script src="/packages/thallo-render/assets/preview/preview-bridge.js"></script>';
-        $html = preg_replace('~</body\s*>~i', $bridge . '</body>', $html, 1, $count);
-        if ($count !== 1 || !str_contains((string) $html, 'data-thallo-revision="1"')) {
-            throw new RuntimeException('the stage has no body to take the bridge, or no revision');
-        }
-        file_put_contents($out . '/stage.html', (string) $html);
+        /**
+         * The canvas stage the editor frames, from the entry, once an apply has been accepted (the
+         * stage then carries the working copy's pair, which a fragment swap is checked against), and
+         * the fragments message for a second apply that changes `$block`.
+         *
+         * @return array{0: string, 1: string} the stage's HTML and the fragments message's JSON
+         */
+        $stageAndSwap = static function (
+            string $entry,
+            array $fields,
+            array $swapped,
+            string $block,
+            string $needle,
+            string $extraHead = '',
+        ) use ($container, $app, $selfContained, $mint): array {
+            $copies = $container->get(PreviewWorkingCopyStore::class);
+            $first = $copies->accept($entry, 'en', null, null, $fields, [], 3600);
+            if (!$first['accepted']) {
+                throw new RuntimeException('the first apply was refused');
+            }
+            $token = $mint($entry);
+            $stage = $container->get(RenderController::class)->preview(
+                Request::create('/_preview/' . $token . '?canvas=1', 'GET'),
+                $token,
+            );
+            if ($stage->getStatusCode() !== 200) {
+                throw new RuntimeException("the stage returned {$stage->getStatusCode()}");
+            }
+            $html = $selfContained((string) $stage->getContent());
+            // The real bridge, served from the repo by the runtime-browser server.
+            $bridge = '<script src="/packages/thallo-render/assets/preview/preview-bridge.js"></script>';
+            $html = preg_replace('~</body\s*>~i', $bridge . '</body>', $html, 1, $count);
+            if ($count !== 1 || !str_contains((string) $html, 'data-thallo-revision="1"')) {
+                throw new RuntimeException('the stage has no body to take the bridge, or no revision');
+            }
+            if ($extraHead !== '') {
+                $html = preg_replace('~</head\s*>~i', $extraHead . '</head>', (string) $html, 1);
+            }
 
-        // A second apply makes the outer Container's minimum height Half; the root the renderer
-        // answers for it is what the editor hands the bridge, as the same block ids.
-        $second = $copies->accept(
+            $second = $copies->accept($entry, 'en', $first['epoch'], $first['revision'], $swapped, [], 3600);
+            if (!$second['accepted']) {
+                throw new RuntimeException('the second apply was refused');
+            }
+            $resolved = $container->get(PublicRouteResolver::class)->resolvePreview($token);
+            if (($resolved['kind'] ?? null) !== 'content') {
+                throw new RuntimeException('the preview did not resolve to content');
+            }
+            $registry = $container->get(BlockStyleRegistry::class);
+            $index = DocumentIndex::of(
+                $resolved['content']['fields'],
+                ['body'],
+                static fn (string $t): array => $registry->regionsFor($t),
+            );
+            $fragments = $container->get(FragmentRenderer::class)
+                ->render($resolved['content'], 'en', $index, [$block]);
+            if (!str_contains($fragments[$block] ?? '', $needle)) {
+                throw new RuntimeException("no fragment with {$needle} for {$block}");
+            }
+            // The working copy outlives the rollback in a file or Redis cache; it goes with the entry.
+            $copies->clear($entry, 'en');
+            return [(string) $html, json_encode([
+                'type' => 'thallo:fragments',
+                'baseline_epoch' => $first['epoch'],
+                'baseline_revision' => $first['revision'],
+                'epoch' => $second['epoch'],
+                'revision' => $second['revision'],
+                'fragments' => $fragments,
+            ], JSON_PRETTY_PRINT) . "\n"];
+        };
+
+        // A second apply makes the outer Container's minimum height Half.
+        [$stageHtml, $fragment] = $stageAndSwap(
             $entry,
-            'en',
-            $first['epoch'],
-            $first['revision'],
+            $fields,
             ['title' => 'Custom values', 'body' => $body(['type' => 'choice', 'value' => 'half'])],
-            [],
-            3600,
+            'cvouter00001',
+            't-minh-half',
         );
-        if (!$second['accepted']) {
-            throw new RuntimeException('the second apply was refused');
-        }
-        $resolved = $container->get(PublicRouteResolver::class)->resolvePreview($token);
-        if (($resolved['kind'] ?? null) !== 'content') {
-            throw new RuntimeException('the preview did not resolve to content');
-        }
-        $registry = $container->get(BlockStyleRegistry::class);
-        $index = DocumentIndex::of(
-            $resolved['content']['fields'],
-            ['body'],
-            static fn (string $t): array => $registry->regionsFor($t),
-        );
-        $fragments = $container->get(FragmentRenderer::class)
-            ->render($resolved['content'], 'en', $index, ['cvouter00001']);
-        if (!str_contains($fragments['cvouter00001'] ?? '', 't-minh-half')) {
-            throw new RuntimeException('no Half fragment for the outer Container');
-        }
-        file_put_contents($out . '/fragment.json', json_encode([
-            'type' => 'thallo:fragments',
-            'baseline_epoch' => $first['epoch'],
-            'baseline_revision' => $first['revision'],
-            'epoch' => $second['epoch'],
-            'revision' => $second['revision'],
-            'fragments' => $fragments,
-        ], JSON_PRETTY_PRINT) . "\n");
+        file_put_contents($out . '/stage.html', $stageHtml);
+        file_put_contents($out . '/fragment.json', $fragment);
 
-        // The working copy outlives the rollback in a file or Redis cache; it goes with the entry.
-        $copies->clear($entry, 'en');
+        // Custom type values: each case is its own block, measured against a context the page's
+        // PROOF_CONTEXT_CSS gives a parent or a descendant.
+        $classes = static fn (string ...$names): array => ['advanced' => ['css_classes' => $names]];
+        $styled = static fn (string $id, string $words, array $style, array $extra = []): array => [
+            'id' => $id, 'type' => 'rich_text', 'data' => ['body' => '<p>' . $words . '</p>'],
+            'settings' => ['style' => $style] + $extra,
+        ];
+        $parent20 = static fn (string $id, array $content): array => [
+            'id' => $id, 'type' => 'container', 'data' => ['content' => $content],
+            'settings' => $classes('proof-20'),
+        ];
+        /** The type page, the px letter spacing as given (letter spacing is stored bare: one value). */
+        $typeBody = static fn (array $tracking) => [
+            $parent20('cvsize20par1', [
+                $styled('cvsize2em001', 'Twice', ['typography' => ['size' => ['base' => $literal(2, 'em')]]]),
+            ]),
+            $parent20('cvmark20par1', [[
+                'id' => 'cvmarker0001', 'type' => 'feature',
+                'data' => ['marker' => 'number', 'number' => '1', 'title' => 'Marker'],
+                'settings' => ['style' => ['marker' => ['size' => ['base' => $literal(2, 'em')]]]],
+            ]]),
+            $styled('cvleadunit01', 'Unitless', ['typography' => ['line_height' => [
+                'base' => $literal(1.4, ''),
+            ]]], $classes('proof-lh')),
+            $styled('cvleadpx0001', 'Fixed', ['typography' => ['line_height' => [
+                'base' => $literal(24, 'px'),
+            ]]], $classes('proof-lh')),
+            $parent20('cvtrack20par', [
+                $styled('cvtrackem001', 'Tighter', ['typography' => ['letter_spacing' => $literal(-0.02, 'em')]]),
+            ]),
+            $styled('cvtrackpx001', 'Tighter still', ['typography' => ['letter_spacing' => $tracking]]),
+        ];
+        $typeFields = ['title' => 'Custom type values', 'body' => $typeBody($literal(-1, 'px'))];
+        $typeEntry = (new ListingPageSeed($container, $context))
+            ->publish($type, 'custom-type-values', $typeFields, '2026-07-01 09:00:00');
+        $typePublic = $app->handle(Request::create('/landing/custom-type-values', 'GET'));
+        if ($typePublic->getStatusCode() !== 200) {
+            throw new RuntimeException("/landing/custom-type-values answered {$typePublic->getStatusCode()}");
+        }
+        $typeHtml = preg_replace(
+            '~</head\s*>~i',
+            PROOF_CONTEXT_CSS . '</head>',
+            $selfContained((string) $typePublic->getContent()),
+            1,
+            $count,
+        );
+        if ($count !== 1) {
+            throw new RuntimeException('the type page has no head to take the proof context');
+        }
+        file_put_contents($out . '/type-public.html', (string) $typeHtml);
+
+        // A second apply swaps the px letter spacing for the Wide preset.
+        [$typeStage, $typeFragment] = $stageAndSwap(
+            $typeEntry,
+            $typeFields,
+            ['title' => 'Custom type values', 'body' => $typeBody(['type' => 'choice', 'value' => 'wide'])],
+            'cvtrackpx001',
+            't-tracking-wide',
+            PROOF_CONTEXT_CSS,
+        );
+        file_put_contents($out . '/type-stage.html', $typeStage);
+        file_put_contents($out . '/type-fragment.json', $typeFragment);
 
         throw new CustomValuesFixturesWritten();
     });
@@ -230,4 +322,8 @@ try {
     exit(1);
 }
 
-fwrite(STDOUT, "Wrote public.html, stage.html, fragment.json to tools/runtime-browser/fixtures/custom-values.\n");
+fwrite(
+    STDOUT,
+    "Wrote public.html, stage.html, fragment.json, type-public.html, type-stage.html, type-fragment.json"
+        . " to tools/runtime-browser/fixtures/custom-values.\n",
+);
