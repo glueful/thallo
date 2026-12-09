@@ -92,27 +92,54 @@
   // notice: the first element in the block's OWN wrapper carrying the target's stage marker — a
   // nested block's same-named target belongs to that block. No element (an optional target the
   // block does not render) → no reply; the parent times out to "unknown".
-  function onTypographyRequest(data) {
-    var w = findBlock(data.id)
-    if (!w || !/^[a-z][a-z0-9_-]*$/.test(data.target)) return
+  function ownTargetElement(id, target) {
+    var w = findBlock(id)
+    if (!w || !/^[a-z][a-z0-9_-]*$/.test(target)) return null
     var els = w.querySelectorAll(
-      '.thallo-stage-target--' + data.target + ', .thallo-stage-part--' + data.target
+      '.thallo-stage-target--' + target + ', .thallo-stage-part--' + target
     )
     for (var i = 0; i < els.length; i++) {
-      if (wrapperFor(els[i]) !== w) continue
-      var cs = window.getComputedStyle(els[i])
-      var style = cs.fontStyle.indexOf('oblique') === 0
-        ? 'oblique'
-        : cs.fontStyle === 'italic' ? 'italic' : 'normal'
-      post('typography-state', {
-        id: data.id,
-        target: data.target,
-        seq: data.seq,
-        weight: parseInt(cs.fontWeight, 10) || 400,
-        style: style,
-      })
-      return
+      if (wrapperFor(els[i]) === w) return els[i]
     }
+    return null
+  }
+
+  function onTypographyRequest(data) {
+    var el = ownTargetElement(data.id, data.target)
+    if (!el) return
+    var cs = window.getComputedStyle(el)
+    var style = cs.fontStyle.indexOf('oblique') === 0
+      ? 'oblique'
+      : cs.fontStyle === 'italic' ? 'italic' : 'normal'
+    post('typography-state', {
+      id: data.id,
+      target: data.target,
+      seq: data.seq,
+      weight: parseInt(cs.fontWeight, 10) || 400,
+      style: style,
+    })
+  }
+
+  // ── Resting fill (gradient backgrounds) ──────────────────────────────────────
+  // The colour the theme paints a block's target in when it has no Background of its own — its
+  // `--t-surface-default`, which does not inherit — resolved through a probe, for the inspector's
+  // Blend strip. Null where the theme paints nothing; no element → no reply, as for typography.
+  function onFillRequest(data) {
+    var el = ownTargetElement(data.id, data.target)
+    if (!el) return
+    var value = window.getComputedStyle(el).getPropertyValue('--t-surface-default').trim()
+    var fill = null
+    if (value) {
+      var probe = document.createElement('div')
+      probe.style.backgroundColor = value
+      if (probe.style.backgroundColor) {
+        probe.style.display = 'none'
+        document.body.appendChild(probe)
+        fill = window.getComputedStyle(probe).backgroundColor || null
+        probe.remove()
+      }
+    }
+    post('fill-state', { id: data.id, target: data.target, seq: data.seq, fill: fill })
   }
 
   // ── Forced hover (hover state spec §6.3) ────────────────────────────────────
@@ -2149,6 +2176,12 @@
       && typeof data.target === 'string' && typeof data.seq === 'number'
     ) {
       onTypographyRequest(data)
+    }
+    if (
+      data.type === 'thallo:fill-request' && typeof data.id === 'string'
+      && typeof data.target === 'string' && typeof data.seq === 'number'
+    ) {
+      onFillRequest(data)
     }
     if (data.type === 'thallo:mirror-move') mirrorMove(data.id, data.beforeId, data.afterId)
     if (data.type === 'thallo:mirror-remove') mirrorRemove(data.id)

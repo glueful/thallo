@@ -16,20 +16,24 @@ as the next release, never a mutated tag.
   unchanged; there these three keep their presets, and a custom value is not drawn. Units and
   limits are in the
   [style settings reference](docs/reference/05-style-settings.md#custom-values).
-- **Gradient backgrounds.** A block's Background can fade into a second palette colour: **Fade
-  to**, each colour's opacity, a direction (down, across, diagonal, radial or a custom angle) and a
+- **Gradient backgrounds.** A block's Background can fade into a second palette colour: **Fade to**,
+  each colour's opacity, a direction (down, across, diagonal, radial or a custom angle) and a
   two-handle **Blend** for where the fade starts and ends. A style class can carry a gradient, and a
-  block can turn a class's off with **None**. Gradients are for blocks drawn with
-  `style_element()`; page styles and the header, footer and layout frames refuse them. See
+  block can turn a class's off with **None**. A part drawn over another — Navigation's current page
+  over its menu item — shows the gradient the two make together; the block-type payload's
+  `drawn_over` says which. Gradients are for blocks drawn with `style_element()`; page styles and
+  the header, footer and layout frames refuse them. See
   [Gradients](docs/reference/05-style-settings.md#gradients).
 
 ### Changed
-- **The default theme names every resting fill.** Each built-in element that paints a background
-  — cards, buttons, heroes, panels, the Commerce pack's buttons and badges — now declares the
-  colour it paints in `--t-surface-default`, as the header and footer already did; a transparent
-  variant (a ghost card, an outline button) declares `transparent`. Nothing looks different. A
-  third-party theme can do the same: the [theming guide](packages/thallo-render/docs/THEMING.md)
-  describes the variable.
+- **The default theme names every resting fill.** Each built-in element that paints a background —
+  cards, buttons, heroes, panels, the Commerce pack's buttons and badges — now declares the colour
+  it paints in `--t-surface-default`, as the header and footer already did; a transparent variant (a
+  ghost card, an outline button) declares `transparent`. Nothing looks different on the built-in
+  blocks. One thing changes for a custom block whose template uses a built-in fill class and whose
+  type offers Background Opacity: an opacity alone now fades that fill, where before it cleared the
+  background. A third-party theme can do the same: the [theming
+  guide](packages/thallo-render/docs/THEMING.md) describes the variable.
 
 ### Fixed
 - **Previews work again on a site whose Neutral is Custom.** The Appearance page's preview, and

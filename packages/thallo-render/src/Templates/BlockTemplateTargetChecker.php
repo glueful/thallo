@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render\Templates;
 
 use Glueful\Cache\CacheStore;
+use Thallo\Contracts\Style\BlockTemplateLayering;
 use Thallo\Contracts\Style\BlockTemplateTargetCheck;
 use Thallo\Contracts\Style\StyleTargets;
 use Thallo\Contracts\Style\StyleSchema;
@@ -20,7 +21,7 @@ use Thallo\Render\ThemeLocator;
  * source, the targets it is judged against and the code that judges it, so a saved template, an
  * edited declaration or an upgrade is a new key, never a stale answer.
  */
-final class BlockTemplateTargetChecker implements BlockTemplateTargetCheck
+final class BlockTemplateTargetChecker implements BlockTemplateTargetCheck, BlockTemplateLayering
 {
     public function __construct(
         private readonly TemplateLinter $linter,
@@ -95,12 +96,39 @@ final class BlockTemplateTargetChecker implements BlockTemplateTargetCheck
         return $out;
     }
 
-    /**
-     * @param \Closure(): array{supported: list<string>, unsupported: list<string>} $work
-     * @return array{supported: list<string>, unsupported: list<string>}
-     */
-    private function remember(string $kind, string $name, string $source, string $targets, \Closure $work): array
+    public function drawnOver(string $blockSlug): array
     {
+        $name = 'blocks/' . $blockSlug . '.twig';
+        $source = $this->sourceOf($name);
+        if ($source === null) {
+            return [];
+        }
+        /** @var array{over: array<string, list<list<string>>>} $kept */
+        $kept = $this->remember(
+            'over',
+            $name,
+            $source,
+            '',
+            fn (): array => ['over' => $this->linter->drawnOver($source, $name)],
+            ['over'],
+        );
+        return $kept['over'];
+    }
+
+    /**
+     * @template T of array
+     * @param \Closure(): T $work
+     * @param list<string> $keys the arrays a cached answer must hold to be taken
+     * @return T
+     */
+    private function remember(
+        string $kind,
+        string $name,
+        string $source,
+        string $targets,
+        \Closure $work,
+        array $keys = ['supported', 'unsupported'],
+    ): array {
         if ($this->cache === null) {
             return $work();
         }
@@ -111,8 +139,8 @@ final class BlockTemplateTargetChecker implements BlockTemplateTargetCheck
         } catch (\Throwable) {
             return $work();
         }
-        if (is_array($hit) && is_array($hit['supported'] ?? null) && is_array($hit['unsupported'] ?? null)) {
-            /** @var array{supported: list<string>, unsupported: list<string>} $hit */
+        if (is_array($hit) && array_filter($keys, static fn (string $k): bool => !is_array($hit[$k] ?? null)) === []) {
+            /** @var T $hit */
             return $hit;
         }
         $verdict = $work();

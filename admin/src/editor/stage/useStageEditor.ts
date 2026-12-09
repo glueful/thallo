@@ -6,6 +6,7 @@ import { proseRichFieldName } from '@/fields/components/blocks/proseDetection'
 import { useCanvasBridge } from '@/composables/useCanvasBridge'
 import { useAppearanceChanges } from '@/composables/useAppearanceChanges'
 import { StageTypographyKey, type StageTypography } from '@/editor/stage/stageTypography'
+import { StageFillKey, type StageFill } from '@/editor/stage/stageFill'
 import { StageHoverKey, createStageHover } from '@/editor/stage/stageHover'
 import { createApplyMetrics, type ApplyPath } from '@/editor/applyMetrics'
 import { createEditorHistory, type EditorHistory } from '@/editor/ops/history'
@@ -1914,6 +1915,11 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
     renders: stageRenders,
   }
   provide(StageTypographyKey, stageTypography)
+  const stageFill: StageFill = {
+    request: (id, target) => bridge.requestFill(id, target),
+    renders: stageRenders,
+  }
+  provide(StageFillKey, stageFill)
   watch(selected, () => bridge.dropTypography())
 
   // ── Fresh stages (block typeface plan Task 11) ────────────────────────────────────────────────

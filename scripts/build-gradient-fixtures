@@ -276,9 +276,10 @@ try {
         (new ListingPageSeed($container, $context))
             ->publish($type, 'gradients', ['title' => 'Gradients', 'body' => $body], '2026-07-01 09:00:00');
 
+        // A soft card beside it: the stage measures the colour its theme paints (the strip's From).
         $stageBody = static fn (array $to): array => [$box('gr18stage000', 'g18', [
             'colors' => ['surface' => $bronze], 'gradient' => ['to' => $to],
-        ])];
+        ]), $card('gr18card0000', 'g18c', 'soft', [])];
         $stageFields = ['title' => 'Gradient stage', 'body' => $stageBody($noir)];
         $stageEntry = (new ListingPageSeed($container, $context))
             ->publish($type, 'gradient-stage', $stageFields, '2026-07-01 09:00:00');
