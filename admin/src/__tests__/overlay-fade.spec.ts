@@ -9,7 +9,7 @@ import { resetFolds } from '@/editor/inspector/styleGroupFolds'
 import { solidEnd } from '@/style/overlayFade'
 import type { BlockType } from '@/queries/blockTypes'
 import type { Breakpoint, StyleClassRef } from '@/style/types'
-import { classEditorSchema } from './helpers/classEditorSchema'
+import { classEditorSchema, paletteFixture } from './helpers/classEditorSchema'
 
 const schema = classEditorSchema()
 const ch = (value: string) => ({ type: 'choice', value })
@@ -41,13 +41,14 @@ function mountTab(
     classes?: StyleClassRef[]
     data?: Record<string, unknown>
     bp?: Breakpoint
+    palette?: unknown
   } = {},
 ) {
   return mount(StyleTab, {
     props: {
       block: { id: 'b1', type: 'container', data: opts.data ?? {}, settings: { style } },
       blockType: opts.type ?? container(),
-      schema,
+      schema: opts.palette ? { ...schema, palette: opts.palette } : schema,
       classes: opts.classes ?? [],
       classNames: { c1: 'Scrim' },
       activeBreakpoint: opts.bp ?? 'base',
@@ -167,5 +168,33 @@ describe('the preview', () => {
     const w = mountTab(LINEAR, { data: { overlay: 'dark', overlay_opacity: '75' } })
     const bg = preview(w).find('[data-test="overlay-fade-swatch"]').attributes('style') ?? ''
     expect(bg).toMatch(/#000(000)? 75%|rgb\(0, 0, 0\) 75%/)
+  })
+})
+
+describe('review fixes', () => {
+  it('draws a brand Overlay colour from its palette slot', () => {
+    const w = mountTab(
+      {
+        overlay: {
+          tone: { base: ch('color') },
+          color: { type: 'token', value: 'color.brand-2' },
+          fade: { base: ch('linear') },
+        },
+      },
+      { palette: paletteFixture() },
+    )
+    const bg = preview(w).find('[data-test="overlay-fade-swatch"]').attributes('style') ?? ''
+    expect(bg).toMatch(/#c98a8a|rgb\(201, 138, 138\)/)
+  })
+
+  it('a custom angle marks no preset as the default in force', () => {
+    const w = mountTab({
+      overlay: {
+        fade: { base: ch('linear') },
+        direction: { base: { type: 'literal', number: 45, unit: 'deg' } },
+      },
+    })
+    const row = field(w, 'overlay.direction')
+    expect(row.html()).not.toContain("the theme's default, in force")
   })
 })
