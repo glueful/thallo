@@ -1,7 +1,7 @@
 # Overlay fade — design
 
-Status: proposed, 2026-12-09; revised the same day after review (custom angles, a free end,
-`style_element()` for custom values). A small change; follows
+Status: approved, 2026-12-09, after review (custom angles, a free end, `style_element()` for
+custom values, an Up preset in the shared picker). A small change; follows
 [gradient backgrounds](2026-12-09-gradient-backgrounds-design.md), which left `overlay.color` a
 plain colour.
 
@@ -47,8 +47,8 @@ the opposite way to it.
 Three settings in the **overlay** group, all responsive (settings version 27):
 
 - **`overlay.fade`** — `none` (default: flat, as today) or `linear`.
-- **`overlay.direction`** — the background gradient's choices less `radial` (`down`, `across`,
-  `diagonal`), or a custom angle, `deg`, 0–360. Default `down`.
+- **`overlay.direction`** — the background gradient's choices less `radial` (`up`, `down`,
+  `across`, `diagonal`), or a custom angle, `deg`, 0–360. Default `down`.
 - **`overlay.fade_end`** — where the overlay reaches clear: `50`, `75`, `100` (shown as Half,
   Three quarters, Full), or a custom `%`, 0–100. Default `100`.
 
@@ -58,15 +58,17 @@ sets that strength for the whole layer, so the fade runs from that opacity to no
 ### Angle convention
 
 The same as gradient backgrounds and CSS: the angle points from the solid end toward the clear
-end. `down` (180°) is solid at the top, clear toward the bottom; `across` (90°) solid at the left;
-`diagonal` (135°) solid at the top left. A custom 0° is solid at the bottom, clearing upwards — the
-usual scrim behind a headline at the bottom. The inspector says which end is solid (below), so no
-setting is worded as "from" a side.
+end. `up` (0°) is solid at the bottom, clear toward the top — the usual scrim behind a headline at
+the bottom; `down` (180°) solid at the top; `across` (90°) solid at the left; `diagonal` (135°)
+solid at the top left. The inspector says which end is solid (below), so no setting is worded as
+"from" a side.
 
-> **Open question for approval.** The shared presets have no "up", so that usual bottom scrim
-> needs Custom 0°. Recommended: add **Up** (0°) to the direction choices of *both* pickers — the
-> background gradient gains it too, keeping them one picker. The alternative is to leave the
-> presets as they are and rely on Custom.
+### Up in the shared picker
+
+**Up** (0°) is a new preset of the one direction picker, so background gradients gain it too
+(`gradient.direction` choice `up`, settings version 27 with the rest): the commonest scrim has a
+preset, which — unlike a custom angle — draws on an older `style_classes()` Container template.
+Its icon is an upward arrow, first in the row.
 
 ### Drawing
 
@@ -120,7 +122,9 @@ Style classes carry the three settings, and Save as style class lifts them, as e
 ## Constraints
 
 - Settings version 27, compiler version bump; starters' `style_paths` snapshot gains the three
-  paths wherever a starter offers `overlay`.
+  paths wherever a starter offers `overlay`. `gradient.direction` gains the `up` choice.
+- A PHP render test: a `style_classes()` Container template with `overlay.direction` `up` emits
+  the `up` class and no custom variable.
 - Validation: the custom angle 0–360 `deg` and the end 0–100 `%` reuse the literal-value rules;
   custom values are refused on page styles and frames as every literal is.
 - The block's own Overlay field (`data.overlay`, none/light/dark) is unchanged and still the
@@ -133,14 +137,17 @@ Style classes carry the three settings, and Save as style class lifts them, as e
 
 Browser cases, sampled pixels over a known image:
 
-1. Each preset direction: solid at the named end, image showing through at the far end.
+1. Each preset direction: solid at the named end, image showing through at the far end — Up
+   solid at the bottom and clear at the top, checked on its own.
 2. A custom diagonal (45°): solid at the bottom left, clear at the top right.
 3. Different angles at different widths: 0° on a phone, 90° from `md`, each at its viewport.
 4. A custom end (30%): clear from 30% on; and Half.
 5. Opacity 50 with a fade: the solid end at half strength.
 6. A nested Container with no fade of its own inside one with a fade: its overlay is flat.
-7. An older `style_classes()` Container template: a preset fade draws; a custom angle emits no
-   `custom` class and draws the next layer's direction, else `down`.
+7. An older `style_classes()` Container template: a preset fade draws, Up included (solid at the
+   bottom, no `--t-custom-*` variable on the element); a custom angle emits no `custom` class and
+   draws the next layer's direction, else `down`.
+9. A background gradient with Direction Up: Fade to at the top, From at the bottom.
 8. No fade set: pixels identical to today's flat overlay.
 
 ## Left to the builder
