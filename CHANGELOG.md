@@ -35,8 +35,7 @@ and letter spacing.
   ghost card, an outline button) declares `transparent`. Nothing looks different on the built-in
   blocks. One thing changes for a custom block whose template uses a built-in fill class and whose
   type offers Background Opacity: an opacity alone now fades that fill, where before it cleared the
-  background. A third-party theme can do the same: the [theming
-  guide](packages/thallo-render/docs/THEMING.md) describes the variable.
+  background. A third-party theme can do the same; THEMING.md §5 describes the variable.
 
 ### Fixed
 - **Previews work again on a site whose Neutral is Custom.** The Appearance page's preview, and
