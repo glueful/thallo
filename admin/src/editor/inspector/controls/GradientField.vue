@@ -66,10 +66,21 @@ const percent = (path: string, fallback: number): number => {
 }
 
 const state = computed(() => gradientState(props.style, props.classes, props.palette))
-const ownTo = computed(() => {
+/** The block's own gradient record: what its ✕ and Clear remove. */
+const own = computed<Record<string, unknown>>(() => {
   const g = props.style.gradient
-  return typeof g === 'object' && g !== null && 'to' in g
+  return typeof g === 'object' && g !== null ? (g as Record<string, unknown>) : {}
 })
+const ownTo = computed(() => 'to' in own.value)
+/** The rows the block sets itself, in schema order. */
+const ownRows = computed(() =>
+  props.rows.filter((r) => r.path.slice('gradient.'.length) in own.value),
+)
+/** A stop the block states itself, or null: the other handle may not cross it (the server refuses). */
+function ownStop(key: 'from_stop' | 'to_stop'): number | null {
+  const v = own.value[key]
+  return isLiteral(v) ? v.number : null
+}
 
 const fromOpacity = computed(() => percent('gradient.from_opacity', 100))
 const toOpacity = computed(() => percent('gradient.to_opacity', 100))
@@ -101,7 +112,14 @@ watch(
 const pct = (n: number): StyleValue => ({ type: 'literal', number: n, unit: '%' })
 const clamp = (n: number) => Math.min(100, Math.max(0, Math.round(n)))
 function write(path: string, n: number): void {
-  emit('set', path, null, pct(clamp(n)))
+  let value = clamp(n)
+  // Within one record a blend end may not come before its start: a handle stops at the other one
+  // when this block states both. Over a stop it inherits, the pair may cross (drawn at the start).
+  const start = ownStop('from_stop')
+  const end = ownStop('to_stop')
+  if (path === 'gradient.to_stop' && start !== null) value = Math.max(value, start)
+  if (path === 'gradient.from_stop' && end !== null) value = Math.min(value, end)
+  emit('set', path, null, pct(value))
 }
 function committed(path: string, event: Event): void {
   write(path, Number((event.target as HTMLInputElement).value))
@@ -123,6 +141,12 @@ function sourceLabel(source: StopSource): string {
 function resetAll(): void {
   for (const r of props.rows) emit('set', r.path, null, { type: 'reset' })
 }
+/** Clear the group: remove the block's own values, so it inherits every setting again. */
+function clearAll(): void {
+  for (const r of ownRows.value) emit('set', r.path, null, null)
+}
+/** Handles at one point: the one that can still move away from the other lies on top. */
+const startOnTop = computed(() => start.value === end.value && start.value >= 50)
 
 /** The swatch a colour token shows in the strip. */
 function swatch(token: string | null): string {
@@ -155,16 +179,29 @@ const strip = computed(() => {
   <div class="space-y-3 rounded-md border border-default p-2" data-test="gradient-field">
     <div class="flex items-center justify-between gap-2">
       <span class="text-xs font-medium">Gradient</span>
-      <button
-        type="button"
-        class="text-[11px] text-muted hover:text-default disabled:opacity-50"
-        :disabled="disabled"
-        title="Turn off every gradient setting, including any a style class supplies"
-        data-test="gradient-reset"
-        @click="resetAll()"
-      >
-        Reset
-      </button>
+      <div class="flex gap-2">
+        <button
+          v-if="ownRows.length > 0"
+          type="button"
+          class="text-[11px] text-muted hover:text-default disabled:opacity-50"
+          :disabled="disabled"
+          title="Remove this block's own gradient settings, so it inherits them again"
+          data-test="gradient-clear-all"
+          @click="clearAll()"
+        >
+          Clear
+        </button>
+        <button
+          type="button"
+          class="text-[11px] text-muted hover:text-default disabled:opacity-50"
+          :disabled="disabled"
+          title="Turn off every gradient setting, including any a style class supplies"
+          data-test="gradient-reset"
+          @click="resetAll()"
+        >
+          Reset
+        </button>
+      </div>
     </div>
     <p v-if="disabled" class="text-[11px] text-muted" data-test="gradient-needs-template">
       {{ CUSTOM_NEEDS_TEMPLATE }}
@@ -215,7 +252,7 @@ const strip = computed(() => {
       v-for="o in [
         { path: 'gradient.from_opacity', label: 'From opacity', value: fromOpacity, test: 'from' },
         { path: 'gradient.to_opacity', label: 'Fade to opacity', value: toOpacity, test: 'to' },
-      ].filter((x) => has(x.path))"
+      ].filter((x) => state.active && has(x.path))"
       :key="o.path"
       class="flex items-center gap-2"
       :data-test="`style-field-${o.path}`"
@@ -240,7 +277,7 @@ const strip = computed(() => {
     </div>
 
     <div
-      v-if="has('gradient.direction')"
+      v-if="state.active && has('gradient.direction')"
       class="space-y-1.5"
       data-test="style-field-gradient.direction"
     >
@@ -268,7 +305,7 @@ const strip = computed(() => {
     </div>
 
     <div
-      v-if="has('gradient.from_stop') || has('gradient.to_stop')"
+      v-if="state.active && (has('gradient.from_stop') || has('gradient.to_stop'))"
       class="space-y-1.5"
       data-test="gradient-blend"
     >
@@ -286,6 +323,7 @@ const strip = computed(() => {
           max="100"
           step="1"
           class="gradient-handle absolute inset-0 w-full"
+          :class="startOnTop ? 'z-10' : ''"
           aria-label="Blend start"
           :value="start"
           :disabled="disabled"

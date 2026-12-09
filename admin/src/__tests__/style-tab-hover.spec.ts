@@ -37,19 +37,9 @@ function blockType(slug: string, decl: Partial<BlockType> = {}): BlockType {
   } as BlockType
 }
 const button = blockType('button', { style_paths: starters.button })
-// Background's rows in Normal: the gradient's settings follow it (gradient backgrounds spec); none
-// has a hover counterpart.
-const NORMAL_COLOURS = [
-  'colors.surface',
-  'gradient.to',
-  'gradient.from_opacity',
-  'gradient.to_opacity',
-  'gradient.direction',
-  'gradient.from_stop',
-  'gradient.to_stop',
-  'colors.text',
-  'colors.border',
-]
+// Background's rows in Normal: Fade to follows it (gradient backgrounds spec), the rest of the
+// gradient only once one is active; none has a hover counterpart.
+const NORMAL_COLOURS = ['colors.surface', 'gradient.to', 'colors.text', 'colors.border']
 const socialLink = blockType('social_link', {
   style_paths: starters.social_link,
   style_targets: { parts: { icon: { label: 'Icon', capabilities: [] } } },

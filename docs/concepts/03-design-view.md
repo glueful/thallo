@@ -123,10 +123,11 @@ allows are under [Custom values](../reference/05-style-settings.md#custom-values
 Background can fade into a second colour. Under it, **Fade to** picks the colour the gradient ends
 in, with **None** to keep a style class's gradient off this block; then each colour's opacity, the
 **Direction** — down, across, diagonal, radial or a custom angle — and the **Blend**, a strip with
-two handles for where the first colour stops being solid and where the second becomes solid. While
-a gradient is on, Background reads **From** and Background opacity steps aside. The gradient's
-settings apply at every width, and like custom values they are for blocks: page styles and the
-header, footer and layout frames do not offer them.
+two handles for where the first colour stops being solid and where the second becomes solid. The
+opacities, direction and blend appear once a gradient is on; then Background reads **From** and
+Background opacity steps aside. **Clear** removes this block's own gradient settings; **Reset**
+turns off any a style class supplies. The gradient's settings apply at every width, and like custom
+values they are for blocks: page styles and the header, footer and layout frames do not offer them.
 
 ## Settings are the theme's vocabulary, not CSS
 
