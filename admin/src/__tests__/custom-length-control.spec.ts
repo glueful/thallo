@@ -56,6 +56,52 @@ describe('CustomLengthControl', () => {
     expect(w.emitted('update:modelValue')).toBeUndefined()
   })
 
+  it('lists Unitless first on line height, never a blank option', () => {
+    const options = mountControl('typography.line_height').findAll(
+      '[data-test="custom-length-unit"] option',
+    )
+    expect(options.map((o) => o.attributes('value'))).toEqual(['', 'px', 'rem'])
+    expect(options.map((o) => o.text())).toEqual(['Unitless', 'px', 'rem'])
+  })
+
+  it('1.4 Unitless emits a literal with an empty unit', async () => {
+    const w = mountControl('typography.line_height')
+    await enter(w, '1.4', '')
+    expect(w.emitted('update:modelValue')?.slice(-1)[0]).toEqual([
+      { type: 'literal', number: 1.4, unit: '' },
+    ])
+  })
+
+  it('a stored unitless line height opens as Unitless, not px', () => {
+    const w = mountControl('typography.line_height', { type: 'literal', number: 1.4, unit: '' })
+    expect((w.find('[data-test="custom-length-number"]').element as HTMLInputElement).value).toBe(
+      '1.4',
+    )
+    expect((w.find('[data-test="custom-length-unit"]').element as HTMLSelectElement).value).toBe('')
+  })
+
+  it('6 Unitless says Between 0.5 and 5 and emits nothing', async () => {
+    const w = mountControl('typography.line_height')
+    await enter(w, '6', '')
+    expect(w.find('[data-test="custom-length-error"]').text()).toBe('Between 0.5 and 5')
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+  })
+
+  it('takes a negative letter spacing', async () => {
+    const w = mountControl('typography.letter_spacing')
+    await enter(w, '-1', 'px')
+    expect(w.emitted('update:modelValue')?.slice(-1)[0]).toEqual([
+      { type: 'literal', number: -1, unit: 'px' },
+    ])
+  })
+
+  it('offers no Unitless on a font size', () => {
+    const units = mountControl('typography.size')
+      .findAll('[data-test="custom-length-unit"] option')
+      .map((o) => o.attributes('value'))
+    expect(units).toEqual(['px', 'rem', 'em'])
+  })
+
   it('shows the stored value', () => {
     const w = mountControl('width', { type: 'literal', number: 60, unit: '%' })
     expect((w.find('[data-test="custom-length-number"]').element as HTMLInputElement).value).toBe(

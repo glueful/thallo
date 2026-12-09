@@ -115,6 +115,16 @@ describe('Custom on a block', () => {
     expect(w.find('[data-test="style-field-radius"]').exists()).toBe(true)
   })
 
+  it('is offered on font size, line height and letter spacing (custom type values)', () => {
+    const type = { ...typeOf(['root']), style_capabilities: ['typography'] } as BlockType
+    const w = styleTab({ blockType: type })
+    for (const path of ['typography.size', 'typography.line_height', 'typography.letter_spacing']) {
+      const entry = w.find(`[data-test="style-field-${path}"] [data-test="custom-entry"]`)
+      expect(entry.exists(), path).toBe(true)
+      expect(entry.attributes('disabled'), path).toBeUndefined()
+    }
+  })
+
   it('is not offered for a type that does not say', () => {
     expect(radiusEntry(styleTab({ blockType: typeOf(undefined) })).exists()).toBe(false)
   })

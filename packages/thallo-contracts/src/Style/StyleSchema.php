@@ -12,7 +12,7 @@ namespace Thallo\Contracts\Style;
 final class StyleSchema
 {
     /** The settings representation version, stamped on documents as `_schema.settings`. */
-    public const VERSION = 24;
+    public const VERSION = 26;
 
     /**
      * Paths that were once properties and are no longer. A stored value at one is dropped when a
@@ -39,9 +39,29 @@ final class StyleSchema
     /**
      * Companion path => the path it modifies (its anchor). A companion exists exactly where its
      * anchor does: declaring the anchor offers it, it lands on the anchor's target, and declared
-     * alone it is nothing (StyleCapabilities, StyleTargets). Which corners the Corners size rounds.
+     * alone it is nothing (StyleCapabilities, StyleTargets). Which corners the Corners size rounds;
+     * and (settings version 26, gradient backgrounds spec) the gradient's six settings, which ride
+     * on Background wherever it is offered.
      */
-    public const ANCHORED = ['corners' => 'radius'];
+    public const ANCHORED = [
+        'corners' => 'radius',
+        'gradient.to' => 'colors.surface',
+        'gradient.from_opacity' => 'colors.surface',
+        'gradient.to_opacity' => 'colors.surface',
+        'gradient.direction' => 'colors.surface',
+        'gradient.from_stop' => 'colors.surface',
+        'gradient.to_stop' => 'colors.surface',
+    ];
+
+    /**
+     * Settings version 26 (gradient backgrounds spec): a two-colour gradient from Background to
+     * Fade to, in table order. None of them is per screen size. Drawn only through
+     * `style_element()`, and only on a block: page styles and frames refuse the whole group.
+     */
+    public const GRADIENT_PATHS = [
+        'gradient.to', 'gradient.from_opacity', 'gradient.to_opacity',
+        'gradient.direction', 'gradient.from_stop', 'gradient.to_stop',
+    ];
 
     /** The sides a border is drawn on, and the corners a radius rounds, clockwise from the top. */
     public const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -62,6 +82,12 @@ final class StyleSchema
         'layout.min_height', 'width', 'layout.content_width',
         'spacing.padding.top', 'spacing.padding.right', 'spacing.padding.bottom', 'spacing.padding.left',
         'spacing.margin.top', 'spacing.margin.bottom', 'layout.gap.column', 'layout.gap.row', 'radius',
+        // Settings version 25 (custom type values): the lettering's size, line height and spacing,
+        // and a Feature marker's size.
+        'typography.size', 'typography.line_height', 'typography.letter_spacing', 'marker.size',
+        // Settings version 26 (gradient backgrounds): the two colours' opacities, the angle and the
+        // blend's two stops. Fade to is a colour, not a literal.
+        'gradient.from_opacity', 'gradient.to_opacity', 'gradient.direction', 'gradient.from_stop', 'gradient.to_stop',
     ];
 
     /**
@@ -75,6 +101,15 @@ final class StyleSchema
         'space' => ['px' => [0, 1000], 'rem' => [0, 60], 'em' => [0, 60]],
         'margin' => ['px' => [-1000, 1000], 'rem' => [-60, 60], 'em' => [-60, 60]],
         'radius' => ['px' => [0, 1000], 'rem' => [0, 60], '%' => [0, 50]],
+        // No `%` on type: on a size it is `em` by another name, on a line height it stops following a
+        // child's size, and browsers support it unevenly on letter spacing. `''` is a line height
+        // without a unit — a factor of the text's size, as the presets are — and is listed first.
+        'font_size' => ['px' => [1, 400], 'rem' => [0.1, 25], 'em' => [0.1, 25]],
+        'line_height' => ['' => [0.5, 5], 'px' => [1, 400], 'rem' => [0.1, 25]],
+        'letter_spacing' => ['em' => [-0.5, 1], 'px' => [-20, 40]],
+        // A gradient's opacities and stops, and its angle.
+        'percent' => ['%' => [0, 100]],
+        'angle' => ['deg' => [0, 360]],
     ];
 
     /** @var array<string, PropertyDefinition>|null */
@@ -204,6 +239,19 @@ final class StyleSchema
         $defs[] = new PropertyDefinition('backdrop.blur', 'backdrop', $choice, false, null, [
             'none', 'sm', 'md', 'lg',
         ]);
+
+        // Settings version 26 (gradient backgrounds spec): Background fading to a second colour.
+        // Anchored to `colors.surface` (ANCHORED), so offered wherever Background is. After the
+        // Background and opacity rows in the table, because the drawing rule must follow their
+        // utilities. The opacities and stops are literal-only (LITERAL_PATHS adds the kind).
+        $defs[] = new PropertyDefinition('gradient.to', 'gradient', $token, false, 'color');
+        $defs[] = new PropertyDefinition('gradient.from_opacity', 'gradient', [ValueKind::Reset], false);
+        $defs[] = new PropertyDefinition('gradient.to_opacity', 'gradient', [ValueKind::Reset], false);
+        $defs[] = new PropertyDefinition('gradient.direction', 'gradient', $choice, false, null, [
+            'down', 'across', 'diagonal', 'radial',
+        ]);
+        $defs[] = new PropertyDefinition('gradient.from_stop', 'gradient', [ValueKind::Reset], false);
+        $defs[] = new PropertyDefinition('gradient.to_stop', 'gradient', [ValueKind::Reset], false);
 
         // The third typography property: how far apart a text's lines sit. In the group, so every
         // block that declares typography gains it on the target it already names; responsive, as
@@ -388,6 +436,11 @@ final class StyleSchema
             $path === 'width', $path === 'layout.content_width' => 'width',
             str_starts_with($path, 'spacing.margin.') => 'margin',
             $path === 'radius' => 'radius',
+            $path === 'typography.size', $path === 'marker.size' => 'font_size',
+            $path === 'typography.line_height' => 'line_height',
+            $path === 'typography.letter_spacing' => 'letter_spacing',
+            $path === 'gradient.direction' => 'angle',
+            str_starts_with($path, 'gradient.') => 'percent',
             default => 'space',
         };
         $units = [];

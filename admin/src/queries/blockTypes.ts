@@ -49,6 +49,11 @@ export interface BlockType {
   custom_targets?: string[]
   /** Targets the template draws the older way: Custom is shown disabled there. */
   custom_unsupported?: string[]
+  /**
+   * Part => the targets the active template draws it over, one stack per element, highest first
+   * (gradient backgrounds): the server composes the part's gradient over theirs.
+   */
+  drawn_over?: Record<string, string[][]>
 }
 
 export async function fetchBlockTypes(): Promise<BlockType[]> {

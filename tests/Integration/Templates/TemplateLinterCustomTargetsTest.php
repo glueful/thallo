@@ -78,13 +78,29 @@ final class TemplateLinterCustomTargetsTest extends AppTestCase
 
     public function testATargetHoldingNoCustomPathIsInNeitherList(): void
     {
+        // A shadow takes no typed value (typography does since settings version 25: its size).
         $targets = StyleTargets::fromDeclaration([
             'targets' => ['root' => ['kind' => 'box'], 'label' => ['kind' => 'box']],
-            'map' => ['spacing' => 'root', 'typography' => 'label'],
+            'map' => ['spacing' => 'root', 'shadow' => 'label'],
         ]);
         $source = '<div{{ style_element("root") }}><span class="{{ style_classes(\'label\') }}"></span></div>';
         self::assertSame(
             ['supported' => ['root'], 'unsupported' => []],
+            $this->linter()->customValueTargets($source, 'blocks/x.twig', $targets),
+        );
+    }
+
+    public function testBackgroundAloneNeedsStyleElement(): void
+    {
+        // Gradient backgrounds spec: a target offered only Background still takes the gradient's
+        // typed settings, anchored to it, so drawing it through style_classes() loses them.
+        $targets = StyleTargets::fromDeclaration([
+            'targets' => ['root' => ['kind' => 'box'], 'label' => ['kind' => 'box']],
+            'map' => ['spacing' => 'root', 'colors.surface' => 'label'],
+        ]);
+        $source = '<div{{ style_element("root") }}><span class="{{ style_classes(\'label\') }}"></span></div>';
+        self::assertSame(
+            ['supported' => ['root'], 'unsupported' => ['label']],
             $this->linter()->customValueTargets($source, 'blocks/x.twig', $targets),
         );
     }

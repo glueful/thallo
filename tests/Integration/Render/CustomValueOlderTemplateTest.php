@@ -86,6 +86,33 @@ final class CustomValueOlderTemplateTest extends AppTestCase
         self::assertStringContainsString('<div class="x t-pt-custom" style="--t-custom-pt:12px">', $current);
     }
 
+    public function testAnOlderTemplateDrawsTheOrdinaryBackgroundNotAGradient(): void
+    {
+        // Gradient backgrounds spec: only style_element() draws a gradient; through
+        // style_classes() the Background stays a plain fill.
+        $accent = ['type' => 'token', 'value' => 'color.accent'];
+        $style = [
+            'colors' => ['surface' => $accent],
+            'gradient' => ['to' => ['type' => 'token', 'value' => 'color.surface'], 'from_stop' => [
+                'type' => 'literal', 'number' => 20, 'unit' => '%',
+            ]],
+        ];
+        $html = $this->render(self::OLDER, ['style' => $style]);
+        self::assertStringContainsString('<a class="y t-bg-accent">', $html);
+        self::assertStringNotContainsString('t-gto-', $html);
+        self::assertStringNotContainsString('t-gdir-', $html);
+        self::assertStringNotContainsString('style=', $html);
+        // Control: the same settings through style_element() draw the gradient.
+        $current = $this->render(
+            '<div{{ style_element("root", "x") }}><a{{ style_element("control", "y") }}></a></div>',
+            ['style' => $style],
+        );
+        self::assertStringContainsString(
+            '<a class="y t-bg-accent t-gto-surface t-gdir-down" style="--t-custom-gfs:20%">',
+            $current,
+        );
+    }
+
     public function testAConditionalAttributeNeverSplitsAClassFromItsVariable(): void
     {
         $template = '<div class="x{{ style_classes(\'root\') }}"'

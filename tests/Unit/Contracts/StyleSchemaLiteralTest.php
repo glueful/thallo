@@ -16,6 +16,8 @@ final class StyleSchemaLiteralTest extends TestCase
         'layout.min_height', 'width', 'layout.content_width',
         'spacing.padding.top', 'spacing.padding.right', 'spacing.padding.bottom', 'spacing.padding.left',
         'spacing.margin.top', 'spacing.margin.bottom', 'layout.gap.column', 'layout.gap.row', 'radius',
+        'typography.size', 'typography.line_height', 'typography.letter_spacing', 'marker.size',
+        'gradient.from_opacity', 'gradient.to_opacity', 'gradient.direction', 'gradient.from_stop', 'gradient.to_stop',
     ];
 
     public function testLiteralIsAdmittedOnExactlyTheSpecPaths(): void
@@ -53,6 +55,17 @@ final class StyleSchemaLiteralTest extends TestCase
             ['px' => $r(0, 1000), 'rem' => $r(0, 60), '%' => $r(0, 50)],
             StyleSchema::literalUnits('radius'),
         );
+        $fontSize = ['px' => $r(1, 400), 'rem' => $r(0.1, 25), 'em' => $r(0.1, 25)];
+        self::assertEquals($fontSize, StyleSchema::literalUnits('typography.size'));
+        self::assertEquals($fontSize, StyleSchema::literalUnits('marker.size'));
+        self::assertEquals(
+            ['' => $r(0.5, 5), 'px' => $r(1, 400), 'rem' => $r(0.1, 25)],
+            StyleSchema::literalUnits('typography.line_height'),
+        );
+        self::assertEquals(
+            ['em' => $r(-0.5, 1), 'px' => $r(-20, 40)],
+            StyleSchema::literalUnits('typography.letter_spacing'),
+        );
         foreach (['aside.padding.top', 'marker.padding', 'marker.radius', 'layout.gutter', 'feature.gap'] as $path) {
             self::assertNull(StyleSchema::literalUnits($path), $path);
         }
@@ -68,8 +81,13 @@ final class StyleSchemaLiteralTest extends TestCase
         }
     }
 
-    public function testVersionIs24(): void
+    public function testLineHeightListsThePlainNumberFirst(): void
     {
-        self::assertSame(24, StyleSchema::VERSION);
+        self::assertSame('', array_key_first((array) StyleSchema::literalUnits('typography.line_height')));
+    }
+
+    public function testVersionIs26(): void
+    {
+        self::assertSame(26, StyleSchema::VERSION);
     }
 }

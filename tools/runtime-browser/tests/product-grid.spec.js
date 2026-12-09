@@ -202,3 +202,48 @@ test('no movement with reduced motion; the forced preview draws the effects', as
   expect(await forced.evaluate((el) => getComputedStyle(el).transform)).not.toBe('none');
   await ctx.close();
 });
+
+// Custom type values design, browser case 4: a theme's card partial written before the title drew
+// through style_element() keeps the theme's lettering — a custom title size set on the grid is not
+// drawn there, and no custom class lands without its variable.
+test('an older card partial keeps the theme title size', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto(BASE + 'older-card.html');
+  const title = (n) => grid(page, n).locator('.shop-grid__name-link').first();
+  const sized = await title(0).evaluate((el) => ({ size: getComputedStyle(el).fontSize, classes: el.className }));
+  const plain = await title(1).evaluate((el) => getComputedStyle(el).fontSize);
+  expect(sized.classes).not.toContain('-custom');
+  expect(sized.size).toBe(plain);
+  expect(sized.size).not.toBe('40px');
+});
+
+// A title's own line height sets the height of its line, tighter than the card's too: the link is
+// the heading's whole line, not an inline box inside the heading's taller one.
+test('a title line height tighter than the card sets the title line', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto(BASE + 'public.html');
+  const heading = grid(page, 4).locator('.shop-grid__name').first();
+  const link = heading.locator('.shop-grid__name-link');
+  expect(await link.evaluate((el) => getComputedStyle(el).lineHeight)).toBe('20px');
+  expect(await heading.evaluate((el) => el.getBoundingClientRect().height)).toBeCloseTo(20, 0);
+});
+
+test('a long title still ends in an ellipsis on one line', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.goto(BASE + 'public.html');
+  const link = grid(page, 1).locator('.shop-grid__name-link').first();
+  const box = await link.evaluate((el) => {
+    // text-overflow draws on the block whose own line holds the name: the link when it is a
+    // block, else the heading around it.
+    const line = getComputedStyle(el).display === 'inline' ? el.parentElement : el;
+    const cs = getComputedStyle(line);
+    return {
+      clipped: cs.textOverflow === 'ellipsis' && cs.overflowX === 'hidden' && cs.whiteSpace === 'nowrap'
+        && line.scrollWidth > line.clientWidth,
+      height: el.getBoundingClientRect().height,
+      line: parseFloat(getComputedStyle(el).lineHeight),
+    };
+  });
+  expect(box.clipped).toBe(true);
+  expect(box.height).toBeLessThan(1.5 * box.line);
+});

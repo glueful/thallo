@@ -210,6 +210,7 @@
   padding: var(--space-2) var(--space-4);
   border-inline-start: 3px solid var(--accent);
   background: var(--surface);
+  --t-surface-default: var(--surface);
   border-radius: 0 var(--radius) var(--radius) 0;
   color: var(--ink);
 }
@@ -220,6 +221,7 @@
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface);
+  --t-surface-default: var(--surface);
   font-size: 0.875em;
 }
 /* A wide table scrolls inside itself; the page never scrolls sideways. */
@@ -236,7 +238,7 @@
   text-align: start;
   vertical-align: top;
 }
-.prose th { background: var(--surface); font-weight: 650; white-space: nowrap; }
+.prose th { background: var(--surface); --t-surface-default: var(--surface); font-weight: 650; white-space: nowrap; }
 .prose li:has(> input[type="checkbox"]) { list-style: none; margin-inline-start: -1.4rem; }
 .prose input[type="checkbox"] { margin-inline-end: 0.4rem; accent-color: var(--accent); }
 /* The heading's own link: there for a reader who hovers or tabs to it, out of the way otherwise. */
@@ -269,6 +271,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg);
+  --t-surface-default: var(--bg);
   color: var(--ink);
   font: inherit;
   font-size: 0.95rem;
@@ -298,6 +301,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg);
+  --t-surface-default: var(--bg);
   box-shadow: var(--shadow-lg);
 }
 .docs-search__results { min-width: min(24rem, 90vw); max-height: 24rem; overflow-y: auto; }
@@ -315,4 +319,4 @@
 .docs-search__hit:hover { background: var(--surface); }
 .docs-search__title { font-weight: 600; font-size: 0.95rem; }
 .docs-search__snippet { font-size: 0.82rem; color: var(--muted); overflow-wrap: anywhere; }
-.docs-search__snippet mark { background: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: 3px; }
+.docs-search__snippet mark { background: color-mix(in srgb, var(--accent) 22%, transparent); --t-surface-default: color-mix(in srgb, var(--accent) 22%, transparent); color: inherit; border-radius: 3px; }

@@ -129,6 +129,11 @@ final class StyleCompilerTest extends TestCase
                 $opening = StyleSchema::restingPathOf($path) !== null ? ':focus-visible, ' : ' {';
                 self::assertStringContainsString($selector . $opening, $css, "{$path} {$value}");
             }
+            // A gradient's reset turns it off by combination, not by a class: the renderer never
+            // writes one (gradient backgrounds spec).
+            if (in_array($path, StyleSchema::GRADIENT_PATHS, true)) {
+                continue;
+            }
             $reset = ClassNames::selector(ClassNames::reset($path));
             self::assertStringContainsString($reset . ' {', $css, "{$path} reset");
         }

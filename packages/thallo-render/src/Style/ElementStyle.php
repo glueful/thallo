@@ -15,11 +15,19 @@ final readonly class ElementStyle
      * @param list<string> $classes
      * @param array<string,string> $variables custom variable => CSS length, in emission order
      * @param array<string,string> $attributes
+     * @param array<string, array<string,mixed>|null> $gradient the gradient settings this source
+     *        states, undrawn (gradient backgrounds spec): path => its resolved value, or null for a
+     *        reset; a path it says nothing about is absent. GradientComposer draws them once the
+     *        element's sources are combined.
+     * @param list<string> $opacityClasses the Background Opacity classes among `$classes`, which an
+     *        active gradient takes away
      */
     public function __construct(
         public array $classes = [],
         public array $variables = [],
         public array $attributes = [],
+        public array $gradient = [],
+        public array $opacityClasses = [],
     ) {
     }
 

@@ -69,6 +69,14 @@ final class ClassNames
         'border.sides' => 'bsides',
         'corners' => 'corners',
         'colors.surface_opacity' => 'bgo',
+        // Settings version 26 (gradient backgrounds spec): Fade to and the direction carry classes;
+        // the opacities and stops are variables only, their stems naming them.
+        'gradient.to' => 'gto',
+        'gradient.from_opacity' => 'gfop',
+        'gradient.to_opacity' => 'gtop',
+        'gradient.direction' => 'gdir',
+        'gradient.from_stop' => 'gfs',
+        'gradient.to_stop' => 'gts',
         'backdrop.blur' => 'blur',
         'typography.line_height' => 'leading',
         // The typeface (block typeface spec §3.3): `t-font-serif`, `t-font-<id>`, `t-font-reset`.

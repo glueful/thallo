@@ -76,8 +76,13 @@ async function rendered(
 }
 
 /** What the Style tab shows at rest: the style-tab paths, without the hover rows (the switch's). */
+// The gradient's settings past Fade to show only once a gradient is active (gradient backgrounds
+// spec): these blocks have no style, so Fade to alone stands for the group.
 const styleRows = (paths: Iterable<string>) =>
-  [...paths].filter((p) => tabOf(p) === 'style' && !isHover(p)).sort()
+  [...paths]
+    .filter((p) => tabOf(p) === 'style' && !isHover(p))
+    .filter((p) => !p.startsWith('gradient.') || p === 'gradient.to')
+    .sort()
 
 beforeEach(() => {
   localStorage.clear()

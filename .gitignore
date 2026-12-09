@@ -77,6 +77,8 @@ tools/runtime-browser/fixtures/header-layout/
 tools/runtime-browser/fixtures/container-overlay/
 # Built by scripts/build-custom-values-fixtures (custom-values.spec.js).
 tools/runtime-browser/fixtures/custom-values/
+# Built by scripts/build-gradient-fixtures (gradient.spec.js).
+tools/runtime-browser/fixtures/gradient/
 
 # A capability override the e2e fixture builder writes for its own boot (restored on exit).
 /config/testing/thallo.php

@@ -154,8 +154,9 @@ theme's own face whatever surrounds it, choose **Theme**.
 
 ## Custom values
 
-Twelve settings take a typed length beside their presets: padding (each side), the top and bottom
-margins, **Width**, **Content width**, **Minimum height**, both **Gaps** and **Corners**. In the
+Sixteen settings take a typed value beside their presets: padding (each side), the top and bottom
+margins, **Width**, **Content width**, **Minimum height**, both **Gaps**, **Corners**, and on the
+lettering **Size**, **Line height**, **Letter spacing** and a Feature marker's **Size**. In the
 inspector each shows a **Custom** entry after its presets: type a number and pick a unit. The value
 is written when you press Enter or leave the field, and only while it is inside the bounds; outside
 them the field says which, and nothing is written.
@@ -167,12 +168,19 @@ them the field says which, and nothing is written.
 | Padding, Gaps | `px` 0–1000, `rem` 0–60, `em` 0–60 |
 | Margin top, bottom | `px` −1000–1000, `rem` −60–60, `em` −60–60 |
 | Corners | `px` 0–1000, `rem` 0–60, `%` 0–50 |
+| Size, marker Size | `px` 1–400, `rem` 0.1–25, `em` 0.1–25 |
+| Line height | **Unitless** (a plain number) 0.5–5, `px` 1–400, `rem` 0.1–25 |
+| Letter spacing | `em` −0.5–1, `px` −20–40 (one value for every width, like its presets) |
 
 There is no `%` on minimum height (it would resolve against a height that is usually unset) nor on
-spacing and gaps (they would resolve against the width). Numbers keep three decimal places.
+spacing and gaps (they would resolve against the width), and none on type. A size in `em` is
+relative to the text around the block, as `2em` is anywhere in CSS. A unitless line height is a
+factor of the text's size, as the presets are, so text inside the block at another size keeps the
+same proportion; a `px` or `rem` line height stays that fixed height. Numbers keep three decimal
+places.
 
-A custom value is stored as `{"type": "literal", "number": 420, "unit": "px"}`, per breakpoint like
-any other value, and drawn as one class and one variable per property and breakpoint:
+A custom value is stored as `{"type": "literal", "number": 420, "unit": "px"}` — a unitless line
+height as `{"type": "literal", "number": 1.4, "unit": ""}` — per breakpoint like any other value, and drawn as one class and one variable per property and breakpoint:
 `t-minh-custom` with `style="--t-custom-minh:420px"`, `md:t-pt-custom` with `--t-custom-pt-md`. A
 reset, a style class and the breakpoint cascade treat it as they treat a preset.
 
@@ -282,6 +290,12 @@ block's style classes never reach a part.
 | Border colour | `colors.border` | no | `t-bc-{name}` | `border-color: var(--t-color-{name})` |
 | Background opacity | `colors.surface_opacity` | no | `t-bgo-{100,90,80,70,60,50}` | `background: color-mix(in srgb, var(--t-surface, var(--t-surface-default, transparent)) {n}%, transparent)` |
 | Backdrop blur | `backdrop.blur` | no | `t-blur-{value}` | `backdrop-filter` and `-webkit-backdrop-filter:` `none`, `blur(4px)`, `blur(12px)`, `blur(24px)` |
+| Fade to | `gradient.to` | no | `t-gto-{name}` | `--t-gradient-to: var(--t-color-{name})` |
+| From opacity | `gradient.from_opacity` | no | — | `--t-custom-gfop`, a typed `%` 0–100 (default 100%) |
+| Fade to opacity | `gradient.to_opacity` | no | — | `--t-custom-gtop`, a typed `%` 0–100 (default 100%) |
+| Direction | `gradient.direction` | no | `t-gdir-{down,across,diagonal,radial,custom}` | the gradient itself (below); Custom is a typed `deg` 0–360 in `--t-custom-gdir` |
+| Blend start | `gradient.from_stop` | no | — | `--t-custom-gfs`, a typed `%` 0–100 (default 0%) |
+| Blend end | `gradient.to_stop` | no | — | `--t-custom-gts`, a typed `%` 0–100 (default 100%) |
 
 Background compiles to the `background` shorthand, so it owns the whole background: a theme rule
 that paints the block with a gradient or an image yields to it, `color.transparent` clears it,
@@ -292,6 +306,42 @@ variable inherits, so a child given only an opacity never mixes its parent's col
 
 A blur only shows through a background that is not opaque. Background opacity and Backdrop blur
 are the `backdrop` group, which a block type opts into separately from `colors`.
+
+#### Gradients
+
+The six `gradient` settings (settings version 26) turn Background into a gradient: Background is
+the start colour, **From**, and **Fade to** is the second palette colour. They come with
+Background — a block or part that offers `colors.surface` offers them — and none of them varies by
+screen width. Fade to is a colour token, `color.transparent` included; the opacities and stops are
+typed values in `%`, stored as `{"type": "literal", "number": 30, "unit": "%"}`; Direction is a
+choice, `down`, `across`, `diagonal` or `radial`, or a typed angle in `deg`.
+
+A gradient draws only while an available Fade to is in force. The element then carries
+`t-gto-{name}`, a direction class and the typed values as variables, and the direction class draws:
+
+```css
+background: linear-gradient(180deg,  /* across 90deg, diagonal 135deg, custom var(--t-custom-gdir) */
+  color-mix(in srgb, var(--t-surface, var(--t-surface-default, transparent)) var(--t-custom-gfop), transparent) var(--t-custom-gfs),
+  color-mix(in srgb, var(--t-gradient-to) var(--t-custom-gtop), transparent) var(--t-custom-gts));
+```
+
+`radial` draws `radial-gradient(circle, …)` with the same stops. A gradient with no From starts
+from the element's resting fill, through `--t-surface-default` as Background opacity does. While a
+gradient draws, Background opacity's class is left off, so its `background` cannot cover the
+gradient; the saved value applies again when the gradient is off. With no direction set the
+gradient runs down. A blend end before its start draws a hard edge at the start.
+
+The settings combine per setting across the element's sources — its classes, its own style, and a
+part drawn over a parent's — the highest stating one winning, before it is decided whether a
+gradient draws. A Fade to naming a brand colour the palette no longer has falls through to a lower
+source's; with none, the ordinary Background returns. Clearing a block's Fade to shows a class's
+gradient again; **None** writes a reset, so no gradient draws there; the group's **Reset** writes a
+reset on all six, and its **Clear** removes the block's own values so it inherits them all again. A hover Background is the `background` shorthand, so on hover it shows that flat
+colour instead of the gradient.
+
+A gradient is drawn only through `style_element()`, and only for blocks: page styles, the header
+and footer frames and layout frames refuse every gradient setting, presets included, and a
+template that draws its target with `style_classes()` shows the ordinary Background.
 
 ### Effects
 
