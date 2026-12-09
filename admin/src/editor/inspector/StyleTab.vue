@@ -326,6 +326,14 @@ function labelOf(path: string): string {
 }
 const HOVER_NOTE = 'Shows this flat colour instead of the gradient'
 
+/** From's Change on the gradient: the Background row, scrolled to and its first choice focused. */
+const tabRoot = ref<HTMLElement | null>(null)
+function focusBackground(): void {
+  const row = tabRoot.value?.querySelector<HTMLElement>('[data-test="style-field-colors.surface"]')
+  row?.scrollIntoView?.({ block: 'nearest' })
+  row?.querySelector<HTMLElement>('button')?.focus()
+}
+
 const groups = computed(() =>
   GROUPS.map((g) => {
     const resting = ordered(
@@ -476,7 +484,7 @@ function setCount(rows: StylePropertyRow[]): number {
 </script>
 
 <template>
-  <div class="space-y-4" data-test="style-tab">
+  <div ref="tabRoot" class="space-y-4" data-test="style-tab">
     <p v-if="groups.length === 0" class="text-xs text-muted" data-test="style-none">
       This block declares no styling.
     </p>
@@ -602,7 +610,9 @@ function setCount(rows: StylePropertyRow[]): number {
               :styles="styles"
               :beneath="beneath"
               :resting-fill="restingFill"
+              :can-edit-from="allowed.has('colors.surface')"
               @set="(path, bp, value) => emit('set', path, bp, value)"
+              @edit-from="focusBackground"
             />
             <BoxField
               :context="context"

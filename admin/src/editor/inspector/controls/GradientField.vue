@@ -30,9 +30,13 @@ const props = defineProps<{
   beneath?: Beneath[][]
   /** The colour the theme paints the element when no From is chosen, as the stage measures it. */
   restingFill?: string | null
+  /** The Background row is in this tab: From's Change can take focus there. */
+  canEditFrom?: boolean
 }>()
 const emit = defineEmits<{
   set: [path: string, breakpoint: null, value: StyleValue | null]
+  /** Change on the From line: the host moves focus to the Background row. */
+  'edit-from': []
 }>()
 
 const DIRECTIONS = ['down', 'across', 'diagonal', 'radial']
@@ -79,6 +83,17 @@ const removedNote = computed(() => {
     ? "This block's Fade to colour was removed from the palette; the colour it inherits shows instead."
     : "This block's Fade to colour was removed from the palette; no gradient draws."
 })
+/** What the From line names: the Background in force, else what the page draws without one. */
+const fromName = computed(() => {
+  const token = state.value.from
+  if (token !== null) {
+    return props.palette?.labels[token] ?? token.replace(/^color\./, '')
+  }
+  return props.restingFill ? "The theme's colour" : 'None — transparent'
+})
+const fromSwatch = computed(() =>
+  state.value.from !== null ? swatch(state.value.from) : (props.restingFill ?? 'transparent'),
+)
 /** Every block the field writes to: the selection, else the one block. */
 const all = computed(() => props.styles ?? [props.style])
 const states = computed(() =>
@@ -184,9 +199,7 @@ function swatch(token: string | null): string {
 }
 const strip = computed(() => {
   // From as the page draws it: the colour in force, else the one the theme paints there.
-  const fromColour =
-    state.value.from !== null ? swatch(state.value.from) : (props.restingFill ?? 'transparent')
-  const from = `color-mix(in srgb, ${fromColour} ${fromOpacity.value}%, transparent)`
+  const from = `color-mix(in srgb, ${fromSwatch.value} ${fromOpacity.value}%, transparent)`
   const to = `color-mix(in srgb, ${swatch(state.value.to)} ${toOpacity.value}%, transparent)`
   return {
     backgroundImage: `linear-gradient(90deg, ${from} ${start.value}%, ${to} ${end.value}%), repeating-conic-gradient(#ccc 0% 25%, #fff 0% 50%)`,
@@ -222,6 +235,37 @@ const strip = computed(() => {
           Reset
         </button>
       </div>
+    </div>
+    <p class="text-[11px] text-muted">Fades the Background into a second colour.</p>
+    <div class="space-y-1" data-test="gradient-from">
+      <div class="flex items-center justify-between gap-2">
+        <span class="flex min-w-0 items-center gap-1.5 text-xs">
+          <span class="font-medium">From</span>
+          <span
+            class="size-3.5 shrink-0 rounded-full border border-default"
+            :style="{ background: fromSwatch }"
+            aria-hidden="true"
+          />
+          <span class="truncate text-muted">{{ fromName }}</span>
+        </span>
+        <button
+          v-if="canEditFrom"
+          type="button"
+          class="text-[11px] text-muted hover:text-default"
+          title="Choose the Background this gradient starts from"
+          data-test="gradient-from-change"
+          @click="emit('edit-from')"
+        >
+          Change
+        </button>
+      </div>
+      <div
+        v-if="state.active"
+        class="h-2 rounded-full border border-default"
+        :style="strip"
+        aria-hidden="true"
+        data-test="gradient-preview"
+      />
     </div>
     <p v-if="mixed" class="text-[11px] text-muted" data-test="gradient-mixed">
       The selected blocks' gradients differ; this shows the first that has one.
