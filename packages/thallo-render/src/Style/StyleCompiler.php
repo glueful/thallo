@@ -50,7 +50,9 @@ final class StyleCompiler
     // 33: a white or black background re-resolves the colour tokens inside it (fixedSurfaceRules());
     //     a text colour also names itself in --t-text.
     // 34: a brand colour painted as a background reads its `-fill` variable (the colour as entered).
-    public const VERSION = 34;
+    // 35: custom lengths — one `custom` class per literal path and breakpoint, reading its own
+    //     registered, non-inheriting `--t-custom-*` variable (custom style values spec §3).
+    public const VERSION = 35;
 
     /** The colour properties that paint a background: a brand colour keeps its entered value there. */
     private const BACKGROUND_PATHS = ['colors.surface', 'aside.surface', 'marker.background', 'overlay.color'];
@@ -288,6 +290,16 @@ final class StyleCompiler
         foreach (['--t-surface', '--t-surface-default'] as $name) {
             $out .= "@property {$name} { syntax: '*'; inherits: false; }\n";
         }
+        // A custom length applies only on the element that sets it, never to a nested block that
+        // uses the same class (custom style values spec §3.2). The initial value is a backstop
+        // only: the renderer never writes a `custom` class without its variable.
+        foreach (StyleSchema::LITERAL_PATHS as $path) {
+            $breakpoints = StyleSchema::property($path)?->responsive ? StyleSchema::BREAKPOINTS : ['base'];
+            foreach ($breakpoints as $bp) {
+                $out .= '@property ' . self::customVariable($path, $bp)
+                    . " { syntax: '<length-percentage>'; inherits: false; initial-value: 0px; }\n";
+            }
+        }
         $out .= self::fixedSurfaceRules($vocabulary) . self::rules('base') . self::fontRules($vocabulary);
         foreach (self::MEDIA as $bp => $min) {
             $out .= "@media (min-width: {$min}px) {\n" . self::rules($bp) . "}\n";
@@ -362,6 +374,28 @@ final class StyleCompiler
         return $brand && in_array($path, self::BACKGROUND_PATHS, true) ? $variable . '-fill' : $variable;
     }
 
+    /** A custom length's variable for a path at a breakpoint: `--t-custom-minh`, `--t-custom-minh-md`. */
+    public static function customVariable(string $path, string $breakpoint): string
+    {
+        $stem = ClassNames::STEMS[$path] ?? throw new \InvalidArgumentException("unknown managed property {$path}");
+        return '--t-custom-' . $stem . ($breakpoint === 'base' ? '' : '-' . $breakpoint);
+    }
+
+    /**
+     * What a `custom` class declares: the property's own rule with the token's or the preset's length
+     * replaced by the custom variable, every other declaration of that rule kept.
+     */
+    private static function customDeclarations(string $path, string $length): string
+    {
+        return match ($path) {
+            'width' => "max-width: {$length}; width: 100%;",
+            'layout.content_width' => "max-width: {$length}; margin-inline: auto; --thallo-default-gutter: var("
+                . self::variable('spacing.lg') . ');',
+            'layout.min_height' => "min-height: {$length}; --thallo-root-layout: flex;",
+            default => self::TOKEN_PROPERTY[$path] . ": {$length};",
+        };
+    }
+
     public static function variable(string $token): string
     {
         return '--t-' . str_replace('.', '-', $token);
@@ -434,6 +468,10 @@ final class StyleCompiler
                 $declarations = self::declarations($path, $value);
                 $out .= ClassNames::selector(ClassNames::for($path, $value, $bp))
                     . ($declarations === '' ? " { }\n" : ' { ' . $declarations . " }\n");
+            }
+            if (in_array($path, StyleSchema::LITERAL_PATHS, true)) {
+                $out .= ClassNames::selector(ClassNames::for($path, 'custom', $bp))
+                    . ' { ' . self::customDeclarations($path, 'var(' . self::customVariable($path, $bp) . ')') . " }\n";
             }
             $emptyReset = in_array($path, self::MODIFIERS, true) || in_array($path, self::EMPTY_RESET, true);
             if ($def->accepts(ValueKind::Reset) && $emptyReset) {
