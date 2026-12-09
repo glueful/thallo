@@ -705,8 +705,12 @@ A target's kind decides what may land on it, and the declaration is refused othe
 Placement needs a `box` or a `text` target; the item settings need a `box`, `row` or `text`
 target; Distribute needs a `row` or a `stack`. Everything else may land on any kind.
 
-A template styles a target by putting `{{ style_classes('name') }}` inside that element's class
-attribute and `{{ style_attrs('name') }}` on its tag. The template lint holds it to the
+A template styles a target by writing `{{ style_element('name', 'its classes') }}` after the
+element's tag name: it writes the class list, the `style` attribute with any custom sizes, and the
+target's attributes together. An older template that puts `{{ style_classes('name') }}` inside the
+class attribute and `{{ style_attrs('name') }}` on the tag still works, but a custom size is not
+drawn there and the theme's own value stays; the inspector offers **Custom** only on targets every
+element of the active template draws with `style_element()`. The template lint holds it to the
 declaration: every declared target is styled, no undeclared target is used, and no template
 writes a `style` attribute or a `<style>` element. Which blocks declare what is in
 [the block library](04-block-library.md).
@@ -715,8 +719,8 @@ A block may also declare **parts** under `style_targets`: repeated elements styl
 such as a Links block's links. A part is not a target: none of the block's settings land on it.
 It has its own capability list and its own record, in the block's settings under
 `parts.<name>`, and the Style tab shows it as a section of its own under the block's settings,
-named by the part's label. A template styles a part with `{{ style_classes('name') }}` on every
-element the part names, and the lint requires each declared part to be styled. The block's
+named by the part's label. A template styles a part with `{{ style_element('name', '…') }}` on
+every element the part names, and the lint requires each declared part to be styled. The block's
 style classes never reach a part.
 
 ```php

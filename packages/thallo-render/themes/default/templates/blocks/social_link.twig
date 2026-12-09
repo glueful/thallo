@@ -6,6 +6,6 @@
    which wins wherever both set something. #}
 {% set url = data.url|default('')|safe_url %}
 {% set name = data.label|default(data.icon|default('')|replace({'brand:': ''})) %}
-<div class="thallo-block thallo-block-social_link{{ style_classes('root') }}"{{ style_attrs('root') }}>
-  {% if url %}<a class="thallo-block-social_link__link{{ parent_style_classes('icon', 'icon') }}{{ style_classes('icon') }}" href="{{ url }}" aria-label="{{ name }}">{{ icon(data.icon|default('')) ?? name }}</a>{% endif %}
+<div{{ style_element('root', 'thallo-block thallo-block-social_link') }}>
+  {% if url %}<a{{ style_element('icon', 'thallo-block-social_link__link', parent='icon') }} href="{{ url }}" aria-label="{{ name }}">{{ icon(data.icon|default('')) ?? name }}</a>{% endif %}
 </div>

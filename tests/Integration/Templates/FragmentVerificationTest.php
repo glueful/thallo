@@ -115,6 +115,16 @@ final class FragmentVerificationTest extends AppTestCase
                 ]]],
                 self::text('text00000002', 'After the container'),
             ],
+            // Custom style values spec §3.4: a custom minimum height, with its variables, is the same
+            // markup in a fragment as in the whole page.
+            'custom values' => [
+                ['id' => 'cust00000001', 'type' => 'container', 'data' => ['content' => [
+                    self::text('text00000009', 'Tall'),
+                ]], 'settings' => ['style' => ['layout' => ['min_height' => [
+                    'base' => ['type' => 'literal', 'number' => 420, 'unit' => 'px'],
+                    'md' => ['type' => 'literal', 'number' => 50, 'unit' => 'vh'],
+                ]]]]],
+            ],
             'pricing table' => [
                 ['id' => 'table0000001', 'type' => 'pricing_table', 'data' => [
                     'tiers' => [
@@ -222,6 +232,9 @@ final class FragmentVerificationTest extends AppTestCase
             $whole = $this->canvas($page['token']);
             $result = $routes->resolvePreview($page['token']);
             self::assertSame('content', $result['kind']);
+            if ($name === 'custom values') {
+                self::assertStringContainsString('--t-custom-minh:420px;--t-custom-minh-md:50vh', $whole);
+            }
             $index = $this->index(['body' => $body]);
             $shaped = $this->index($result['content']['fields']);
             foreach ($index->ids() as $id) {
@@ -249,6 +262,7 @@ final class FragmentVerificationTest extends AppTestCase
         self::assertContains('pricing table:feat00000002->table0000001', $verified);
         self::assertContains('images:text00000004->text00000004', $verified);
         self::assertContains('five deep:head00000001->head00000001', $verified, 'a root five levels deep');
+        self::assertContains('custom values:cust00000001->cust00000001', $verified);
         self::assertContains('five deep:cont00000002->cont00000002', $verified);
         self::assertContains('images:text00000003->text00000003', $verified);
         self::assertContains('images:image0000001', $escalated, 'claims the priority image');

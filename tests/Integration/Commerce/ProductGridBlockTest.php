@@ -295,6 +295,34 @@ final class ProductGridBlockTest extends AppTestCase
         $this->assertBlockDataInvalid(['add_to_cart_style' => 'bar']);
     }
 
+    /**
+     * Custom style values spec §3.4: a part on every card carries its custom lengths with its classes —
+     * the card partial writes each part's whole attribute set, so every card has one style attribute.
+     */
+    public function testEveryCardCarriesTheCardsCustomPaddingAndRadius(): void
+    {
+        foreach (['one', 'two', 'three'] as $name) {
+            $this->product($name);
+        }
+        $literal = static fn (int $px): array => ['type' => 'literal', 'number' => $px, 'unit' => 'px'];
+        $html = $this->renderBlock([], false, ['parts' => ['card' => [
+            'spacing' => ['padding' => ['top' => ['base' => $literal(16)]]],
+            'radius' => $literal(6),
+        ]]]);
+        preg_match_all('~<li [^>]*>~', $html, $cards);
+        $cards = array_values(array_filter(
+            $cards[0],
+            static fn (string $t): bool => str_contains($t, 'shop-grid__item'),
+        ));
+        self::assertCount(3, $cards);
+        foreach ($cards as $card) {
+            self::assertStringContainsString('t-pt-custom', $card);
+            self::assertStringContainsString('t-radius-custom', $card);
+            self::assertSame(1, substr_count($card, ' style="'), $card);
+            self::assertStringContainsString('style="--t-custom-pt:16px;--t-custom-radius:6px"', $card);
+        }
+    }
+
     public function testTheWishlistPartStylesTheHeartAlone(): void
     {
         $this->product('p');

@@ -9,7 +9,7 @@
   {% else %}
     {% set label = at|date(format == 'short' ? 'M j, Y' : 'F j, Y') %}
   {% endif %}
-<time class="thallo-block thallo-block-entry_date{{ style_classes('root') }}"{{ style_attrs('root') }} datetime="{{ at|date('Y-m-d') }}">{% if data.prefix|default('') != '' %}{{ data.prefix }} {% endif %}{{ label }}</time>
+<time{{ style_element('root', 'thallo-block thallo-block-entry_date') }} datetime="{{ at|date('Y-m-d') }}">{% if data.prefix|default('') != '' %}{{ data.prefix }} {% endif %}{{ label }}</time>
 {% elseif is_canvas() %}
 <div class="thallo-block thallo-block-entry_date thallo-field-empty">Date — this entry is not published yet</div>
 {% endif %}

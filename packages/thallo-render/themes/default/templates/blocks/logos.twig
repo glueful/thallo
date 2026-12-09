@@ -12,17 +12,17 @@
   scroll ? 'thallo-block-logos--scroll' : '',
   data.grayscale|default(false) ? 'thallo-block-logos--grayscale' : '',
 ]|join(' ')|trim %}
-<div class="{{ rootClass }}{{ style_classes('root') }}"{{ style_attrs('root') }}>
+<div{{ style_element('root', (rootClass)) }}>
   {% if data.title %}
     <h2 class="thallo-block-logos__title">{{ data.title|editable_text('title') }}</h2>
   {% endif %}
   {% if images is not empty %}
-    <div class="thallo-block-logos__track{{ style_classes('track') }}"{{ style_attrs('track') }}>
+    <div{{ style_element('track', 'thallo-block-logos__track') }}>
       {% for uuid in images %}
         {% set src = media(uuid) %}
         {% if src %}{# skip nulls: private / unresolvable blobs #}
           <div class="thallo-block-logos__item">
-            <img class="thallo-block-logos__image{{ style_classes('image') }}"{{ style_attrs('image') }} src="{{ src }}" alt="" loading="lazy" decoding="async">
+            <img{{ style_element('image', 'thallo-block-logos__image') }} src="{{ src }}" alt="" loading="lazy" decoding="async">
           </div>
         {% endif %}
       {% endfor %}
@@ -32,7 +32,7 @@
           {% set src = media(uuid) %}
           {% if src %}
             <div class="thallo-block-logos__item" aria-hidden="true">
-              <img class="thallo-block-logos__image{{ style_classes('image') }}"{{ style_attrs('image') }} src="{{ src }}" alt="" loading="lazy" decoding="async">
+              <img{{ style_element('image', 'thallo-block-logos__image') }} src="{{ src }}" alt="" loading="lazy" decoding="async">
             </div>
           {% endif %}
         {% endfor %}

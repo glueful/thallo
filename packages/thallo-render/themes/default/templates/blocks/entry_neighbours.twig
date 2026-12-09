@@ -2,7 +2,7 @@
    spec §4), by publish date. #}
 {% set around = neighbours(type|default(''), entry.uuid|default('')) %}
 {% if around.previous or around.next %}
-<nav class="thallo-block thallo-block-entry_neighbours{{ style_classes('root') }}"{{ style_attrs('root') }} aria-label="Previous and next">
+<nav{{ style_element('root', 'thallo-block thallo-block-entry_neighbours') }} aria-label="Previous and next">
   {%- for side in ['previous', 'next'] -%}
     {%- set item = around[side] -%}
     {%- if item and item.href -%}

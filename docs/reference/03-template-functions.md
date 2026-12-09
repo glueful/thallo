@@ -21,6 +21,8 @@ because something is not installed — guard the value and render the fallback.
 
 Three helpers return a class fragment that already starts with a space, so it drops straight
 after a class list: `style_classes()`, `token_class()` and `region_style_classes()`.
+`style_element()` returns a whole attribute set — ` class="…"`, then ` style="…"` when the element
+carries custom sizes, then its attributes — so it goes straight after the tag name: `<div{{ style_element('root', 'x') }}>`.
 
 ## Content
 
@@ -108,7 +110,8 @@ These four turn a block's saved settings into markup. Nothing else does.
 
 | Function | Returns | Example |
 |---|---|---|
-| `style_classes(target)` | The utility classes the current block's settings resolve to for one of its declared style targets, with a leading space. `''` outside a block and for a type that declares no targets. A target the type does not declare fails the render. | `<div class="thallo-block{{ style_classes('root') }}">` |
+| `style_element(target, base, over, also, parent, hover)` | Everything one element takes from the current block's settings, written at once: its class list (`base` first, escaped), a `style` attribute holding the custom sizes its classes read, and the target's **Advanced** attributes. Use it for every styled element: it is the only helper that draws custom padding, margin, width, content width, gaps, corner radius and minimum height. `over` names a part drawn above `target` on the same element and only leaves out what that part sets; `also` lists parts drawn on the element after it (a Navigation's active link: `over='current', also=['current']`); `parent` draws the enclosing block's part beneath it (a Social link: `parent='icon'`); `hover=false` leaves out the hover look. It returns markup, so a part map may hand it to a partial, which writes it as the element's attributes. | `<div{{ style_element('root', 'thallo-block thallo-block-hero') }}>` |
+| `style_classes(target)` | The utility classes the current block's settings resolve to for one of its declared style targets, with a leading space — without custom sizes, which only `style_element()` draws. `''` outside a block and for a type that declares no targets. A target the type does not declare fails the render. | `<div class="thallo-block{{ style_classes('root') }}">` |
 | `style_attrs(target)` | The attributes that target owns — the anchor, the CSS classes and the attributes from the **Advanced** tab — escaped, with a leading space. | `{{ style_attrs('root') }}` |
 | `parent_style_classes(part, own_part)` | The utility classes the enclosing block's settings give one of its parts that its children draw (declared `children: true`), with a leading space. A Social link uses it to draw the Social links block's **Icon** section. With `own_part`, a value the current block sets in that part of its own is left out, so the child's wins. `''` without such a parent, or when the parent declares no such part. | `<a class="thallo-block-social_link__link{{ parent_style_classes('icon', 'icon') }}{{ style_classes('icon') }}">` |
 | `token_class(property, value)` | The utility class one stored `token` or `choice` value compiles to, with a leading space. `''` for an absent or stale value. An unknown property fails the render. | `{{ token_class('colors.text', data.prefix_color.value) }}` |

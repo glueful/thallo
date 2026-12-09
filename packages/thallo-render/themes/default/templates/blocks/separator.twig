@@ -18,13 +18,13 @@
   'thallo-block-separator--align-' ~ ({start: 'start', center: 'center', end: 'end'}[data.align|default('center')] ?? 'center'),
   hasContent ? 'thallo-block-separator--labeled' : '',
 ]|join(' ')|trim %}
-<div class="{{ rootClass }}{{ style_classes('root') }}"{{ style_attrs('root') }}>
-  <span class="thallo-block-separator__line{{ style_classes('line') }}"{{ style_attrs('line') }}></span>
+<div{{ style_element('root', (rootClass)) }}>
+  <span{{ style_element('line', 'thallo-block-separator__line') }}></span>
   {% if hasContent %}
-    <span class="thallo-block-separator__content{{ style_classes('label') }}"{{ style_attrs('label') }}>
+    <span{{ style_element('label', 'thallo-block-separator__content') }}>
       {% if data.icon %}<span class="thallo-block-separator__icon" aria-hidden="true">{{ icon(data.icon) ?? data.icon }}</span>{% endif %}
       {% if data.label %}<span class="thallo-block-separator__label">{{ data.label|editable_text('label') }}</span>{% endif %}
     </span>
-    <span class="thallo-block-separator__line{{ style_classes('line') }}"{{ style_attrs('line') }}></span>
+    <span{{ style_element('line', 'thallo-block-separator__line') }}></span>
   {% endif %}
 </div>

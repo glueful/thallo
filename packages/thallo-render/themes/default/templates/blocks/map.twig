@@ -5,10 +5,10 @@
    its place; without the script, the link to Google Maps still gets there. #}
 {% set map = map_embed(data) %}
 {% set height = ({small: 'small', medium: 'medium', large: 'large'}[data.height|default('medium')] ?? 'medium') %}
-<figure class="thallo-block thallo-block-map thallo-block-map--{{ height }}{{ style_classes('root') }}"{{ style_attrs('root') }}>
+<figure{{ style_element('root', 'thallo-block thallo-block-map thallo-block-map--' ~ (height)) }}>
   {% if map %}
     {% if data.click_to_load|default(false) %}
-      <div class="thallo-block-map__frame thallo-block-map__consent{{ style_classes('frame') }}"{{ style_attrs('frame') }} data-map-src="{{ map.src }}" data-map-title="{{ map.title }}">
+      <div{{ style_element('frame', 'thallo-block-map__frame thallo-block-map__consent') }} data-map-src="{{ map.src }}" data-map-title="{{ map.title }}">
         <span class="thallo-block-map__pin">{{ icon('map-pin') }}</span>
         <p class="thallo-block-map__notice">This map comes from Google, which may set cookies when it loads.</p>
         <button type="button" class="thallo-block-map__load" hidden>Show map</button>
@@ -16,7 +16,7 @@
       </div>
       {{ block_script('map') }}
     {% else %}
-      <iframe class="thallo-block-map__frame{{ style_classes('frame') }}"{{ style_attrs('frame') }} src="{{ map.src }}" title="{{ map.title }}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+      <iframe{{ style_element('frame', 'thallo-block-map__frame') }} src="{{ map.src }}" title="{{ map.title }}" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
     {% endif %}
     {% set directions = data.directions|default(false) and map.directions %}
     {% if data.caption|default('') != '' or directions %}

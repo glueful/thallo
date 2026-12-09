@@ -42,9 +42,9 @@
 
 {# The overlay per width (overlay.tone, overlay.opacity) comes in as classes on the root, from the
    block's style or a style class: they need the layer even when the Overlay field is None. #}
-{% set rootStyle = style_classes('root') %}
-{% set overlay = overlay or 't-ovtone-' in rootStyle %}
-<{{ tag }} class="{{ rootClass }}{{ rootStyle }}"{{ style_attrs('root') }}>
+{% set rootElement = style_element('root', rootClass) %}
+{% set overlay = overlay or 't-ovtone-' in (rootElement ~ '') %}
+<{{ tag }}{{ rootElement }}>
   {% if videoSrc %}<video class="thallo-block-container__video" src="{{ videoSrc }}" autoplay muted loop playsinline></video>
   {% elseif vidEmbed %}<div class="thallo-block-container__video-cover">
     {%- if vidEmbed.provider == 'youtube' -%}
@@ -63,5 +63,5 @@
     {%- if img.webp ?? null %}</picture>{% endif %}
   {% endif %}
   {% if overlay %}<div class="thallo-block-container__overlay"></div>{% endif %}
-  <div class="thallo-block-container__inner{{ style_classes('inner') }}"{{ style_attrs('inner') }}{{ slot_attrs('content') }}>{{ blocks(data.content) }}</div>
+  <div{{ style_element('inner', 'thallo-block-container__inner') }}{{ slot_attrs('content') }}>{{ blocks(data.content) }}</div>
 </{{ tag }}>
