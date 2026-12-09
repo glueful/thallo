@@ -5,6 +5,15 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [Unreleased]
+
+### Fixed
+- **A brand colour used as a background keeps its colour in dark mode.** Dark mode lightened every
+  brand colour until it could be read as text, so a near-black header or footer turned mid-grey. A
+  block, hero aside, feature marker or image overlay in a brand colour now shows the colour you
+  entered in both modes, with its text colour worked out against it. Text, borders and icons in a
+  brand colour are still lightened in dark mode.
+
 ## [1.0.0-beta.115] - 2026-12-08 — Developer Preview
 
 Commerce works for a workspace that doesn't have a web address yet.

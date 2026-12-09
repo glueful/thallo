@@ -49,7 +49,11 @@ final class StyleCompiler
     // 32: overlay.tone `color` and overlay.color.
     // 33: a white or black background re-resolves the colour tokens inside it (fixedSurfaceRules());
     //     a text colour also names itself in --t-text.
-    public const VERSION = 33;
+    // 34: a brand colour painted as a background reads its `-fill` variable (the colour as entered).
+    public const VERSION = 34;
+
+    /** The colour properties that paint a background: a brand colour keeps its entered value there. */
+    private const BACKGROUND_PATHS = ['colors.surface', 'aside.surface', 'marker.background', 'overlay.color'];
 
     /** The built-in typefaces' synthesis: the browser's default (an uploaded family's is `style`). */
     private const BUILT_IN_SYNTHESIS = 'weight style';
@@ -346,6 +350,18 @@ final class StyleCompiler
     }
 
     /** `spacing.lg` → `--t-spacing-lg` */
+    /**
+     * The variable a property reads its value from: a brand colour painted as a background reads
+     * the colour as entered (`-fill`), the same in every mode, while text, borders and icons read
+     * the mode's text value, lightened in dark mode (custom palette spec §2.3).
+     */
+    private static function colourVariable(string $path, string $value): string
+    {
+        $variable = self::variable($value);
+        $brand = preg_match('/\Acolor\.brand-[1-9][0-9]*\z/', $value) === 1;
+        return $brand && in_array($path, self::BACKGROUND_PATHS, true) ? $variable . '-fill' : $variable;
+    }
+
     public static function variable(string $token): string
     {
         return '--t-' . str_replace('.', '-', $token);
@@ -675,11 +691,11 @@ final class StyleCompiler
         }
         // A background names its colour as well as painting it: the opacity utility mixes from it.
         if ($path === 'colors.surface') {
-            $colour = 'var(' . self::variable($value) . ')';
+            $colour = 'var(' . self::colourVariable($path, $value) . ')';
             return "--t-surface: {$colour}; background: {$colour};";
         }
         if (isset(self::TOKEN_PROPERTY[$path])) {
-            return self::TOKEN_PROPERTY[$path] . ': var(' . self::variable($value) . ');';
+            return self::TOKEN_PROPERTY[$path] . ': var(' . self::colourVariable($path, $value) . ');';
         }
         foreach (self::CHOICE_DECLARATIONS[$path] as $property => $map) {
             return "{$property}: {$map[$value]};";

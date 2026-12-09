@@ -8,7 +8,7 @@ use Thallo\Contracts\Style\StyleSchema;
 use Thallo\Contracts\Style\Vocabulary;
 
 /**
- * A workspace's colours stylesheet (custom palette spec §3.4): for each configured brand id, its two
+ * A workspace's colours stylesheet (custom palette spec §3.4): for each configured brand id, its three
  * variables and the compiler's colour utilities for `brand-N` and `brand-N-contrast`, in
  * `@layer settings`. Values stay in variables, so the bytes depend only on which ids are configured:
  * renaming or re-colouring changes nothing here, adding or clearing a colour makes a new stylesheet.
@@ -30,6 +30,9 @@ final class ColorsArtifact
                     . Vocabulary::siteControlled("color.{$name}") . ";\n";
                 $names[] = $name;
             }
+            // The value a background property paints (custom palette spec §2.3): the colour as
+            // entered in every mode, while text, borders and icons use the mode's text value.
+            $vars .= '  ' . StyleCompiler::variable("color.brand-{$id}") . "-fill: var(--brand-{$id}-fill);\n";
         }
         return "@layer settings {\n:root {\n{$vars}}\n" . StyleCompiler::colorUtilities($names) . "}\n";
     }
