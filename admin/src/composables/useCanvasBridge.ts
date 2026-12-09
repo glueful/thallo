@@ -165,6 +165,20 @@ export function useCanvasBridge(iframeRef: Ref<HTMLIFrameElement | null>) {
     pending.resolve(value)
   }
 
+  // The theme's resting fill (gradient backgrounds): the same, per (block, target).
+  const fillPending = new Map<
+    string,
+    { seq: number; resolve: (value: string | null) => void; timer: number }
+  >()
+  let fillSeq = 0
+  function settleFill(key: string, value: string | null): void {
+    const pending = fillPending.get(key)
+    if (!pending) return
+    fillPending.delete(key)
+    clearTimeout(pending.timer)
+    pending.resolve(value)
+  }
+
   function targetOrigin(): string {
     const src = iframeRef.value?.src ?? ''
     try {
@@ -353,6 +367,21 @@ export function useCanvasBridge(iframeRef: Ref<HTMLIFrameElement | null>) {
             weight: state.weight,
             style: state.style as ComputedTypography['style'],
           })
+        }
+      }
+    }
+    // A target's resting fill: a colour, or null where the theme paints nothing.
+    if (data.type === 'thallo:fill-state' && typeof data.id === 'string') {
+      const state = data as BridgeMessage & { target?: unknown; seq?: unknown; fill?: unknown }
+      if (typeof state.target === 'string') {
+        const key = typographyKey(data.id, state.target)
+        const pending = fillPending.get(key)
+        if (
+          pending !== undefined &&
+          state.seq === pending.seq &&
+          (state.fill === null || (typeof state.fill === 'string' && state.fill.length <= 200))
+        ) {
+          settleFill(key, state.fill as string | null)
         }
       }
     }
@@ -578,6 +607,21 @@ export function useCanvasBridge(iframeRef: Ref<HTMLIFrameElement | null>) {
       })
     },
     /**
+     * The colour the theme paints `target` of block `id` in when it has no Background of its own
+     * (its `--t-surface-default`, resolved), or null where it paints nothing. Latest request only,
+     * as {@link requestTypography}; unanswered within a second is null.
+     */
+    requestFill(id: string, target: string): Promise<string | null> {
+      const key = typographyKey(id, target)
+      settleFill(key, null)
+      const seq = ++fillSeq
+      post({ type: 'thallo:fill-request', id, target, seq })
+      return new Promise((resolve) => {
+        const timer = window.setTimeout(() => settleFill(key, null), 1000)
+        fillPending.set(key, { seq, resolve, timer })
+      })
+    },
+    /**
      * Show (or, with null, stop showing) a block's hover look on the stage without the pointer
      * (hover state spec §6.3): the stage marks every element the request names.
      */
@@ -588,9 +632,10 @@ export function useCanvasBridge(iframeRef: Ref<HTMLIFrameElement | null>) {
           : { type: 'thallo:force-hover', ...request },
       )
     },
-    /** A selection change: every pending typography request settles with null. */
+    /** A selection change: every pending typography and fill request settles with null. */
     dropTypography(): void {
       for (const key of typographyPending.keys()) settleTypography(key, null)
+      for (const key of fillPending.keys()) settleFill(key, null)
     },
     dispose(): void {
       window.removeEventListener('message', onMessage)

@@ -239,6 +239,28 @@ test("16b, 17. a Hero's band with a Fade to draws ours, from the band's top colo
 });
 
 test.describe('stage', () => {
+  test("a target's resting fill comes back resolved, and none where the theme paints nothing", async ({ page }) => {
+    await page.goto(`${DIR}/stage.html`);
+    await page.evaluate((nonce) => {
+      window.__fills = [];
+      window.addEventListener('message', (e) => {
+        if (e.data && e.data.type === 'thallo:fill-state') window.__fills.push(e.data);
+      });
+      window.postMessage({ type: 'thallo:canvas-hello', nonce }, window.location.origin);
+      for (const [id, seq] of [['gr18card0000', 1], ['gr18stage000', 2]]) {
+        window.postMessage({ type: 'thallo:fill-request', nonce, id, target: 'root', seq }, window.location.origin);
+      }
+    }, NONCE);
+    await expect.poll(() => page.evaluate(() => window.__fills.length)).toBe(2);
+    const fills = await page.evaluate(() => window.__fills);
+    const card = fills.find((f) => f.id === 'gr18card0000');
+    const plain = fills.find((f) => f.id === 'gr18stage000');
+    expect(card).toMatchObject({ target: 'root', seq: 1, nonce: NONCE });
+    const painted = await resolved(page.locator('[data-thallo-block="gr18card0000"] .thallo-stage-target--root').first(), '--t-surface-default');
+    expectNear(parse(card.fill), painted, 'card fill');
+    expect(plain.fill).toBeNull();
+  });
+
   test('a swapped Fade to patches without reloading the stage', async ({ page }) => {
     const message = JSON.parse(fs.readFileSync(FRAGMENT, 'utf8'));
     await page.goto(`${DIR}/stage.html`);

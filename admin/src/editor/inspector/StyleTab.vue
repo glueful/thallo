@@ -14,7 +14,8 @@ import type { BlockInstance } from '@/fields/components/blocks/useBlockListOps'
 import ResponsiveField from './controls/ResponsiveField.vue'
 import BoxField from './controls/BoxField.vue'
 import GradientField from './controls/GradientField.vue'
-import { gradientState } from '@/style/gradient'
+import { drawnState, type Beneath } from '@/style/gradient'
+import { StageFillKey } from '@/editor/stage/stageFill'
 import { BREAKPOINT_LABELS } from '@/editor/breakpoint'
 import { readPath, settingSegments } from '@/editor/ops/apply'
 import { BREAKPOINTS } from '@/style/types'
@@ -60,6 +61,11 @@ const props = defineProps<{
    * Boolean prop left out is false, so the default — shown — needs no binding.)
    */
   hidden?: boolean
+  /**
+   * A part's Style tab: the targets it is drawn over on one element, one stack per element, highest
+   * first (Navigation's current page over its item) — its gradient is composed over theirs.
+   */
+  beneath?: Beneath[][]
 }>()
 
 const multi = computed(() => (props.blocks?.length ?? 0) > 1)
@@ -273,11 +279,43 @@ const gradientDisabled = computed(() => {
   const row = props.schema.properties.find((r) => r.path === 'gradient.to')
   return row !== undefined && customFor(row) === 'needs-template'
 })
+// Every selected block draws one: only then does Background read From for the selection, and its
+// Opacity — which still applies to a block with no gradient — step aside.
 const gradientActive = computed(
   () =>
     gradientOffered.value &&
     allowed.value.has('gradient.to') &&
-    gradientState(style.value, props.classes, props.schema.palette).active,
+    (styles.value ?? [style.value]).every(
+      (s) => drawnState(s, props.classes, props.schema.palette, props.beneath).active,
+    ),
+)
+
+// The colour the theme paints the gradient's element in, from the stage, for the Blend strip's
+// From when none is chosen: a block's colour target or a part, asked again after each stage render.
+const stageFill = inject(StageFillKey, null)
+const fillTarget = computed<string | null>(() => {
+  const context = props.context ?? 'block'
+  if (context === 'part') return props.part ?? null
+  if (context !== 'block') return null
+  const map = (props.blockType?.style_targets as { map?: Record<string, unknown> } | null)?.map
+  const target = map?.['colors.surface'] ?? map?.colors
+  return typeof target === 'string' ? target : 'root'
+})
+const restingFill = ref<string | null>(null)
+let fillSeq = 0
+watch(
+  () => [props.block.id, fillTarget.value, stageFill?.renders.value] as const,
+  ([id, target]) => {
+    const seq = ++fillSeq
+    if (stageFill === null || target === null) {
+      restingFill.value = null
+      return
+    }
+    void stageFill.request(id, target).then((value) => {
+      if (seq === fillSeq) restingFill.value = value
+    })
+  },
+  { immediate: true },
 )
 const hidden = (r: StylePropertyRow) =>
   (r.group === 'gradient' && !gradientOffered.value) ||
@@ -561,6 +599,9 @@ function setCount(rows: StylePropertyRow[]): number {
               :palette="schema.palette"
               :scoped-skin="scopedSkin"
               :disabled="gradientDisabled"
+              :styles="styles"
+              :beneath="beneath"
+              :resting-fill="restingFill"
               @set="(path, bp, value) => emit('set', path, bp, value)"
             />
             <BoxField

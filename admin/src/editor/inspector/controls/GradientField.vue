@@ -7,7 +7,7 @@ import { computed, ref, watch } from 'vue'
 import type { StylePropertyRow, StyleSchemaResult } from '@/queries/styleSchema'
 import type { StyleClassRef, StyleValue } from '@/style/types'
 import { resolve } from '@/style/resolver'
-import { gradientState, type StopSource } from '@/style/gradient'
+import { drawnState, type Beneath, type StopSource } from '@/style/gradient'
 import { CUSTOM_NEEDS_TEMPLATE, isLiteral } from '@/style/literal'
 import TokenScaleControl from './TokenScaleControl.vue'
 import IconChoiceControl from './IconChoiceControl.vue'
@@ -24,6 +24,12 @@ const props = defineProps<{
   scopedSkin?: boolean
   /** The block's template cannot draw a gradient: every control is off, with the reason. */
   disabled?: boolean
+  /** A sibling multi-selection: every selected block's style, `style` being the anchor's. */
+  styles?: Record<string, unknown>[]
+  /** A part: the targets it is drawn over, one stack per element, highest first. */
+  beneath?: Beneath[][]
+  /** The colour the theme paints the element when no From is chosen, as the stage measures it. */
+  restingFill?: string | null
 }>()
 const emit = defineEmits<{
   set: [path: string, breakpoint: null, value: StyleValue | null]
@@ -65,21 +71,44 @@ const percent = (path: string, fallback: number): number => {
   return isLiteral(v) ? v.number : fallback
 }
 
-const state = computed(() => gradientState(props.style, props.classes, props.palette))
-/** The block's own gradient record: what its ✕ and Clear remove. */
-const own = computed<Record<string, unknown>>(() => {
-  const g = props.style.gradient
-  return typeof g === 'object' && g !== null ? (g as Record<string, unknown>) : {}
+/** The block's own Fade to is a brand colour since removed: what shows instead. */
+const removedNote = computed(() => {
+  const anchor = states.value[0]!
+  if (!anchor.removedTo) return null
+  return anchor.active
+    ? "This block's Fade to colour was removed from the palette; the colour it inherits shows instead."
+    : "This block's Fade to colour was removed from the palette; no gradient draws."
 })
-const ownTo = computed(() => 'to' in own.value)
-/** The rows the block sets itself, in schema order. */
-const ownRows = computed(() =>
-  props.rows.filter((r) => r.path.slice('gradient.'.length) in own.value),
+/** Every block the field writes to: the selection, else the one block. */
+const all = computed(() => props.styles ?? [props.style])
+const states = computed(() =>
+  all.value.map((s) => drawnState(s, props.classes, props.palette, props.beneath)),
 )
-/** A stop the block states itself, or null: the other handle may not cross it (the server refuses). */
-function ownStop(key: 'from_stop' | 'to_stop'): number | null {
-  const v = own.value[key]
-  return isLiteral(v) ? v.number : null
+/** What the field shows: the first block that draws a gradient, else the anchor. */
+const state = computed(() => states.value.find((s) => s.active) ?? states.value[0]!)
+/** The selected blocks' gradients are not all the same. */
+const mixed = computed(() => {
+  const key = (s: (typeof states.value)[number]) =>
+    JSON.stringify([s.active, s.to, s.stops.start, s.stops.end])
+  return states.value.some((s) => key(s) !== key(states.value[0]!))
+})
+/** Each block's own gradient record: what the ✕ and Clear remove. */
+const owns = computed(() =>
+  all.value.map((st) => {
+    const g = st.gradient
+    return typeof g === 'object' && g !== null ? (g as Record<string, unknown>) : {}
+  }),
+)
+const ownTo = computed(() => owns.value.some((o) => 'to' in o))
+/** The rows any of the blocks sets itself, in schema order. */
+const ownRows = computed(() =>
+  props.rows.filter((r) => owns.value.some((o) => r.path.slice('gradient.'.length) in o)),
+)
+/** The stops the blocks state themselves: the other handle may not cross one (the server refuses). */
+function ownStops(key: 'from_stop' | 'to_stop'): number[] {
+  return owns.value.flatMap((o) =>
+    isLiteral(o[key]) ? [(o[key] as { number: number }).number] : [],
+  )
 }
 
 const fromOpacity = computed(() => percent('gradient.from_opacity', 100))
@@ -114,11 +143,10 @@ const clamp = (n: number) => Math.min(100, Math.max(0, Math.round(n)))
 function write(path: string, n: number): void {
   let value = clamp(n)
   // Within one record a blend end may not come before its start: a handle stops at the other one
-  // when this block states both. Over a stop it inherits, the pair may cross (drawn at the start).
-  const start = ownStop('from_stop')
-  const end = ownStop('to_stop')
-  if (path === 'gradient.to_stop' && start !== null) value = Math.max(value, start)
-  if (path === 'gradient.from_stop' && end !== null) value = Math.min(value, end)
+  // where a block states it (every selected block takes the one value). Over a stop it inherits,
+  // the pair may cross (drawn at the start).
+  if (path === 'gradient.to_stop') value = Math.max(value, ...ownStops('from_stop'))
+  if (path === 'gradient.from_stop') value = Math.min(value, ...ownStops('to_stop'))
   emit('set', path, null, pct(value))
 }
 function committed(path: string, event: Event): void {
@@ -132,9 +160,10 @@ function stepped(path: string, current: number, event: KeyboardEvent): void {
   write(path, current + sign * (event.shiftKey ? 10 : 1))
 }
 
-function sourceLabel(source: StopSource): string {
+function sourceLabel(source: StopSource, from?: string): string {
   if (source === 'own') return 'set here'
   if (source === 'default') return 'default'
+  if (source === 'beneath') return `from ${from ?? 'the part beneath'}`
   return 'from a class'
 }
 
@@ -153,20 +182,11 @@ function swatch(token: string | null): string {
   if (token === null) return 'transparent'
   return props.palette?.swatches?.[token] ?? props.vocabulary.values[token] ?? '#888888'
 }
-const fromToken = computed(() => {
-  const v = resolve('colors.surface', props.classes, props.style, {
-    path: 'colors.surface',
-    group: 'colors',
-    responsive: false,
-    tokenDomain: 'color',
-    choices: null,
-    kinds: ['token', 'reset'],
-  }) as Record<'base', { value: StyleValue | null }>
-  const value = v.base.value
-  return value?.type === 'token' ? value.value : null
-})
 const strip = computed(() => {
-  const from = `color-mix(in srgb, ${swatch(fromToken.value)} ${fromOpacity.value}%, transparent)`
+  // From as the page draws it: the colour in force, else the one the theme paints there.
+  const fromColour =
+    state.value.from !== null ? swatch(state.value.from) : (props.restingFill ?? 'transparent')
+  const from = `color-mix(in srgb, ${fromColour} ${fromOpacity.value}%, transparent)`
   const to = `color-mix(in srgb, ${swatch(state.value.to)} ${toOpacity.value}%, transparent)`
   return {
     backgroundImage: `linear-gradient(90deg, ${from} ${start.value}%, ${to} ${end.value}%), repeating-conic-gradient(#ccc 0% 25%, #fff 0% 50%)`,
@@ -203,6 +223,9 @@ const strip = computed(() => {
         </button>
       </div>
     </div>
+    <p v-if="mixed" class="text-[11px] text-muted" data-test="gradient-mixed">
+      The selected blocks' gradients differ; this shows the first that has one.
+    </p>
     <p v-if="disabled" class="text-[11px] text-muted" data-test="gradient-needs-template">
       {{ CUSTOM_NEEDS_TEMPLATE }}
     </p>
@@ -246,6 +269,9 @@ const strip = computed(() => {
         @update:model-value="(t) => emit('set', 'gradient.to', null, { type: 'token', value: t })"
         @clear="emit('set', 'gradient.to', null, null)"
       />
+      <p v-if="removedNote" class="text-[11px] text-warning" data-test="gradient-to-removed">
+        {{ removedNote }}
+      </p>
     </div>
 
     <div
@@ -350,14 +376,15 @@ const strip = computed(() => {
       </div>
       <div class="flex justify-between gap-2 text-[11px] text-muted">
         <span v-if="has('gradient.from_stop')" data-test="style-field-gradient.from_stop">
-          Start {{ state.stops.start }}% · {{ sourceLabel(state.stops.startSource) }}
+          Start {{ state.stops.start }}% ·
+          {{ sourceLabel(state.stops.startSource, state.stops.startFrom) }}
         </span>
         <span
           v-if="has('gradient.to_stop')"
           class="text-right"
           data-test="style-field-gradient.to_stop"
         >
-          End {{ state.stops.end }}% · {{ sourceLabel(state.stops.endSource) }}
+          End {{ state.stops.end }}% · {{ sourceLabel(state.stops.endSource, state.stops.endFrom) }}
           <span v-if="state.crossed" class="block text-warning" data-test="gradient-crossed"
             >Drawn at {{ state.stops.start }}% — before the start</span
           >
