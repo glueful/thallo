@@ -7501,6 +7501,8 @@ export interface operations {
                 starter_content?: unknown[] | null
                 /** @description What the block (`block`) and each part (`parts`) offer, expanded, in schema order. */
                 style_paths?: unknown[] | null
+                /** @description The targets and parts the active theme's template can give custom lengths to. */
+                custom_targets?: unknown[]
               }[]
             }
           }
@@ -7689,6 +7691,8 @@ export interface operations {
                 starter_content?: unknown[] | null
                 /** @description What the block (`block`) and each part (`parts`) offer, expanded, in schema order. */
                 style_paths?: unknown[] | null
+                /** @description The targets and parts the active theme's template can give custom lengths to. */
+                custom_targets?: unknown[]
               }
             }
           }
@@ -7837,6 +7841,8 @@ export interface operations {
                 starter_content?: unknown[] | null
                 /** @description What the block (`block`) and each part (`parts`) offer, expanded, in schema order. */
                 style_paths?: unknown[] | null
+                /** @description The targets and parts the active theme's template can give custom lengths to. */
+                custom_targets?: unknown[]
               }
             }
           }
@@ -8139,6 +8145,8 @@ export interface operations {
                 starter_content?: unknown[] | null
                 /** @description What the block (`block`) and each part (`parts`) offer, expanded, in schema order. */
                 style_paths?: unknown[] | null
+                /** @description The targets and parts the active theme's template can give custom lengths to. */
+                custom_targets?: unknown[]
               }
             }
           }
@@ -8304,6 +8312,8 @@ export interface operations {
                 starter_content?: unknown[] | null
                 /** @description What the block (`block`) and each part (`parts`) offer, expanded, in schema order. */
                 style_paths?: unknown[] | null
+                /** @description The targets and parts the active theme's template can give custom lengths to. */
+                custom_targets?: unknown[]
               }
             }
           }
@@ -8452,6 +8462,8 @@ export interface operations {
                 starter_content?: unknown[] | null
                 /** @description What the block (`block`) and each part (`parts`) offer, expanded, in schema order. */
                 style_paths?: unknown[] | null
+                /** @description The targets and parts the active theme's template can give custom lengths to. */
+                custom_targets?: unknown[]
               }
             }
           }

@@ -34424,6 +34424,11 @@
                                                                 ],
                                                                 "items": {},
                                                                 "description": "What the block (`block`) and each part (`parts`) offer, expanded, in schema order."
+                                                            },
+                                                            "custom_targets": {
+                                                                "type": "array",
+                                                                "items": {},
+                                                                "description": "The targets and parts the active theme's template can give custom lengths to."
                                                             }
                                                         }
                                                     }
@@ -35072,6 +35077,11 @@
                                                             ],
                                                             "items": {},
                                                             "description": "What the block (`block`) and each part (`parts`) offer, expanded, in schema order."
+                                                        },
+                                                        "custom_targets": {
+                                                            "type": "array",
+                                                            "items": {},
+                                                            "description": "The targets and parts the active theme's template can give custom lengths to."
                                                         }
                                                     }
                                                 }
@@ -35331,6 +35341,11 @@
                                                             ],
                                                             "items": {},
                                                             "description": "What the block (`block`) and each part (`parts`) offer, expanded, in schema order."
+                                                        },
+                                                        "custom_targets": {
+                                                            "type": "array",
+                                                            "items": {},
+                                                            "description": "The targets and parts the active theme's template can give custom lengths to."
                                                         }
                                                     }
                                                 }
@@ -36072,6 +36087,11 @@
                                                             ],
                                                             "items": {},
                                                             "description": "What the block (`block`) and each part (`parts`) offer, expanded, in schema order."
+                                                        },
+                                                        "custom_targets": {
+                                                            "type": "array",
+                                                            "items": {},
+                                                            "description": "The targets and parts the active theme's template can give custom lengths to."
                                                         }
                                                     }
                                                 }
@@ -36491,6 +36511,11 @@
                                                             ],
                                                             "items": {},
                                                             "description": "What the block (`block`) and each part (`parts`) offer, expanded, in schema order."
+                                                        },
+                                                        "custom_targets": {
+                                                            "type": "array",
+                                                            "items": {},
+                                                            "description": "The targets and parts the active theme's template can give custom lengths to."
                                                         }
                                                     }
                                                 }
@@ -36878,6 +36903,11 @@
                                                             ],
                                                             "items": {},
                                                             "description": "What the block (`block`) and each part (`parts`) offer, expanded, in schema order."
+                                                        },
+                                                        "custom_targets": {
+                                                            "type": "array",
+                                                            "items": {},
+                                                            "description": "The targets and parts the active theme's template can give custom lengths to."
                                                         }
                                                     }
                                                 }
@@ -80536,7 +80566,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "Saved and live; response carries the new version uuid."
+                        "description": "Saved and live; response carries the new version uuid and `warnings`: elements that will not carry custom style values until they use style_element() (advisory)."
                     },
                     "401": {
                         "description": "Unauthenticated.",

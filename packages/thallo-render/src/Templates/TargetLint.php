@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Thallo\Render\Templates;
 
 use Thallo\Contracts\Style\StyleTargets;
-use Twig\Node\Expression\ConstantExpression;
-use Twig\Node\Expression\FunctionExpression;
 use Twig\Node\Node;
 
 /**
@@ -22,7 +20,7 @@ use Twig\Node\Node;
  */
 final class TargetLint
 {
-    private const HELPERS = ['style_classes', 'style_attrs'];
+    private const HELPERS = ['style_classes', 'style_attrs', 'style_element'];
 
     /** @return list<array{line:int,message:string}> */
     public static function lint(Node $module, StyleTargets $targets): array
@@ -51,7 +49,7 @@ final class TargetLint
                 $violations[] = [
                     'line' => 1,
                     'message' => sprintf(
-                        'Declared style target "%s" is never styled: add style_classes(\'%s\') to its element.',
+                        'Declared style target "%s" is never styled: add style_element(\'%s\') to its element.',
                         $name,
                         $name,
                     ),
@@ -65,7 +63,7 @@ final class TargetLint
                 $violations[] = [
                     'line' => 1,
                     'message' => sprintf(
-                        'Declared style part "%s" is never styled: add style_classes(\'%s\') to its elements.',
+                        'Declared style part "%s" is never styled: add style_element(\'%s\') to its elements.',
                         $name,
                         $name,
                     ),
@@ -87,35 +85,63 @@ final class TargetLint
         array &$violations,
         array &$order,
     ): void {
-        $helper = $node instanceof FunctionExpression ? (string) $node->getAttribute('name') : '';
-        if (in_array($helper, self::HELPERS, true)) {
-            $line = max(1, $node->getTemplateLine());
-            $first = null;
-            foreach ($node->getNode('arguments') as $arg) {
-                $first = $arg;
-                break;
+        $declared = static fn (string $name): bool
+            => in_array($name, $targets->names(), true) || $targets->isPart($name);
+        $undeclared = static fn (int $line, string $name): array => [
+            'line' => $line,
+            'message' => sprintf('Style target "%s" is not declared by the block type.', $name),
+        ];
+        $draw = static function (string $name) use ($targets, &$used, &$order): void {
+            $used[$name] = true;
+            // The outermost-element rule orders targets; a part is inside the block.
+            if (!$targets->isPart($name) && !in_array($name, $order, true)) {
+                $order[] = $name;
             }
-            if (!$first instanceof ConstantExpression || !is_string($first->getAttribute('value'))) {
+        };
+        foreach (StyleCalls::in($node) as $call) {
+            ['helper' => $helper, 'line' => $line, 'args' => $args] = $call;
+            if (!in_array($helper, self::HELPERS, true)) {
+                continue;
+            }
+            $name = StyleCalls::constant($args['target'] ?? null);
+            if ($name === null) {
                 $violations[] = ['line' => $line, 'message' => "{$helper}() target must be a constant string."];
-            } else {
-                $name = $first->getAttribute('value');
-                if (!in_array($name, $targets->names(), true) && !$targets->isPart($name)) {
+            } elseif (!$declared($name)) {
+                $violations[] = $undeclared($line, $name);
+            } elseif ($helper !== 'style_attrs') {
+                $draw($name);
+            }
+            if ($helper !== 'style_element') {
+                continue;
+            }
+            // `over` only takes the part above's values out of the target's; it draws nothing
+            // (custom style values spec §3.4.1). `also` draws each part it names on this element.
+            if (isset($args['over'])) {
+                $over = StyleCalls::constant($args['over']);
+                if ($over === null) {
+                    $violations[] = ['line' => $line, 'message' => 'style_element() over must be a constant string.'];
+                } elseif (!$declared($over)) {
+                    $violations[] = $undeclared($line, $over);
+                }
+            }
+            if (isset($args['also'])) {
+                $also = StyleCalls::constantList($args['also']);
+                if ($also === null || in_array(null, $also, true)) {
                     $violations[] = [
                         'line' => $line,
-                        'message' => sprintf('Style target "%s" is not declared by the block type.', $name),
+                        'message' => 'style_element() also must be a list of constant strings.',
                     ];
-                } elseif ($helper === 'style_classes') {
-                    $used[$name] = true;
-                    // The outermost-element rule orders targets; a part is inside the block.
-                    if (!$targets->isPart($name) && !in_array($name, $order, true)) {
-                        $order[] = $name;
+                }
+                foreach (array_filter($also ?? [], 'is_string') as $part) {
+                    if ($declared($part)) {
+                        $draw($part);
+                    } else {
+                        $violations[] = $undeclared($line, $part);
                     }
                 }
             }
-        }
-        foreach ($node as $child) {
-            if ($child instanceof Node) {
-                self::walk($child, $targets, $used, $violations, $order);
+            if (isset($args['parent']) && StyleCalls::constant($args['parent']) === null) {
+                $violations[] = ['line' => $line, 'message' => 'style_element() parent must be a constant string.'];
             }
         }
     }
