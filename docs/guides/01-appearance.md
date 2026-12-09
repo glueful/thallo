@@ -97,8 +97,10 @@ turned off. A row you haven't saved yet has a remove button instead of **Clear**
 Every block colour picker offers your brand colours by name, in their own **Brand colours** group,
 each with its swatch, in the order you set here: drag a row by its handle to reorder. A brand colour
 has a text colour too — `Gold dark — text` — which is white or black, whichever reads on it; pickers
-keep these under **Text colours**. In dark mode Thallo lightens the colour, keeping its hue, until it
-can be seen.
+keep these under **Text colours**. In dark mode a brand colour used for text, a border or an icon is
+lightened, keeping its hue, until it can be read. Used as a background (a block's, a hero's aside, a
+feature's marker, an image overlay) it stays the colour you entered in both modes, so a near-black
+header stays near-black.
 
 Renaming or re-colouring a brand colour changes every block using it, at once. Each colour keeps a
 permanent number that is never given to another colour, so a page that names a colour you later clear

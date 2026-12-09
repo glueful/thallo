@@ -18,9 +18,15 @@ final class EffectivePalette
         'muted' => '--muted', 'line' => '--line', 'accent' => '--accent', 'accent-contrast' => '--accent-ink',
     ];
 
-    /** @param array<string,array<string,string>> $modes */
-    private function __construct(private readonly array $modes, private readonly Palette $palette)
-    {
+    /**
+     * @param array<string,array<string,string>> $modes
+     * @param array<string,string> $fills brand token name => the colour as entered
+     */
+    private function __construct(
+        private readonly array $modes,
+        private readonly Palette $palette,
+        private readonly array $fills = [],
+    ) {
     }
 
     public static function of(string $accent, string $neutral, string $background, Palette $palette): self
@@ -55,7 +61,11 @@ final class EffectivePalette
                 $modes[$mode]["brand-{$slot}-contrast"] = $ink;
             }
         }
-        return new self($modes, $palette);
+        $fills = [];
+        foreach ($palette->configured() as $slot => $brand) {
+            $fills["brand-{$slot}"] = $brand->hex;
+        }
+        return new self($modes, $palette, $fills);
     }
 
     /** @return array<string,string> token name => #rrggbb */
@@ -82,7 +92,11 @@ final class EffectivePalette
         $rows = [];
         foreach (['light', 'dark'] as $mode) {
             foreach ($pairs as [$fg, $on]) {
-                $ratio = round(ThemeColors::contrast($this->modes[$mode][$fg], $this->modes[$mode][$on]), 2);
+                // A brand's text colour sits on the brand as a background: the colour as entered.
+                $ground = str_ends_with($fg, '-contrast') && str_starts_with($fg, 'brand-')
+                    ? $this->fills[$on]
+                    : $this->modes[$mode][$on];
+                $ratio = round(ThemeColors::contrast($this->modes[$mode][$fg], $ground), 2);
                 $rows[] = ['fg' => $fg, 'on' => $on, 'mode' => $mode, 'ratio' => $ratio, 'passes' => $ratio >= 4.5];
             }
         }

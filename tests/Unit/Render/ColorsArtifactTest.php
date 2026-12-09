@@ -59,12 +59,40 @@ final class ColorsArtifactTest extends TestCase
         self::assertStringNotContainsString('brand-1-', $css);
     }
 
+    public function testBackgroundPropertiesPaintTheBrandFillAndTextPropertiesTheBrandColour(): void
+    {
+        $css = ColorsArtifact::compile([4]);
+        self::assertStringContainsString('--t-color-brand-4-fill: var(--brand-4-fill);', $css);
+        foreach (['colors.surface', 'aside.surface', 'marker.background', 'overlay.color'] as $path) {
+            $line = self::ruleFor($css, ClassNames::selector(ClassNames::for($path, 'color.brand-4')));
+            self::assertStringContainsString('var(--t-color-brand-4-fill)', $line, $path);
+        }
+        foreach (['colors.text', 'colors.border', 'marker.color'] as $path) {
+            $line = self::ruleFor($css, ClassNames::selector(ClassNames::for($path, 'color.brand-4')));
+            self::assertStringContainsString('var(--t-color-brand-4)', $line, $path);
+            self::assertStringNotContainsString('-fill', $line, $path);
+        }
+        // The contrast colour is never a fill of its own.
+        $line = self::ruleFor($css, ClassNames::selector(ClassNames::for('colors.surface', 'color.brand-4-contrast')));
+        self::assertStringContainsString('var(--t-color-brand-4-contrast)', $line);
+    }
+
+    private static function ruleFor(string $css, string $selector): string
+    {
+        foreach (explode("\n", $css) as $line) {
+            if (str_starts_with($line, $selector . ' {')) {
+                return $line;
+            }
+        }
+        self::fail("no rule for {$selector}");
+    }
+
     public function testOpacityStillModifiesABrandSurface(): void
     {
         // A modifier must follow the utility it modifies: the opacity rules come after the brand
         // surface rules inside this stylesheet, which loads after the per-theme one.
         $css = ColorsArtifact::compile([4]);
-        $surface = strpos($css, 'background: var(--t-color-brand-4)');
+        $surface = strpos($css, 'background: var(--t-color-brand-4-fill)');
         $opacity = strpos($css, 'color-mix(in srgb, var(--t-surface');
         self::assertIsInt($surface);
         self::assertIsInt($opacity);
