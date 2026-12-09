@@ -10,6 +10,46 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [1.0.0-beta.116] - 2026-12-09 — Developer Preview
+
+Type an exact size on a block, and choose the site's colour mode in Appearance.
+
+### Changed
+- **Block templates write their styled elements with `style_element()`.** Every built-in block —
+  and the Commerce, Account and Search blocks — now writes each styled element with one call,
+  `<div{{ style_element('root', 'thallo-block thallo-block-hero') }}>`, which puts the element's
+  classes, its custom sizes and its **Advanced** attributes on it together. A theme that overrides
+  a block template keeps working as it is, with one exception: a custom padding, margin, width,
+  content width, gap, corner radius or minimum height is ignored on an element that still writes
+  `class="…{{ style_classes('x') }}"{{ style_attrs('x') }}`, and the theme's own value stays. To
+  take them, replace that with `{{ style_element('x', '…') }}`. Saving such a template in
+  **Site › Theme editor** lists the elements that would ignore them. An override of a partial a
+  block hands its elements to — `shop/_grid_card.twig`, `search/_form.twig` — also keeps working,
+  with either the block template or the partial older than the other. A template that draws one
+  target on two elements puts its **Advanced** attributes — the anchor among them — on the first.
+
+### Added
+- **Type an exact size on a block.** Padding, the top and bottom margins, Width, Content width,
+  Minimum height, the gaps and Corners now have a **Custom** option beside their presets: type a
+  number and choose a unit (`px`, `rem`, `em`, `%`, `vh`, `vw` and the other units each setting
+  allows, within its limits). It works per screen size, in a block's parts and in style classes.
+  It is for blocks only: page styles and header, footer and layout frames keep their presets. On a
+  block whose template has not moved to `style_element()`, the option is shown disabled with the
+  reason.
+- **Choose the site's colour mode in Appearance.** **Design › Colour mode** sets **System** (each
+  visitor's device decides, and the Color mode block lets them switch), **Light** or **Dark**.
+  Light and Dark fix the site for everyone and hide the Color mode block. A site that has not
+  chosen still follows `THALLO_COLOR_MODE_ENABLED`, so nothing changes until someone picks. A
+  strict Content Security Policy that lists the colour-mode script's hash also needs
+  `sha256-IL7rwv2VOjU6vInkRwJTvFERJLVY80azmQFKaT/moJg=` for a site set to Dark.
+
+### Fixed
+- **A brand colour used as a background keeps its colour in dark mode.** Dark mode lightened every
+  brand colour until it could be read as text, so a near-black header or footer turned mid-grey. A
+  block, hero aside, feature marker or image overlay in a brand colour now shows the colour you
+  entered in both modes, with its text colour worked out against it. Text, borders and icons in a
+  brand colour are still lightened in dark mode.
+
 ## [1.0.0-beta.115] - 2026-12-08 — Developer Preview
 
 Commerce works for a workspace that doesn't have a web address yet.
