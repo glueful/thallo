@@ -213,9 +213,10 @@ final class BlockSettingsValidationTest extends AppTestCase
                 'is not responsive',
             ],
             [
+                // A custom length is a number and a unit (custom style values spec §1), never CSS text.
                 ['radius' => ['type' => 'literal', 'value' => '37px']],
                 'body.0.settings.style.radius',
-                'reserved value kind',
+                'a custom value has only type, number and unit',
             ],
             [
                 ['radius' => ['type' => 'token', 'value' => 'spacing.lg']],
