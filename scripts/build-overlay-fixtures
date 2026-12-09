@@ -11,6 +11,11 @@
  * md only; `ovcolor` — the Style tab's overlay set to Colour, the palette's accent; `ovcolornest` — a
  * container inside it set to Colour with no colour of its own.
  *
+ * Overlay fade (overlay fade spec, "Proof"): containers marked `.f…` (advanced CSS classes), each
+ * 240px tall (`.proof-tall`) over an Accent Background standing for the photo, dark at 75 unless the
+ * case says otherwise. `f7` is drawn by an older `style_classes()` Container template, rendered
+ * apart and spliced into the page; `f9` is a background gradient with Direction Up.
+ *
  *   CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing php scripts/build-overlay-fixtures
  */
 
@@ -25,6 +30,11 @@ use Thallo\Core\Content\Blocks\StarterBlockTypeSync;
 use Thallo\Core\Content\Repositories\ContentTypeRepository;
 use Thallo\Core\Tests\Support\ListingPageSeed;
 use Thallo\Core\Tests\Support\TestApplication;
+use Thallo\Render\RenderContextExtension;
+use Thallo\Render\ThemeLocator;
+use Thallo\Render\TwigFactory;
+use Twig\Loader\ArrayLoader;
+use Twig\Loader\ChainLoader;
 
 require __DIR__ . '/../vendor/autoload.php';
 require __DIR__ . '/lib/layout-thumbnails.php';
@@ -82,7 +92,48 @@ $box = static fn (string $id, array $data, array $style, array $content): array 
     'type' => 'container', 'data' => $data + ['content' => $content],
     'settings' => $style === [] ? [] : ['style' => $style]];
 
+/** A fade case: a tall Accent container with its marker, its overlay settings over dark 75. */
+$lit = static fn (int|float $n, string $unit): array => ['type' => 'literal', 'number' => $n, 'unit' => $unit];
+$fade = static fn (string $marker, array $overlay, array $content = []): array => ['id' => 'fade' . $marker . str_repeat('0', 8 - strlen($marker)),
+    'type' => 'container', 'data' => ['content' => $content], 'settings' => [
+        'style' => ['colors' => ['surface' => $tok('color.accent')], 'overlay' => $overlay + [
+            'tone' => ['base' => $choice('dark')], 'opacity' => ['base' => $choice('75')],
+        ]],
+        'advanced' => ['css_classes' => [$marker, 'proof-tall']],
+    ]];
+$linear = ['base' => $choice('linear')];
+
 $body = [
+    // 1. Each preset direction.
+    $fade('f1a', ['fade' => $linear, 'direction' => ['base' => $choice('up')]]),
+    $fade('f1b', ['fade' => $linear, 'direction' => ['base' => $choice('down')]]),
+    $fade('f1c', ['fade' => $linear, 'direction' => ['base' => $choice('across')]]),
+    $fade('f1d', ['fade' => $linear, 'direction' => ['base' => $choice('diagonal')]]),
+    // 2. A custom diagonal.
+    $fade('f2', ['fade' => $linear, 'direction' => ['base' => $lit(45, 'deg')]]),
+    // 3. Different angles per width; a fade set only from md over a base direction.
+    $fade('f3a', ['fade' => $linear, 'direction' => ['base' => $choice('up'), 'md' => $choice('across')]]),
+    $fade('f3b', ['fade' => ['md' => $choice('linear')], 'direction' => ['base' => $choice('up')]]),
+    // 4. A custom end, and Half.
+    $fade('f4a', ['fade' => $linear, 'direction' => ['base' => $choice('up')], 'fade_end' => ['base' => $lit(30, '%')]]),
+    $fade('f4b', ['fade' => $linear, 'direction' => ['base' => $choice('up')], 'fade_end' => ['base' => $choice('50')]]),
+    // 5. Opacity 50.
+    $fade('f5', ['fade' => $linear, 'direction' => ['base' => $choice('up')], 'opacity' => ['base' => $choice('50')]]),
+    // 6. A container with a flat overlay of its own inside a fading one.
+    $fade('f6', ['fade' => $linear, 'direction' => ['base' => $choice('up')]], [
+        $fade('f6in', ['opacity' => ['base' => $choice('50')]]),
+    ]),
+    // 8. No fade: today's flat overlay.
+    $fade('f8', ['opacity' => ['base' => $choice('50')]]),
+    // 9. A background gradient with Direction Up, no overlay.
+    ['id' => 'fadef9000000', 'type' => 'container', 'data' => ['content' => []], 'settings' => [
+        'style' => [
+            'colors' => ['surface' => $tok('color.accent')],
+            'gradient' => ['to' => $tok('color.text'), 'direction' => $choice('up')],
+        ],
+        'advanced' => ['css_classes' => ['f9', 'proof-tall']],
+    ]],
+
     $box('ovfield', ['overlay' => 'dark', 'overlay_opacity' => '75'], [], [
         $text('ovfieldtxt', 'The Overlay field alone.'),
         $box('ovnest', [], ['overlay' => ['tone' => ['md' => $choice('light')]]], [
@@ -125,6 +176,49 @@ try {
         if (!str_contains($html, 'lg:t-ovtone-none') || !str_contains($html, 't-ovcolor-accent')) {
             throw new RuntimeException('the page does not carry the overlay settings');
         }
+        if (!str_contains($html, 'md:t-ovdir-across') || !str_contains($html, 't-ovdir-custom')) {
+            throw new RuntimeException('the page does not carry the overlay fade settings');
+        }
+        // 7. An older Container template (its root through style_classes()): base Up, a custom 45deg
+        // from md that it cannot draw. Rendered apart, spliced in before the page's main content ends.
+        $extension = $container->get(RenderContextExtension::class);
+        $extension->resetPerRenderState();
+        $extension->setAnnotationScope('none');
+        $env = (new TwigFactory(
+            new ThemeLocator('default', $context->getBasePath() . '/themes'),
+            $extension,
+            $context->getBasePath() . '/storage/cache/twig',
+        ))->environment();
+        $env->setLoader(new ChainLoader([new ArrayLoader(['blocks/container.twig' =>
+            '<section class="thallo-block thallo-block-container f7 proof-tall{{ style_classes(\'root\') }}"'
+            . '{{ style_attrs(\'root\') }}><div class="thallo-block-container__overlay"></div></section>',
+        ]), $env->getLoader()]));
+        $older = $env->createTemplate('{{ blocks(l) }}')->render(['l' => [['id' => 'fadef7000000',
+            'type' => 'container', 'data' => ['content' => []], 'settings' => ['style' => [
+                'colors' => ['surface' => ['type' => 'token', 'value' => 'color.accent']],
+                'overlay' => [
+                    'tone' => ['base' => ['type' => 'choice', 'value' => 'dark']],
+                    'opacity' => ['base' => ['type' => 'choice', 'value' => '75']],
+                    'fade' => ['base' => ['type' => 'choice', 'value' => 'linear']],
+                    'direction' => [
+                        'base' => ['type' => 'choice', 'value' => 'up'],
+                        'md' => ['type' => 'literal', 'number' => 45, 'unit' => 'deg'],
+                    ],
+                ],
+            ]]]]]);
+        if (!str_contains($older, 't-ovdir-up') || str_contains($older, 'ovdir-custom')) {
+            throw new RuntimeException('the older template did not draw Up alone: ' . $older);
+        }
+        $html = (string) preg_replace('~</main\s*>~i', $older . '</main>', $html, 1, $spliced);
+        if ($spliced !== 1) {
+            throw new RuntimeException('the page has no main to take the older template case');
+        }
+        $html = (string) preg_replace(
+            '~</head\s*>~i',
+            '<style id="proof-context">.proof-tall { min-height: 240px; }</style></head>',
+            $html,
+            1,
+        );
         file_put_contents($out . '/page.html', $selfContained($html));
 
         throw new OverlayFixtureWritten();
