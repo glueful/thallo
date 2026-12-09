@@ -299,6 +299,32 @@ final class ProductGridBlockTest extends AppTestCase
         self::assertStringNotContainsString('--t-custom-', $html);
     }
 
+    /**
+     * A theme that copied the beta.116 grid template has a `card_el` without `title`, `price` or
+     * `meta`: with the shipped card partial, those three still draw their classes from `part`.
+     */
+    public function testABeta116GridTemplateWithTheShippedPartialKeepsTitlePriceAndMetaClasses(): void
+    {
+        $this->category('men', $this->product('p'));
+        $older = (string) file_get_contents(
+            dirname(__DIR__, 2) . '/fixtures/older-templates/blocks/product-grid-beta116.twig',
+        );
+        $accent = ['type' => 'token', 'value' => 'color.accent'];
+        $settings = ['parts' => [
+            'title' => ['colors' => ['text' => $accent]],
+            'price' => ['colors' => ['text' => $accent]],
+            'meta' => ['colors' => ['text' => $accent]],
+        ]];
+        $html = $this->renderBlockWith(['blocks/product-grid.twig' => $older], [], false, $settings);
+        self::assertStringContainsString('<a class="shop-grid__name-link t-fg-accent" href=', $html);
+        self::assertStringContainsString('<span class="shop-grid__price t-fg-accent">', $html);
+        self::assertStringContainsString('<span class="shop-grid__labels t-fg-accent">', $html);
+        self::assertDoesNotMatchRegularExpression(
+            '~<(a|span) href=|<span>\s*<span class="shop-grid__price-current~',
+            $html,
+        );
+    }
+
     public function testTheImagesBackgroundSitsOnTheImageFrame(): void
     {
         $this->product('p');
