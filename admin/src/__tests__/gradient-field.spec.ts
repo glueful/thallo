@@ -71,11 +71,35 @@ beforeEach(() => {
 })
 
 describe('the gradient field', () => {
-  it('sits with the colours and holds all six settings', () => {
-    const colours = mountTab().find('[data-test="style-group-colors"]')
+  it('sits with the colours and holds all six settings while a gradient is active', () => {
+    const colours = mountTab(ACTIVE).find('[data-test="style-group-colors"]')
     for (const path of PATHS) {
       expect(colours.find(`[data-test="style-field-${path}"]`).exists(), path).toBe(true)
     }
+  })
+
+  it('offers only Fade to until a gradient is active', () => {
+    const w = mountTab()
+    expect(w.find('[data-test="style-field-gradient.to"]').exists()).toBe(true)
+    for (const path of PATHS.slice(1)) {
+      expect(w.find(`[data-test="style-field-${path}"]`).exists(), path).toBe(false)
+    }
+  })
+
+  it("clears the group: removes the block's own values only", async () => {
+    const own = {
+      gradient: {
+        to: tok('color.accent'),
+        direction: { type: 'literal', number: 45, unit: 'deg' },
+      },
+    }
+    const w = mountTab(own)
+    await w.find('[data-test="gradient-clear-all"]').trigger('click')
+    expect(sets(w)).toEqual([
+      ['gradient.to', null, null],
+      ['gradient.direction', null, null],
+    ])
+    expect(mountTab().find('[data-test="gradient-clear-all"]').exists()).toBe(false)
   })
 
   it('hides Background opacity while the gradient is active, and shows it when not', () => {
@@ -160,8 +184,8 @@ describe('editing crossed stops', () => {
     const w = mountTab({ gradient: { to_stop: pct(20) } }, { classes })
     await release(w, 'gradient-end', '30')
     expect(sets(w)).toEqual([['gradient.to_stop', null, pct(30)]])
-    await release(w, 'gradient-start', '70')
-    expect(last(w)).toEqual(['gradient.from_stop', null, pct(70)])
+    await release(w, 'gradient-start', '10')
+    expect(last(w)).toEqual(['gradient.from_stop', null, pct(10)])
     expect(sets(w)).toHaveLength(2)
   })
 
@@ -172,6 +196,23 @@ describe('editing crossed stops', () => {
     expect(last(w)).toEqual(['gradient.to_stop', null, pct(30)])
     await end.trigger('keydown', { key: 'ArrowLeft' })
     expect(last(w)).toEqual(['gradient.to_stop', null, pct(19)])
+  })
+
+  it("keeps a block's own end from crossing its own start, and its start from crossing its end", async () => {
+    const own = { gradient: { to: tok('color.accent'), from_stop: pct(50), to_stop: pct(70) } }
+    const w = mountTab(own)
+    await release(w, 'gradient-end', '30')
+    expect(last(w)).toEqual(['gradient.to_stop', null, pct(50)])
+    await release(w, 'gradient-start', '90')
+    expect(last(w)).toEqual(['gradient.from_stop', null, pct(70)])
+    // Shift steps ten, and stops at the start.
+    const near = mountTab({
+      gradient: { to: tok('color.accent'), from_stop: pct(50), to_stop: pct(55) },
+    })
+    await near
+      .find('[data-test="gradient-end"]')
+      .trigger('keydown', { key: 'ArrowLeft', shiftKey: true })
+    expect(last(near)).toEqual(['gradient.to_stop', null, pct(50)])
   })
 
   it('the inherited start stays inherited', () => {

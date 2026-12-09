@@ -336,7 +336,7 @@ part drawn over a parent's — the highest stating one winning, before it is dec
 gradient draws. A Fade to naming a brand colour the palette no longer has falls through to a lower
 source's; with none, the ordinary Background returns. Clearing a block's Fade to shows a class's
 gradient again; **None** writes a reset, so no gradient draws there; the group's **Reset** writes a
-reset on all six. A hover Background is the `background` shorthand, so on hover it shows that flat
+reset on all six, and its **Clear** removes the block's own values so it inherits them all again. A hover Background is the `background` shorthand, so on hover it shows that flat
 colour instead of the gradient.
 
 A gradient is drawn only through `style_element()`, and only for blocks: page styles, the header
