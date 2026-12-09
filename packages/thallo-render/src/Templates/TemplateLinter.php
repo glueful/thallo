@@ -141,6 +141,35 @@ final class TemplateLinter
     }
 
     /**
+     * Which targets each part is drawn over on one element (gradient backgrounds): a
+     * `style_element(target, also: [...])` call draws every `also` part above the target and the
+     * parts listed before it, and the server composes their settings as one. Part => one stack per
+     * distinct element, highest first, in template order. `over` alone and the older helpers draw
+     * nothing over anything. A source that does not parse lists nothing.
+     *
+     * @return array<string, list<list<string>>>
+     */
+    public function drawnOver(string $source, string $name): array
+    {
+        $module = $this->parse($source, $name);
+        $out = [];
+        foreach ($module === null ? [] : StyleCalls::in($module) as ['helper' => $helper, 'args' => $args]) {
+            $target = StyleCalls::constant($args['target'] ?? null);
+            if ($helper !== 'style_element' || $target === null) {
+                continue;
+            }
+            $below = [$target];
+            foreach (StyleCalls::constantList($args['also'] ?? null) ?? [] as $part) {
+                if (!in_array($below, $out[$part] ?? [], true)) {
+                    $out[$part][] = $below;
+                }
+                array_unshift($below, $part);
+            }
+        }
+        return $out;
+    }
+
+    /**
      * The parent block's parts a child template draws (`style_element(…, parent: part)` or
      * `parent_style_classes(part)`), split the same way: `unsupported` when any drawing goes through
      * `parent_style_classes()`. Whether the part can hold a custom path is the parent type's to say.

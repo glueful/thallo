@@ -44,6 +44,7 @@ use Thallo\Render\Style\ThemeStylesheetArtifact;
 use Thallo\Render\Style\BlockStyleEmitter;
 use Thallo\Render\Style\ClassNames;
 use Thallo\Render\Style\ElementStyle;
+use Thallo\Render\Style\GradientComposer;
 use Thallo\Render\Style\LiteralAvailability;
 use Thallo\Render\Style\CompiledStyleArtifacts;
 use Thallo\Render\Style\ThemeStylesheetArtifacts;
@@ -726,6 +727,20 @@ final class RenderContextExtension extends AbstractExtension
     }
 
     /**
+     * `$set` less its gradient settings, which are never subtracted between sources: the element
+     * combines them per setting (GradientComposer), so a higher source's Fade to that is
+     * unavailable, or a reset, is decided there and the lower source keeps its own.
+     *
+     * @param array<string,mixed> $set
+     * @return array<string,mixed>
+     */
+    private static function withoutGradient(array $set): array
+    {
+        unset($set['gradient']);
+        return $set;
+    }
+
+    /**
      * `$values` without every value `$set` also sets. A value is a leaf (`type`) or a responsive
      * value (`base`): setting it drops the whole value, so a child's Size replaces the parent's at
      * every width; a child that sets only some widths replaces only those.
@@ -883,13 +898,12 @@ final class RenderContextExtension extends AbstractExtension
             $sources[] = $element;
             $annotations[] = $annotation;
         }
-        foreach ($sources as $element) {
-            if ($element === null) {
-                continue;
-            }
-            $classes = [...$classes, ...$element->classes];
-            $variables = [...$variables, ...$element->variables];
-        }
+        // The sources combine as one element: their gradient settings per setting, the highest
+        // source stating one winning, before anything about the gradient is decided (gradient
+        // backgrounds spec).
+        $combined = GradientComposer::compose(array_values(array_filter($sources)));
+        $classes = [...$classes, ...$combined->classes];
+        $variables = $combined->variables;
         // A target's Advanced attributes name one element — an anchor is an id — so they go on the
         // first element this block draws for it; a second element for the same target gets none.
         $top = count($this->blockFrames) - 1;
@@ -938,7 +952,7 @@ final class RenderContextExtension extends AbstractExtension
         if ($bothParts && is_array($own) && is_array($above)) {
             $settings['parts'][$target] = self::withoutValuesSetIn(
                 $own,
-                self::withHoverOf(self::drawnValues($above, true)),
+                self::withoutGradient(self::withHoverOf(self::drawnValues($above, true))),
             );
         }
         $element = $this->styleEmitter->elementFor(
@@ -972,7 +986,7 @@ final class RenderContextExtension extends AbstractExtension
         if (is_array($own) && is_array($settings['parts'][$part] ?? null)) {
             $settings['parts'][$part] = self::withoutValuesSetIn(
                 $settings['parts'][$part],
-                self::drawnValues($own, true),
+                self::withoutGradient(self::drawnValues($own, true)),
             );
         }
         $element = $this->styleEmitter->elementFor(
@@ -983,7 +997,13 @@ final class RenderContextExtension extends AbstractExtension
             $this->fontSnapshot(),
             $this->palette(),
         );
-        return new ElementStyle($element->classes, $element->variables);
+        return new ElementStyle(
+            $element->classes,
+            $element->variables,
+            [],
+            $element->gradient,
+            $element->opacityClasses,
+        );
     }
 
     /**

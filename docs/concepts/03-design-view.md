@@ -108,15 +108,28 @@ Visibility. A block type declares which settings it offers, so no block shows a 
 cannot honour. Every setting, its choices and the CSS it becomes are in
 [the style settings reference](../reference/05-style-settings.md).
 
-Twelve settings across the two tabs also take an exact size: padding on each side, the top and
-bottom margins, **Width**, **Content width**, **Minimum height**, both gaps and **Corners**. Each
+Sixteen settings across the two tabs also take an exact value: padding on each side, the top and
+bottom margins, **Width**, **Content width**, **Minimum height**, both gaps, **Corners**, and the
+lettering's **Size**, **Line height** and **Letter spacing** and a Feature marker's **Size**. Each
 shows a **Custom** entry after its presets: type a number, pick a unit, and press Enter or leave the
-field. A custom size is written at the breakpoint you are editing and resolves like any preset. It
-is for blocks only — page styles, the header and footer frames and layout frames keep their presets.
+field. A custom size is written at the breakpoint you are editing and resolves like any preset;
+Letter spacing, which does not change with width, is written once for every width.
+Custom is for blocks only — page styles, the header and footer frames and layout frames keep their presets.
 On a block whose template has not moved to `style_element()`, the entry is disabled with **This
 block's template needs updating to use custom values**, and a size already stored there shows as
 **Custom 12px — not applied** while the theme's own value stays. The units and limits each setting
 allows are under [Custom values](../reference/05-style-settings.md#custom-values).
+
+Background can fade into a second colour. Under it, **Fade to** picks the colour the gradient ends
+in, with **None** to keep a style class's gradient off this block; then each colour's opacity, the
+**Direction** — down, across, diagonal, radial or a custom angle — and the **Blend**, a strip with
+two handles for where the first colour stops being solid and where the second becomes solid. The
+opacities, direction and blend appear once a gradient is on; then Background reads **From** and
+Background opacity steps aside. **Clear** removes this block's own gradient settings; **Reset**
+turns off any a style class supplies. A part drawn over another — a Navigation's **Current page**
+over its **Menu item** — shows the gradient the two make together. The gradient's settings apply at
+every width, and like custom values they are for blocks: page styles and the header, footer and
+layout frames do not offer them.
 
 ## Settings are the theme's vocabulary, not CSS
 

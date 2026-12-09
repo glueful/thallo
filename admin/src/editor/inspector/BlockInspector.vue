@@ -21,6 +21,7 @@ import type { FillAvailability } from '@/editor/structure/gridFill'
 import { hasTab } from './tabMap'
 import { effectivePaths, partBlockType } from '@/style/capabilities'
 import { partScope } from '@/editor/stage/stageHover'
+import type { Beneath } from '@/style/gradient'
 import AdvancedTab from './AdvancedTab.vue'
 import SaveSectionForm from './SaveSectionForm.vue'
 import type { SectionPlace } from '@/queries/patterns'
@@ -133,6 +134,25 @@ watch(
  * with a `when` is drawn only while the block's field has that value (a Feature's Number only for
  * a number marker), so a section never styles an element the block does not render.
  */
+/** A part's own style record. */
+function partStyle(name: string): Record<string, unknown> {
+  return ((props.block.settings?.parts as Record<string, unknown> | undefined)?.[name] ??
+    {}) as Record<string, unknown>
+}
+/**
+ * The targets the template draws a part over, one stack per element (gradient backgrounds): its
+ * gradient is composed over theirs. Only parts compose here — a block target beneath is drawn from
+ * the block's own record and classes, which a part's tab does not read.
+ */
+function beneathOf(name: string, declared: Record<string, { label?: string }>): Beneath[][] {
+  return (props.blockType?.drawn_over?.[name] ?? [])
+    .map((stack) =>
+      stack
+        .filter((t) => t in declared)
+        .map((t) => ({ label: declared[t]!.label ?? t, style: partStyle(t) })),
+    )
+    .filter((stack) => stack.length > 0)
+}
 const parts = computed(() => {
   const declared = (props.blockType?.style_targets as { parts?: unknown } | null | undefined)?.parts
   if (declared === null || typeof declared !== 'object') return []
@@ -151,13 +171,13 @@ const parts = computed(() => {
     .map(([name, spec]) => ({
       name,
       label: spec.label ?? name,
+      beneath: beneathOf(name, declared as Record<string, { label?: string }>),
       // What the part offers, as the server expanded it (hover state spec §2.2.1).
       type: partBlockType(props.blockType!, name),
       block: {
         ...props.block,
         settings: {
-          style: ((props.block.settings?.parts as Record<string, unknown> | undefined)?.[name] ??
-            {}) as Record<string, unknown>,
+          style: partStyle(name),
         },
       },
     }))
@@ -382,6 +402,7 @@ const cardFields = computed<string[]>(() =>
               :classes="[]"
               context="part"
               :part="part.name"
+              :beneath="part.beneath"
               :part-scope="partScope(blockType, part.name)"
               :active-breakpoint="activeBreakpoint"
               @set="(path, bp, value) => emit('set-part-setting', part.name, path, bp, value)"

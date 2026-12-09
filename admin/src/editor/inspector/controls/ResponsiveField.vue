@@ -58,6 +58,8 @@ const props = defineProps<{
    * block's template cannot draw it. Absent — page, region and layout frame styles — offers none.
    */
   custom?: CustomAvailability
+  /** A note under the control (the hover Background's while a gradient is set). */
+  note?: string
 }>()
 const emit = defineEmits<{
   /** Set (or clear with null) the value at one breakpoint (null breakpoint = non-responsive). */
@@ -343,6 +345,7 @@ const sourceLabel = computed(() => {
         />
       </slot>
     </div>
+    <p v-if="note" class="text-[11px] text-muted" data-test="style-note">{{ note }}</p>
     <div class="flex gap-2 text-[11px]">
       <template v-if="inClass">
         <button

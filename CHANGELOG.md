@@ -5,6 +5,46 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [1.0.0-beta.117] - 2026-12-09 — Developer Preview
+
+Fade a block's background into a second colour, and give its type an exact size, line height
+and letter spacing.
+
+### Added
+- **Custom type values.** A block's **Size**, **Line height** and **Letter spacing**, and a Feature
+  marker's **Size**, take an exact value beside their presets, as padding and widths already do:
+  `px`, `rem` or `em` for a size, a plain number (**Unitless**), `px` or `rem` for a line height,
+  and `em` or `px` — negative too — for letter spacing. The Product grid's title, price and meta
+  take them as well. A theme's override of the grid's card partial or its template keeps working
+  unchanged; there these three keep their presets, and a custom value is not drawn. Units and
+  limits are in the
+  [style settings reference](docs/reference/05-style-settings.md#custom-values).
+- **Gradient backgrounds.** A block's Background can fade into a second palette colour: **Fade to**,
+  each colour's opacity, a direction (down, across, diagonal, radial or a custom angle) and a
+  two-handle **Blend** for where the fade starts and ends. A style class can carry a gradient, and a
+  block can turn a class's off with **None**. A part drawn over another — Navigation's current page
+  over its menu item — shows the gradient the two make together; the block-type payload's
+  `drawn_over` says which. Gradients are for blocks drawn with `style_element()`; page styles and
+  the header, footer and layout frames refuse them. See
+  [Gradients](docs/reference/05-style-settings.md#gradients).
+
+### Changed
+- **The default theme names every resting fill.** Each built-in element that paints a background —
+  cards, buttons, heroes, panels, the Commerce pack's buttons and badges — now declares the colour
+  it paints in `--t-surface-default`, as the header and footer already did; a transparent variant (a
+  ghost card, an outline button) declares `transparent`. Nothing looks different on the built-in
+  blocks. One thing changes for a custom block whose template uses a built-in fill class and whose
+  type offers Background Opacity: an opacity alone now fades that fill, where before it cleared the
+  background. A third-party theme can do the same; THEMING.md §5 describes the variable.
+
+### Fixed
+- **Previews work again on a site whose Neutral is Custom.** The Appearance page's preview, and
+  the entry previews it opens, answered `unknown neutral color`; they now take Custom as a save does
+  and paint its colours.
+- **A Product grid title's line height now applies when it is tighter than the card's.** The
+  title's Line height, preset or custom, could only make its line taller; a long title still ends
+  in an ellipsis on one line.
+
 ## [1.0.0-beta.116] - 2026-12-09 — Developer Preview
 
 Type an exact size on a block, and choose the site's colour mode in Appearance.

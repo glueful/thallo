@@ -37,6 +37,9 @@ function blockType(slug: string, decl: Partial<BlockType> = {}): BlockType {
   } as BlockType
 }
 const button = blockType('button', { style_paths: starters.button })
+// Background's rows in Normal: Fade to follows it (gradient backgrounds spec), the rest of the
+// gradient only once one is active; none has a hover counterpart.
+const NORMAL_COLOURS = ['colors.surface', 'gradient.to', 'colors.text', 'colors.border']
 const socialLink = blockType('social_link', {
   style_paths: starters.social_link,
   style_targets: { parts: { icon: { label: 'Icon', capabilities: [] } } },
@@ -104,7 +107,7 @@ describe('the Normal / Hover switch', () => {
 
   it('swaps the hoverable rows for their hover counterparts, in the same order, and hides the rest', async () => {
     const w = mountTab(button)
-    expect(fields(w, 'colors')).toEqual(['colors.surface', 'colors.text', 'colors.border'])
+    expect(fields(w, 'colors')).toEqual(NORMAL_COLOURS)
     await w.find('[data-test="style-state-hover-colors"]').trigger('click')
     // Each row keeps its place: a click on the first row is the background in either state.
     expect(fields(w, 'colors')).toEqual([
@@ -123,7 +126,7 @@ describe('the Normal / Hover switch', () => {
       'true',
     )
     await w.find('[data-test="style-state-normal-effects"]').trigger('click')
-    expect(fields(w, 'colors')).toEqual(['colors.surface', 'colors.text', 'colors.border'])
+    expect(fields(w, 'colors')).toEqual(NORMAL_COLOURS)
   })
 
   it('writes a hover value bare', async () => {
@@ -150,7 +153,7 @@ describe('the Normal / Hover switch', () => {
     const w = mountTab(button)
     await w.find('[data-test="style-state-hover-colors"]').trigger('click')
     await w.setProps({ block: { id: 'b2', type: 'button', data: {}, settings: { style: {} } } })
-    expect(fields(w, 'colors')).toEqual(['colors.surface', 'colors.text', 'colors.border'])
+    expect(fields(w, 'colors')).toEqual(NORMAL_COLOURS)
   })
 
   it('shows no breakpoint chips while Hover is on', async () => {

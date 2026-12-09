@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import type { BlockType } from '@/queries/blockTypes'
 import type { StyleSchemaResult } from '@/queries/styleSchema'
+import { classEditorSchema } from './helpers/classEditorSchema'
 import StyleTab from '@/editor/inspector/StyleTab.vue'
 import { resetFolds } from '@/editor/inspector/styleGroupFolds'
 import AdvancedTab from '@/editor/inspector/AdvancedTab.vue'
@@ -421,6 +422,49 @@ describe('BlockInspector', () => {
 })
 
 describe('a block’s parts', () => {
+  it("shows a part's gradient composed over the targets its template draws it over", () => {
+    const nav = {
+      ...type('navigation', ['spacing']),
+      style_targets: {
+        targets: { root: { kind: 'box' } },
+        map: { spacing: 'root' },
+        parts: {
+          item: { label: 'Menu item', capabilities: ['colors'] },
+          current: { label: 'Current page', capabilities: ['colors'] },
+        },
+      },
+      // What the server sends: a part offering Background offers the gradient.
+      style_paths: {
+        block: ['spacing.padding.top'],
+        parts: {
+          item: ['colors.surface', 'gradient.to', 'gradient.direction'],
+          current: ['colors.surface', 'gradient.to', 'gradient.direction'],
+        },
+      },
+      drawn_over: { current: [['item']] },
+    } as BlockType
+    const w = mount(BlockInspector, {
+      props: {
+        block: {
+          id: 'n1',
+          type: 'navigation',
+          data: {},
+          settings: {
+            parts: { item: { gradient: { to: { type: 'token', value: 'color.accent' } } } },
+          },
+        },
+        blockType: nav,
+        schema: classEditorSchema(),
+        classes: [],
+        activeBreakpoint: 'base',
+        noContent: true,
+      },
+    })
+    const current = w.find('[data-test="style-part-current"]')
+    expect(current.find('[data-test="style-field-colors.surface_opacity"]').exists()).toBe(false)
+    expect(current.find('[data-test="style-field-gradient.direction"]').exists()).toBe(true)
+  })
+
   const links = {
     ...type('links', ['spacing', 'typography']),
     style_targets: {

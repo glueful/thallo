@@ -32,7 +32,9 @@ describe('style schema mirror', () => {
   })
 
   it('gives tokens and choices their own kinds', () => {
-    expect(propertyDefinition('typography.size')?.kinds).toEqual(['token', 'reset'])
+    expect(propertyDefinition('colors.text')?.kinds).toEqual(['token', 'reset'])
+    // Settings version 25: a font size also takes a custom value.
+    expect(propertyDefinition('typography.size')?.kinds).toEqual(['token', 'reset', 'literal'])
     expect(propertyDefinition('typography.weight')?.kinds).toEqual(['choice', 'reset'])
   })
 })

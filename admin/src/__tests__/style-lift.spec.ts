@@ -73,10 +73,62 @@ describe('save as style class — custom values', () => {
     expect(liftPreservesAppearance([], style, lifted, widthOnly)).toBe(true)
   })
 
+  it('lifts a unitless line height, and refuses a unitless font size', () => {
+    const leading = { typography: { line_height: { base: literal(1.4, '') } } }
+    expect(liftedDeclarations(leading)).toEqual([
+      { path: 'typography.line_height', breakpoint: 'base', value: literal(1.4, '') },
+    ])
+    const size = { typography: { size: { base: literal(1.4, '') } } }
+    expect(liftedDeclarations(size)).toEqual([])
+  })
+
+  it('refuses letter spacing values on a line height, and lifts them on letter spacing', () => {
+    for (const value of [literal(-1, 'px'), literal(-0.02, 'em')]) {
+      const style = { typography: { line_height: { base: value } } }
+      expect(liftedDeclarations(style)).toEqual([])
+      expect(
+        liftPreservesAppearance(
+          [],
+          style,
+          { id: 'new', style: {} },
+          capabilityPaths(['typography']),
+        ),
+      ).toBe(false)
+    }
+    const tracking = { typography: { letter_spacing: literal(-1, 'px') } }
+    expect(liftedDeclarations(tracking)).toEqual([
+      { path: 'typography.letter_spacing', breakpoint: null, value: literal(-1, 'px') },
+    ])
+  })
+
   it('refuses to lift a % width literal onto padding', () => {
     const style = { spacing: { padding: { top: { base: literal(50, '%') } } } }
     expect(liftedDeclarations(style)).toEqual([])
     const lifted = { id: 'new', style: {} }
     expect(liftPreservesAppearance([], style, lifted, widthOnly)).toBe(false)
+  })
+})
+
+describe('a gradient', () => {
+  it('lifts a gradient whole', () => {
+    const gradient = {
+      to: { type: 'token', value: 'color.accent' },
+      from_opacity: { type: 'literal', number: 30, unit: '%' },
+      to_opacity: { type: 'literal', number: 90, unit: '%' },
+      direction: { type: 'literal', number: 45, unit: 'deg' },
+      from_stop: { type: 'literal', number: 20, unit: '%' },
+      to_stop: { type: 'literal', number: 70, unit: '%' },
+    }
+    const style = { gradient }
+    expect(liftedDeclarations(style)).toEqual(
+      Object.entries(gradient).map(([key, value]) => ({
+        path: `gradient.${key}`,
+        breakpoint: null,
+        value,
+      })),
+    )
+    const paths = capabilityPaths(['colors'])
+    expect(paths).toContain('gradient.to')
+    expect(liftPreservesAppearance([], style, { id: 'new', style }, paths)).toBe(true)
   })
 })

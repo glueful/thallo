@@ -34434,6 +34434,10 @@
                                                                 "type": "array",
                                                                 "items": {},
                                                                 "description": "The ones its template draws the older way, where Custom is shown disabled."
+                                                            },
+                                                            "drawn_over": {
+                                                                "type": "object",
+                                                                "description": "Part => the stacks of targets it is drawn over on one element, highest first."
                                                             }
                                                         }
                                                     }
@@ -35092,6 +35096,10 @@
                                                             "type": "array",
                                                             "items": {},
                                                             "description": "The ones its template draws the older way, where Custom is shown disabled."
+                                                        },
+                                                        "drawn_over": {
+                                                            "type": "object",
+                                                            "description": "Part => the stacks of targets it is drawn over on one element, highest first."
                                                         }
                                                     }
                                                 }
@@ -35361,6 +35369,10 @@
                                                             "type": "array",
                                                             "items": {},
                                                             "description": "The ones its template draws the older way, where Custom is shown disabled."
+                                                        },
+                                                        "drawn_over": {
+                                                            "type": "object",
+                                                            "description": "Part => the stacks of targets it is drawn over on one element, highest first."
                                                         }
                                                     }
                                                 }
@@ -36112,6 +36124,10 @@
                                                             "type": "array",
                                                             "items": {},
                                                             "description": "The ones its template draws the older way, where Custom is shown disabled."
+                                                        },
+                                                        "drawn_over": {
+                                                            "type": "object",
+                                                            "description": "Part => the stacks of targets it is drawn over on one element, highest first."
                                                         }
                                                     }
                                                 }
@@ -36541,6 +36557,10 @@
                                                             "type": "array",
                                                             "items": {},
                                                             "description": "The ones its template draws the older way, where Custom is shown disabled."
+                                                        },
+                                                        "drawn_over": {
+                                                            "type": "object",
+                                                            "description": "Part => the stacks of targets it is drawn over on one element, highest first."
                                                         }
                                                     }
                                                 }
@@ -36938,6 +36958,10 @@
                                                             "type": "array",
                                                             "items": {},
                                                             "description": "The ones its template draws the older way, where Custom is shown disabled."
+                                                        },
+                                                        "drawn_over": {
+                                                            "type": "object",
+                                                            "description": "Part => the stacks of targets it is drawn over on one element, highest first."
                                                         }
                                                     }
                                                 }

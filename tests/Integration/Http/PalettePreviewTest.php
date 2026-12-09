@@ -72,6 +72,40 @@ final class PalettePreviewTest extends AppTestCase
         self::assertTrue($ext->palette()->isUnavailable('color.brand-5'), 'unsaved colours reach no other render');
     }
 
+    /**
+     * A site whose Neutral is Custom: the Appearance preview mints with `neutral: custom` and the
+     * six pending colours, as a save takes them, and the preview paints those colours.
+     */
+    public function testACustomNeutralPreviewMintsAndPaintsItsColours(): void
+    {
+        $custom = [
+            'bg' => '#fbf9f5', 'surface' => '#f0ebe3', 'surface_2' => '#e7d5bd',
+            'ink' => '#191714', 'muted' => '#5f5851', 'line' => '#ded7cd',
+        ];
+        $res = $this->mint(['neutral' => 'custom', 'palette' => ['neutral_custom' => $custom]]);
+        self::assertSame(200, $res->getStatusCode(), (string) $res->getContent());
+        $token = (string) json_decode((string) $res->getContent(), true)['data']['token'];
+        $session = $this->container()->get(PreviewSessionVerifier::class)->verify($token);
+        self::assertNotNull($session);
+        self::assertSame('custom', $session->neutral);
+
+        $preview = $this->container()->get(PaletteProvider::class)->preview((array) $session->palette);
+        $ext = $this->extension();
+        $ext->resetPerRenderState();
+        $ext->setThemeAppearanceOverride(null, $session->neutral, null, $preview);
+        $css = (string) $ext->themeColorsStyle();
+        self::assertMatchesRegularExpression('~--bg:\s*#fbf9f5~', $css);
+        self::assertMatchesRegularExpression('~--surface-2:\s*#e7d5bd~', $css);
+        $ext->setThemeAppearanceOverride(null, null);
+    }
+
+    public function testAnUnknownNeutralIsStill422(): void
+    {
+        $res = $this->mint(['neutral' => 'purple']);
+        self::assertSame(422, $res->getStatusCode());
+        self::assertStringContainsString('unknown neutral color', (string) $res->getContent());
+    }
+
     public function testAClaimThatIsNotAListOfDistinctIdsIs422(): void
     {
         $cases = [
