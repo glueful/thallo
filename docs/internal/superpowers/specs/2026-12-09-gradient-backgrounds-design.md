@@ -100,7 +100,8 @@ edits and the dark-mode base all flow through. Style classes carry the whole gra
   - **Turn off** (Fade to → **None**): writes an explicit `reset` on `gradient.to`; no gradient
     draws, whatever a class supplies, and the ordinary Background returns.
   - **Group Reset**: writes an explicit `reset` on all six paths, so no class-supplied gradient
-    value applies; the theme's look returns. Clearing the group (removing the six own values) is
+    value applies and the ordinary Background returns — an independently set `colors.surface` and
+    its saved Opacity still apply. Clearing the group (removing the six own values) is
     the separate "inherit everything" action.
 - **Crossed stops in the inspector.** A class with Blend start 80% and a block with Blend end 20%:
   the strip shows what is drawn (a hard edge at 80%); the start handle is marked inherited, the
@@ -109,7 +110,9 @@ edits and the dark-mode base all flow through. Style classes carry the whole gra
 - **Whether a gradient is active is decided after palette resolution.** A Fade to naming a colour
   that is not available (a removed brand colour) is dropped before anything else is decided: a
   lower layer's available Fade to (a class's) then applies; with none, no gradient draws and the
-  ordinary Background with its saved Opacity returns. The same holds for From.
+  ordinary Background with its saved Opacity returns. An unavailable **From** falls through the
+  same way — to a lower layer's available From, then the theme's resting fill, then transparent —
+  and never turns off a gradient whose Fade to is still available.
 - **Background Opacity while a gradient is active** is hidden in the inspector and its class is not
   emitted, so its `background` shorthand can never override the gradient. The saved value is kept
   and applies again when the gradient is off.
