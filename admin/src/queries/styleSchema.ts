@@ -7,7 +7,7 @@ import { qk } from './keys'
 // The style schema (visual builder spec §1.3, §3.4): the one runtime source the inspector
 // generates its controls from, plus the active theme's vocabulary values for previews.
 
-export type StyleValueKind = 'token' | 'choice' | 'identifier' | 'font' | 'reset'
+export type StyleValueKind = 'token' | 'choice' | 'identifier' | 'font' | 'reset' | 'literal'
 
 export interface StylePropertyRow {
   path: string
@@ -16,6 +16,8 @@ export interface StylePropertyRow {
   responsive: boolean
   token_domain: string | null
   choices: string[] | null
+  /** Custom style values spec §2: the units a typed length may use, with bounds; null when none. */
+  literal_units?: Record<string, { min: number; max: number }> | null
 }
 
 export interface StyleSchemaResult {

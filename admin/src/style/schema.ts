@@ -40,7 +40,7 @@ const font = (path: string, group: string, responsive: boolean): PropertyDefinit
   kinds: ['font', 'reset'],
 })
 
-const PROPERTIES: PropertyDefinition[] = [
+const BASE_PROPERTIES: PropertyDefinition[] = [
   ...['top', 'right', 'bottom', 'left'].map((s) =>
     token(`spacing.padding.${s}`, 'spacing', true, 'spacing'),
   ),
@@ -224,6 +224,64 @@ const PROPERTIES: PropertyDefinition[] = [
   // Settings version 23: the colour an overlay set to Colour takes, one for every width.
   token('overlay.color', 'overlay', false, 'color'),
 ]
+
+// Settings version 24 (custom style values spec §1–2): the paths that take a typed length beside
+// their presets, on a block's style only, and each one's units with inclusive bounds. Mirrors
+// `StyleSchema::LITERAL_PATHS` and `literalUnits()`; `style-schema/literal-units.json` pins both.
+export type LiteralUnits = Record<string, { min: number; max: number }>
+
+const MIN_HEIGHT: LiteralUnits = {
+  px: { min: 0, max: 4000 },
+  rem: { min: 0, max: 250 },
+  vh: { min: 0, max: 100 },
+  svh: { min: 0, max: 100 },
+  dvh: { min: 0, max: 100 },
+}
+const WIDTH: LiteralUnits = {
+  px: { min: 1, max: 4000 },
+  rem: { min: 1, max: 250 },
+  '%': { min: 1, max: 100 },
+  vw: { min: 1, max: 100 },
+}
+const SPACE: LiteralUnits = {
+  px: { min: 0, max: 1000 },
+  rem: { min: 0, max: 60 },
+  em: { min: 0, max: 60 },
+}
+const MARGIN: LiteralUnits = {
+  px: { min: -1000, max: 1000 },
+  rem: { min: -60, max: 60 },
+  em: { min: -60, max: 60 },
+}
+const RADIUS: LiteralUnits = {
+  px: { min: 0, max: 1000 },
+  rem: { min: 0, max: 60 },
+  '%': { min: 0, max: 50 },
+}
+
+const LITERAL_UNITS: Record<string, LiteralUnits> = {
+  'layout.min_height': MIN_HEIGHT,
+  width: WIDTH,
+  'layout.content_width': WIDTH,
+  'spacing.padding.top': SPACE,
+  'spacing.padding.right': SPACE,
+  'spacing.padding.bottom': SPACE,
+  'spacing.padding.left': SPACE,
+  'spacing.margin.top': MARGIN,
+  'spacing.margin.bottom': MARGIN,
+  'layout.gap.column': SPACE,
+  'layout.gap.row': SPACE,
+  radius: RADIUS,
+}
+
+/** A path's custom-length units and bounds, or null for a path that takes none. */
+export function literalUnits(path: string): LiteralUnits | null {
+  return LITERAL_UNITS[path] ?? null
+}
+
+const PROPERTIES: PropertyDefinition[] = BASE_PROPERTIES.map((p) =>
+  p.path in LITERAL_UNITS ? { ...p, kinds: [...(p.kinds ?? []), 'literal'] } : p,
+)
 
 const BY_PATH = new Map(PROPERTIES.map((p) => [p.path, p]))
 

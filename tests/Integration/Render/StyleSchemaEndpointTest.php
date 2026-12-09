@@ -69,14 +69,20 @@ final class StyleSchemaEndpointTest extends AppTestCase
         self::assertCount(count(StyleSchema::properties()), $data['properties']);
         $byPath = array_column($data['properties'], null, 'path');
         self::assertSame(
-            ['path' => 'spacing.padding.top', 'group' => 'spacing', 'kinds' => ['token', 'reset'],
-                'responsive' => true, 'token_domain' => 'spacing', 'choices' => null],
+            ['path' => 'spacing.padding.top', 'group' => 'spacing', 'kinds' => ['token', 'reset', 'literal'],
+                'responsive' => true, 'token_domain' => 'spacing', 'choices' => null,
+                // Custom style values spec §2: a typed length's units and bounds.
+                'literal_units' => [
+                    'px' => ['min' => 0, 'max' => 1000],
+                    'rem' => ['min' => 0, 'max' => 60],
+                    'em' => ['min' => 0, 'max' => 60],
+                ]],
             $byPath['spacing.padding.top'],
         );
         // The typeface: a font ID or a reset, one value for every width (block typeface plan Task 3).
         self::assertSame(
             ['path' => 'typography.family', 'group' => 'typography', 'kinds' => ['font', 'reset'],
-                'responsive' => false, 'token_domain' => null, 'choices' => null],
+                'responsive' => false, 'token_domain' => null, 'choices' => null, 'literal_units' => null],
             $byPath['typography.family'],
         );
         self::assertSame(['start', 'center', 'end'], $byPath['alignment.text']['choices']);

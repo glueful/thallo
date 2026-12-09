@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { styleProperties } from '@/style/schema'
+import { literalUnits, styleProperties } from '@/style/schema'
 import { HOVER_OF } from '@/style/capabilities'
 
 // The admin's mirror of the style schema is the PHP schema (hover state spec §8): both are checked
@@ -20,6 +20,17 @@ describe('the style schema mirror', () => {
       kinds: p.kinds,
     }))
     expect(ts).toEqual(snap.properties)
+  })
+
+  it('gives each custom-length path the PHP units and bounds', () => {
+    const snap = JSON.parse(
+      readFileSync(
+        resolve(process.cwd(), '../packages/thallo-contracts/style-schema/literal-units.json'),
+        'utf8',
+      ),
+    ) as Record<string, Record<string, { min: number; max: number }>>
+    const literal = styleProperties().filter((p) => p.kinds?.includes('literal'))
+    expect(Object.fromEntries(literal.map((p) => [p.path, literalUnits(p.path)]))).toEqual(snap)
   })
 
   it('maps each hover path to its resting path as the PHP schema does', () => {
