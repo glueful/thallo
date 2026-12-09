@@ -365,8 +365,12 @@ const fadePreview = computed(() => {
   if (tone === 'color') {
     const token = effective('overlay.color', 'base')
     const name = token?.type === 'token' ? (token as { value: string }).value : null
+    // A brand colour's swatch is its slot's hex, as the colour picker shows it.
+    const brand = name ? /^color\.brand-(\d+)$/.exec(name) : null
+    const slotHex = brand ? props.schema.palette?.slots?.[`brand-${brand[1]}`]?.hex : null
     colour = name
-      ? (props.schema.palette?.swatches?.[name] ??
+      ? (slotHex ??
+        props.schema.palette?.swatches?.[name] ??
         props.schema.vocabulary.values[name] ??
         'transparent')
       : 'transparent'
@@ -729,7 +733,7 @@ function setCount(rows: StylePropertyRow[]): number {
                     :icons="DIRECTION_ICONS"
                     :labels="DIRECTION_LABELS"
                     :model-value="value"
-                    :default-value="'down'"
+                    :default-value="offer?.value ? null : 'down'"
                     name="Direction"
                     @update:model-value="pick"
                   />
