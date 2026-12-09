@@ -47,6 +47,8 @@ export interface BlockType {
    * a custom value there renders (custom style values spec §3.4.1); absent on a synthetic type.
    */
   custom_targets?: string[]
+  /** Targets the template draws the older way: Custom is shown disabled there. */
+  custom_unsupported?: string[]
 }
 
 export async function fetchBlockTypes(): Promise<BlockType[]> {

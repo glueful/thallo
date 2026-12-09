@@ -180,7 +180,8 @@ Custom is for blocks: a block's own settings, its parts, and style classes. Page
 and footer frames and layout frames do not offer it, and the server refuses one there. A block
 offers it only on targets its template draws with `style_element()`; on a template that has not
 moved to it, the entry is shown disabled with **This block's template needs updating to use custom
-values**, and a value already stored there is not applied — the theme's own value stays. See
+values**, and a value already stored there is not applied — the theme's own value stays. A
+Shortcode's content area takes no custom values: the shortcode's own template draws it. See
 [template functions](03-template-functions.md).
 
 ## The Style tab
@@ -741,7 +742,9 @@ element's tag name: it writes the class list, the `style` attribute with any cus
 target's attributes together. An older template that puts `{{ style_classes('name') }}` inside the
 class attribute and `{{ style_attrs('name') }}` on the tag still works, but a custom size is not
 drawn there and the theme's own value stays; the inspector offers **Custom** only on targets every
-element of the active template draws with `style_element()`. The template lint holds it to the
+element of the active template draws with `style_element()`. A target whose element the block
+cannot write whole — a Shortcode's `content`, drawn by the shortcode's own template — is declared
+with `'custom' => false`, and the inspector offers no Custom there at all. The template lint holds it to the
 declaration: every declared target is styled, no undeclared target is used, and no template
 writes a `style` attribute or a `<style>` element. Which blocks declare what is in
 [the block library](04-block-library.md).

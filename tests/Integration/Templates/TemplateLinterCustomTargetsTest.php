@@ -82,6 +82,23 @@ final class TemplateLinterCustomTargetsTest extends AppTestCase
         );
     }
 
+    public function testATargetDeclaredWithoutCustomValuesIsInNeitherList(): void
+    {
+        // Shortcode's `content` is drawn by the included shortcode template, which only takes
+        // classes: its declaration says it takes no custom values, so the inspector offers none.
+        $targets = StyleTargets::fromDeclaration(StyleTargets::root('box', ['spacing'], [
+            'targets' => ['content' => ['kind' => 'box', 'optional' => true, 'custom' => false]],
+            'map' => ['radius' => 'content'],
+        ]));
+        $source = '<div{{ style_element("root", "b") }}><i class="{{ style_classes(\'content\') }}"></i></div>';
+        self::assertSame(
+            ['supported' => ['root'], 'unsupported' => []],
+            $this->linter()->customValueTargets($source, 'blocks/x.twig', $targets),
+        );
+        self::assertFalse($targets->takesCustom('content'));
+        self::assertTrue($targets->takesCustom('root'));
+    }
+
     public function testTheStarterUsesStyleElementAndLintsClean(): void
     {
         foreach (['button', 'navigation', 'social_links', 'container'] as $type) {
@@ -231,10 +248,12 @@ final class TemplateLinterCustomTargetsTest extends AppTestCase
         $shown = $this->container()->get(BlockTypeController::class)->show(Request::create('/x', 'GET'), 'button');
         $row = json_decode((string) $shown->getContent(), true)['data']['block_type'];
         self::assertSame(['root'], $row['custom_targets']);
+        self::assertSame(['control'], $row['custom_unsupported']);
 
         $listed = $this->container()->get(BlockTypeController::class)->index(Request::create('/x', 'GET'));
         $rows = json_decode((string) $listed->getContent(), true)['data']['block_types'];
         $button = array_values(array_filter($rows, static fn (array $r): bool => $r['slug'] === 'button'))[0];
         self::assertSame(['root'], $button['custom_targets']);
+        self::assertSame(['control'], $button['custom_unsupported']);
     }
 }

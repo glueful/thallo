@@ -57,16 +57,25 @@ export async function fetchTemplate(path: string, theme = ''): Promise<TemplateD
 }
 
 /** Throws ApiError; a 422's `body.errors` carries the PolicyViolation list. */
+/**
+ * A saved version. `warnings` are advisories that did not stop the save: a block template element
+ * still drawn with style_classes(), where custom values will not apply (custom style values §3.4).
+ */
+export interface SavedTemplate {
+  version_uuid: string
+  warnings?: string[]
+}
+
 export async function saveTemplate(
   path: string,
   source: string,
   theme = '',
-): Promise<{ version_uuid: string }> {
+): Promise<SavedTemplate> {
   const json = await authFetch(`${base()}/${path}${themeQs(theme)}`, {
     method: 'PUT',
     body: JSON.stringify({ source }),
   })
-  return (json.data ?? json) as { version_uuid: string }
+  return (json.data ?? json) as SavedTemplate
 }
 
 export async function deleteTemplate(path: string, theme = ''): Promise<void> {

@@ -70,11 +70,11 @@ final class BuiltInTemplatesCustomTargetsTest extends AppTestCase
             $found = array_filter($paths, static fn (string $dir): bool => is_file("{$dir}/blocks/{$type}.twig"));
             self::assertNotSame([], $found, "no template for {$type} in " . implode(', ', $paths));
         }
-        // The one exception: a Shortcode's `content` is the element its included shortcode template
-        // renders, with that template's own base class, so the block cannot hand it a whole
-        // attribute set; the inspector offers no Custom there (it is not in custom_targets).
+        // Shortcode's `content` is the element its included shortcode template renders, with that
+        // template's own base class, so the block cannot hand it a whole attribute set: its
+        // declaration says it takes no custom values, which keeps it out of both lists.
         self::assertSame(
-            ['shortcode: content'],
+            [],
             $unsupported,
             "drawn through style_classes():\n" . implode("\n", $unsupported),
         );

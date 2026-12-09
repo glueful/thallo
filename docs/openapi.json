@@ -34429,6 +34429,11 @@
                                                                 "type": "array",
                                                                 "items": {},
                                                                 "description": "The targets and parts the active theme's template can give custom lengths to."
+                                                            },
+                                                            "custom_unsupported": {
+                                                                "type": "array",
+                                                                "items": {},
+                                                                "description": "The ones its template draws the older way, where Custom is shown disabled."
                                                             }
                                                         }
                                                     }
@@ -35082,6 +35087,11 @@
                                                             "type": "array",
                                                             "items": {},
                                                             "description": "The targets and parts the active theme's template can give custom lengths to."
+                                                        },
+                                                        "custom_unsupported": {
+                                                            "type": "array",
+                                                            "items": {},
+                                                            "description": "The ones its template draws the older way, where Custom is shown disabled."
                                                         }
                                                     }
                                                 }
@@ -35346,6 +35356,11 @@
                                                             "type": "array",
                                                             "items": {},
                                                             "description": "The targets and parts the active theme's template can give custom lengths to."
+                                                        },
+                                                        "custom_unsupported": {
+                                                            "type": "array",
+                                                            "items": {},
+                                                            "description": "The ones its template draws the older way, where Custom is shown disabled."
                                                         }
                                                     }
                                                 }
@@ -36092,6 +36107,11 @@
                                                             "type": "array",
                                                             "items": {},
                                                             "description": "The targets and parts the active theme's template can give custom lengths to."
+                                                        },
+                                                        "custom_unsupported": {
+                                                            "type": "array",
+                                                            "items": {},
+                                                            "description": "The ones its template draws the older way, where Custom is shown disabled."
                                                         }
                                                     }
                                                 }
@@ -36516,6 +36536,11 @@
                                                             "type": "array",
                                                             "items": {},
                                                             "description": "The targets and parts the active theme's template can give custom lengths to."
+                                                        },
+                                                        "custom_unsupported": {
+                                                            "type": "array",
+                                                            "items": {},
+                                                            "description": "The ones its template draws the older way, where Custom is shown disabled."
                                                         }
                                                     }
                                                 }
@@ -36908,6 +36933,11 @@
                                                             "type": "array",
                                                             "items": {},
                                                             "description": "The targets and parts the active theme's template can give custom lengths to."
+                                                        },
+                                                        "custom_unsupported": {
+                                                            "type": "array",
+                                                            "items": {},
+                                                            "description": "The ones its template draws the older way, where Custom is shown disabled."
                                                         }
                                                     }
                                                 }

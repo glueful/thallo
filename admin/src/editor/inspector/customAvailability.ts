@@ -1,6 +1,6 @@
 // Where the inspector offers Custom (custom style values spec §4.1, §5). A block's own style offers
 // it on a path whose target — or, on a part's tab, the part — the type's `custom_targets` names;
-// elsewhere on a block it is shown disabled, since the template cannot draw it. A style class has
+// where `custom_unsupported` names it, it is shown disabled, since the template cannot draw it. A style class has
 // no target and always offers it. Page, region and layout frame styles never do.
 import type { BlockType } from '@/queries/blockTypes'
 import type { CustomAvailability } from '@/style/literal'
@@ -23,7 +23,14 @@ function forType(
   const supported = type?.custom_targets
   // A type that does not say (a synthetic or older one) offers nothing rather than a false reason.
   if (!Array.isArray(supported)) return undefined
-  return supported.includes(part ?? targetOf(type, path, group)) ? 'on' : 'needs-template'
+  const target = part ?? targetOf(type, path, group)
+  if (supported.includes(target)) return 'on'
+  // A target the template draws the older way says why; one in neither list (Shortcode's content,
+  // drawn by a template that takes classes only) offers nothing. An older server sends no second
+  // list, and every other target reads as needing the template.
+  const older = type?.custom_unsupported
+  if (!Array.isArray(older) || older.includes(target)) return 'needs-template'
+  return undefined
 }
 
 /**

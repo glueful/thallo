@@ -7503,6 +7503,8 @@ export interface operations {
                 style_paths?: unknown[] | null
                 /** @description The targets and parts the active theme's template can give custom lengths to. */
                 custom_targets?: unknown[]
+                /** @description The ones its template draws the older way, where Custom is shown disabled. */
+                custom_unsupported?: unknown[]
               }[]
             }
           }
@@ -7693,6 +7695,8 @@ export interface operations {
                 style_paths?: unknown[] | null
                 /** @description The targets and parts the active theme's template can give custom lengths to. */
                 custom_targets?: unknown[]
+                /** @description The ones its template draws the older way, where Custom is shown disabled. */
+                custom_unsupported?: unknown[]
               }
             }
           }
@@ -7843,6 +7847,8 @@ export interface operations {
                 style_paths?: unknown[] | null
                 /** @description The targets and parts the active theme's template can give custom lengths to. */
                 custom_targets?: unknown[]
+                /** @description The ones its template draws the older way, where Custom is shown disabled. */
+                custom_unsupported?: unknown[]
               }
             }
           }
@@ -8147,6 +8153,8 @@ export interface operations {
                 style_paths?: unknown[] | null
                 /** @description The targets and parts the active theme's template can give custom lengths to. */
                 custom_targets?: unknown[]
+                /** @description The ones its template draws the older way, where Custom is shown disabled. */
+                custom_unsupported?: unknown[]
               }
             }
           }
@@ -8314,6 +8322,8 @@ export interface operations {
                 style_paths?: unknown[] | null
                 /** @description The targets and parts the active theme's template can give custom lengths to. */
                 custom_targets?: unknown[]
+                /** @description The ones its template draws the older way, where Custom is shown disabled. */
+                custom_unsupported?: unknown[]
               }
             }
           }
@@ -8464,6 +8474,8 @@ export interface operations {
                 style_paths?: unknown[] | null
                 /** @description The targets and parts the active theme's template can give custom lengths to. */
                 custom_targets?: unknown[]
+                /** @description The ones its template draws the older way, where Custom is shown disabled. */
+                custom_unsupported?: unknown[]
               }
             }
           }
