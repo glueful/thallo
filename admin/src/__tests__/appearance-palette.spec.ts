@@ -168,6 +168,7 @@ const settings = (): GeneralSettings => ({
   theme_font_text_family: '',
   theme_font_headings_family: '',
   theme_background: 'plain',
+  theme_color_mode: 'system',
   admin_url: '',
   listing_types: ['post'],
 })
@@ -359,11 +360,12 @@ describe('Appearance › Theme colors › palette', () => {
     })
   })
 
-  it('hides the dark base while colour mode is off, and never sends it unchanged', async () => {
+  it('hides the dark base while the site is light-only, and never sends it unchanged', async () => {
     const w = await mountAppearance(
       {
         theme_neutral: 'custom',
         theme_dark_base: 'stone',
+        theme_color_mode: 'light',
         theme_neutral_custom:
           '{"bg":"#f8f4ec","surface":"#ffffff","surface_2":"#efe7d8","ink":"#1b1712","muted":"#6b6156","line":"#e2d8c6"}',
       },
@@ -371,6 +373,20 @@ describe('Appearance › Theme colors › palette', () => {
     )
     expect(w.find('[data-test="theme-dark-base"]').exists()).toBe(false)
     expect(await savedPayload(w)).not.toHaveProperty('theme_dark_base')
+  })
+
+  it('shows the dark base for a site fixed to Dark', async () => {
+    const w = await mountAppearance(
+      {
+        theme_neutral: 'custom',
+        theme_dark_base: 'stone',
+        theme_color_mode: 'dark',
+        theme_neutral_custom:
+          '{"bg":"#f8f4ec","surface":"#ffffff","surface_2":"#efe7d8","ink":"#1b1712","muted":"#6b6156","line":"#e2d8c6"}',
+      },
+      { colorMode: true },
+    )
+    expect(w.find('[data-test="theme-dark-base"]').exists()).toBe(true)
   })
 
   it('renders contrast rows from the preview endpoint, warning below 4.5', async () => {

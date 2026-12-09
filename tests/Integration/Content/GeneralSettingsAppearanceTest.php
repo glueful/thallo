@@ -224,6 +224,63 @@ final class GeneralSettingsAppearanceTest extends AppTestCase
         }
     }
 
+    public function testTheColourModeIsChosenPerSiteAndAnUnknownOneIsRefused(): void
+    {
+        $fired = 0;
+        $this->container()->get(EventService::class)->addListener(
+            ThemeAppearanceChanged::class,
+            static function () use (&$fired): void {
+                ++$fired;
+            },
+        );
+        $controller = $this->container()->get(GeneralSettingsController::class);
+        $settings = $this->container()->get(GeneralSettings::class);
+        $store = $this->container()->get(SettingsStore::class);
+        try {
+            // Never chosen: the install default (THALLO_COLOR_MODE_ENABLED=true here), as the page shows it.
+            self::assertSame('system', $settings->themeColorMode());
+            self::assertSame('system', $settings->all()['theme_color_mode']);
+
+            // Saving back the value the page showed keeps the site on the install default.
+            $controller->update(new UpdateGeneralSettingsData(theme_color_mode: 'system'));
+            self::assertNull($settings->storedValue('theme_color_mode'));
+            self::assertSame(0, $fired);
+
+            self::assertSame(200, $controller->update(new UpdateGeneralSettingsData(theme_color_mode: 'dark'))
+                ->getStatusCode());
+            self::assertSame('dark', $settings->themeColorMode());
+            self::assertSame(1, $fired, 'a new colour mode clears the rendered pages');
+            $provider = new \Thallo\Core\Settings\EngineThemeAppearanceProvider($settings);
+            self::assertSame('dark', $provider->colorMode());
+
+            // Once chosen, System is stored too: the site no longer follows the install default.
+            $controller->update(new UpdateGeneralSettingsData(theme_color_mode: 'system'));
+            self::assertSame('system', $settings->storedValue('theme_color_mode'));
+            self::assertSame(2, $fired);
+
+            $res = $controller->update(new UpdateGeneralSettingsData(theme_color_mode: 'auto'));
+            self::assertSame(422, $res->getStatusCode());
+            self::assertStringContainsString('theme_color_mode', (string) $res->getContent());
+        } finally {
+            $store->forget('theme_color_mode');
+        }
+    }
+
+    public function testASiteThatHasNotChosenFollowsTheInstallsColourModeSwitch(): void
+    {
+        $settings = $this->container()->get(GeneralSettings::class);
+        $prop = (new \ReflectionClass($this->appContext()))->getProperty('configCache');
+        /** @var array<string, mixed> $cache */
+        $cache = $prop->getValue($this->appContext());
+        // THALLO_COLOR_MODE_ENABLED=false: a site that never chose is light-only.
+        $prop->setValue($this->appContext(), ['theme.color_mode.default' => 'light'] + $cache);
+        try {
+            self::assertSame('light', $settings->themeColorMode());
+        } finally {
+            $prop->setValue($this->appContext(), $cache);
+        }
+    }
+
     public function testAPaletteChangeFiresThemeAppearanceChangedAndAnUnchangedOneDoesNot(): void
     {
         $fired = 0;

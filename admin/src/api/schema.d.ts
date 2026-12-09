@@ -34682,6 +34682,7 @@ export interface operations {
          *       "theme_font_text_family": "example",
          *       "theme_font_headings_family": "example",
          *       "theme_background": "example",
+         *       "theme_color_mode": "example",
          *       "theme_neutral_custom": "example",
          *       "theme_dark_base": "example",
          *       "theme_brand_colors": "example",
@@ -34721,6 +34722,8 @@ export interface operations {
           theme_font_headings_family?: string | null
           /** @description Page ground: plain | tinted; enum-validated in the controller. */
           theme_background?: string | null
+          /** @description Colour mode: system | light | dark; enum-validated in the controller. */
+          theme_color_mode?: string | null
           /** @description Custom neutral: JSON {bg,surface,surface_2,ink,muted,line} of hex; '' resets it. */
           theme_neutral_custom?: string | null
           /** @description Dark-mode base family under Custom; enum-validated in the controller. */

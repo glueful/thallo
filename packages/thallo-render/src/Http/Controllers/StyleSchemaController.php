@@ -18,6 +18,7 @@ use Thallo\Render\Http\DTOs\StyleSchemaData;
 use Thallo\Render\Style\RequestPalette;
 use Thallo\Render\Theme\EffectivePalette;
 use Thallo\Render\Theme\ThemeColors;
+use Thallo\Contracts\Settings\ColorModeSetting;
 use Thallo\Render\ThemeAppearanceSource;
 use Thallo\Render\ThemeLocator;
 
@@ -196,7 +197,9 @@ final class StyleSchemaController
             'slots' => $slots,
             'swatches' => $swatches,
             'labels' => $labels,
-            'color_mode' => $this->colorMode,
+            // Whether the site renders a dark mode at all: System or Dark (the dark base matters then).
+            'color_mode' => ($this->appearance?->colorMode()
+                ?? ($this->colorMode ? ColorModeSetting::SYSTEM : ColorModeSetting::LIGHT)) !== ColorModeSetting::LIGHT,
         ];
     }
 }

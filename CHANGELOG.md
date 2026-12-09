@@ -7,6 +7,14 @@ as the next release, never a mutated tag.
 
 ## [Unreleased]
 
+### Added
+- **Choose the site's colour mode in Appearance.** **Design › Colour mode** sets **System** (each
+  visitor's device decides, and the Color mode block lets them switch), **Light** or **Dark**.
+  Light and Dark fix the site for everyone and hide the Color mode block. A site that has not
+  chosen still follows `THALLO_COLOR_MODE_ENABLED`, so nothing changes until someone picks. A
+  strict Content Security Policy that lists the colour-mode script's hash also needs
+  `sha256-IL7rwv2VOjU6vInkRwJTvFERJLVY80azmQFKaT/moJg=` for a site set to Dark.
+
 ### Fixed
 - **A brand colour used as a background keeps its colour in dark mode.** Dark mode lightened every
   brand colour until it could be read as text, so a near-black header or footer turned mid-grey. A

@@ -1,12 +1,15 @@
 {# color_mode — a 3-way light / system / dark switch (color-mode spec §3.5). The server
    renders all three options with stable data-color-mode-set hooks; the package theme
    runtime (runtime.js) reflects the stored preference (aria-checked) and wires the clicks. Renders
-   NOTHING when color mode is disabled — the whole feature is off, so a dead control
-   would only confuse. #}
+   NOTHING unless visitors choose the mode (Appearance › Colour mode is System) — a dead control
+   would only confuse. On the editor's canvas a fixed site gets a note instead, so the block is
+   not an invisible box. #}
 {% if color_mode_enabled() %}
 <div class="thallo-block thallo-block-color_mode{{ style_classes('root') }}"{{ style_attrs('root') }} role="radiogroup" aria-label="Color mode">
   <button type="button" class="thallo-block-color_mode__option" data-color-mode-set="light" role="radio" aria-checked="false" aria-label="Light">{{ icon('sun') ?? '☀' }}</button>
   <button type="button" class="thallo-block-color_mode__option" data-color-mode-set="system" role="radio" aria-checked="false" aria-label="System">{{ icon('monitor') ?? '◻' }}</button>
   <button type="button" class="thallo-block-color_mode__option" data-color-mode-set="dark" role="radio" aria-checked="false" aria-label="Dark">{{ icon('moon') ?? '☾' }}</button>
 </div>
+{% elseif is_canvas() %}
+<div class="thallo-block thallo-block-color_mode thallo-field-empty">Hidden: the site's colour mode is fixed in Appearance</div>
 {% endif %}

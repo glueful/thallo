@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render;
 
 use Psr\Log\LoggerInterface;
+use Thallo\Contracts\Settings\ColorModeSetting;
 use Thallo\Contracts\Settings\ThemeAppearanceProvider;
 use Thallo\Render\Theme\ThemeColors;
 use Thallo\Render\Theme\ThemeDesign;
@@ -22,6 +23,7 @@ final class ThemeAppearanceSource
     private ?string $radiusMemo = null;
     private ?string $fontMemo = null;
     private ?string $backgroundMemo = null;
+    private ?string $colorModeMemo = null;
 
     public function __construct(
         /** Soft-bound: null = no settings engine, default applies. */
@@ -37,6 +39,8 @@ final class ThemeAppearanceSource
         private readonly ?\Closure $fontsArtifactHash = null,
         /** The palette's fingerprint (custom palette spec §5.3), lazily; '' when no palette key is set. */
         private readonly ?\Closure $paletteFingerprint = null,
+        /** The colour mode when the settings cannot answer one: the install's (THALLO_COLOR_MODE_ENABLED). */
+        private readonly string $colorModeDefault = ColorModeSetting::SYSTEM,
     ) {
     }
 
@@ -117,6 +121,26 @@ final class ThemeAppearanceSource
     }
 
     /**
+     * The site's colour mode (system | light | dark): the settings' answer, else the install default.
+     * An unknown value logs and reads as the default.
+     */
+    public function colorMode(): string
+    {
+        if ($this->colorModeMemo !== null) {
+            return $this->colorModeMemo;
+        }
+        $default = in_array($this->colorModeDefault, ColorModeSetting::ALL, true)
+            ? $this->colorModeDefault
+            : ColorModeSetting::SYSTEM;
+        $raw = $this->settings instanceof ColorModeSetting ? $this->settings->colorMode() : $default;
+        if (!in_array($raw, ColorModeSetting::ALL, true)) {
+            $this->logger?->warning("[Thallo] Invalid colour mode '{$raw}'; falling back to '{$default}'.");
+            $raw = $default;
+        }
+        return $this->colorModeMemo = $raw;
+    }
+
+    /**
      * Every validated appearance choice, joined: the render cache's appearance segment
      * (theme-color-config spec §7), so any change re-keys every cached page.
      */
@@ -142,12 +166,17 @@ final class ThemeAppearanceSource
     public function forget(): void
     {
         $this->accentMemo = $this->neutralMemo = $this->radiusMemo = $this->fontMemo = $this->backgroundMemo = null;
+        $this->colorModeMemo = null;
     }
 
     /** @return list<string> */
     private function segments(bool $withStyleGeneration): array
     {
         $segments = [$this->accent(), $this->neutral(), $this->radius(), $this->font(), $this->background()];
+        // A fixed colour mode changes every page's head; with System, the fingerprint it always had.
+        if ($this->colorMode() !== ColorModeSetting::SYSTEM) {
+            $segments[] = 'm' . $this->colorMode();
+        }
         // Custom's families re-key every cached page; with none, the fingerprint it always had.
         $families = $this->fontFamilies();
         if ($families !== []) {
