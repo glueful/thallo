@@ -59,6 +59,7 @@
 
 **Interfaces:**
 - Produces:
+  - `Thallo\Contracts\Style\LiteralValue::check(string $path, mixed $value): array{0: ?array, 1: ?string}` (new file `packages/thallo-contracts/src/Style/LiteralValue.php`). It is the one rule set for writes and reads: it returns the normalised literal and null, or null and an error message. It checks shape, that the path takes literals at all, the unit against that path's list, bounds, finiteness, rounding and `-0`. Task 2 (writes) and Task 4 (reads) both call it.
   - `StyleSchema::literalUnits(string $path): ?array`, returning `array<string, array{min: float, max: float}>` keyed by unit, or `null` for a path that takes no literal.
   - `StyleSchema::LITERAL_PATHS: list<string>`.
   - The schema endpoint row field `literal_units: Record<string,{min:number,max:number}> | null`.
@@ -68,6 +69,11 @@
   - `testUnitsAndBoundsMatchTheSpec`: `literalUnits('spacing.margin.top') === ['px'=>['min'=>-1000,'max'=>1000],'rem'=>['min'=>-60,'max'=>60],'em'=>['min'=>-60,'max'=>60]]`, and one assertion per family from the Global Constraints.
   - `testCustomIsNeverATokenOrChoiceValue`: no choice set and no baseline vocabulary value equals `custom` or ends in `.custom`.
   - `testVersionIs24`.
+  - `LiteralValueTest` (new, `tests/Unit/Contracts/LiteralValueTest.php`):
+    - `50 %` is valid on `width` and invalid on `spacing.padding.top`;
+    - `-12 px` is valid on `spacing.margin.top` and invalid on `spacing.padding.top`;
+    - any literal on `aside.padding.top` is invalid;
+    - `1.23456` normalises to `1.235`, and `-0.0` to `0`.
 
 - [ ] **Step 2: Run them and see them fail**
   Run: `php vendor/bin/phpunit tests/Unit/Contracts/StyleSchemaLiteralTest.php`. Expected: FAIL (literal not accepted, method missing).
@@ -116,7 +122,7 @@
   - saved section (accepts)
   - block type defaults (accepts)
 - [ ] **Step 3: Run them and see them fail.** Run: `php vendor/bin/phpunit tests/Unit/Content/SettingsValidatorLiteralTest.php`, then `php vendor/bin/phpunit tests/Integration/Content/CustomStyleValueWritePathsTest.php`. Expected: FAIL.
-- [ ] **Step 4: Implement.** Remove the `'reserved value kind "literal"'` branch: Literal is now a known kind. Non-§2 paths fall through to `expects a …`, and §2 paths with `literals: false` get `custom values are for blocks`.
+- [ ] **Step 4: Implement** `validateSingle`'s literal branch as a call to `LiteralValue::check($def->path, $value)`; there are no rules of its own. Remove the `'reserved value kind "literal"'` branch: Literal is now a known kind. Non-§2 paths fall through to `expects a …`, and §2 paths with `literals: false` get `custom values are for blocks`.
 - [ ] **Step 5: Run them and see them pass.** Then reset and migrate the test DB.
 - [ ] **Step 6: Commit** `feat(style): validate custom lengths on block style writes; pages, regions and frames refuse them`
 
@@ -133,7 +139,7 @@
 
 - [ ] **Step 1: Write the failing tests**
   - `testEachLiteralPathHasACustomRulePerBreakpoint`: the artifact contains `.t-minh-custom{min-height:var(--t-minh)}`, and inside the 768px media block `.md\:t-minh-custom{min-height:var(--t-minh-md)}`. Whitespace-insensitive match; one assertion per stem `pt pr pb pl mt mb w cw gapx gapy radius minh`.
-  - `testEveryCustomVariableIsRegisteredNonInheriting`: each of the 36 variables has an `@property` rule with `inherits: false`.
+  - `testEveryCustomVariableIsRegisteredNonInheriting`: for each `LITERAL_PATHS` entry, its breakpoints are `BREAKPOINTS` if `StyleSchema::property($path)->responsive`, else `['base']` (radius is not responsive). Each resulting variable has exactly one `@property` rule with `inherits: false`. The expected count is derived this way, never hard-coded. Non-responsive paths also get no `md:`/`lg:` custom class.
   - `testCustomWidthKeepsCentringAndGutter`: the `t-w-custom` declarations equal the `t-w-<token>` declarations with the token variable replaced by `var(--t-w)`. Same for `cw`.
   - `testCustomMinHeightMirrorsTheChoiceRule`: `t-minh-custom` declares what `t-minh-half` declares, with the length replaced (including any svh fallback pair, which collapses to the single variable).
   - `testCornersWithACustomRadius`: compile the artifact, then assert the `corners` modifier rules still zero only the unselected corners and contain no `--t-radius` lookup of their own.
@@ -157,7 +163,7 @@
 - Produces:
   - `BlockStyleEmitter::elementFor(array $settings, StyleTargets $targets, string $target, array $classDefinitions = [], ?FontLibrarySnapshotView $fonts = null, ?Palette $palette = null, bool $hover = true): ElementStyle`.
   - `classesFor(...)` keeps its signature and **strips literals from the instance and every class definition before resolving**, so `style_classes`, `parent_style_classes`, `PageStyle` and frames never emit `custom`.
-  - `BlockStyleEmitter::serialise(array $literal): ?string`: `'420px'`, or null when the stored literal fails today's validation (fail-safe read).
+  - `BlockStyleEmitter::serialise(string $path, array $literal): ?string`: `'420px'`, or null when `LiteralValue::check($path, $literal)` fails (fail-safe read, using the same rules as writes).
 
 - [ ] **Step 1: Write the failing tests**
   - `testBaseLiteralEmitsClassAndVariable`: min-height `{base: 420px}` gives classes `['t-minh-custom', 'md:t-minh-custom', 'lg:t-minh-custom']` (resolved emission for the layout group) and variables `['--t-minh'=>'420px','--t-minh-md'=>'420px','--t-minh-lg'=>'420px']`.
@@ -166,8 +172,14 @@
   - `testStyleClassLiteralResolvesOntoTheElement`, and `testBlockPresetBeatsClassLiteral`.
   - `testResetEmitsNoVariable`.
   - `testInvalidStoredLiteralRendersNothing`: `{number: 9999, unit: 'vh'}` and `{unit: 'pt'}` produce no class and no variable, and nothing is thrown.
+  - `testStoredLiteralValidElsewhereRendersNothingHere`:
+    - padding-top `{base: 50 %}` (valid on width) renders nothing;
+    - padding-top `{base: -12 px}` (valid on margin) renders nothing;
+    - `aside.padding.top` with any literal (never admitted) renders nothing;
+    - control: the same values on `width` and on `spacing.margin.top` render.
   - `testClassesForNeverEmitsCustom`: the same settings through `classesFor()` produce no `-custom` class; a class token beneath the literal shows through.
-  - `testPageStyleIgnoresLiterals`: `PageStyle::classes(['spacing.padding.top' => [base literal]])` contains no `custom`.
+  - `testPageStyleIgnoresLiterals`: use the real nested record, `PageStyle::classes(['spacing' => ['padding' => ['top' => ['base' => <literal 12px>]]]])` — confirm the shape against `PageStyle` and an existing PageStyle test before writing. The result contains no `custom`.
+    - Control in the same test: the same record with `['type'=>'token','value'=>'spacing.lg']` yields `t-pt-lg`, so the assertion can't pass merely because the path never resolved.
   - `testSerialisation` (Review Focus 4): `4.5 rem → '4.5rem'`, `0.125 → '0.125rem'`, `-0 → '0px'`, `1e-3 → '0.001px'`.
 - [ ] **Step 2: Run them and see them fail.** `php vendor/bin/phpunit tests/Unit/Render/BlockStyleEmitterLiteralTest.php`
 - [ ] **Step 3: Implement.**
@@ -181,7 +193,8 @@
 
 **Files:**
 - Modify: `packages/thallo-render/src/RenderContextExtension.php` (register the Twig function, `is_safe: html`)
-- Test: `tests/Integration/Render/StyleElementTest.php` (new)
+- Modify: `packages/thallo-render/src/Templates/TemplatePolicy.php` (add `'style_element'` to `FUNCTIONS`; `CACHE_VERSION` 32 → 33, so sandboxed compiled templates recompile)
+- Test: `tests/Integration/Render/StyleElementTest.php` (new); `tests/Integration/Render/StyleElementSandboxTest.php` (new)
 
 **Interfaces:**
 - Consumes: `BlockStyleEmitter::elementFor()`, `withoutValuesSetIn()`, `withHoverOf()` (existing, in RenderContextExtension).
@@ -203,6 +216,9 @@
   - `testStageAnnotationClassPresent`: with annotation on, the class list includes `thallo-stage-target--root`.
   - `testHoverFalseOmitsHoverClasses` (Review Focus 3).
   - `testNoStyleAttributeWithoutLiterals`.
+  - `testBaseArgumentIsEscaped`: `base` = `x" onmouseover="a` renders as `class="x&quot; onmouseover=&quot;a …"`, with no new attribute. `base` is always escaped, because the helper's output is trusted HTML.
+  - `testAttributeValuesAreEscaped`: an `advanced.accessibility.label` of `a"b<c` and a `data-*` value with quotes come out entity-escaped, as `style_attrs` does today.
+  - `StyleElementSandboxTest::testDatabaseTemplateUsingStyleElementSavesAndRenders`: save a theme block template that uses `style_element('root', 'x')` through the real template save path (sandbox and policy). It's accepted, and the rendered page carries the class and variable. A control template that calls a non-allowlisted function is still refused.
 - [ ] **Step 2: Run them and see them fail.** `php vendor/bin/phpunit tests/Integration/Render/StyleElementTest.php`
 - [ ] **Step 3: Implement.** Mirror `styleClasses()`'s `over` handling and `parentStyleClasses()`'s subtraction, but resolve through `elementFor` so the variables follow the same subtraction.
 - [ ] **Step 4: Run them and see them pass.** Then reset and migrate the test DB.
@@ -219,7 +235,10 @@
 - Test: `tests/Unit/Render/TemplateLinterCustomTargetsTest.php` (new)
 
 **Interfaces:**
-- Produces: `TemplateLinter::customValueTargets(...)`. Task 9 reads it through the block type payload, `custom_targets: list<string>` (= `supported`). Add that field where the block type's style `targets` are serialised for the admin (find with `grep -rn "'targets' =>" core/src/Content/Blocks core/src/Content/Http`).
+- Produces: `TemplateLinter::customValueTargets(...)`. Task 9 reads it through the block type payload, `custom_targets: list<string>` (= `supported`).
+  - Add that field where the block type's style `targets` are serialised for the admin: find the response DTO with `grep -rn "targets" core/src/Content/Http` and add it there, with its OpenAPI attribute.
+  - Then splice the operation into `docs/openapi.json` (memory: `docs:openapi` needs `CACHE_DRIVER=array`, then hand-splice the changed operations), and regenerate or splice `admin/src/api/schema.d.ts`.
+  - The OpenAPI gate test must pass.
 
 - [ ] **Step 1: Write the failing tests.** `customValueTargets` returns:
   - `supported: ['root']` for `<div{{ style_element('root') }}>`.
@@ -228,15 +247,31 @@
   - neither list, for a target that holds no §2 path.
 
   Also: the starter template passes `lint()`, and `TargetLint` accepts `style_element` as drawing the target.
+
+  Against the real registered declarations and templates:
+  - `navigation`: `current` is drawn (via `also`) and is in `supported` after Task 7. Before Task 7 it isn't reported as undrawn by `TargetLint`.
+  - `social_links`: `icon` is `supported` when `social_link.twig` uses `style_element('icon', …, parent: 'icon')`.
+  - A DB child-template override of `social_link` that still uses `parent_style_classes('icon','icon') ~ style_classes('icon')` makes `icon` `unsupported` for both types.
 - [ ] **Step 2: Run them and see them fail.**
-- [ ] **Step 3: Implement** (by walking Twig nodes: collect the target argument of each `style_element`, `style_classes` and `parent_style_classes` call).
+- [ ] **Step 3: Implement** by walking Twig nodes and collecting **every source** each call draws:
+  - for `style_element`: the `target`, each entry of `also`, `over`, and `parent`;
+  - for `style_classes`: its first and second arguments;
+  - for `parent_style_classes`: the part.
+
+  A part drawn through a `parent` source is attributed to the **parent** block type. Its support is decided from the child template that renders it (Social link's template decides Social links' `icon`), so `customValueTargets` for a parent type consults the child types the registry says render its parts.
 - [ ] **Step 4: Run them and see them pass,** together with `tests/Unit/Render/TemplateLinter*`.
 - [ ] **Step 5: Commit** `feat(templates): style_element() draws a target; warn where custom values cannot apply`
 
 ### Task 7: Built-in templates move to `style_element()`; safety for older templates
 
 **Files:**
-- Modify: every `packages/thallo-render/themes/default/templates/blocks/*.twig` element drawing a target whose paths include a §2 path. Find them by writing Step 1's first test first: its failure message lists each built-in block's `unsupported` targets. Done when every list is empty. Includes `container.twig`, `navigation.twig:85` (`style_element('item', base, over: 'current', also: ['current'])` on the active branch) and `social_link.twig:10` (`style_element('icon', base, parent: 'icon')`).
+- Modify: every first-party template that draws a target whose paths include a §2 path. That means the block templates **and the partials they pass part classes into**:
+  - `packages/thallo-render/themes/default/templates/` (blocks and partials);
+  - `packages/thallo-commerce/templates/blocks/` (about 20, including `product-grid.twig:23`, which builds a `part` map, `card: style_classes('card'), card_attrs: style_attrs('card'), …`, and hands it to a shared card partial);
+  - `packages/thallo-account/templates/blocks/`;
+  - `packages/thallo-search/templates/blocks/`.
+
+  Inventory them with `grep -rl "style_classes\|style_attrs" packages --include='*.twig'`, excluding tests. For part maps passed to partials, each entry becomes one `style_element()` string (`card: style_element('card', 'product-card')`), and the partial writes it as the element's whole attribute set (`<article{{ part.card }}>`). It never concatenates it into another `class=""`. Find them by writing Step 1's first test first: its failure message lists each built-in block's `unsupported` targets. Done when every list is empty. Includes `container.twig`, `navigation.twig:85` (`style_element('item', base, over: 'current', also: ['current'])` on the active branch) and `social_link.twig:10` (`style_element('icon', base, parent: 'icon')`).
 - Modify: the CHANGELOG `[Unreleased]` with a **Changed** bullet (the upgrade note): theme authors replace `class="…{{ style_classes('x') }}"{{ style_attrs('x') }}` with `{{ style_element('x', '…') }}` on targets that take padding, margin, width, content width, gaps, radius or minimum height. Until they do, custom values there are ignored.
 - Modify: `docs/` theming guide (find the page documenting `style_classes`) with the same note and the helper's arguments.
 - Test: `tests/Integration/Render/BuiltInTemplatesCustomTargetsTest.php` (new); `tests/Integration/Render/CustomValueOlderTemplateTest.php` (new); `tests/Integration/Render/CustomValueParityTest.php` (new)
@@ -249,6 +284,8 @@
   - `testOlderTemplateKeepsThemePadding`: a DB theme template `<div class="x{{ style_classes('root') }}"{{ style_attrs('root') }}>` whose theme CSS sets padding 24px. With block literal padding `12px`, the HTML has no `-custom` class and no `style=`. Repeat with the literal supplied by a style class (Review Focus 5).
   - `testConditionalAttributeNeverSplitsClassFromVariable`: a template with `style_classes('root')` plus `{% if flag %}{{ style_attrs('root') }}{% endif %}`. With `flag` false and with it true, there's no `-custom` class.
   - `testTwoElementsSharingATarget`: one element uses `style_element('root')` and gets class and variable; the other uses `style_classes('root')` and gets neither.
+  - `testProductGridCardsCarryCustomPaddingAndRadius`: a product grid with `parts.card` padding-top `16px` and radius `6px`, rendering 3 cards. Every card element has `t-pt-custom` and `t-radius-custom`, and exactly one `style="…--t-pt:16px…--t-radius:6px…"`. `substr_count` of ` style="` per card element is 1. Repeat the shape for one Account and one Search template that draws a capable target.
+  - `testEveryFirstPartyTemplateSupportsCustomValues`: extends the first test to the Commerce, Account and Search block types (their packages registered in the test kernel).
   - `testPublicAndFragmentRenderMatch`: the same container with min-height `{base: 420px, md: 50vh}` renders identical markup through the public renderer and `FragmentRenderer`.
 - [ ] **Step 2: Run them and see them fail.**
 - [ ] **Step 3: Implement.** Migrate the templates. Each element keeps its existing base classes, passed as `base`.
@@ -263,12 +300,17 @@
   - a container with padding-top `{base: 8px, md: 40px}`;
   - a stage fixture.
 - Create: `tools/runtime-browser/tests/custom-values.spec.js`
+- Modify: `.github/workflows/runtime-browser.yml`: add `scripts/build-custom-values-fixtures` to **both** `paths:` filters (the lists around lines 11 and 54 that name the other builders), and add a build step beside the other `build-*-fixtures` steps so CI builds the fixtures before Playwright.
 - Rebuild the fixtures of every existing spec whose templates changed in Task 7 (memory: removed or renamed template classes break specs), and run the whole runtime-browser suite.
 
 - [ ] **Step 1: Write the spec.** Each check is a Playwright test:
   - `getComputedStyle(outer).minHeight === '420px'`, and the nested container's `minHeight` isn't `420px`;
   - at 375px width `paddingTop === '8px'`, at 1024px `'40px'`;
-  - on the stage fixture, swapping the block fragment to one with `min-height: half` makes the old `--t-minh` absent and the height follow `half`, without a page reload (set `window.__marker = 1` before the swap and assert it is still 1 after).
+  - on the stage fixture, drive the **real** preview bridge (`packages/thallo-render/assets/preview/preview-bridge.js`) the way the admin does: post the same refresh/apply message the stage sends, modelled on `typography-bridge.spec.js` and `empty-block.spec.js`, with a served fragment where min-height is `half`. Don't replace DOM in the test. Then assert:
+    - the bridge posts `stage-refreshed` with `mode` other than `reload`;
+    - the stage document wasn't reloaded (`window.__marker = 1` set before is still 1 after, and the frame's `performance.getEntriesByType('navigation').length` is unchanged);
+    - the block no longer has `--t-minh` in its `style` and no `t-minh-custom` class;
+    - its computed `minHeight` follows `half`.
 - [ ] **Step 2: Build the fixtures and see the spec fail before Task 7's templates are in.** If they're already in, see it pass and record that in the ledger. Run: `CACHE_DRIVER=array php scripts/build-custom-values-fixtures && cd tools/runtime-browser && npx playwright test tests/custom-values.spec.js`.
 - [ ] **Step 3: Rebuild every runtime-browser fixture, then run the full suite.** Expected: all pass.
 - [ ] **Step 4: Commit** `test(browser): custom values apply per element and breakpoint and clear on the stage`
