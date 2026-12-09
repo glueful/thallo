@@ -179,10 +179,14 @@ the settings stylesheet, as the default `layout.twig` does — a layout that onl
 
 The copy carries all of this already. Keep it as you rewrite the markup.
 
-- **Style targets.** Each block type names the parts of its template that take settings. Put
-  `{{ style_classes('root') }}` inside that element's class attribute and `{{ style_attrs('root') }}`
-  on its tag, for every target the type declares — the button's `control`, the feature block's
-  `marker`, the tabs block's `bar` and `tab`.
+- **Style targets.** Each block type names the parts of its template that take settings. Write
+  `{{ style_element('root', 'its classes') }}` after that element's tag name —
+  `<div{{ style_element('root', 'thallo-block thallo-block-hero') }}>` — for every target the type
+  declares: the button's `control`, the feature block's `marker`, the tabs block's `bar` and `tab`.
+  It writes the classes, the custom sizes and the **Advanced** attributes together. A copy made
+  before it existed uses `class="…{{ style_classes('root') }}"{{ style_attrs('root') }}`, which still
+  renders but ignores custom padding, margin, width, content width, gaps, corner radius and
+  minimum height; saving it in the theme editor lists the elements to change.
 - **Slots.** Put `{{ slot_attrs('field') }}` on the element that wraps a `blocks()` call, once per
   `blocks` field, so the builder knows where a dragged block may land. Render that wrapper even
   when the list is empty; `is_canvas()` tells you when you are on the stage.

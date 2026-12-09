@@ -9,11 +9,11 @@
 {% set href = data.link|default(false) and entry.uuid|default(null) ? path(entry.uuid) : null %}
 {% if image %}
   {% set priority = claim_priority_image() %}
-<figure class="thallo-block thallo-block-entry_cover thallo-block-entry_cover--{{ aspect }}{{ style_classes('root') }}"{{ style_attrs('root') }}>
+<figure{{ style_element('root', 'thallo-block thallo-block-entry_cover thallo-block-entry_cover--' ~ (aspect)) }}>
   {%- if href %}<a href="{{ href }}">{% endif -%}
   {%- set sizes = thumbnail ? '(max-width: 48rem) 96px, 160px' : '(max-width: 72rem) 100vw, 72rem' -%}
   {% if image.webp ?? null %}<picture class="thallo-picture"><source type="image/webp" srcset="{{ image.webp }}" sizes="{{ sizes }}">{% endif -%}
-  <img class="thallo-block-entry_cover__image{{ style_classes('picture') }}"{{ style_attrs('picture') }} src="{{ image.src }}"
+  <img{{ style_element('picture', 'thallo-block-entry_cover__image') }} src="{{ image.src }}"
        {%- if image.srcset %} srcset="{{ image.srcset }}" sizes="{{ sizes }}"{% endif %}
        alt=""
        {%- if priority %} loading="eager" fetchpriority="high"{% else %} loading="lazy" decoding="async"{% endif %}>

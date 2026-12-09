@@ -102,6 +102,51 @@ final class BlockTypeController
     /** @var array<string, true>|null slugs whose declaration is code's, resolved once per request */
     private ?array $codeDeclared = null;
 
+    /**
+     * A block type row as the admin reads it: what it offers (`style_paths`) and which of its
+     * targets the active theme's template can give custom lengths to (`custom_targets`, custom style
+     * values spec §3.6 — the inspector offers Custom only there) and which it draws the older way
+     * (`custom_unsupported`, where Custom is shown disabled).
+     *
+     * @param array<string,mixed>|null $row
+     * @return array<string,mixed>|null
+     */
+    private function present(?array $row): ?array
+    {
+        $row = BlockTypeStylePaths::attach($row);
+        if ($row === null) {
+            return null;
+        }
+        $custom = ['supported' => [], 'unsupported' => []];
+        try {
+            $declared = $row['style_targets'] ?? null;
+            if ($this->templateCheck !== null && is_array($declared)) {
+                $children = [];
+                foreach ((array) ($row['schema'] ?? []) as $field) {
+                    if (is_array($field) && ($field['type'] ?? null) === 'blocks') {
+                        $children = [...$children, ...array_map('strval', (array) ($field['block_types'] ?? []))];
+                    }
+                }
+                $custom = $this->templateCheck->customTargets(
+                    (string) $row['slug'],
+                    StyleTargets::fromDeclaration($declared),
+                    array_values(array_unique($children)),
+                );
+            }
+        } catch (\Throwable) {
+            // A declaration the contract no longer parses offers nothing (as style_paths does), and
+            // so does a check that fails: what a template offers is the inspector's advice, and the
+            // list it rides on must still load.
+            $custom = ['supported' => [], 'unsupported' => []];
+        }
+        // `custom_unsupported`: targets a template draws the older way, where the inspector shows
+        // Custom disabled with the reason. A target in neither list is offered nothing.
+        return $row + [
+            'custom_targets' => $custom['supported'],
+            'custom_unsupported' => $custom['unsupported'],
+        ];
+    }
+
     private function isCodeDeclared(string $slug): bool
     {
         if ($this->codeDeclared === null) {
@@ -142,7 +187,7 @@ final class BlockTypeController
         return Response::success([
             // Each with what it offers, expanded once (hover state spec §2.2.1).
             'block_types' => array_map(
-                static fn (array $row): array => (array) BlockTypeStylePaths::attach($row),
+                fn (array $row): array => (array) $this->present($row),
                 $listed,
             ),
             // The setting groups a block type made here may be given: the picker is this list.
@@ -197,7 +242,7 @@ final class BlockTypeController
             $this->applyStyle($uuid, $capabilities);
         }
         return Response::created(
-            ['block_type' => BlockTypeStylePaths::attach($this->blockTypes->findByUuid($uuid))],
+            ['block_type' => $this->present($this->blockTypes->findByUuid($uuid))],
             'Block type created.',
         );
     }
@@ -210,7 +255,7 @@ final class BlockTypeController
         $row = $this->blockTypes->findBySlug($slug);
         return $row === null
             ? Response::error('Unknown block type.', 404)
-            : Response::success(['block_type' => BlockTypeStylePaths::attach($row)]);
+            : Response::success(['block_type' => $this->present($row)]);
     }
 
     #[ApiOperation(
@@ -279,7 +324,7 @@ final class BlockTypeController
             $this->applyStyle((string) $row['uuid'], $capabilities);
         }
         return Response::success(
-            ['block_type' => BlockTypeStylePaths::attach($this->blockTypes->findBySlug($slug))],
+            ['block_type' => $this->present($this->blockTypes->findBySlug($slug))],
             'Block type updated.',
         );
     }
@@ -311,7 +356,7 @@ final class BlockTypeController
         }
         $this->blockTypes->setActive((string) $row['uuid'], $active);
         return Response::success(
-            ['block_type' => BlockTypeStylePaths::attach($this->blockTypes->findBySlug($slug))],
+            ['block_type' => $this->present($this->blockTypes->findBySlug($slug))],
             $active ? 'Block type activated.' : 'Block type deactivated.',
         );
     }

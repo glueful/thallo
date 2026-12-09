@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Search;
 
+use Twig\Loader\ArrayLoader;
+use Twig\Loader\ChainLoader;
 use Glueful\Bootstrap\ApplicationContext;
 use Symfony\Component\HttpFoundation\Request;
 use Thallo\Contracts\Style\BlockStyleRegistry;
@@ -212,6 +214,79 @@ final class SearchBlockTest extends AppTestCase
                 self::assertStringNotContainsString($class, $root[1], "{$display}: {$class} not on the block");
             }
             self::assertStringContainsString(ClassNames::for('spacing.padding.top', 'spacing.lg'), $root[1]);
+        }
+    }
+
+    /**
+     * Custom style values spec §3.4: the field (the block's look) and the button part each carry their
+     * custom radius with its variable, in both displays, through the form the block shares with /search.
+     */
+    public function testTheFieldAndButtonCarryCustomValues(): void
+    {
+        $literal = static fn (int $px): array => ['type' => 'literal', 'number' => $px, 'unit' => 'px'];
+        foreach (['field', 'icon'] as $display) {
+            $container = $this->on->getContainer();
+            $extension = $container->get(RenderContextExtension::class);
+            $extension->resetPerRenderState();
+            $extension->setAnnotationScope('none');
+            $extension->setLocale('en');
+            $html = (string) $extension->blocks(
+                $container->get(TwigFactory::class)->environment(),
+                ['entry' => null, 'site' => ['locale' => 'en', 'locales' => ['en']]],
+                [[
+                    'id' => 'blk1', 'type' => 'search', 'data' => ['display' => $display],
+                    'settings' => [
+                        'style' => ['radius' => $literal(9)],
+                        'parts' => ['button' => ['radius' => $literal(4)]],
+                    ],
+                ]],
+            );
+            self::assertSame(1, preg_match('~<form method="get" action="/search" role="search"[^>]*>~', $html, $form));
+            self::assertStringContainsString('t-radius-custom', $form[0], $display);
+            self::assertSame(1, substr_count($form[0], ' style="'), $display);
+            self::assertStringContainsString('style="--t-custom-radius:9px"', $form[0], $display);
+            preg_match_all('~<button type="submit"[^>]*>~', $html, $buttons);
+            self::assertNotSame([], $buttons[0], $display);
+            foreach ($buttons[0] as $button) {
+                self::assertStringContainsString('style="--t-custom-radius:4px"', $button, $display);
+            }
+        }
+    }
+
+    /**
+     * Custom style values spec §3.4.2: an older `search/_form.twig` with the current block, or an
+     * older block template with the current form, keeps the field's and the button's look.
+     */
+    public function testAnOlderFormPartialOrBlockTemplateKeepsTheFieldAndButtonLook(): void
+    {
+        $token = static fn (string $v): array => ['type' => 'token', 'value' => $v];
+        $settings = [
+            'style' => ['radius' => $token('radius.sm')],
+            'parts' => ['button' => ['colors' => ['surface' => $token('color.accent')]]],
+        ];
+        $container = $this->on->getContainer();
+        $env = $container->get(TwigFactory::class)->environment();
+        $loader = $env->getLoader();
+        foreach (['search/_form.twig', 'blocks/search.twig'] as $name) {
+            $source = (string) file_get_contents(dirname(__DIR__, 2) . '/fixtures/older-templates/' . $name);
+            $env->setLoader(new ChainLoader([new ArrayLoader([$name => $source]), $loader]));
+            try {
+                $extension = $container->get(RenderContextExtension::class);
+                $extension->resetPerRenderState();
+                $extension->setAnnotationScope('none');
+                $extension->setLocale('en');
+                $html = (string) $extension->blocks(
+                    $env,
+                    ['entry' => null, 'site' => ['locale' => 'en', 'locales' => ['en']]],
+                    [['id' => 'blk1', 'type' => 'search', 'data' => ['display' => 'field'], 'settings' => $settings]],
+                );
+            } finally {
+                $env->setLoader($loader);
+            }
+            self::assertSame(1, preg_match('~<form method="get" action="/search" role="search"[^>]*>~', $html, $form));
+            self::assertStringContainsString(ClassNames::for('radius', 'radius.sm'), $form[0], $name);
+            $button = '~<button type="submit" class="thallo-search-form__submit t-bg-accent"~';
+            self::assertMatchesRegularExpression($button, $html, $name);
         }
     }
 

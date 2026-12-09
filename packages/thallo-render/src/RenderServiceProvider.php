@@ -645,6 +645,14 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             // The palette (custom palette spec §5.3), from the request's one reading of it.
             static fn (): string => $container->get(\Thallo\Render\Style\RequestPalette::class)
                 ->current()->fingerprint(),
+            // A site that has not chosen a colour mode follows the install's switch.
+            colorModeDefault: (bool) config(
+                $container->get(ApplicationContext::class),
+                'theme.color_mode.enabled',
+                true,
+            )
+                ? \Thallo\Contracts\Settings\ColorModeSetting::SYSTEM
+                : \Thallo\Contracts\Settings\ColorModeSetting::LIGHT,
         );
     }
 
@@ -701,6 +709,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(TemplateLinter::class),
             $container->get(ThemeLocator::class),
             $container->has(TemplateRepository::class) ? $container->get(TemplateRepository::class) : null,
+            $container->has(CacheStore::class) ? $container->get(CacheStore::class) : null,
         );
     }
 

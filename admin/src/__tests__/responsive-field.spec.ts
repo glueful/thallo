@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import ResponsiveField from '@/editor/inspector/controls/ResponsiveField.vue'
 import type { StylePropertyRow } from '@/queries/styleSchema'
 import { paletteFixture } from './helpers/classEditorSchema'
+import { literalUnits } from '@/style/schema'
 
 const padding: StylePropertyRow = {
   path: 'spacing.padding.top',
@@ -113,5 +114,85 @@ describe('ResponsiveField › colour (custom palette spec §5.2)', () => {
     expect(w.find('[data-test="swatch-site-default"]').exists()).toBe(true)
     await w.find('[data-test="unavailable-clear"]').trigger('click')
     expect(w.emitted('set')?.[0]).toEqual(['colors.text', null, null])
+  })
+})
+
+// Custom style values spec §5: the Custom entry beside a row's presets.
+describe('ResponsiveField — Custom', () => {
+  const withUnits = (def: StylePropertyRow): StylePropertyRow => ({
+    ...def,
+    kinds: [...def.kinds, 'literal'],
+    literal_units: literalUnits(def.path),
+  })
+  const minHeight: StylePropertyRow = withUnits({
+    path: 'layout.min_height',
+    group: 'layout',
+    kinds: ['choice', 'reset'],
+    responsive: true,
+    token_domain: null,
+    choices: ['auto', 'half', 'screen'],
+  })
+  const mountCustom = (
+    def: StylePropertyRow,
+    style: Record<string, unknown>,
+    custom?: 'on' | 'needs-template',
+  ) =>
+    mount(ResponsiveField, {
+      props: {
+        def,
+        label: 'Field',
+        style,
+        classes: [],
+        activeBreakpoint: 'base',
+        vocabulary,
+        custom,
+      } as never,
+    })
+
+  it('is absent unless the context offers it', () => {
+    expect(mountCustom(withUnits(padding), {}).find('[data-test="custom-entry"]').exists()).toBe(
+      false,
+    )
+    expect(mountCustom(padding, {}, 'on').find('[data-test="custom-entry"]').exists()).toBe(false)
+  })
+
+  it('writes a literal at the active breakpoint from a token row', async () => {
+    const w = mountCustom(withUnits(padding), {}, 'on')
+    await w.find('[data-test="custom-entry"]').trigger('click')
+    await w.find('[data-test="custom-length-unit"]').setValue('px')
+    await w.find('[data-test="custom-length-number"]').setValue('12')
+    await w.find('[data-test="custom-length-number"]').trigger('change')
+    expect(w.emitted('set')?.slice(-1)[0]).toEqual([
+      'spacing.padding.top',
+      'base',
+      { type: 'literal', number: 12, unit: 'px' },
+    ])
+  })
+
+  it('offers Custom on a choice row and presses it for a stored literal', () => {
+    const w = mountCustom(
+      minHeight,
+      { layout: { min_height: { base: { type: 'literal', number: 420, unit: 'px' } } } },
+      'on',
+    )
+    expect(w.find('[data-test="custom-entry"]').attributes('aria-pressed')).toBe('true')
+    expect(w.find('[data-test="choice-half"]').attributes('aria-pressed')).toBe('false')
+    expect((w.find('[data-test="custom-length-number"]').element as HTMLInputElement).value).toBe(
+      '420',
+    )
+  })
+
+  it("is disabled with the message where the block's template cannot draw it", () => {
+    const w = mountCustom(
+      withUnits(padding),
+      { spacing: { padding: { top: { base: { type: 'literal', number: 12, unit: 'px' } } } } },
+      'needs-template',
+    )
+    expect(w.find('[data-test="custom-entry"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-test="custom-unavailable"]').text()).toBe(
+      "This block's template needs updating to use custom values",
+    )
+    expect(w.find('[data-test="custom-not-applied"]').text()).toContain('12px')
+    expect(w.find('[data-test="custom-not-applied"]').text()).toContain('not applied')
   })
 })

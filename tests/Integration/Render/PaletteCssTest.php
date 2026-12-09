@@ -80,6 +80,21 @@ final class PaletteCssTest extends TestCase
         self::assertGreaterThanOrEqual(4.5, ThemeColors::contrast($darkFill, $ground));
     }
 
+    public function testABrandBackgroundKeepsTheEnteredColourInDarkModeAndItsTextReadsOnIt(): void
+    {
+        // A near-black brand colour lightened to text contrast turned dark-mode headers mid-grey:
+        // the background variable is the hex as entered in every mode, and the text colour on it
+        // is worked out against that hex, while the text variable is still lightened.
+        $p = new Palette(brands: [1 => new BrandSlot('Noir', '#11100f')]);
+        $css = ThemeColors::paletteCss('blue', 'stone', $p, true);
+        self::assertMatchesRegularExpression('/:root\{[^}]*--brand-1-fill:#11100f;/', $css);
+        self::assertMatchesRegularExpression('/:root\{[^}]*--brand-1-ink:#ffffff;/', $css);
+        preg_match('/html\[data-theme="dark"\]\{([^}]*)\}/', $css, $dark);
+        self::assertStringNotContainsString('--brand-1-fill', $dark[1]);
+        self::assertStringContainsString('--brand-1-ink:#ffffff;', $dark[1]);
+        self::assertDoesNotMatchRegularExpression('/--brand-1:#11100f;/', $dark[1]);
+    }
+
     public function testTintedSwapsTheCustomBackgroundAndSurface(): void
     {
         $css = ThemeDesign::css('soft', 'system', 'tinted', 'custom', null, null, self::SIX);

@@ -70,6 +70,7 @@ const { form, dirty, payload, saved, adopt } = useSettingsForm(
     theme_font_text_family: '',
     theme_font_headings_family: '',
     theme_background: 'plain',
+    theme_color_mode: 'system',
     site_logo: '',
     site_logo_dark: '',
     site_favicon: '',
@@ -111,6 +112,11 @@ const FONT_ITEMS = [
 const BACKGROUND_ITEMS = [
   { value: 'plain', label: 'Plain — white page, tinted panels (default)' },
   { value: 'tinted', label: 'Tinted — tinted page, white panels' },
+]
+const COLOR_MODE_ITEMS = [
+  { value: 'system', label: "System — follows each visitor's device; visitors can switch" },
+  { value: 'light', label: 'Light — always light' },
+  { value: 'dark', label: 'Dark — always dark' },
 ]
 const neutralItems = [
   ...NEUTRAL_FAMILIES.map((f) => ({ value: f.value, label: f.value })),
@@ -244,7 +250,13 @@ function emptyPalette(): PaletteLook['palette'] {
 const resetFamily = computed(() => form.theme_dark_base || lastFamily.value || 'slate')
 
 const { data: styleSchema } = useStyleSchema()
-const colorMode = computed(() => styleSchema.value?.palette?.color_mode !== false)
+// Whether the site has a dark mode at all (System or Dark): the pending choice, so the dark base
+// shows or hides as soon as the colour mode changes.
+const colorMode = computed(() =>
+  form.theme_color_mode
+    ? form.theme_color_mode !== 'light'
+    : styleSchema.value?.palette?.color_mode !== false,
+)
 const schemaSlots = computed(() => styleSchema.value?.palette?.slots ?? {})
 
 /** The pending palette: what the preview frames and the contrast checks judge. */
@@ -716,6 +728,18 @@ async function onSave() {
                             value-key="value"
                             class="w-full"
                             data-test="theme-background"
+                          />
+                        </UFormField>
+                        <UFormField
+                          label="Colour mode"
+                          description="Light or Dark fixes the site to one mode and hides the Color mode switch."
+                        >
+                          <USelect
+                            v-model="form.theme_color_mode"
+                            :items="COLOR_MODE_ITEMS"
+                            value-key="value"
+                            class="w-full"
+                            data-test="theme-color-mode"
                           />
                         </UFormField>
                       </div>

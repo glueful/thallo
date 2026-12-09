@@ -2,7 +2,7 @@
 {# Defense in depth: the schema pattern pins [a-z][a-z0-9_-]*; '.'/'/' checks
    also block traversal for any legacy value written around the API. #}
 {% if name and '/' not in name and '.' not in name %}
-<div class="thallo-block thallo-block-shortcode{{ style_classes('root') }}"{{ style_attrs('root') }} data-shortcode="{{ name }}">
+<div{{ style_element('root', 'thallo-block thallo-block-shortcode') }} data-shortcode="{{ name }}">
   {#- The block's second style target, `content`, is the shortcode's OWN element — which only the
       included template can name. So the helpers are called here, where the block's settings are in
       scope, and handed down: a shortcode puts `style.classes` inside its element's class attribute.
@@ -18,5 +18,5 @@
 {% elseif is_canvas() %}
 {#- No name chosen yet: nothing on the site, but on the stage the empty root, which the stage marks
     "Empty shortcode" so the block just added can be seen and selected to choose its name. -#}
-<div class="thallo-block thallo-block-shortcode{{ style_classes('root') }}"{{ style_attrs('root') }}></div>
+<div{{ style_element('root', 'thallo-block thallo-block-shortcode') }}></div>
 {% endif %}

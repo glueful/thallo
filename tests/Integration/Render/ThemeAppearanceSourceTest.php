@@ -103,4 +103,65 @@ final class ThemeAppearanceSourceTest extends AppTestCase
         self::assertStringContainsString($tag, $make()->fingerprint());
         self::assertStringContainsString($tag, $make()->appearanceFingerprint(), 'open stages refresh too');
     }
+
+    public function testTheColourModeIsTheSitesChoiceElseTheInstallDefault(): void
+    {
+        $withMode = static fn (string $mode): ThemeAppearanceProvider
+            => new class ($mode) implements ThemeAppearanceProvider, \Thallo\Contracts\Settings\ColorModeSetting {
+                public function __construct(private string $mode)
+                {
+                }
+                public function accent(): string
+                {
+                    return 'blue';
+                }
+                public function neutral(): string
+                {
+                    return 'slate';
+                }
+                public function radius(): string
+                {
+                    return 'round';
+                }
+                public function font(): string
+                {
+                    return 'sans';
+                }
+                public function background(): string
+                {
+                    return 'plain';
+                }
+                public function fontFamilies(): array
+                {
+                    return [];
+                }
+                public function colorMode(): string
+                {
+                    return $this->mode;
+                }
+            };
+
+        // A provider written before the setting existed: the install default answers.
+        $legacy = new ThemeAppearanceSource(
+            $this->provider('blue', 'slate'),
+            new NullLogger(),
+            colorModeDefault: 'light',
+        );
+        self::assertSame('light', $legacy->colorMode());
+        self::assertSame('system', (new ThemeAppearanceSource(null, new NullLogger()))->colorMode());
+
+        self::assertSame('dark', (new ThemeAppearanceSource($withMode('dark'), new NullLogger()))->colorMode());
+        // Junk reads as the default rather than breaking the page.
+        self::assertSame(
+            'light',
+            (new ThemeAppearanceSource($withMode('sepia'), new NullLogger(), colorModeDefault: 'light'))->colorMode(),
+        );
+
+        // System keeps the fingerprint every page already has; a fixed mode re-keys the cache.
+        $system = new ThemeAppearanceSource($withMode('system'), new NullLogger());
+        $plain = new ThemeAppearanceSource($this->provider('blue', 'slate'), new NullLogger());
+        self::assertSame($plain->fingerprint(), $system->fingerprint());
+        self::assertStringContainsString('-mdark', (new ThemeAppearanceSource($withMode('dark'), new NullLogger()))
+            ->fingerprint());
+    }
 }

@@ -10,6 +10,6 @@
   ? [[logo, ' thallo-block-logo__image--light'], [logoDark, ' thallo-block-logo__image--dark']]
   : (logo ? [[logo, '']] : []) %}
 {% set inner %}{% for picture in pictures %}{% set image = picture[0] %}{% if image.webp ?? null %}<picture class="thallo-picture"><source type="image/webp" srcset="{{ image.webp }}" sizes="{{ logoSizes }}">{% endif %}<img class="thallo-block-logo__image{{ picture[1] }}" src="{{ image.src }}"{% if image.srcset %} srcset="{{ image.srcset }}" sizes="{{ logoSizes }}"{% endif %} alt="{{ site.name|default('') }}" loading="{{ logoLoading }}"{% if logoLoading == 'lazy' %} decoding="async"{% endif %}>{% if image.webp ?? null %}</picture>{% endif %}{% endfor %}{% if pictures is empty %}<span class="thallo-block-logo__name">{{ site.name|default('') }}</span>{% endif %}{% endset %}
-<div class="thallo-block thallo-block-logo thallo-block-logo--{{ data.size|default('medium') }}{% if logo and logoDark %} thallo-block-logo--has-dark{% endif %}{{ style_classes('root') }}"{{ style_attrs('root') }}>
+<div{{ style_element('root', 'thallo-block thallo-block-logo thallo-block-logo--' ~ (data.size|default('medium')) ~ (logo and logoDark ? ' thallo-block-logo--has-dark' : '')) }}>
   {% if data.link_home is not defined or data.link_home %}<a class="thallo-block-logo__link" href="/">{{ inner }}</a>{% else %}{{ inner }}{% endif %}
 </div>

@@ -216,6 +216,7 @@ const ITEM_NOTE: Record<string, { test: string; text: string }> = {
             :active-breakpoint="activeBreakpoint"
             :vocabulary="schema.vocabulary"
             context="class"
+            custom="on"
             @set="(path, bp, value) => emit('set', path, bp, value)"
             @set-all="(path, value) => emit('set-all', path, value)"
           />
@@ -229,6 +230,7 @@ const ITEM_NOTE: Record<string, { test: string; text: string }> = {
             :vocabulary="schema.vocabulary"
             :palette="schema.palette"
             context="class"
+            custom="on"
             hide-breakpoints
             :data-fallback="item.fallback ? 'true' : undefined"
             @set="(path, bp, value) => emit('set', path, bp, value)"

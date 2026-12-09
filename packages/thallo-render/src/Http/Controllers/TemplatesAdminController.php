@@ -252,7 +252,11 @@ final class TemplatesAdminController
         schema: TemplateSaveBody::class,
         description: 'The full Twig source to save as the new current version.',
     )]
-    #[ApiResponse(200, description: 'Saved and live; response carries the new version uuid.')]
+    #[ApiResponse(
+        200,
+        description: 'Saved and live; response carries the new version uuid and `warnings`: elements that '
+            . 'will not carry custom style values until they use style_element() (advisory).',
+    )]
     #[ApiResponse(404, description: 'Unknown theme.')]
     #[ApiResponse(422, description: 'Invalid path/source, or policy violations ({line, message} list).')]
     public function save(Request $request, string $path): Response
@@ -303,6 +307,9 @@ final class TemplatesAdminController
             'path' => $path,
             'theme' => $theme,
             'version_uuid' => $ids['version_uuid'],
+            // Advisory, never a refusal (custom style values spec §3.6): the elements that will not
+            // carry custom lengths until they move to style_element().
+            'warnings' => $this->isCustomCss($path) ? [] : $this->linter->customValueWarnings($source, $path),
         ], 'Template saved.');
     }
 

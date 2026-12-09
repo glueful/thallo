@@ -33,4 +33,20 @@ final class StyleSchemaSnapshotTest extends TestCase
                 . ' and update admin/src/style/schema.ts',
         );
     }
+
+    /** The custom-length units and bounds (custom values spec §2), pinned for the admin's mirror too. */
+    public function testTheLiteralUnitsSnapshotIsTheSchema(): void
+    {
+        $units = [];
+        foreach (StyleSchema::LITERAL_PATHS as $path) {
+            $units[$path] = StyleSchema::literalUnits($path);
+        }
+        self::assertSame(
+            json_encode($units, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION),
+            rtrim((string) file_get_contents(
+                __DIR__ . '/../../../packages/thallo-contracts/style-schema/literal-units.json',
+            )),
+            'regenerate packages/thallo-contracts/style-schema/literal-units.json and update admin/src/style/schema.ts',
+        );
+    }
 }

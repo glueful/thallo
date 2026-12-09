@@ -4,7 +4,7 @@
 {% set text = entry.fields.title|default('') %}
 {% set href = data.link|default(false) and entry.uuid|default(null) ? path(entry.uuid) : null %}
 {% if text != '' %}
-<{{ level }} class="thallo-block thallo-block-entry_title{{ style_classes('root') }}"{{ style_attrs('root') }}>{% if href %}<a href="{{ href }}">{{ text }}</a>{% else %}{{ text }}{% endif %}</{{ level }}>
+<{{ level }}{{ style_element('root', 'thallo-block thallo-block-entry_title') }}>{% if href %}<a href="{{ href }}">{{ text }}</a>{% else %}{{ text }}{% endif %}</{{ level }}>
 {% elseif is_canvas() %}
 <div class="thallo-block thallo-block-entry_title thallo-field-empty">Title — this entry has none</div>
 {% endif %}

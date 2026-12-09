@@ -18,12 +18,12 @@
 {% if fill %}{% set width = 0 %}{% endif %}
 {% set img = data.image ? media_image(data.image, [480, 768, 1024, 1536]) : null %}
 {% set words = data.image and (not data.alt or not data.caption) ? media_text(data.image) : {alt: '', caption: ''} %}
-<figure class="thallo-block thallo-block-image{{ fill ? ' thallo-block-image--fill' }}{{ style_classes('root') }}"{{ style_attrs('root') }}>
+<figure{{ style_element('root', 'thallo-block thallo-block-image' ~ (fill ? ' thallo-block-image--fill')) }}>
   {% if img %}
     {% set priority = claim_priority_image() %}
     {% set sizes = width > 0 ? '(max-width: ' ~ width ~ 'px) 100vw, ' ~ width ~ 'px' : '(max-width: 64rem) 100vw, 60rem' %}
     {% if img.webp ?? null %}<picture class="thallo-picture"><source type="image/webp" srcset="{{ img.webp }}" sizes="{{ sizes }}">{% endif -%}
-    <img class="thallo-block-image__img{{ style_classes('picture') }}"{{ style_attrs('picture') }} src="{{ img.src }}"
+    <img{{ style_element('picture', 'thallo-block-image__img') }} src="{{ img.src }}"
          {%- if img.srcset %} srcset="{{ img.srcset }}" sizes="{{ sizes }}"{% endif %}
          {%- if width > 0 %} width="{{ width }}"{% endif %}{% if height > 0 %} height="{{ height }}"{% endif %}
          alt="{{ data.alt ?: words.alt }}"

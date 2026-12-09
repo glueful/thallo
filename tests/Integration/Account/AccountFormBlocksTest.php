@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Core\Tests\Integration\Account;
 
 use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Core\Tests\Support\SyncsBlockStyleDeclarations;
 use Thallo\Account\Blocks\AccountBlockTypesContributor;
 
 /**
@@ -17,6 +18,8 @@ use Thallo\Account\Blocks\AccountBlockTypesContributor;
  */
 final class AccountFormBlocksTest extends AppTestCase
 {
+    use SyncsBlockStyleDeclarations;
+
     public function testTheContributorDefinesAuthStateAndTheThreeFormBlocks(): void
     {
         $slugs = array_map(
@@ -48,6 +51,18 @@ final class AccountFormBlocksTest extends AppTestCase
         self::assertMatchesRegularExpression('/data-account-error="credentials"[^>]*hidden/', $html);
         self::assertStringContainsString('src="/_thallo/account/account-forms.js" defer', $html);
         self::assertStringContainsString('href="/_thallo/account/account-blocks.css"', $html);
+    }
+
+    /** Custom style values spec §3.4: the form block's root carries its custom lengths with its classes. */
+    public function testLoginFormCarriesCustomValuesOnItsRoot(): void
+    {
+        $this->syncBlockStyleDeclarations();
+        $literal = ['type' => 'literal', 'number' => 480, 'unit' => 'px'];
+        $html = $this->renderBlock('login-form', [], ['style' => ['width' => ['base' => $literal]]]);
+        self::assertSame(1, preg_match('~<div [^>]*data-account-form="login"[^>]*>~', $html, $root), $html);
+        self::assertStringContainsString('t-w-custom', $root[0]);
+        self::assertSame(1, substr_count($root[0], ' style="'));
+        self::assertStringContainsString('--t-custom-w:480px', $root[0]);
     }
 
     public function testLoginFormCanHideTheLinksRow(): void
@@ -479,7 +494,8 @@ final class AccountFormBlocksTest extends AppTestCase
     }
 
     /** @param array<string,mixed> $data */
-    private function renderBlock(string $type, array $data): string
+    /** @param array<string,mixed> $settings */
+    private function renderBlock(string $type, array $data, array $settings = []): string
     {
         $env = $this->container()->get(\Thallo\Render\TwigFactory::class)->environment();
 
@@ -490,7 +506,7 @@ final class AccountFormBlocksTest extends AppTestCase
         $extension->setLocale('en');
 
         return $extension->blocks($env, ['entry' => null, 'site' => []], [
-            ['id' => 'formblock0001', 'type' => $type, 'data' => $data],
+            ['id' => 'formblock0001', 'type' => $type, 'data' => $data, 'settings' => $settings],
         ]);
     }
 }

@@ -10,6 +10,9 @@ import { computed, ref, watch } from 'vue'
 import { contrast } from '@/style/contrast'
 import type { StyleSchemaResult } from '@/queries/styleSchema'
 import TokenSwatchButton from './TokenSwatchButton.vue'
+import CustomEntry from './CustomEntry.vue'
+import type { LiteralValue } from '@/style/types'
+import type { CustomOffer } from '@/style/literal'
 
 const props = withDefaults(
   defineProps<{
@@ -28,10 +31,16 @@ const props = withDefaults(
     scopedSkin?: boolean
     /** Offer the Manage brand colours link (default); off where the picker already sits in Appearance. */
     manageLink?: boolean
+    /** The row's Custom entry (custom style values spec §5); absent where none is offered. */
+    custom?: CustomOffer | null
   }>(),
-  { manageLink: true },
+  { manageLink: true, custom: null },
 )
-const emit = defineEmits<{ 'update:modelValue': [value: string]; clear: [] }>()
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+  clear: []
+  custom: [value: LiteralValue]
+}>()
 
 const items = computed(() =>
   props.names.map((name) => {
@@ -251,6 +260,12 @@ function chooseAnother(): void {
         />
       </div>
     </div>
+    <CustomEntry
+      v-if="custom"
+      :offer="custom"
+      :disabled="disabled"
+      @pick="(v) => emit('custom', v)"
+    />
     <p v-if="colour && scopedSkin" class="text-[11px] text-dimmed" data-test="swatch-site-default">
       Site default: this block's Style re-skins accent and neutral; brand colours stay as shown.
     </p>

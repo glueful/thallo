@@ -42,6 +42,8 @@ export interface GeneralSettings {
   theme_font_text_family: string
   theme_font_headings_family: string
   theme_background: string
+  /** Colour mode: system | light | dark — the site's choice, else the install default. */
+  theme_color_mode: string
   /**
    * The palette (custom palette spec §2), each a JSON string: the Custom neutral's six colours
    * (`theme_neutral` `custom`), the family dark mode is built from, and the brand colour list

@@ -22,7 +22,7 @@ export const TAB_KEYS: Record<AppearanceTab, readonly string[]> = {
     'theme_dark_base',
     'theme_brand_colors',
   ],
-  design: ['theme_radius', 'theme_background'],
+  design: ['theme_radius', 'theme_background', 'theme_color_mode'],
   typefaces: ['theme_font', 'theme_font_text_family', 'theme_font_headings_family'],
   logos: ['site_logo', 'site_logo_dark', 'site_favicon'],
 }

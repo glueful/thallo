@@ -6,7 +6,7 @@
 {% set archive = data.link|default(true) ? type_listing.archives[field]|default(null) : null %}
 {% set style = data.style|default('badges') == 'text' ? 'text' : 'badges' %}
 {% if terms is iterable and terms is not empty %}
-<p class="thallo-block thallo-block-entry_terms thallo-block-entry_terms--{{ style }}{{ style_classes('root') }}"{{ style_attrs('root') }}>
+<p{{ style_element('root', 'thallo-block thallo-block-entry_terms thallo-block-entry_terms--' ~ (style)) }}>
   {%- for term in terms -%}
     {%- set name = term.fields.title|default(term.fields.slug)|default('') -%}
     {%- set slug = archive and archive.slug_field ? term.fields[archive.slug_field]|default(term.entry_uuid) : term.entry_uuid -%}

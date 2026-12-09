@@ -13,6 +13,14 @@ import type { Breakpoint, Resolution, StyleClassRef, StyleValue } from '@/style/
 import type { StylePropertyRow } from '@/queries/styleSchema'
 import TokenScaleControl from './TokenScaleControl.vue'
 import { classFieldState, type ClassFieldState } from '@/editor/inspector/classFieldState'
+import {
+  customOffer,
+  formatLiteral,
+  isLiteral,
+  placeable,
+  type CustomAvailability,
+} from '@/style/literal'
+import type { LiteralValue } from '@/style/types'
 
 const props = defineProps<{
   label: string
@@ -27,6 +35,8 @@ const props = defineProps<{
   styles?: Record<string, unknown>[]
   /** Where the row is: a block's inspector (the default) or a style class's editor. */
   context?: 'block' | 'class' | 'region' | 'part'
+  /** Whether the sides offer Custom (custom style values spec §5); absent offers none. */
+  custom?: CustomAvailability
 }>()
 const emit = defineEmits<{
   set: [path: string, breakpoint: Breakpoint | null, value: StyleValue | null]
@@ -41,6 +51,8 @@ type Cell = {
   mixed: boolean
   /** The token name (`spacing.lg`) or null. */
   token: string | null
+  /** The typed length in force (custom style values spec §1), or null. */
+  literal: LiteralValue | null
   /** The short name shown in the cell (`lg`), or '' for the theme's. */
   short: string
   state: string
@@ -88,6 +100,7 @@ const cells = computed<Cell[]>(() =>
     // and an invalid value show none.
     const supplies = inClass === null || inClass.kind === 'set' || inClass.kind === 'inherited'
     const token = mixed || !supplies ? null : v && 'value' in v ? v.value : null
+    const literal = mixed || !supplies || !isLiteral(v) ? null : v
     return {
       key,
       def,
@@ -95,7 +108,13 @@ const cells = computed<Cell[]>(() =>
       resolution,
       mixed,
       token,
-      short: token === null ? '' : token.slice(token.indexOf('.') + 1),
+      literal,
+      short:
+        literal !== null
+          ? formatLiteral(literal)
+          : token === null
+            ? ''
+            : token.slice(token.indexOf('.') + 1),
       inClass,
       state: inClass
         ? inClass.label
@@ -117,9 +136,9 @@ const cells = computed<Cell[]>(() =>
 /** Linked when every side agrees; the user can flip it either way. */
 const linked = ref(true)
 watch(
-  () => cells.value.map((c) => `${c.state}:${c.token ?? ''}`).join('|'),
+  () => cells.value.map((c) => `${c.state}:${c.short}`).join('|'),
   () => {
-    linked.value = cells.value.every((c) => c.token === cells.value[0]!.token && !c.mixed)
+    linked.value = cells.value.every((c) => c.short === cells.value[0]!.short && !c.mixed)
   },
   { immediate: true },
 )
@@ -139,6 +158,11 @@ function pick(token: string): void {
   for (const c of targets.value)
     emit('set', c.def.path, c.breakpoint, { type: 'token', value: token })
 }
+/** A typed length, to every targeted side that takes it. */
+function pickLiteral(value: LiteralValue): void {
+  for (const c of targets.value)
+    if (placeable(c.def.path, value)) emit('set', c.def.path, c.breakpoint, value)
+}
 function reset(): void {
   for (const c of targets.value) emit('set', c.def.path, c.breakpoint, { type: 'reset' })
 }
@@ -151,10 +175,22 @@ function remove(): void {
   for (const c of removable.value) emit('set', c.def.path, c.breakpoint, null)
 }
 function applyToAll(): void {
+  const literal = openCell.value?.literal ?? null
+  if (literal !== null) {
+    for (const c of targets.value)
+      if (placeable(c.def.path, literal)) emit('set-all', c.def.path, literal)
+    return
+  }
   const token = openCell.value?.token
   if (!token) return
   for (const c of targets.value) emit('set-all', c.def.path, { type: 'token', value: token })
 }
+/** The open side's Custom entry, or none. */
+const openCustom = computed(() =>
+  openCell.value
+    ? customOffer(openCell.value.def.literal_units, props.custom, openCell.value.literal)
+    : null,
+)
 function sourceLabel(c: Cell): string {
   const id = c.resolution.source.slice('class:'.length)
   return `from ${props.classNames?.[id] ?? id}`
@@ -275,7 +311,9 @@ const showClear = computed(() =>
               :names="vocabulary.domains[domain] ?? []"
               :values="vocabulary.values"
               :model-value="c.token"
+              :custom="openCustom"
               @update:model-value="pick"
+              @custom="pickLiteral"
             />
           </div>
           <div class="flex gap-2 text-[11px]">
@@ -318,7 +356,7 @@ const showClear = computed(() =>
               </button>
             </template>
             <button
-              v-if="c.def.responsive && c.token !== null"
+              v-if="c.def.responsive && (c.token !== null || c.literal !== null)"
               type="button"
               class="text-muted hover:text-default"
               data-test="style-apply-all"

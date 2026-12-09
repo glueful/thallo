@@ -66,7 +66,7 @@ above arrive as `data.quote`, `data.author`, `data.role` and `data.avatar`.
 
 ```twig
 {% set avatar = data.avatar ? media(data.avatar) : null %}
-<figure class="testimonial{{ style_classes('root') }}"{{ style_attrs('root') }}>
+<figure{{ style_element('root', 'testimonial') }}>
   <blockquote class="testimonial__quote">{{ data.quote|default('')|editable_text('quote') }}</blockquote>
   <figcaption class="testimonial__by">
     {% if avatar %}<img class="testimonial__avatar" src="{{ avatar }}" alt="" width="48" height="48">{% endif %}
@@ -88,16 +88,18 @@ inside `@layer theme`, which the settings layer sits above, so a padding chosen 
 still wins over your rule. `custom.css`, under **Site › Theme editor**, loads after both layers,
 so a rule there beats the editor's settings.
 
-## The two style helpers
+## The style helper
 
 A block type made in the admin has one style target, named `root`: its outermost element. Every
 setting group you ticked lands there, and so do the **Advanced** tab's anchor, CSS classes and
-attributes. The template emits them with two helpers on that element —
-`style_classes('root')` inside the class attribute, and `style_attrs('root')` on the tag — which
-is what the example above does.
+attributes. The template writes them with one helper after that element's tag name —
+`style_element('root', 'testimonial')`, the element's own classes second — which is what the
+example above does. It also writes the custom sizes the Style tab can set. Templates written
+before it existed use `style_classes('root')` inside the class attribute and `style_attrs('root')`
+on the tag; they still render, without custom sizes.
 
 The order matters once. Changing the setting groups of a type whose template does **not** emit
-them is refused, and the message names the two helpers to add. Add them first and save the type
+them is refused, and the message names the helper to add. Add them first and save the type
 again. For a brand-new type the refusal cannot happen, because there is no template yet — tick
 the groups when you create it, as step 4 did.
 

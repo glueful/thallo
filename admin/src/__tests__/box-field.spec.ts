@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import BoxField from '@/editor/inspector/controls/BoxField.vue'
 import type { StylePropertyRow } from '@/queries/styleSchema'
+import { literalUnits } from '@/style/schema'
 
 // One row for a four-sided property (visual builder spec §3.4, the box presentation): a cell per
 // side showing its token and state, a link toggle that writes all sides at once, and the token
@@ -106,5 +107,53 @@ describe('BoxField', () => {
       'spacing.padding.bottom',
       'spacing.padding.left',
     ])
+  })
+})
+
+// Custom style values spec §5: the open side's Custom entry, written to every linked side.
+describe('BoxField — Custom', () => {
+  const withUnits = sides.map(({ key, def }) => ({
+    key,
+    def: { ...def, kinds: [...def.kinds, 'literal'], literal_units: literalUnits(def.path) },
+  })) as typeof sides
+  const mountCustom = (style: Record<string, unknown>, custom?: 'on' | 'needs-template') =>
+    mount(BoxField, {
+      props: {
+        label: 'Padding',
+        sides: withUnits,
+        style,
+        classes: [],
+        activeBreakpoint: 'base',
+        vocabulary,
+        custom,
+      } as never,
+    })
+
+  it('shows a literal in its cell', () => {
+    const w = mountCustom({
+      spacing: { padding: { top: { base: { type: 'literal', number: 12, unit: 'px' } } } },
+    })
+    expect(
+      w.find('[data-test="style-field-spacing.padding.top"] [data-test="box-cell-value"]').text(),
+    ).toBe('12px')
+  })
+
+  it('writes one literal to every linked side', async () => {
+    const w = mountCustom({}, 'on')
+    await w.find('[data-test="box-cell-spacing.padding.top"]').trigger('click')
+    await w.find('[data-test="custom-entry"]').trigger('click')
+    await w.find('[data-test="custom-length-unit"]').setValue('rem')
+    await w.find('[data-test="custom-length-number"]').setValue('1.5')
+    await w.find('[data-test="custom-length-number"]').trigger('change')
+    const literal = { type: 'literal', number: 1.5, unit: 'rem' }
+    expect(w.emitted('set')).toEqual(
+      ['top', 'right', 'bottom', 'left'].map((s) => [`spacing.padding.${s}`, 'base', literal]),
+    )
+  })
+
+  it('offers no Custom unless the context does', async () => {
+    const w = mountCustom({})
+    await w.find('[data-test="box-cell-spacing.padding.top"]').trigger('click')
+    expect(w.find('[data-test="custom-entry"]').exists()).toBe(false)
   })
 })

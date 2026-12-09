@@ -130,24 +130,27 @@ CSP_REPORT_ONLY=true
 
 Once the console is quiet for your theme, set `CSP_REPORT_ONLY=false` to enforce it.
 
-To tighten `script-src` past `'unsafe-inline'`, you need two hashes. The theme emits exactly two
-inline scripts, both byte-stable:
+To tighten `script-src` past `'unsafe-inline'`, you need three hashes. The theme emits these
+inline scripts, all byte-stable:
 
 | Inline script | Add to `script-src` | Published as |
 |---|---|---|
-| The colour-mode resolver, in the head of every page while colour mode is on | `'sha256-LPPpGD9ammrw92nJUwoMRPu1xnHk26P8c3tFKYUe8OE='` | `Thallo\Render\ColorMode::RESOLVER_SHA256` |
+| The colour-mode resolver, in the head of every page while **Colour mode** is System | `'sha256-LPPpGD9ammrw92nJUwoMRPu1xnHk26P8c3tFKYUe8OE='` | `Thallo\Render\ColorMode::RESOLVER_SHA256` |
+| The dark marker, in the head of every page of a site whose **Colour mode** is Dark | `'sha256-IL7rwv2VOjU6vInkRwJTvFERJLVY80azmQFKaT/moJg='` | `Thallo\Render\ColorMode::DARK_SHA256` |
 | The motion flag, on a page holding a block with an entrance | `'sha256-oITHwt56P1Z4Ld9JC9e+G5nYf5B76v5qE0R8X48Xz9E='` | `Thallo\Render\Motion::FLAG_SHA256` |
 
-A test fails the build if either script's bytes drift from its hash, so the two values stay
-correct. Neither is load-bearing: blocked, the resolver leaves the page in light mode and the
-flag hides nothing, so every block is simply shown. See
+A test fails the build if any script's bytes drift from its hash, so the values stay correct.
+None is load-bearing: blocked, the resolver and the dark marker leave the page in light mode and
+the flag hides nothing, so every block is simply shown. See
 [animate a page](../guides/06-animation.md).
 
 `style-src` has to keep `'unsafe-inline'`. Three inline `<style>` elements vary with the site's
 own settings — the theme colours and design settings, a Style block's scoped tokens, and the
 theme's `@font-face` block — so no fixed hash covers them, and a page that is cached cannot
 carry a per-request nonce. What varies is generated from closed lists of choices, not from free
-CSS.
+CSS. Custom values on blocks are a fourth reason: a block with a custom size carries it in a
+`style` attribute (`style="--t-custom-minh:420px"`). Those attributes hold only variables, each
+a number and a unit the server has checked against a fixed list, never free CSS.
 
 Everything else the theme loads is same-origin: the stylesheets under `/theme-assets/`, the
 runtime and the site's custom stylesheet under `/_thallo/`. Add a CDN's origin to `img-src` if

@@ -96,7 +96,7 @@ final class StyleSchemaTest extends TestCase
             // from the palette for it (settings version 23).
             'overlay.tone', 'overlay.opacity', 'overlay.color',
         ], $paths);
-        self::assertSame(23, StyleSchema::VERSION);
+        self::assertSame(24, StyleSchema::VERSION);
         self::assertSame(['base', 'md', 'lg'], StyleSchema::BREAKPOINTS);
     }
 
@@ -118,7 +118,12 @@ final class StyleSchemaTest extends TestCase
             self::assertSame($path, $def->path);
             self::assertNotEmpty($def->kinds, $path);
             self::assertContains(ValueKind::Reset, $def->kinds, "$path accepts reset");
-            self::assertNotContains(ValueKind::Literal, $def->kinds, "$path never accepts literal");
+            // Custom style values (settings version 24): a typed length on these paths only.
+            self::assertSame(
+                in_array($path, StyleSchema::LITERAL_PATHS, true),
+                in_array(ValueKind::Literal, $def->kinds, true),
+                "$path accepts literal only when it is a custom-length path",
+            );
         }
     }
 
@@ -128,7 +133,7 @@ final class StyleSchemaTest extends TestCase
 
         self::assertTrue($p['spacing.padding.top']->responsive);
         self::assertSame('spacing', $p['spacing.padding.top']->tokenDomain);
-        self::assertSame([ValueKind::Token, ValueKind::Reset], $p['spacing.padding.top']->kinds);
+        self::assertSame([ValueKind::Token, ValueKind::Reset, ValueKind::Literal], $p['spacing.padding.top']->kinds);
 
         self::assertFalse($p['radius']->responsive, 'radius is non-responsive in v1');
         self::assertFalse($p['colors.text']->responsive);
@@ -233,7 +238,7 @@ final class StyleSchemaTest extends TestCase
             StyleSchema::pathsInGroup('layout.item'),
             StyleCapabilities::fromDeclaration(['layout.item'])->paths(),
         );
-        self::assertSame(23, StyleSchema::VERSION);
+        self::assertSame(24, StyleSchema::VERSION);
     }
 
     public function testMotionIsABlocksOwnGroupAndStaggerIsTheArrangersAlone(): void

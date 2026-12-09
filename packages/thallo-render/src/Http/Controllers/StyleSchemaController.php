@@ -18,6 +18,7 @@ use Thallo\Render\Http\DTOs\StyleSchemaData;
 use Thallo\Render\Style\RequestPalette;
 use Thallo\Render\Theme\EffectivePalette;
 use Thallo\Render\Theme\ThemeColors;
+use Thallo\Contracts\Settings\ColorModeSetting;
 use Thallo\Render\ThemeAppearanceSource;
 use Thallo\Render\ThemeLocator;
 
@@ -71,6 +72,8 @@ final class StyleSchemaController
                 'responsive' => $def->responsive,
                 'token_domain' => $def->tokenDomain,
                 'choices' => $def->choices,
+                // Custom style values spec §2: the units a typed length may use, with bounds.
+                'literal_units' => StyleSchema::literalUnits($def->path),
             ];
         }
         $domains = [];
@@ -196,7 +199,9 @@ final class StyleSchemaController
             'slots' => $slots,
             'swatches' => $swatches,
             'labels' => $labels,
-            'color_mode' => $this->colorMode,
+            // Whether the site renders a dark mode at all: System or Dark (the dark base matters then).
+            'color_mode' => ($this->appearance?->colorMode()
+                ?? ($this->colorMode ? ColorModeSetting::SYSTEM : ColorModeSetting::LIGHT)) !== ColorModeSetting::LIGHT,
         ];
     }
 }

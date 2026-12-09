@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Commerce;
 
+use Twig\Loader\ArrayLoader;
+use Twig\Loader\ChainLoader;
 use Thallo\Commerce\Starter\ShopBlockTypesContributor;
 use Thallo\Core\Content\Schema\ContentTypeSchema;
 use Thallo\Core\Content\Validation\FieldValidator;
@@ -70,14 +72,41 @@ final class ProductGridBlockTest extends AppTestCase
      */
     private function renderBlock(array $data, bool $stage = false, array $settings = []): string
     {
+        return $this->renderBlockWith([], $data, $stage, $settings);
+    }
+
+    /**
+     * @param array<string,string> $overrides template name → source, ahead of the theme's own
+     * @param array<string,mixed> $data
+     * @param array<string,mixed> $settings
+     */
+    private function renderBlockWith(array $overrides, array $data, bool $stage = false, array $settings = []): string
+    {
+        $env = $this->container()->get(TwigFactory::class)->environment();
+        $loader = $env->getLoader();
+        if ($overrides !== []) {
+            $env->setLoader(new ChainLoader([new ArrayLoader($overrides), $loader]));
+        }
+        try {
+            return $this->renderThrough($env, $data, $stage, $settings);
+        } finally {
+            $env->setLoader($loader);
+        }
+    }
+
+    /**
+     * @param array<string,mixed> $data
+     * @param array<string,mixed> $settings
+     */
+    private function renderThrough(\Twig\Environment $env, array $data, bool $stage, array $settings): string
+    {
         /** @var RenderContextExtension $extension */
         $extension = $this->container()->get(RenderContextExtension::class);
         $extension->resetPerRenderState();
         $extension->setAnnotationScope($stage ? 'entry' : 'none');
         $extension->setLocale('en');
         try {
-            return $this->container()->get(TwigFactory::class)->environment()
-                ->createTemplate('{{ blocks(l) }}')
+            return $env->createTemplate('{{ blocks(l) }}')
                 ->render(['l' => [
                     ['id' => 'gridblock001', 'type' => 'product-grid', 'data' => $data, 'settings' => $settings],
                 ]]);
@@ -293,6 +322,62 @@ final class ProductGridBlockTest extends AppTestCase
         self::assertMatchesRegularExpression('~<button class="shop-grid__buy t-bg-accent"~', $html);
         $this->assertBlockDataValid(['add_to_cart_style' => 'button']);
         $this->assertBlockDataInvalid(['add_to_cart_style' => 'bar']);
+    }
+
+    /**
+     * Custom style values spec §3.4: a part on every card carries its custom lengths with its classes —
+     * the card partial writes each part's whole attribute set, so every card has one style attribute.
+     */
+    public function testEveryCardCarriesTheCardsCustomPaddingAndRadius(): void
+    {
+        foreach (['one', 'two', 'three'] as $name) {
+            $this->product($name);
+        }
+        $literal = static fn (int $px): array => ['type' => 'literal', 'number' => $px, 'unit' => 'px'];
+        $html = $this->renderBlock([], false, ['parts' => ['card' => [
+            'spacing' => ['padding' => ['top' => ['base' => $literal(16)]]],
+            'radius' => $literal(6),
+        ]]]);
+        preg_match_all('~<li [^>]*>~', $html, $cards);
+        $cards = array_values(array_filter(
+            $cards[0],
+            static fn (string $t): bool => str_contains($t, 'shop-grid__item'),
+        ));
+        self::assertCount(3, $cards);
+        foreach ($cards as $card) {
+            self::assertStringContainsString('t-pt-custom', $card);
+            self::assertStringContainsString('t-radius-custom', $card);
+            self::assertSame(1, substr_count($card, ' style="'), $card);
+            self::assertStringContainsString('style="--t-custom-pt:16px;--t-custom-radius:6px"', $card);
+        }
+    }
+
+    /**
+     * Custom style values spec §3.4.2: a theme that overrides one side of the grid's template pair
+     * keeps its output — an older card partial with the current grid, and an older grid with the
+     * current card partial, still draw each part's classes on its own element.
+     */
+    public function testAnOlderCardPartialOrGridTemplateKeepsEachPartsClasses(): void
+    {
+        $this->product('p');
+        $token = static fn (string $v): array => ['type' => 'token', 'value' => $v];
+        $settings = ['parts' => [
+            'card' => ['spacing' => ['padding' => ['top' => ['base' => $token('spacing.lg')]]]],
+            'button' => ['colors' => ['surface' => $token('color.accent')]],
+        ]];
+        $older = static fn (string $name): string
+            => (string) file_get_contents(dirname(__DIR__, 2) . '/fixtures/older-templates/' . $name);
+        foreach (['shop/_grid_card.twig', 'blocks/product-grid.twig'] as $name) {
+            $html = $this->renderBlockWith(
+                [$name => $older($name)],
+                ['add_to_cart_style' => 'button'],
+                false,
+                $settings,
+            );
+            self::assertMatchesRegularExpression('~<li class="shop-grid__item t-pt-lg"[^>]*>~', $html, $name);
+            self::assertMatchesRegularExpression('~<button class="shop-grid__buy t-bg-accent"~', $html, $name);
+            self::assertStringNotContainsString('class="shop-grid__item class=', $html, $name);
+        }
     }
 
     public function testTheWishlistPartStylesTheHeartAlone(): void

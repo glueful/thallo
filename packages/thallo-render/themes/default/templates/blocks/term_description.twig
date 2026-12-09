@@ -3,7 +3,7 @@
 {% set term = layout_context.term|default(null) %}
 {% set text = term ? term.fields.description|default('') : '' %}
 {% if text is not iterable and text != '' %}
-<div class="thallo-block thallo-block-term_description{{ style_classes('root') }}"{{ style_attrs('root') }}>
+<div{{ style_element('root', 'thallo-block thallo-block-term_description') }}>
   {%- if layout_context.term_description_format|default('plain') == 'rich' %}{{ text|safe_html }}{% else %}{{ text }}{% endif -%}
 </div>
 {% elseif is_canvas() and term %}

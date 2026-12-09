@@ -1,6 +1,7 @@
 import { resolve } from './resolver'
 import { styleProperties } from './schema'
 import { BREAKPOINTS } from './types'
+import { placeable } from './literal'
 import type { Breakpoint, Resolution, StyleClassRef, StyleValue } from './types'
 
 // "Save as style class" (visual builder spec §4.5): lift a block's EXPLICIT declarations —
@@ -17,7 +18,11 @@ function isValue(v: unknown): v is StyleValue {
   return typeof v === 'object' && v !== null && typeof (v as { type?: unknown }).type === 'string'
 }
 
-/** The instance's own declarations, in table order: what a lift moves into the class. */
+/**
+ * The instance's own declarations, in table order: what a lift moves into the class. A literal its
+ * path's units do not take (custom style values spec §5) is never lifted, so the lift then fails
+ * the appearance check and is refused rather than placing it.
+ */
 export function liftedDeclarations(style: Record<string, unknown>): LiftedDeclaration[] {
   const out: LiftedDeclaration[] = []
   for (const def of styleProperties()) {
@@ -31,12 +36,14 @@ export function liftedDeclarations(style: Record<string, unknown>): LiftedDeclar
     }
     if (node === undefined) continue
     if (!def.responsive) {
-      if (isValue(node)) out.push({ path: def.path, breakpoint: null, value: node })
+      if (isValue(node) && placeable(def.path, node))
+        out.push({ path: def.path, breakpoint: null, value: node })
       continue
     }
     for (const bp of BREAKPOINTS) {
       const v = (node as Record<string, unknown>)[bp]
-      if (isValue(v)) out.push({ path: def.path, breakpoint: bp, value: v })
+      if (isValue(v) && placeable(def.path, v))
+        out.push({ path: def.path, breakpoint: bp, value: v })
     }
   }
   return out

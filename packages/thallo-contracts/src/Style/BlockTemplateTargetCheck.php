@@ -20,4 +20,16 @@ interface BlockTemplateTargetCheck
      *         to the declaration when it is written)
      */
     public function problems(string $blockSlug, StyleTargets $targets): array;
+
+    /**
+     * Which of the block's targets and parts the template the active theme renders it with can
+     * carry custom lengths (custom style values spec §3.6): `supported` when every element drawing
+     * one writes it through `style_element()`, `unsupported` when one does not. A part the block's
+     * children draw is decided by `$childSlugs`' templates. Targets holding no custom-capable path,
+     * and those nothing draws, are in neither list.
+     *
+     * @param list<string> $childSlugs the block types its blocks fields hold
+     * @return array{supported: list<string>, unsupported: list<string>}
+     */
+    public function customTargets(string $blockSlug, StyleTargets $targets, array $childSlugs = []): array;
 }

@@ -7,6 +7,7 @@ namespace Thallo\Render\Style;
 use Thallo\Contracts\Fonts\FontLibrarySnapshotView;
 use Thallo\Contracts\Style\CascadeResolver;
 use Thallo\Contracts\Style\FontStacks;
+use Thallo\Contracts\Style\LiteralValue;
 use Thallo\Contracts\Style\Palette;
 use Thallo\Contracts\Style\StyleSchema;
 use Thallo\Contracts\Style\StyleTargets;
@@ -44,7 +45,56 @@ final class BlockStyleEmitter
         ?Palette $palette = null,
         bool $hover = true,
     ): array {
+        // No variables can reach this element: its custom lengths are not drawn (custom style values
+        // spec §3.4.2), so the layer beneath shows through.
+        return $this->emit($settings, $targets, $target, $classDefinitions, $fonts, $palette, $hover, false)
+            ->classes;
+    }
+
+    /**
+     * The element's classes, custom-length variables and attributes from one resolution (custom
+     * style values spec §3.4): what `style_element()` writes. Parameters as {@see classesFor()}.
+     *
+     * @param array<string,mixed> $settings
+     * @param list<array{id: string, style: array<string,mixed>}> $classDefinitions
+     */
+    public function elementFor(
+        array $settings,
+        StyleTargets $targets,
+        string $target,
+        array $classDefinitions = [],
+        ?FontLibrarySnapshotView $fonts = null,
+        ?Palette $palette = null,
+        bool $hover = true,
+    ): ElementStyle {
+        $emitted = $this->emit($settings, $targets, $target, $classDefinitions, $fonts, $palette, $hover, true);
+        return new ElementStyle($emitted->classes, $emitted->variables, $this->attrsFor($settings, $targets, $target));
+    }
+
+    /** CSS for a stored custom length at a path, or null when today's rules for the path refuse it. */
+    public static function serialise(string $path, array $literal): ?string
+    {
+        $clean = LiteralValue::check($path, $literal)[0];
+        return $clean === null ? null : LiteralValue::css($clean);
+    }
+
+    /**
+     * @param array<string,mixed> $settings
+     * @param list<array{id: string, style: array<string,mixed>}> $classDefinitions
+     * @param bool $literals whether the element carries custom-length variables
+     */
+    private function emit(
+        array $settings,
+        StyleTargets $targets,
+        string $target,
+        array $classDefinitions,
+        ?FontLibrarySnapshotView $fonts,
+        ?Palette $palette,
+        bool $hover,
+        bool $literals,
+    ): ElementStyle {
         $classes = [];
+        $variables = [];
         if ($targets->isPart($target)) {
             // A part's own record and capabilities (a links block's links); the block's style
             // classes are the block's, and never reach a part.
@@ -76,6 +126,17 @@ final class BlockStyleEmitter
                     );
                 }
             }
+            // A custom length is drawn only on an element that carries its variable, and only when
+            // today's rules for the path accept it (custom style values spec §3.4.2, §4).
+            // A path that never took one refuses it here too.
+            $instance = LiteralAvailability::strip($instance, $path, $literals);
+            foreach ($classDefinitions as $i => $class) {
+                $classDefinitions[$i]['style'] = LiteralAvailability::strip(
+                    (array) ($class['style'] ?? []),
+                    $path,
+                    $literals,
+                );
+            }
             $resolved = $this->resolver->resolve($path, $classDefinitions, $instance, $def);
             // Layout is emitted RESOLVED: a class at every breakpoint the property resolves to a
             // value or a reset, not only where it is declared (container-layout spec §3.3). The
@@ -86,6 +147,12 @@ final class BlockStyleEmitter
             $resolvedEmission = self::emitsResolved($path);
             foreach ($resolved as $breakpoint => $resolution) {
                 if (!$resolution->exact && !($resolvedEmission && $resolution->state !== 'theme-default')) {
+                    continue;
+                }
+                if (($resolution->value['type'] ?? null) === 'literal') {
+                    $classes[] = ClassNames::for($path, 'custom', $breakpoint);
+                    $variable = StyleCompiler::customVariable($path, $breakpoint);
+                    $variables[$variable] = LiteralValue::css($resolution->value);
                     continue;
                 }
                 $value = (string) ($resolution->value['value'] ?? '');
@@ -116,7 +183,7 @@ final class BlockStyleEmitter
                 }
             }
         }
-        return $classes;
+        return new ElementStyle($classes, $variables);
     }
 
     /**
