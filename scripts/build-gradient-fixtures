@@ -1,0 +1,373 @@
+#!/usr/bin/env php
+<?php
+/**
+ * Build the fixtures of gradient backgrounds (gradient backgrounds spec, "Acceptance (browser)"):
+ * one page under brand colours 1 "Bronze" (#735b3d) and 2 "Noir" (#11100f), with one block per case
+ * — Bronze to Noir down, a fade to transparent over a magenta parent, hard 40/40 stops, a custom
+ * angle and a radial, a nested block, a Surface stop for the dark mode, a style class's gradient on
+ * two blocks, a Button with a hover Background, the resting fills a gradient starts from (soft card,
+ * solid button, plain section, ghost card, Hero band), clear against None against the group Reset,
+ * crossed stops, a removed brand colour falling through, and a saved Background Opacity — rendered
+ * by the real render pack published (`public.html`); and on the editor's canvas stage
+ * (`stage.html`) with `fragment.json`, the apply that swaps a block's Fade to for Accent. Each block
+ * carries a marker class (`g01`…) through its advanced CSS classes, since a published page carries no
+ * block ids; `PROOF_CONTEXT_CSS` gives the blocks under test a height and their parents magenta.
+ * Written into `tools/runtime-browser/fixtures/gradient/` (gitignored). Seeded inside a transaction
+ * that is rolled back. Read by gradient.spec.js.
+ *
+ *   CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing php scripts/build-gradient-fixtures
+ */
+
+declare(strict_types=1);
+
+use Glueful\Bootstrap\ApplicationContext;
+use Glueful\Database\Connection;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Thallo\Contracts\Delivery\PublicRouteResolver;
+use Thallo\Contracts\Style\BlockStyleRegistry;
+use Thallo\Contracts\Style\BrandSlot;
+use Thallo\Contracts\Style\StyleClassProvider;
+use Thallo\Core\Content\Blocks\BlockTypeRepository;
+use Thallo\Core\Content\Blocks\StarterBlockTypeSeeder;
+use Thallo\Core\Content\Http\Controllers\PreviewController;
+use Thallo\Core\Content\Http\DTOs\MintPreviewData;
+use Thallo\Core\Content\Palette\PaletteFence;
+use Thallo\Core\Content\Preview\PreviewWorkingCopyStore;
+use Thallo\Core\Content\Repositories\ContentTypeRepository;
+use Thallo\Core\Content\Starter\Kinds\BlockTypeKind;
+use Thallo\Core\Settings\BrandColors;
+use Thallo\Core\Settings\GeneralSettings;
+use Thallo\Core\Tests\Support\ListingPageSeed;
+use Thallo\Core\Tests\Support\TestApplication;
+use Thallo\Render\Fragments\DocumentIndex;
+use Thallo\Render\Fragments\FragmentRenderer;
+use Thallo\Render\Http\Controllers\RenderController;
+use Thallo\Render\Style\RequestPalette;
+
+require __DIR__ . '/../vendor/autoload.php';
+require __DIR__ . '/lib/layout-thumbnails.php';
+
+foreach (getenv() as $key => $value) {
+    $_ENV[$key] ??= $value;
+}
+$_ENV['DB_POOLING_ENABLED'] = 'false';
+$root = dirname(__DIR__);
+if (is_file($root . '/.env')) {
+    Dotenv\Dotenv::createImmutable($root)->safeLoad();
+}
+$env = static fn (string $key, ?string $default = null): ?string => $_ENV[$key] ?? (getenv($key) === false ? $default : getenv($key));
+if ($env('APP_ENV', 'development') !== 'testing') {
+    fwrite(STDERR, "Refusing to build outside APP_ENV=testing (it seeds the test database).\n");
+    exit(1);
+}
+$database = (string) $env('DB_PGSQL_DATABASE', '');
+if ($database !== 'app_test' && !str_ends_with($database, '_test')) {
+    fwrite(STDERR, "Refusing to seed non-test database '{$database}'.\n");
+    exit(1);
+}
+
+$out = $root . '/tools/runtime-browser/fixtures/gradient';
+if (!is_dir($out) && !mkdir($out, 0755, true)) {
+    fwrite(STDERR, "cannot create {$out}\n");
+    exit(1);
+}
+
+$app = TestApplication::instance();
+$container = $app->getContainer();
+$context = $container->get(ApplicationContext::class);
+$db = $container->get(Connection::class);
+
+/** The page as a self-contained document: stylesheets and fonts inlined, scripts dropped. */
+$selfContained = static fn (string $html): string => layout_self_contained(
+    $html,
+    static fn (Request $request): Response => $app->handle($request),
+    ListingPageSeed::IMAGES,
+    $root,
+);
+
+/**
+ * A height for the blocks under test and a magenta ground for their parents — never a background
+ * of an element under test, so what shows through a gradient is known.
+ */
+const PROOF_CONTEXT_CSS = '<style id="proof-context">.proof-tall { min-height: 200px; }'
+    . ' .proof-magenta { background: #ff00ff !important; }</style>';
+
+/** Thrown to roll the seeding back once the pages are written. */
+final class GradientFixturesWritten extends RuntimeException
+{
+}
+
+$container->get(StarterBlockTypeSeeder::class)->seedMissing();
+
+/** The page with the proof context in its head. */
+$withContext = static function (string $html): string {
+    $html = preg_replace('~</head\s*>~i', PROOF_CONTEXT_CSS . '</head>', $html, 1, $count);
+    if ($count !== 1) {
+        throw new RuntimeException('the page has no head to take the proof context');
+    }
+    return (string) $html;
+};
+
+try {
+    // The palette row first (docs/internal/palette-lock-order.md): the seeding saves through the fence.
+    $container->get(PaletteFence::class)->within(static function () use (
+        $container,
+        $context,
+        $app,
+        $db,
+        $selfContained,
+        $withContext,
+        $out,
+    ): void {
+        // The shipped starters' style declarations, as the test suite syncs them.
+        $blockTypes = $container->get(BlockTypeRepository::class);
+        foreach ($container->get(BlockTypeKind::class)->definitions() as $definition) {
+            $payload = $definition->payload;
+            $row = $blockTypes->findBySlug((string) $payload['slug']);
+            if ($row !== null) {
+                $blockTypes->updateStyle(
+                    (string) $row['uuid'],
+                    $payload['style_capabilities'] ?? null,
+                    $payload['style_targets'] ?? null,
+                    $payload['flags'] ?? null,
+                    $row['starter_content'] ?? $payload['starter_content'] ?? null,
+                );
+            }
+        }
+        $container->get(BlockStyleRegistry::class)->reset();
+
+        // Bronze and Noir; 3 "Gone" is configured only while the page is saved, then cleared, so a
+        // block holds a Fade to nobody configures, as a restored older version does.
+        $settings = $container->get(GeneralSettings::class);
+        $settings->save([
+            'theme_brand_colors' => BrandColors::encode([
+                1 => new BrandSlot('Bronze', '#735b3d'),
+                2 => new BrandSlot('Noir', '#11100f'),
+                3 => new BrandSlot('Gone', '#00ff00'),
+            ], [], 1),
+        ]);
+        $container->get(RequestPalette::class)->refresh();
+
+        $tok = static fn (string $value): array => ['type' => 'token', 'value' => $value];
+        $pct = static fn (int $n): array => ['type' => 'literal', 'number' => $n, 'unit' => '%'];
+        $reset = ['type' => 'reset'];
+        $bronze = $tok('color.brand-1');
+        $noir = $tok('color.brand-2');
+
+        // A style class drawing Bronze to Noir, and one that starts the blend late.
+        $now = gmdate('Y-m-d H:i:s');
+        $db->table('style_classes')->insert([
+            'id' => 'grclass00001', 'name' => 'Bronze fade', 'name_key' => 'bronze-fade', 'version' => 1,
+            'style' => json_encode(['colors' => ['surface' => $bronze], 'gradient' => ['to' => $noir]]),
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $db->table('style_classes')->insert([
+            'id' => 'grlate000001', 'name' => 'Late start', 'name_key' => 'late-start', 'version' => 1,
+            'style' => json_encode([
+                'colors' => ['surface' => $bronze],
+                'gradient' => ['to' => $noir, 'from_stop' => $pct(80)],
+            ]),
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $container->get(StyleClassProvider::class)->refresh();
+
+        /** A block's settings: its style, its classes, and its marker (and any proof context) classes. */
+        $settingsOf = static fn (array $style, array $markers, array $classes = []): array => array_filter([
+            'style' => $style,
+            'classes' => $classes,
+            'advanced' => ['css_classes' => $markers],
+        ]);
+        $box = static fn (string $id, string $marker, array $style, array $classes = [], array $content = []): array => [
+            'id' => $id, 'type' => 'container', 'data' => ['content' => $content],
+            'settings' => $settingsOf($style, [$marker, 'proof-tall'], $classes),
+        ];
+        $magenta = static fn (string $id, array $content): array => [
+            'id' => $id, 'type' => 'container', 'data' => ['content' => $content],
+            'settings' => $settingsOf([], ['proof-magenta']),
+        ];
+        $button = static fn (string $id, string $marker, array $style): array => [
+            'id' => $id, 'type' => 'button', 'data' => ['label' => 'Go', 'url' => '/about', 'variant' => 'solid'],
+            'settings' => $settingsOf($style, [$marker]),
+        ];
+        $card = static fn (string $id, string $marker, string $variant, array $style): array => [
+            'id' => $id, 'type' => 'card', 'data' => ['title' => ucfirst($variant), 'variant' => $variant],
+            'settings' => $settingsOf($style, [$marker, 'proof-tall']),
+        ];
+        $hero = static fn (string $id, string $marker, array $style): array => [
+            'id' => $id, 'type' => 'hero',
+            'data' => ['title' => 'Band', 'background' => 'gradient', 'gradient_strength' => 'strong'],
+            'settings' => $settingsOf($style, [$marker]),
+        ];
+        $fade = ['colors' => ['surface' => $bronze], 'gradient' => ['to' => $noir]];
+
+        $body = [
+            // 1. Bronze to Noir, down.
+            $box('gr01bronze00', 'g01', [
+                'colors' => ['surface' => $bronze],
+                'gradient' => ['to' => $noir, 'direction' => ['type' => 'choice', 'value' => 'down']],
+            ]),
+            // 2. To transparent, From at 30%, over magenta.
+            $magenta('gr02parent00', [$box('gr02transpar', 'g02', [
+                'colors' => ['surface' => $bronze],
+                'gradient' => ['to' => $tok('color.transparent'), 'from_opacity' => $pct(30)],
+            ])]),
+            // 3. Hard stops at 40%.
+            $box('gr03stops000', 'g03', [
+                'colors' => ['surface' => $bronze],
+                'gradient' => ['to' => $noir, 'from_stop' => $pct(40), 'to_stop' => $pct(40)],
+            ]),
+            // 4. A custom angle, and radial.
+            $box('gr04angle000', 'g04a', ['gradient' => [
+                'to' => $noir, 'direction' => ['type' => 'literal', 'number' => 45, 'unit' => 'deg'],
+            ]]),
+            $box('gr04radial00', 'g04r', ['gradient' => [
+                'to' => $noir, 'direction' => ['type' => 'choice', 'value' => 'radial'],
+            ]]),
+            // 5. A block inside a gradient block.
+            $box('gr05outer000', 'g05o', $fade, [], [$box('gr05inner000', 'g05i', [])]),
+            // 6. A Surface stop (follows the colour mode) to Bronze (does not).
+            $box('gr06dark0000', 'g06', [
+                'colors' => ['surface' => $tok('color.surface')], 'gradient' => ['to' => $bronze],
+            ]),
+            // 7. A class's gradient on two blocks; the second's own Fade to wins on it alone.
+            $box('gr07classone', 'g07a', [], ['grclass00001']),
+            $box('gr07classtwo', 'g07b', ['gradient' => ['to' => $tok('color.accent')]], ['grclass00001']),
+            // 9. A Button with a hover Background.
+            $button('gr09button00', 'g09', $fade + ['hover' => ['colors' => ['surface' => $tok('color.accent')]]]),
+            // 10. No From: a soft card, a solid button, a plain section over magenta.
+            $card('gr10softcard', 'g10c', 'soft', ['gradient' => ['to' => $noir]]),
+            $button('gr10solidbtn', 'g10b', ['gradient' => ['to' => $noir]]),
+            $magenta('gr10parent00', [$box('gr10plain000', 'g10p', ['gradient' => ['to' => $noir]])]),
+            // 12. Over the class: nothing of its own, None, the group Reset.
+            $box('gr12clear000', 'g12c', [], ['grclass00001']),
+            $box('gr12none0000', 'g12n', ['gradient' => ['to' => $reset]], ['grclass00001']),
+            $box('gr12group000', 'g12g', ['gradient' => [
+                'to' => $reset, 'from_opacity' => $reset, 'to_opacity' => $reset,
+                'direction' => $reset, 'from_stop' => $reset, 'to_stop' => $reset,
+            ]], ['grclass00001']),
+            // 13. The class starts at 80%, the block ends at 20%.
+            $box('gr13crossed0', 'g13', ['gradient' => ['to_stop' => $pct(20)]], ['grlate000001']),
+            // 14. A removed brand colour as the block's Fade to, over the class's.
+            $box('gr14removed0', 'g14', ['gradient' => ['to' => $tok('color.brand-3')]], ['grclass00001']),
+            // 15. Background Opacity 50% saved, under a gradient and with it off.
+            $magenta('gr15parent00', [
+                $box('gr15opacity0', 'g15a', [
+                    'colors' => ['surface' => $bronze, 'surface_opacity' => ['type' => 'choice', 'value' => '50']],
+                    'gradient' => ['to' => $noir],
+                ]),
+                $box('gr15opacoff0', 'g15b', [
+                    'colors' => ['surface' => $bronze, 'surface_opacity' => ['type' => 'choice', 'value' => '50']],
+                    'gradient' => ['to' => $reset],
+                ]),
+            ]),
+            // 16. A ghost card with a Fade to and no From, over magenta.
+            $magenta('gr16parent00', [$card('gr16ghost000', 'g16', 'ghost', ['gradient' => ['to' => $noir]])]),
+            // 16b, 17. A Hero drawing its gradient band, with a Fade to and no From.
+            $hero('gr17hero0000', 'g17', ['gradient' => ['to' => $noir]]),
+        ];
+
+        $type = (string) $container->get(ContentTypeRepository::class)->create([
+            'slug' => 'landing', 'name' => 'Landing pages', 'public_delivery' => true, 'schema' => [
+                ['name' => 'title', 'type' => 'string', 'required' => true],
+                ['name' => 'body', 'type' => 'blocks'],
+            ],
+        ]);
+        (new ListingPageSeed($container, $context))
+            ->publish($type, 'gradients', ['title' => 'Gradients', 'body' => $body], '2026-07-01 09:00:00');
+
+        $stageBody = static fn (array $to): array => [$box('gr18stage000', 'g18', [
+            'colors' => ['surface' => $bronze], 'gradient' => ['to' => $to],
+        ])];
+        $stageFields = ['title' => 'Gradient stage', 'body' => $stageBody($noir)];
+        $stageEntry = (new ListingPageSeed($container, $context))
+            ->publish($type, 'gradient-stage', $stageFields, '2026-07-01 09:00:00');
+
+        $settings->save([
+            'theme_brand_colors' => BrandColors::cleared($settings->stored('theme_brand_colors'), 3),
+        ]);
+        $settings->clearStoreCache();
+        $container->get(RequestPalette::class)->refresh();
+
+        // Published: what a visitor receives.
+        $public = $app->handle(Request::create('/landing/gradients', 'GET'));
+        if ($public->getStatusCode() !== 200) {
+            throw new RuntimeException("/landing/gradients answered {$public->getStatusCode()}");
+        }
+        file_put_contents($out . '/public.html', $withContext($selfContained((string) $public->getContent())));
+
+        // The canvas stage, once an apply has been accepted, and the fragments message for a second
+        // apply that swaps the Fade to for Accent.
+        $copies = $container->get(PreviewWorkingCopyStore::class);
+        $first = $copies->accept($stageEntry, 'en', null, null, $stageFields, [], 3600);
+        if (!$first['accepted']) {
+            throw new RuntimeException('the first apply was refused');
+        }
+        $mint = $container->get(PreviewController::class)->mint(
+            new MintPreviewData(),
+            Request::create('/x', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], '{}'),
+            $stageEntry,
+            'en',
+        );
+        $token = (string) (json_decode((string) $mint->getContent(), true)['data']['token'] ?? '');
+        if ($token === '') {
+            throw new RuntimeException('mint returned no token');
+        }
+        $stage = $container->get(RenderController::class)->preview(
+            Request::create('/_preview/' . $token . '?canvas=1', 'GET'),
+            $token,
+        );
+        if ($stage->getStatusCode() !== 200) {
+            throw new RuntimeException("the stage returned {$stage->getStatusCode()}");
+        }
+        $html = $withContext($selfContained((string) $stage->getContent()));
+        // The real bridge, served from the repo by the runtime-browser server.
+        $bridge = '<script src="/packages/thallo-render/assets/preview/preview-bridge.js"></script>';
+        $html = preg_replace('~</body\s*>~i', $bridge . '</body>', $html, 1, $count);
+        if ($count !== 1 || !str_contains((string) $html, 'data-thallo-revision="1"')) {
+            throw new RuntimeException('the stage has no body to take the bridge, or no revision');
+        }
+        file_put_contents($out . '/stage.html', (string) $html);
+
+        $swapped = ['title' => 'Gradient stage', 'body' => $stageBody($tok('color.accent'))];
+        $second = $copies->accept($stageEntry, 'en', $first['epoch'], $first['revision'], $swapped, [], 3600);
+        if (!$second['accepted']) {
+            throw new RuntimeException('the second apply was refused');
+        }
+        $resolved = $container->get(PublicRouteResolver::class)->resolvePreview($token);
+        if (($resolved['kind'] ?? null) !== 'content') {
+            throw new RuntimeException('the preview did not resolve to content');
+        }
+        $registry = $container->get(BlockStyleRegistry::class);
+        $index = DocumentIndex::of(
+            $resolved['content']['fields'],
+            ['body'],
+            static fn (string $t): array => $registry->regionsFor($t),
+        );
+        $fragments = $container->get(FragmentRenderer::class)
+            ->render($resolved['content'], 'en', $index, ['gr18stage000']);
+        if (!str_contains($fragments['gr18stage000'] ?? '', 't-gto-accent')) {
+            throw new RuntimeException('no fragment with t-gto-accent for gr18stage000');
+        }
+        // The working copy outlives the rollback in a file or Redis cache; it goes with the entry.
+        $copies->clear($stageEntry, 'en');
+        file_put_contents($out . '/fragment.json', json_encode([
+            'type' => 'thallo:fragments',
+            'baseline_epoch' => $first['epoch'],
+            'baseline_revision' => $first['revision'],
+            'epoch' => $second['epoch'],
+            'revision' => $second['revision'],
+            'fragments' => $fragments,
+        ], JSON_PRETTY_PRINT) . "\n");
+
+        throw new GradientFixturesWritten();
+    });
+} catch (GradientFixturesWritten) {
+    // Written, and rolled back.
+} catch (Throwable $e) {
+    $detail = $e instanceof \Thallo\Core\Content\Validation\ValidationException ? ' ' . json_encode($e->errors()) : '';
+    fwrite(STDERR, 'the gradient fixtures failed: ' . $e::class . ': ' . $e->getMessage() . $detail . "\n");
+    exit(1);
+}
+
+fwrite(STDOUT, "Wrote public.html, stage.html, fragment.json to tools/runtime-browser/fixtures/gradient.\n");

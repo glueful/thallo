@@ -23,6 +23,7 @@ on:
       - 'scripts/build-header-layout-fixtures'
       - 'scripts/build-overlay-fixtures'
       - 'scripts/build-custom-values-fixtures'
+      - 'scripts/build-gradient-fixtures'
       - 'packages/thallo-commerce/assets/shop.js'
       - 'packages/thallo-commerce/src/Shop/ShopAssetMap.php'
       - 'tests/fixtures/render/**'
@@ -67,6 +68,7 @@ on:
       - 'scripts/build-header-layout-fixtures'
       - 'scripts/build-overlay-fixtures'
       - 'scripts/build-custom-values-fixtures'
+      - 'scripts/build-gradient-fixtures'
       - 'packages/thallo-commerce/assets/shop.js'
       - 'packages/thallo-commerce/src/Shop/ShopAssetMap.php'
       - 'tests/fixtures/render/**'
@@ -277,6 +279,13 @@ jobs:
       - name: Build the custom values fixtures
         working-directory: .
         run: php scripts/build-custom-values-fixtures
+
+      # Gradient backgrounds as a browser paints them (gradient.spec.js): Bronze to Noir under brand
+      # colours, the resting fills a gradient starts from, clear against None, crossed stops, a removed
+      # brand colour, the hover swap, and a stage swap of Fade to without a reload, then rolled back.
+      - name: Build the gradient fixtures
+        working-directory: .
+        run: php scripts/build-gradient-fixtures
 
       - uses: actions/setup-node@v6
         with:
