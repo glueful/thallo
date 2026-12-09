@@ -77,6 +77,7 @@ const settings = (): GeneralSettings => ({
   theme_font_text_family: '',
   theme_font_headings_family: '',
   theme_background: 'plain',
+  theme_color_mode: 'system',
   admin_url: '',
   listing_types: ['post'],
 })

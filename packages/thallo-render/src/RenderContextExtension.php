@@ -1002,10 +1002,22 @@ final class RenderContextExtension extends AbstractExtension
         return $this->customCssUrl?->url();
     }
 
-    /** Color-mode enablement (color-mode spec §3.4): gates the resolver, the marker, and the toggle block. */
+    /**
+     * Whether visitors choose the colour mode (color-mode spec §3.4): only under System. Gates the
+     * resolver, the marker and the switch block; a fixed Light or Dark site shows no switch.
+     */
     public function colorModeEnabled(): bool
     {
-        return $this->colorModeEnabled;
+        return $this->colorMode() === \Thallo\Contracts\Settings\ColorModeSetting::SYSTEM;
+    }
+
+    /** The site's colour mode (system | light | dark); without an appearance source, the constructor's switch. */
+    public function colorMode(): string
+    {
+        return $this->appearance?->colorMode()
+            ?? ($this->colorModeEnabled
+                ? \Thallo\Contracts\Settings\ColorModeSetting::SYSTEM
+                : \Thallo\Contracts\Settings\ColorModeSetting::LIGHT);
     }
 
     /** Stable logical URL of the package theme runtime (theme-runtime spec §2.3). */
@@ -1050,7 +1062,11 @@ final class RenderContextExtension extends AbstractExtension
     /** The verbatim no-flash resolver (color-mode spec §3.1), or empty markup when disabled. */
     public function colorModeScript(): \Twig\Markup
     {
-        $html = $this->colorModeEnabled ? \Thallo\Render\ColorMode::scriptTag() : '';
+        $html = match ($this->colorMode()) {
+            \Thallo\Contracts\Settings\ColorModeSetting::SYSTEM => \Thallo\Render\ColorMode::scriptTag(),
+            \Thallo\Contracts\Settings\ColorModeSetting::DARK => \Thallo\Render\ColorMode::darkScriptTag(),
+            default => '',
+        };
         return new \Twig\Markup($html, 'UTF-8');
     }
 
@@ -1100,7 +1116,12 @@ final class RenderContextExtension extends AbstractExtension
         // Design tokens (website plan phase 1b) ride in the same block, after the colours.
         // A previewed value wins when it is one of the enum's; junk falls through to the saved one.
         $design = $this->appearanceDesignOverride;
-        $css = ThemeColors::paletteCss($accent, $neutral, $palette, $this->colorModeEnabled) . ThemeDesign::css(
+        $css = ThemeColors::paletteCss(
+            $accent,
+            $neutral,
+            $palette,
+            $this->colorMode() !== \Thallo\Contracts\Settings\ColorModeSetting::LIGHT,
+        ) . ThemeDesign::css(
             ThemeDesign::normalizeRadius($design['radius'] ?? '')
                 ?? $this->appearance?->radius() ?? ThemeDesign::DEFAULT_RADIUS,
             $this->effectiveFont(),

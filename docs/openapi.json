@@ -83230,6 +83230,13 @@
                                         ],
                                         "description": "Page ground: plain | tinted; enum-validated in the controller."
                                     },
+                                    "theme_color_mode": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "Colour mode: system | light | dark; enum-validated in the controller."
+                                    },
                                     "theme_neutral_custom": {
                                         "type": [
                                             "string",
@@ -83292,6 +83299,7 @@
                                 "theme_font_text_family": "example",
                                 "theme_font_headings_family": "example",
                                 "theme_background": "example",
+                                "theme_color_mode": "example",
                                 "theme_neutral_custom": "example",
                                 "theme_dark_base": "example",
                                 "theme_brand_colors": "example",

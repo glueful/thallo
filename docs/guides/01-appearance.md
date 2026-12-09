@@ -84,7 +84,8 @@ now and change only what you want. Switching back to a family keeps your six col
 **Reset to** the family — `Reset to slate`, say — takes them off.
 
 Your six colours are for light mode. Dark mode is built from a family — **Dark mode base**, shown
-when the theme has a dark mode — because six light colours do not say what their dark versions are.
+when the site has a dark mode (**Colour mode** System or Dark) — because six light colours do not
+say what their dark versions are.
 
 ### Brand colours
 
@@ -131,14 +132,20 @@ Surface and Surface 2; Accent on Background and its text on Accent; each brand c
 and its text on it — in light and dark mode, as the unsaved colours stand. A pair under 4.5:1 is a
 warning, not a refusal. Other combinations a block can make are not checked.
 
-## Set the corners and page ground
+## Set the corners, page ground and colour mode
 
-The **Design** tab holds two more choices.
+The **Design** tab holds three more choices.
 
 - **Corners** — **Sharp** (4px corners, square buttons), **Soft** (12px corners, rounded buttons)
   or **Round** (12px corners, pill buttons), the default.
 - **Page ground** — **Plain** (white page, tinted panels) or **Tinted** (tinted page, white
   panels). Tinted changes light mode only; dark mode keeps the theme's own ground.
+- **Colour mode** — **System** follows each visitor's device, and a **Color mode** block lets
+  visitors switch. **Light** or **Dark** fixes the site to that mode for everyone: the Color mode
+  block disappears from the site (the editor notes why), and a choice a visitor made before is
+  ignored. A site that has never chosen follows the server's default: System, or Light when
+  `THALLO_COLOR_MODE_ENABLED` is `false` (see the [configuration
+  reference](../reference/02-configuration.md)).
 
 ## Choose the typefaces
 

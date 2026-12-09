@@ -153,6 +153,7 @@ const settings = (): GeneralSettings => ({
   theme_font_text_family: '',
   theme_font_headings_family: '',
   theme_background: 'plain',
+  theme_color_mode: 'system',
   admin_url: '',
   listing_types: ['post'],
 })
@@ -167,6 +168,7 @@ const APPEARANCE = {
   theme_font_text_family: '',
   theme_font_headings_family: '',
   theme_background: 'plain',
+  theme_color_mode: 'system',
   site_logo: '',
   site_logo_dark: '',
   site_favicon: '',
@@ -253,6 +255,7 @@ describe('appearance page', () => {
       theme_radius: 'sharp',
       theme_font: 'editorial',
       theme_background: 'tinted',
+      theme_color_mode: 'dark',
     }
     settingsData.value = { ...settings(), ...stored }
     const wrapper = mount(AppearancePage)
@@ -263,6 +266,7 @@ describe('appearance page', () => {
       'theme-radius',
       'theme-font',
       'theme-background',
+      'theme-color-mode',
     ]) {
       expect(wrapper.find(`[data-test="${field}"]`).exists(), field).toBe(true)
     }
@@ -600,6 +604,7 @@ describe('appearance tabs', () => {
     expect(panel('colours').find('[data-test="theme-colors-card"]').exists()).toBe(true)
     expect(panel('design').find('[data-test="theme-radius"]').exists()).toBe(true)
     expect(panel('design').find('[data-test="theme-background"]').exists()).toBe(true)
+    expect(panel('design').find('[data-test="theme-color-mode"]').exists()).toBe(true)
     expect(panel('design').find('[data-test="theme-font"]').exists()).toBe(false)
     expect(panel('typefaces').find('[data-test="theme-font"]').exists()).toBe(true)
     expect(panel('typefaces').find('[data-test="typefaces-card"]').exists()).toBe(true)
