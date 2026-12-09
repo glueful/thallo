@@ -293,7 +293,7 @@ block's style classes never reach a part.
 | Fade to | `gradient.to` | no | `t-gto-{name}` | `--t-gradient-to: var(--t-color-{name})` |
 | From opacity | `gradient.from_opacity` | no | — | `--t-custom-gfop`, a typed `%` 0–100 (default 100%) |
 | Fade to opacity | `gradient.to_opacity` | no | — | `--t-custom-gtop`, a typed `%` 0–100 (default 100%) |
-| Direction | `gradient.direction` | no | `t-gdir-{down,across,diagonal,radial,custom}` | the gradient itself (below); Custom is a typed `deg` 0–360 in `--t-custom-gdir` |
+| Direction | `gradient.direction` | no | `t-gdir-{up,down,across,diagonal,radial,custom}` | the gradient itself (below), Up at 0deg (Fade to at the top); Custom is a typed `deg` 0–360 in `--t-custom-gdir` |
 | Blend start | `gradient.from_stop` | no | — | `--t-custom-gfs`, a typed `%` 0–100 (default 0%) |
 | Blend end | `gradient.to_stop` | no | — | `--t-custom-gts`, a typed `%` 0–100 (default 100%) |
 
@@ -518,11 +518,21 @@ Mobile and None on Desktop darkens a photo behind text on a phone only.
 | Overlay | `overlay.tone` | yes | `t-ovtone-{none,light,dark,color}` | `--thallo-overlay-bg:` `none` transparent, `light` #fff, `dark` #000, `color` the Overlay colour |
 | Overlay opacity | `overlay.opacity` | yes | `t-ovopacity-{25,50,75}` | `--thallo-overlay-opacity:` 0.25, 0.5, 0.75 |
 | Overlay colour | `overlay.color` | no | `t-ovcolor-{color}` | `--thallo-overlay-color:` the palette colour |
+| Fade | `overlay.fade` | yes | `t-ovfade-{none,linear}` | `--thallo-overlay-fade:` `linear` the overlay's colour fading to clear along the angle, `none` initial |
+| Direction | `overlay.direction` | yes | `t-ovdir-{up,down,across,diagonal,custom}` | `--thallo-overlay-angle:` 0deg, 180deg, 90deg, 135deg; Custom is a typed `deg` 0–360 in `--t-custom-ovdir` |
+| Fade ends at | `overlay.fade_end` | yes | `t-ovend-{50,75,100,custom}` | `--thallo-overlay-end:` 50%, 75%, 100%; Custom is a typed `%` 0–100 in `--t-custom-ovend` |
 
 The layer covers the whole container, its padding included. The block's own **Overlay** and
 **Overlay opacity** fields (Content tab, Background) still apply, at every size: where a size has
 a value here, this one wins. With an Overlay and no opacity, the strength is 50%. A container never
 takes the overlay of the one around it.
+
+**Fade** (settings version 27) makes the overlay a scrim: its colour, at its opacity, at the start,
+fading to clear at **Fade ends at** along **Direction**. The direction points from the solid end to
+the clear end, as a background gradient's does: **Up** is solid at the bottom, the usual scrim
+behind a headline there. Without a Fade the overlay is flat, as before. A custom angle or end needs
+a Container template that uses `style_element()`; on an older template it is ignored, and the
+width's direction or end falls back to a narrower width's, else Down and Full.
 
 **Overlay colour** is any colour of the site's palette, your Brand colours included: for a colour
 the palette does not have, add it as a Brand colour in **Appearance**, with its hex value. It is one

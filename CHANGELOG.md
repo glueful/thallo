@@ -7,6 +7,15 @@ as the next release, never a mutated tag.
 
 ## [Unreleased]
 
+### Added
+- **A Container's overlay can fade to clear.** The Overlay group gains **Fade** (None or Linear),
+  **Direction** (the gradient's picker — Up, Down, Across, Diagonal — or a custom angle) and **Fade
+  ends at** (Half, Three quarters, Full or a custom point), each per screen size. The overlay's
+  colour, at its opacity, is solid at the start and clear at the end: a scrim behind text that
+  leaves the rest of the photo bright. A preview shows which end is solid. Custom angles and ends
+  need a Container template that uses `style_element()`; the presets draw on any.
+- **Background gradients gain Up**, solid From at the bottom, Fade to at the top.
+
 ### Changed
 - **The gradient says where it starts.** The Style tab's Gradient field now opens with a line on
   what it does and a **From** line naming the colour the gradient starts from — the block's

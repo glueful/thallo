@@ -307,20 +307,23 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
 /* overlay — schema enum: none | light | dark, with an opacity step 25 | 50 | 75. The block's
    Overlay field sets the two variables here, in the theme layer; the Style tab's Overlay
    (overlay.tone, overlay.opacity) sets them per width in the settings layer, which wins. Its
-   Colour tone reads --thallo-overlay-color, which the Overlay colour (overlay.color) sets. */
+   Colour tone reads --thallo-overlay-color, which the Overlay colour (overlay.color) sets. A fade
+   (overlay.fade, .direction, .fade_end) sets --thallo-overlay-fade: the same colour fading to
+   clear, drawn in place of the flat colour; with none, the layer is flat. */
 .thallo-block-container__overlay {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   border-radius: inherit;
-  background: var(--thallo-overlay-bg, transparent);
+  background: var(--thallo-overlay-fade, var(--thallo-overlay-bg, transparent));
   --t-surface-default: var(--thallo-overlay-bg, transparent);
   opacity: var(--thallo-overlay-opacity, 0.5);
 }
 /* Each container starts from no overlay: a nested container's layer must not take its parent's. */
 .thallo-block-container {
   --thallo-overlay-bg: transparent; --thallo-overlay-opacity: 0.5; --thallo-overlay-color: transparent;
+  --thallo-overlay-fade: initial; --thallo-overlay-angle: initial; --thallo-overlay-end: initial;
 }
 .thallo-block-container--overlay-light { --thallo-overlay-bg: #fff; }
 .thallo-block-container--overlay-dark { --thallo-overlay-bg: #000; }

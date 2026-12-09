@@ -301,7 +301,13 @@ const sourceLabel = computed(() => {
          because the breakpoint chips above use aria-pressed for a different thing. A caller may
          supply its own chooser (icons, track swatches); the state and the actions stay the row's. -->
     <div data-test="style-chooser">
-      <slot name="control" :value="currentValue" :pick="onPick">
+      <slot
+        name="control"
+        :value="currentValue"
+        :pick="onPick"
+        :custom="custom"
+        :literal="onLiteral"
+      >
         <FontFamilyControl
           v-if="isFont"
           :value="fontValue"
