@@ -843,7 +843,7 @@ final class RenderContextExtension extends AbstractExtension
         array $also = [],
         ?string $parent = null,
         bool $hover = true,
-    ): Markup {
+    ): StyleElementMarkup {
         $classes = $base === '' ? [] : [$base];
         $variables = [];
         $attributes = [];
@@ -884,7 +884,11 @@ final class RenderContextExtension extends AbstractExtension
         }
         // Markup, not a string: every value in it is escaped here, and as Markup it stays safe when
         // a part map hands it to a partial (`{% set part = {card: style_element(…)} %}`).
-        return new Markup($out, 'UTF-8');
+        return new StyleElementMarkup(
+            $out,
+            fn (): string => $this->styleClasses($target, $over, $hover),
+            fn (): string => $this->styleAttrs($target),
+        );
     }
 
     /**

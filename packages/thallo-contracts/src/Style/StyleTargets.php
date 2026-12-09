@@ -59,6 +59,9 @@ final readonly class StyleTargets
             $targets[$name] = [
                 'kind' => $kind,
                 'optional' => (bool) ($spec['optional'] ?? false),
+                // `custom: false`: the element is drawn by something the block cannot hand a whole
+                // attribute set to (a Shortcode's included template), so it takes no custom values.
+                'custom' => (bool) ($spec['custom'] ?? true),
                 'defaults' => array_key_exists('defaults', (array) $spec)
                     ? self::defaultsFrom($name, $spec['defaults'])
                     : null,
@@ -282,6 +285,12 @@ final readonly class StyleTargets
             $out['gap'] = $gap;
         }
         return $out;
+    }
+
+    /** Whether a target can take custom values at all (custom style values spec §3.6). */
+    public function takesCustom(string $target): bool
+    {
+        return $this->targets[$target]['custom'] ?? true;
     }
 
     public function optional(string $target): bool

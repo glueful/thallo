@@ -21,7 +21,11 @@ const testRouter = () =>
   })
 const NEEDS_TEMPLATE = "This block's template needs updating to use custom values"
 
-const typeOf = (custom: string[] | undefined, map: Record<string, string> = {}) =>
+const typeOf = (
+  custom: string[] | undefined,
+  map: Record<string, string> = {},
+  unsupported?: string[],
+) =>
   ({
     uuid: 'box',
     slug: 'box',
@@ -36,6 +40,7 @@ const typeOf = (custom: string[] | undefined, map: Record<string, string> = {}) 
     flags: null,
     starter_content: null,
     ...(custom === undefined ? {} : { custom_targets: custom }),
+    ...(unsupported === undefined ? {} : { custom_unsupported: unsupported }),
   }) as BlockType
 
 const block = { id: 'b1', type: 'box', data: {}, settings: { style: {} } }
@@ -93,6 +98,21 @@ describe('Custom on a block', () => {
     expect(radiusEntry(on).attributes('disabled')).toBeUndefined()
     const off = styleTab({ blockType: typeOf(['root']), context: 'part', part: 'card' })
     expect(radiusEntry(off).attributes('disabled')).toBeDefined()
+  })
+
+  it('is disabled only where the template draws the target the older way', () => {
+    const w = styleTab({ blockType: typeOf(['root'], { radius: 'control' }, ['control']) })
+    expect(radiusEntry(w).attributes('disabled')).toBeDefined()
+    expect(w.find('[data-test="style-field-radius"] [data-test="custom-unavailable"]').text()).toBe(
+      NEEDS_TEMPLATE,
+    )
+  })
+
+  it('is not offered on a target in neither list', () => {
+    // Shortcode's `content`: drawn by the shortcode's own template, which takes no custom values.
+    const w = styleTab({ blockType: typeOf(['root'], { radius: 'content' }, []) })
+    expect(radiusEntry(w).exists()).toBe(false)
+    expect(w.find('[data-test="style-field-radius"]').exists()).toBe(true)
   })
 
   it('is not offered for a type that does not say', () => {

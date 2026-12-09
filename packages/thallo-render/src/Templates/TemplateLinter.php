@@ -194,6 +194,9 @@ final class TemplateLinter
     /** Whether a target or part owns a path that takes a custom length (custom style values spec §2). */
     public static function holdsCustomPath(StyleTargets $targets, string $target): bool
     {
+        if (!$targets->takesCustom($target)) {
+            return false;
+        }
         $paths = $targets->isPart($target)
             ? $targets->partCapabilities($target)->paths()
             : $targets->stylePathsFor($target);

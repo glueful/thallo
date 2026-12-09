@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
+import { useQueryCache } from '@pinia/colada'
+import { qk } from '@/queries/keys'
 import { mount, flushPromises } from '@vue/test-utils'
 import { ApiError } from '@/api/errors'
 import type { TemplateDetail, TemplateRow } from '@/queries/templates'
@@ -102,6 +104,38 @@ describe('templates page', () => {
     await wrapper.find('[data-test="save-template"]').trigger('click')
     await flushPromises()
     expect(saveTemplateMock).toHaveBeenCalledWith('blocks/hero-banner.twig', starter, 'default')
+  })
+
+  it("lists a save's warnings beside the editor, and a clean save clears them", async () => {
+    // Custom style values spec §3.4: an element still drawn with style_classes() saves, and the
+    // author is told custom values will not apply there.
+    routeState.query = { path: 'entry.twig' }
+    const warning = 'root: custom values will not apply until this element uses style_element()'
+    saveTemplateMock.mockResolvedValue({ version_uuid: 'v1', warnings: [warning] })
+    const wrapper = mountPage()
+    await flushPromises()
+
+    await wrapper.find('[data-test="save-template"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="save-warnings"]').text()).toContain(warning)
+    expect(notify.success).toHaveBeenCalled()
+
+    saveTemplateMock.mockResolvedValue({ version_uuid: 'v2', warnings: [] })
+    await wrapper.find('[data-test="save-template"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-test="save-warnings"]').exists()).toBe(false)
+  })
+
+  it('a save refreshes the block types, whose Custom availability follows the template', async () => {
+    routeState.query = { path: 'entry.twig' }
+    saveTemplateMock.mockResolvedValue({ version_uuid: 'v1', warnings: [] })
+    const wrapper = mountPage()
+    await flushPromises()
+    const invalidate = vi.spyOn(useQueryCache(), 'invalidateQueries')
+
+    await wrapper.find('[data-test="save-template"]').trigger('click')
+    await flushPromises()
+    expect(invalidate).toHaveBeenCalledWith({ key: qk.blockTypes() })
   })
 
   it('lists templates grouped by family with origin badges', async () => {

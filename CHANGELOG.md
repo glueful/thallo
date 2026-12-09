@@ -16,7 +16,9 @@ as the next release, never a mutated tag.
   content width, gap, corner radius or minimum height is ignored on an element that still writes
   `class="…{{ style_classes('x') }}"{{ style_attrs('x') }}`, and the theme's own value stays. To
   take them, replace that with `{{ style_element('x', '…') }}`. Saving such a template in
-  **Site › Theme editor** lists the elements that would ignore them.
+  **Site › Theme editor** lists the elements that would ignore them. An override of a partial a
+  block hands its elements to — `shop/_grid_card.twig`, `search/_form.twig` — also keeps working,
+  with either the block template or the partial older than the other.
 
 ### Added
 - **Type an exact size on a block.** Padding, the top and bottom margins, Width, Content width,

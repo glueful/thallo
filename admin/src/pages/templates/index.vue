@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import { useQueryCache } from '@pinia/colada'
+import { qk } from '@/queries/keys'
 import { ApiError } from '@/api/errors'
 import { useNotify } from '@/composables/useNotify'
 import {
@@ -28,6 +30,9 @@ const origin = ref<string>('')
 const isReadOnly = ref(false)
 const readonlyReason = ref<string | null>(null)
 const violations = ref<PolicyViolation[]>([])
+/** What the last save advised without refusing it (custom values that will not apply). */
+const warnings = ref<string[]>([])
+const queryCache = useQueryCache()
 const saving = ref(false)
 const historyOpen = ref(false)
 
@@ -57,6 +62,7 @@ async function openCustomCss() {
     isReadOnly.value = false
     readonlyReason.value = null
     violations.value = []
+    warnings.value = []
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
       selectedPath.value = 'custom.css'
@@ -65,6 +71,7 @@ async function openCustomCss() {
       isReadOnly.value = false
       readonlyReason.value = null
       violations.value = []
+      warnings.value = []
       return
     }
     notify.error(err, "Couldn't load custom.css")
@@ -131,6 +138,7 @@ async function open(path: string) {
     isReadOnly.value = detail.readonly === true
     readonlyReason.value = detail.readonly_reason ?? null
     violations.value = []
+    warnings.value = []
   } catch (err) {
     notify.error(err, "Couldn't load template")
   }
@@ -158,10 +166,14 @@ async function save() {
   if (!selectedPath.value || isReadOnly.value) return
   saving.value = true
   violations.value = []
+  warnings.value = []
   try {
-    await saveTemplate(selectedPath.value, source.value, theme.value)
+    const saved = await saveTemplate(selectedPath.value, source.value, theme.value)
+    warnings.value = saved.warnings ?? []
     notify.success('Template saved — live now')
     origin.value = 'db'
+    // Which targets a block offers Custom on follows its template.
+    void queryCache.invalidateQueries({ key: qk.blockTypes() })
     await loadList()
   } catch (err) {
     const errs = violationsFrom(err)
@@ -432,6 +444,18 @@ onMounted(async () => {
                 Line {{ v.line }}: {{ v.message }}
               </li>
             </ul>
+
+            <div
+              v-if="warnings.length"
+              class="space-y-1 text-sm text-warning"
+              role="status"
+              data-test="save-warnings"
+            >
+              <p>Saved. Custom values set in the editor will not show on these elements yet:</p>
+              <ul class="list-disc pl-5">
+                <li v-for="w in warnings" :key="w">{{ w }}</li>
+              </ul>
+            </div>
           </div>
 
           <HistoryPanel
