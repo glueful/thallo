@@ -1,5 +1,5 @@
 {
-    "version": 24,
+    "version": 25,
     "properties": [
         {
             "path": "spacing.padding.top",
@@ -141,7 +141,8 @@
             "choices": null,
             "kinds": [
                 "token",
-                "reset"
+                "reset",
+                "literal"
             ]
         },
         {
@@ -657,7 +658,8 @@
             ],
             "kinds": [
                 "choice",
-                "reset"
+                "reset",
+                "literal"
             ]
         },
         {
@@ -684,7 +686,8 @@
             ],
             "kinds": [
                 "choice",
-                "reset"
+                "reset",
+                "literal"
             ]
         },
         {
@@ -1088,7 +1091,8 @@
             "choices": null,
             "kinds": [
                 "token",
-                "reset"
+                "reset",
+                "literal"
             ]
         },
         {

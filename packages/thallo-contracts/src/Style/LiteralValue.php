@@ -26,6 +26,10 @@ final class LiteralValue
         'layout.gap.column' => 'column gap',
         'layout.gap.row' => 'row gap',
         'radius' => 'corner radius',
+        'typography.size' => 'font size',
+        'typography.line_height' => 'line height',
+        'typography.letter_spacing' => 'letter spacing',
+        'marker.size' => 'marker size',
     ];
 
     /**
@@ -54,24 +58,27 @@ final class LiteralValue
         }
         $unit = $value['unit'] ?? null;
         if (!is_string($unit) || !isset($units[$unit])) {
-            $allowed = implode(', ', array_keys($units));
+            $allowed = implode(', ', array_map(
+                static fn (int|string $u): string => $u === '' ? 'a plain number' : (string) $u,
+                array_keys($units),
+            ));
             return [null, sprintf('a custom %s takes one of: %s', self::name($path), $allowed)];
         }
         $rounded = round((float) $number, 3);
         ['min' => $min, 'max' => $max] = $units[$unit];
         if ($rounded < $min || $rounded > $max) {
-            return [null, sprintf(
+            return [null, rtrim(sprintf(
                 'a custom %s must be between %s and %s %s',
                 self::name($path),
                 self::format($min),
                 self::format($max),
                 $unit,
-            )];
+            ))];
         }
         return [['type' => 'literal', 'number' => self::compact($rounded), 'unit' => $unit], null];
     }
 
-    /** CSS text for a normalised literal: `420px`, `4.5rem`, `0.125em`, never exponent notation. */
+    /** CSS text for a normalised literal: `420px`, `4.5rem`, `0.125em`, `1.4`, never exponent notation. */
     public static function css(array $literal): string
     {
         return self::format((float) $literal['number']) . $literal['unit'];

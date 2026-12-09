@@ -52,7 +52,9 @@ final class StyleCompiler
     // 34: a brand colour painted as a background reads its `-fill` variable (the colour as entered).
     // 35: custom lengths — one `custom` class per literal path and breakpoint, reading its own
     //     registered, non-inheriting `--t-custom-*` variable (custom style values spec §3).
-    public const VERSION = 35;
+    // 36: custom type values — font size, line height, letter spacing and marker size, each
+    //     variable registered for what it holds (customRegistration()).
+    public const VERSION = 36;
 
     /** The colour properties that paint a background: a brand colour keeps its entered value there. */
     private const BACKGROUND_PATHS = ['colors.surface', 'aside.surface', 'marker.background', 'overlay.color'];
@@ -290,14 +292,13 @@ final class StyleCompiler
         foreach (['--t-surface', '--t-surface-default'] as $name) {
             $out .= "@property {$name} { syntax: '*'; inherits: false; }\n";
         }
-        // A custom length applies only on the element that sets it, never to a nested block that
-        // uses the same class (custom style values spec §3.2). The initial value is a backstop
-        // only: the renderer never writes a `custom` class without its variable.
+        // A custom value applies only on the element that sets it, never to a nested block that
+        // uses the same class (custom style values spec §3.2).
         foreach (StyleSchema::LITERAL_PATHS as $path) {
             $breakpoints = StyleSchema::property($path)?->responsive ? StyleSchema::BREAKPOINTS : ['base'];
             foreach ($breakpoints as $bp) {
                 $out .= '@property ' . self::customVariable($path, $bp)
-                    . " { syntax: '<length-percentage>'; inherits: false; initial-value: 0px; }\n";
+                    . ' { ' . self::customRegistration($path) . " }\n";
             }
         }
         $out .= self::fixedSurfaceRules($vocabulary) . self::rules('base') . self::fontRules($vocabulary);
@@ -382,6 +383,24 @@ final class StyleCompiler
     }
 
     /**
+     * A custom variable's registration (custom type values design, "Variable registration per
+     * path"), never inheriting. A line height may be a bare number, which must stay a number so a
+     * descendant with another font size scales from it. A size is left unparsed: registered as a
+     * length, `2em` read by `font-size` on the same element is a dependency cycle and the variable
+     * would be invalid; unparsed, it reaches `font-size` as written and resolves against the parent.
+     * The settings validator, not the syntax, keeps the value to its units. The initial values are
+     * backstops only: the renderer never writes a `custom` class without its variable.
+     */
+    private static function customRegistration(string $path): string
+    {
+        return match ($path) {
+            'typography.line_height' => "syntax: '<number> | <length>'; inherits: false; initial-value: 0;",
+            'typography.size', 'marker.size' => "syntax: '*'; inherits: false;",
+            default => "syntax: '<length-percentage>'; inherits: false; initial-value: 0px;",
+        };
+    }
+
+    /**
      * What a `custom` class declares: the property's own rule with the token's or the preset's length
      * replaced by the custom variable, every other declaration of that rule kept.
      */
@@ -392,6 +411,9 @@ final class StyleCompiler
             'layout.content_width' => "max-width: {$length}; margin-inline: auto; --thallo-default-gutter: var("
                 . self::variable('spacing.lg') . ');',
             'layout.min_height' => "min-height: {$length}; --thallo-root-layout: flex;",
+            // Preset choices, not tokens: their one property, with the custom value.
+            'typography.line_height' => "line-height: {$length};",
+            'typography.letter_spacing' => "letter-spacing: {$length};",
             default => self::TOKEN_PROPERTY[$path] . ": {$length};",
         };
     }

@@ -154,8 +154,9 @@ theme's own face whatever surrounds it, choose **Theme**.
 
 ## Custom values
 
-Twelve settings take a typed length beside their presets: padding (each side), the top and bottom
-margins, **Width**, **Content width**, **Minimum height**, both **Gaps** and **Corners**. In the
+Sixteen settings take a typed value beside their presets: padding (each side), the top and bottom
+margins, **Width**, **Content width**, **Minimum height**, both **Gaps**, **Corners**, and on the
+lettering **Size**, **Line height**, **Letter spacing** and a Feature marker's **Size**. In the
 inspector each shows a **Custom** entry after its presets: type a number and pick a unit. The value
 is written when you press Enter or leave the field, and only while it is inside the bounds; outside
 them the field says which, and nothing is written.
@@ -167,12 +168,19 @@ them the field says which, and nothing is written.
 | Padding, Gaps | `px` 0–1000, `rem` 0–60, `em` 0–60 |
 | Margin top, bottom | `px` −1000–1000, `rem` −60–60, `em` −60–60 |
 | Corners | `px` 0–1000, `rem` 0–60, `%` 0–50 |
+| Size, marker Size | `px` 1–400, `rem` 0.1–25, `em` 0.1–25 |
+| Line height | **Unitless** (a plain number) 0.5–5, `px` 1–400, `rem` 0.1–25 |
+| Letter spacing | `em` −0.5–1, `px` −20–40 (one value for every width, like its presets) |
 
 There is no `%` on minimum height (it would resolve against a height that is usually unset) nor on
-spacing and gaps (they would resolve against the width). Numbers keep three decimal places.
+spacing and gaps (they would resolve against the width), and none on type. A size in `em` is
+relative to the text around the block, as `2em` is anywhere in CSS. A unitless line height is a
+factor of the text's size, as the presets are, so text inside the block at another size keeps the
+same proportion; a `px` or `rem` line height stays that fixed height. Numbers keep three decimal
+places.
 
-A custom value is stored as `{"type": "literal", "number": 420, "unit": "px"}`, per breakpoint like
-any other value, and drawn as one class and one variable per property and breakpoint:
+A custom value is stored as `{"type": "literal", "number": 420, "unit": "px"}` — a unitless line
+height as `{"type": "literal", "number": 1.4, "unit": ""}` — per breakpoint like any other value, and drawn as one class and one variable per property and breakpoint:
 `t-minh-custom` with `style="--t-custom-minh:420px"`, `md:t-pt-custom` with `--t-custom-pt-md`. A
 reset, a style class and the breakpoint cascade treat it as they treat a preset.
 

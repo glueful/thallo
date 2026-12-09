@@ -235,6 +235,70 @@ final class ProductGridBlockTest extends AppTestCase
         self::assertDoesNotMatchRegularExpression('~<h3 class="[^"]*t-hover-~', $html);
     }
 
+    /** The custom type values the next three tests draw: a size, a letter spacing, a line height. */
+    private static function customTypeParts(): array
+    {
+        $lit = static fn (int|float $number, string $unit): array
+            => ['type' => 'literal', 'number' => $number, 'unit' => $unit];
+        return ['parts' => [
+            'title' => ['typography' => ['size' => ['base' => $lit(22, 'px')]]],
+            // Letter spacing is one value for every width, stored bare as its presets are.
+            'price' => ['typography' => ['letter_spacing' => $lit(-1, 'px')]],
+            'meta' => ['typography' => ['line_height' => ['base' => $lit(1.4, '')]]],
+        ]];
+    }
+
+    /** Custom type values design, "The product grid's title, price and meta". */
+    public function testTitlePriceAndMetaTakeCustomTypeValues(): void
+    {
+        $this->category('men', $this->product('p'));
+        $html = $this->renderBlock([], false, self::customTypeParts());
+        self::assertStringContainsString(
+            '<a class="shop-grid__name-link t-size-custom" style="--t-custom-size:22px" href=',
+            $html,
+        );
+        self::assertStringContainsString(
+            '<span class="shop-grid__price t-tracking-custom" style="--t-custom-tracking:-1px">',
+            $html,
+        );
+        self::assertStringContainsString(
+            '<span class="shop-grid__labels t-leading-custom" style="--t-custom-leading:1.4">',
+            $html,
+        );
+    }
+
+    public function testTitleKeepsItsHoverClassesAndStageNameOnStyleElement(): void
+    {
+        $this->product('p');
+        $accent = ['type' => 'token', 'value' => 'color.accent'];
+        $settings = ['parts' => ['title' => ['hover' => ['colors' => ['text' => $accent]]]]];
+        self::assertMatchesRegularExpression(
+            '~<a class="shop-grid__name-link t-hover-fg-accent" href=~',
+            $this->renderBlock([], false, $settings),
+        );
+        self::assertMatchesRegularExpression(
+            '~<a class="shop-grid__name-link t-hover-fg-accent thallo-stage-part--title" href=~',
+            $this->renderBlock([], true, $settings),
+        );
+    }
+
+    /**
+     * An override of the card partial written before the title, price and meta drew through
+     * style_element() keeps the theme's lettering: the custom values are dropped, never a class
+     * without its variable.
+     */
+    public function testAnOlderCardPartialDropsCustomTypeValues(): void
+    {
+        $this->category('men', $this->product('p'));
+        $older = (string) file_get_contents(dirname(__DIR__, 2) . '/fixtures/older-templates/shop/_grid_card.twig');
+        $html = $this->renderBlockWith(['shop/_grid_card.twig' => $older], [], false, self::customTypeParts());
+        self::assertStringContainsString('<a class="shop-grid__name-link" href=', $html);
+        self::assertStringContainsString('<span class="shop-grid__price">', $html);
+        self::assertStringContainsString('<span class="shop-grid__labels">', $html);
+        self::assertStringNotContainsString('-custom', $html);
+        self::assertStringNotContainsString('--t-custom-', $html);
+    }
+
     public function testTheImagesBackgroundSitsOnTheImageFrame(): void
     {
         $this->product('p');

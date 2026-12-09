@@ -66,6 +66,22 @@ final class BlockStyleEmitterLiteralTest extends TestCase
         );
     }
 
+    public function testUnitlessLineHeightVariable(): void
+    {
+        $targets = StyleTargets::fromDeclaration([
+            'targets' => ['root' => ['kind' => 'text']],
+            'map' => ['typography' => 'root'],
+        ]);
+        $settings = ['style' => ['typography' => ['line_height' => [
+            'base' => self::lit(1.4, ''), 'md' => self::lit(24, 'px'),
+        ]]]];
+        $element = self::element($settings, $targets);
+        self::assertContains('t-leading-custom', $element->classes);
+        self::assertContains('md:t-leading-custom', $element->classes);
+        self::assertSame('1.4', $element->variables['--t-custom-leading'] ?? null);
+        self::assertSame('24px', $element->variables['--t-custom-leading-md'] ?? null);
+    }
+
     public function testAnExactOnlyPropertyCarriesItOnlyWhereDeclared(): void
     {
         $element = self::element(self::paddingTop(['md' => self::lit(18, 'px')]));
