@@ -19,6 +19,13 @@ as the next release, never a mutated tag.
   **Site › Theme editor** lists the elements that would ignore them.
 
 ### Added
+- **Type an exact size on a block.** Padding, the top and bottom margins, Width, Content width,
+  Minimum height, the gaps and Corners now have a **Custom** option beside their presets: type a
+  number and choose a unit (`px`, `rem`, `em`, `%`, `vh`, `vw` and the other units each setting
+  allows, within its limits). It works per screen size, in a block's parts and in style classes.
+  It is for blocks only: page styles and header, footer and layout frames keep their presets. On a
+  block whose template has not moved to `style_element()`, the option is shown disabled with the
+  reason.
 - **Choose the site's colour mode in Appearance.** **Design › Colour mode** sets **System** (each
   visitor's device decides, and the Color mode block lets them switch), **Light** or **Dark**.
   Light and Dark fix the site for everyone and hide the Color mode block. A site that has not

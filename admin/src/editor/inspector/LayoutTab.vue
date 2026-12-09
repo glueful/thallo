@@ -44,6 +44,7 @@ import IconChoiceControl from './controls/IconChoiceControl.vue'
 import InvalidChoiceNotice from './controls/InvalidChoiceNotice.vue'
 import { THEME_DEFAULT } from '@/editor/structure/presets'
 import TrackSwatchControl from './controls/TrackSwatchControl.vue'
+import { customAvailability } from './customAvailability'
 
 const props = defineProps<{
   block: BlockInstance
@@ -100,6 +101,10 @@ const fillNote = computed(() => {
 })
 
 const multi = computed(() => (props.blocks?.length ?? 0) > 1)
+/** Whether a row offers Custom (custom style values spec §5): by the selected blocks' types. */
+const selectedTypes = computed(() => (multi.value ? (props.blockTypes ?? []) : [props.blockType]))
+const customFor = (def: StylePropertyRow) =>
+  customAvailability('block', selectedTypes.value, def.path, def.group)
 
 /** In the Box section the same property names what the block does with its own content. */
 const BOX_LABELS: Record<string, string> = { 'alignment.content': 'Content alignment' }
@@ -573,6 +578,7 @@ const gutterDefault = computed(() => {
                 :active-breakpoint="activeBreakpoint"
                 :vocabulary="schema.vocabulary"
                 :palette="schema.palette"
+                :custom="customFor(row)"
                 hide-breakpoints
                 @set="(path, bp, value) => emit('set', path, bp, value)"
                 @set-all="(path, value) => emit('set-all', path, value)"
@@ -723,6 +729,7 @@ const gutterDefault = computed(() => {
                   :re-resolving="reResolving"
                   :active-breakpoint="activeBreakpoint"
                   :vocabulary="schema.vocabulary"
+                  :custom="customFor(gapSides[0]!.def)"
                   @set="(path, bp, value) => emit('set', path, bp, value)"
                   @set-all="(path, value) => emit('set-all', path, value)"
                 />

@@ -70,7 +70,7 @@ A managed value is a typed object. Each setting definition declares the kinds it
 | `choice` | `{type:"choice", value:"hidden"}` | a closed enum |
 | `identifier` | `{type:"identifier", value:"pricing"}` | a validated slug |
 | `reset` | `{type:"reset"}` | ignore lower-precedence managed declarations for this property at the applicable scope and expose the theme's computed rules; for a responsive property the scope is the breakpoint, for a non-responsive property it is the property itself |
-| `literal` | reserved | accepted by the type grammar, rejected by validation until a schema version admits it |
+| `literal` | `{type:"literal", number:420, unit:"px"}` | a typed length. Reserved until settings version 24; it now admits it on twelve block paths, each with its own units and bounds, and only in a block's own style, its parts and style classes. See the custom style values spec (`2026-12-09-custom-style-values-design.md`) |
 
 `reset` is accepted by every managed style property. Deleting an override (returning to the
 class result) and resetting to the theme are different actions (§4.4).
@@ -373,7 +373,11 @@ purged.
 ### 2.5 Template helpers and lint
 
 `style_classes(target)` returns the resolved utility classes for a target; `style_attrs(target)`
-returns only the attributes that target owns, escaped centrally. The shipped-templates lint gate
+returns only the attributes that target owns, escaped centrally. Amended by the custom style values
+spec (`2026-12-09-custom-style-values-design.md`): `style_element(target, base, …)` writes an
+element's class list, a `style` attribute holding only the custom values' variables, and its
+attributes in one call. It is the only helper that draws a custom value, and the only source of a
+`style` attribute in a block's markup. The shipped-templates lint gate
 checks: every declared target appears in the template; no undeclared target is used; every
 capability maps to a valid target of the right kind; each advanced capability has one owner; no
 template emits a `style=` attribute; theme sheets contain no unmanaged `@import`; no theme
@@ -407,7 +411,9 @@ checkout has a disposition in the same release:
 | storefront stylesheet (`shop_styles_url()`) and any package stylesheet | separate `<link>` | delivered inside `@layer theme` through the render contribution registry |
 
 The lint gate forbids `style=` attributes and selector-bearing inline style elements; the three
-permitted variable-only or `@font-face` elements are the enumerated exceptions.
+permitted variable-only or `@font-face` elements are the enumerated exceptions. The custom style
+values amendment adds one: the variables-only `style` attribute `style_element()` writes for a
+custom value. A template still may not write `style=` itself.
 
 ## 3. Editing architecture
 
