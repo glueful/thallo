@@ -41,7 +41,7 @@ final class StyleSchemaGradientTest extends TestCase
         self::assertNotContains('gradient.to', StyleSchema::LITERAL_PATHS);
 
         $direction = StyleSchema::property('gradient.direction');
-        self::assertSame(['down', 'across', 'diagonal', 'radial'], $direction?->choices);
+        self::assertSame(['up', 'down', 'across', 'diagonal', 'radial'], $direction?->choices);
         self::assertContains(ValueKind::Literal, $direction->kinds);
         self::assertContains(ValueKind::Choice, $direction->kinds);
         self::assertSame(['deg' => ['min' => 0.0, 'max' => 360.0]], StyleSchema::literalUnits('gradient.direction'));

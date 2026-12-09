@@ -57,7 +57,7 @@ final class StyleCompiler
     // 37: gradient backgrounds — Fade to (`t-gto-*`, `--t-gradient-to`) and one drawing rule per
     //     direction (`t-gdir-*`), reading the registered opacity, stop and angle variables; the
     //     brand colours stylesheet repeats the drawing rules (gradientRules()).
-    public const VERSION = 37;
+    public const VERSION = 38;
 
     /** The colour properties that paint a background: a brand colour keeps its entered value there. */
     private const BACKGROUND_PATHS = [
@@ -65,7 +65,7 @@ final class StyleCompiler
     ];
 
     /** A gradient direction's angle; `radial` draws a circle, `custom` reads its own variable. */
-    private const GRADIENT_ANGLES = ['down' => '180deg', 'across' => '90deg', 'diagonal' => '135deg'];
+    private const GRADIENT_ANGLES = ['up' => '0deg', 'down' => '180deg', 'across' => '90deg', 'diagonal' => '135deg'];
 
     /** The built-in typefaces' synthesis: the browser's default (an uploaded family's is `style`). */
     private const BUILT_IN_SYNTHESIS = 'weight style';
@@ -222,6 +222,18 @@ final class StyleCompiler
             'color' => 'var(--thallo-overlay-color, transparent)',
         ]],
         'overlay.opacity' => ['--thallo-overlay-opacity' => ['25' => '0.25', '50' => '0.5', '75' => '0.75']],
+        // The overlay's fade (overlay fade spec): Linear draws the overlay's colour at the start,
+        // clear at the end, along the angle; None takes a narrower width's fade away. The angle and
+        // the end are their own variables, so a width can change one and keep the other.
+        'overlay.fade' => ['--thallo-overlay-fade' => [
+            'none' => 'initial',
+            'linear' => 'linear-gradient(var(--thallo-overlay-angle, 180deg), '
+                . 'var(--thallo-overlay-bg, transparent) 0%, transparent var(--thallo-overlay-end, 100%))',
+        ]],
+        'overlay.direction' => ['--thallo-overlay-angle' => [
+            'up' => '0deg', 'down' => '180deg', 'across' => '90deg', 'diagonal' => '135deg',
+        ]],
+        'overlay.fade_end' => ['--thallo-overlay-end' => ['50' => '50%', '75' => '75%', '100' => '100%']],
     ];
 
     /** Track presets: the class value => its `grid-template-columns` and its track count. */
@@ -410,7 +422,8 @@ final class StyleCompiler
             'gradient.from_opacity', 'gradient.to_opacity', 'gradient.to_stop'
                 => "syntax: '<percentage>'; inherits: false; initial-value: 100%;",
             'gradient.from_stop' => "syntax: '<percentage>'; inherits: false; initial-value: 0%;",
-            'gradient.direction' => "syntax: '<angle>'; inherits: false; initial-value: 180deg;",
+            'gradient.direction', 'overlay.direction' => "syntax: '<angle>'; inherits: false; initial-value: 180deg;",
+            'overlay.fade_end' => "syntax: '<percentage>'; inherits: false; initial-value: 100%;",
             'typography.line_height' => "syntax: '<number> | <length>'; inherits: false; initial-value: 0;",
             'typography.size', 'marker.size' => "syntax: '*'; inherits: false;",
             default => "syntax: '<length-percentage>'; inherits: false; initial-value: 0px;",
@@ -431,6 +444,9 @@ final class StyleCompiler
             // Preset choices, not tokens: their one property, with the custom value.
             'typography.line_height' => "line-height: {$length};",
             'typography.letter_spacing' => "letter-spacing: {$length};",
+            // The overlay fade's variables, read by the fade the theme's overlay layer draws.
+            'overlay.direction' => "--thallo-overlay-angle: {$length};",
+            'overlay.fade_end' => "--thallo-overlay-end: {$length};",
             default => self::TOKEN_PROPERTY[$path] . ": {$length};",
         };
     }

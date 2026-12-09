@@ -3,6 +3,7 @@
 // opacity, From's opacity, the direction, and the blend's two stops over a preview strip. None of
 // them varies by screen size, so every write is at breakpoint null. Each control writes only the
 // setting it moved: a stop inherited from a class stays inherited when the other handle moves.
+import { DIRECTIONS, DIRECTION_ICONS, DIRECTION_LABELS } from '@/style/directions'
 import { computed, ref, watch } from 'vue'
 import type { StylePropertyRow, StyleSchemaResult } from '@/queries/styleSchema'
 import type { StyleClassRef, StyleValue } from '@/style/types'
@@ -38,20 +39,6 @@ const emit = defineEmits<{
   /** Change on the From line: the host moves focus to the Background row. */
   'edit-from': []
 }>()
-
-const DIRECTIONS = ['down', 'across', 'diagonal', 'radial']
-const DIRECTION_ICONS: Record<string, string> = {
-  down: 'i-lucide-arrow-down',
-  across: 'i-lucide-arrow-right',
-  diagonal: 'i-lucide-arrow-down-right',
-  radial: 'i-lucide-circle-dot',
-}
-const DIRECTION_LABELS: Record<string, string> = {
-  down: 'Down',
-  across: 'Across',
-  diagonal: 'Diagonal',
-  radial: 'Radial',
-}
 
 const row = (path: string) => props.rows.find((r) => r.path === path)
 const has = (path: string) => row(path) !== undefined

@@ -14,6 +14,10 @@ import type { BlockInstance } from '@/fields/components/blocks/useBlockListOps'
 import ResponsiveField from './controls/ResponsiveField.vue'
 import BoxField from './controls/BoxField.vue'
 import GradientField from './controls/GradientField.vue'
+import IconChoiceControl from './controls/IconChoiceControl.vue'
+import CustomEntry from './controls/CustomEntry.vue'
+import OverlayFadePreview from './controls/OverlayFadePreview.vue'
+import { DIRECTION_ANGLES, DIRECTION_ICONS, DIRECTION_LABELS } from '@/style/directions'
 import { drawnState, type Beneath } from '@/style/gradient'
 import { StageFillKey } from '@/editor/stage/stageFill'
 import { BREAKPOINT_LABELS } from '@/editor/breakpoint'
@@ -182,6 +186,9 @@ const LABELS: Record<string, string> = {
   'overlay.tone': 'Overlay',
   'overlay.opacity': 'Overlay opacity',
   'overlay.color': 'Overlay colour',
+  'overlay.fade': 'Fade',
+  'overlay.direction': 'Direction',
+  'overlay.fade_end': 'Fade ends at',
   'feature.gap': 'Space after icon',
   'feature.align': 'Align icon',
   'hover.colors.text': 'Text colour',
@@ -319,7 +326,62 @@ watch(
 )
 const hidden = (r: StylePropertyRow) =>
   (r.group === 'gradient' && !gradientOffered.value) ||
-  (r.path === 'colors.surface_opacity' && gradientActive.value)
+  (r.path === 'colors.surface_opacity' && gradientActive.value) ||
+  (FADE_ROWS.has(r.path) && !fadesAnywhere.value)
+
+/**
+ * Overlay fade spec, "Inspector": a property's value in force at a width, through the same cascade
+ * the rows show — the block's classes, then its own style; a reset falls to the theme default.
+ */
+function effective(path: string, bp: Breakpoint): StyleValue | null {
+  const row = props.schema.properties.find((r) => r.path === path)
+  if (!row) return null
+  const resolved = resolve(path, props.classes, style.value, {
+    path,
+    group: row.group,
+    responsive: row.responsive,
+    tokenDomain: row.token_domain,
+    choices: row.choices,
+    kinds: row.kinds,
+  }) as Record<string, { value: StyleValue | null }>
+  return (resolved[bp] ?? resolved.base)?.value ?? null
+}
+const choiceOf = (v: StyleValue | null): string | null =>
+  v?.type === 'choice' ? (v as { value: string }).value : null
+const FADE_ROWS = new Set(['overlay.direction', 'overlay.fade_end'])
+const fadesAt = (bp: Breakpoint) => choiceOf(effective('overlay.fade', bp)) === 'linear'
+const fadesAnywhere = computed(() => BREAKPOINTS.some(fadesAt))
+const OVERLAY_DIRECTIONS = ['up', 'down', 'across', 'diagonal']
+const TONES: Record<string, string> = { light: '#fff', dark: '#000' }
+/** The active width's fade as the preview draws it, or null where that width is flat. */
+const fadePreview = computed(() => {
+  const bp = props.activeBreakpoint
+  if (multi.value || !fadesAt(bp)) return null
+  const data = (props.block.data ?? {}) as Record<string, unknown>
+  // Tone and opacity: this width's settings, else the Container's Content fields, as its template.
+  const tone = choiceOf(effective('overlay.tone', bp)) ?? String(data.overlay ?? 'none')
+  const opacity = choiceOf(effective('overlay.opacity', bp)) ?? String(data.overlay_opacity ?? '50')
+  let colour = TONES[tone] ?? 'transparent'
+  if (tone === 'color') {
+    const token = effective('overlay.color', 'base')
+    const name = token?.type === 'token' ? (token as { value: string }).value : null
+    colour = name
+      ? (props.schema.palette?.swatches?.[name] ??
+        props.schema.vocabulary.values[name] ??
+        'transparent')
+      : 'transparent'
+  }
+  const literal = (v: StyleValue | null): number | null =>
+    v?.type === 'literal' ? (v as { number: number }).number : null
+  const dir = effective('overlay.direction', bp)
+  const end = effective('overlay.fade_end', bp)
+  return {
+    colour,
+    opacity: (Number(opacity) || 50) / 100,
+    angle: literal(dir) ?? DIRECTION_ANGLES[choiceOf(dir) ?? 'down'] ?? 180,
+    end: literal(end) ?? Number(choiceOf(end) ?? 100),
+  }
+})
 function labelOf(path: string): string {
   if (path === 'colors.surface' && gradientActive.value) return 'From'
   return LABELS[path] ?? path
@@ -656,6 +718,28 @@ function setCount(rows: StylePropertyRow[]): number {
               @set="(path, bp, value) => emit('set', path, bp, value)"
               @set-all="(path, value) => emit('set-all', path, value)"
               @update:active-breakpoint="(bp) => emit('update:activeBreakpoint', bp)"
+            >
+              <template
+                v-if="item.def.path === 'overlay.direction'"
+                #control="{ value, pick, custom: offer, literal }"
+              >
+                <div class="flex flex-wrap items-start gap-1">
+                  <IconChoiceControl
+                    :choices="OVERLAY_DIRECTIONS"
+                    :icons="DIRECTION_ICONS"
+                    :labels="DIRECTION_LABELS"
+                    :model-value="value"
+                    :default-value="'down'"
+                    name="Direction"
+                    @update:model-value="pick"
+                  />
+                  <CustomEntry v-if="offer" :offer="offer" @pick="literal" />
+                </div>
+              </template>
+            </ResponsiveField>
+            <OverlayFadePreview
+              v-if="item.kind === 'row' && item.def.path === 'overlay.fade' && fadePreview"
+              v-bind="fadePreview"
             />
           </template>
         </div>

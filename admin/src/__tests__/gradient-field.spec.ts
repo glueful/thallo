@@ -407,3 +407,11 @@ describe('the From line', () => {
     w.unmount()
   })
 })
+
+describe('the gradient direction', () => {
+  it('offers Up first', () => {
+    const w = mountTab({ gradient: { to: tok('color.accent') } })
+    const first = w.find('[data-test="style-field-gradient.direction"] button')
+    expect(first.attributes('aria-label') ?? first.attributes('title')).toContain('Up')
+  })
+})

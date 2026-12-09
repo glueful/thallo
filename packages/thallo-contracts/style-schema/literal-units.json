@@ -264,5 +264,17 @@
             "min": 0.0,
             "max": 100.0
         }
+    },
+    "overlay.direction": {
+        "deg": {
+            "min": 0.0,
+            "max": 360.0
+        }
+    },
+    "overlay.fade_end": {
+        "%": {
+            "min": 0.0,
+            "max": 100.0
+        }
     }
 }

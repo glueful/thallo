@@ -98,9 +98,9 @@ final class StyleSchemaTest extends TestCase
             'layout.order', 'layout.push', 'menu_button.size',
             // A Container's overlay over its background, per width (settings version 22), and a colour
             // from the palette for it (settings version 23).
-            'overlay.tone', 'overlay.opacity', 'overlay.color',
+            'overlay.tone', 'overlay.opacity', 'overlay.color', 'overlay.fade', 'overlay.direction', 'overlay.fade_end',
         ], $paths);
-        self::assertSame(26, StyleSchema::VERSION);
+        self::assertSame(27, StyleSchema::VERSION);
         self::assertSame(['base', 'md', 'lg'], StyleSchema::BREAKPOINTS);
     }
 
@@ -242,7 +242,7 @@ final class StyleSchemaTest extends TestCase
             StyleSchema::pathsInGroup('layout.item'),
             StyleCapabilities::fromDeclaration(['layout.item'])->paths(),
         );
-        self::assertSame(26, StyleSchema::VERSION);
+        self::assertSame(27, StyleSchema::VERSION);
     }
 
     public function testMotionIsABlocksOwnGroupAndStaggerIsTheArrangersAlone(): void
@@ -503,7 +503,10 @@ final class StyleSchemaTest extends TestCase
         self::assertTrue($tone->responsive);
         self::assertTrue($opacity->responsive);
         self::assertSame(
-            ['overlay.tone', 'overlay.opacity', 'overlay.color'],
+            [
+                'overlay.tone', 'overlay.opacity', 'overlay.color',
+                'overlay.fade', 'overlay.direction', 'overlay.fade_end',
+            ],
             StyleSchema::pathsInGroup('overlay'),
         );
     }

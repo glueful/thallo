@@ -27,6 +27,9 @@ export const CHOICE_LABELS: Record<string, Record<string, string>> = {
   'menu_button.size': { sm: 'Small', md: 'Medium', lg: 'Large' },
   'overlay.tone': { none: 'None', light: 'Light', dark: 'Dark', color: 'Colour' },
   'overlay.opacity': percent(['25', '50', '75']),
+  'overlay.fade': { none: 'None', linear: 'Linear' },
+  'overlay.direction': { up: 'Up', down: 'Down', across: 'Across', diagonal: 'Diagonal' },
+  'overlay.fade_end': { '50': 'Half', '75': 'Three quarters', '100': 'Full' },
   'hover.opacity': percent(['100', '90', '80', '70', '60', '50']),
   'motion.entrance': words([
     'none',
