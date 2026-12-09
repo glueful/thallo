@@ -46,6 +46,8 @@
   - Rebuild runtime-browser fixtures after template or CSS changes. The builders need `CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing`.
   - The changelog bullet goes under `[Unreleased]` in the same commit as its change. CHANGELOG never links repo files. Run `vendor/bin/phpunit tests/Unit/Docs` after doc edits.
   - No commit trailers. Never push.
+- **One feature commit for Tasks 1–4.** Between them the stylesheet does not compile (Task 1 adds `up` and two literal paths before the compiler's tables know them), so Tasks 1–3 end without a commit and Task 4's commit carries everything: the PHP and TS schemas, both schema snapshots (`packages/thallo-contracts/style-schema/v1.json`, `literal-units.json`), the compiled-artifact pin (`tests/fixtures/style/compiled-default-artifact.json`), the theme CSS, the starters snapshot, the reference rows and the changelog. Task 5 (browser proof, remaining docs) is its own commit.
+- **Gate commands keep every exit status**: chain with `&&`, never `;`, so a later success cannot hide an earlier failure.
 
 ## Review Focus
 
@@ -93,10 +95,11 @@
   - In `literalUnits()`, map `overlay.direction` to `angle` and `overlay.fade_end` to `percent`, ahead of the `gradient.` arm.
   - Add the stems and the refusal names.
   - Set VERSION to 27.
-- [ ] **Step 4: Run Unit/Contracts.**
+- [ ] **Step 4: Regenerate the schema snapshots and run Unit/Contracts.**
+  - Regenerate `packages/thallo-contracts/style-schema/v1.json` and `literal-units.json` the way `StyleSchemaSnapshotTest`'s messages say.
   - Run: `vendor/bin/phpunit tests/Unit/Contracts`
-  - Expected: OK. Fix any snapshot of the path list or version that the change legitimately moves.
-- [ ] **Step 5: Commit** `feat(style): overlay fade settings and Up in the gradient directions (settings v27)`
+  - Expected: OK.
+- [ ] **Step 5: No commit.** The stylesheet does not compile until Task 2; Task 4 commits.
 
 ### Task 2: Compiler
 
@@ -128,14 +131,15 @@
   - Add `'up' => '0deg'` to `GRADIENT_ANGLES`.
   - Add the registration and declaration arms for both literal paths.
   - Set VERSION to 38.
-- [ ] **Step 4: Run Unit/Render.**
+- [ ] **Step 4: Re-pin the compiled artifact and run Unit/Render.**
+  - Re-pin `tests/fixtures/style/compiled-default-artifact.json` (version 38, the new sha256), as `testTheArtifactsBytesAreTiedToTheCompilerVersion` says.
   - Run: `vendor/bin/phpunit tests/Unit/Render`
   - Expected: OK.
 - [ ] **Step 5: Add the reference rows**, then run the docs tests.
   - In `docs/reference/05-style-settings.md`, add three rows after Overlay opacity, in the same column format: path, responsive yes, classes, and variables with their values. Note `custom` on direction and end.
   - On the Gradient direction row, add `up` (0deg).
   - Run: `vendor/bin/phpunit tests/Unit/Docs`. Expected: OK.
-- [ ] **Step 6: Commit** `feat(style): compile the overlay fade and the Up direction`
+- [ ] **Step 6: No commit.** Task 4 commits.
 
 ### Task 3: Theme layer and rendering
 
@@ -166,7 +170,7 @@
   - Run: `vendor/bin/phpunit tests/Integration/Render && vendor/bin/phpunit tests/Integration/Content`
   - Then run: `composer test:reset-db && composer test:migrate`
   - Expected: OK.
-- [ ] **Step 5: Commit** `feat(theme): the Container overlay draws its fade`
+- [ ] **Step 5: No commit.** Task 4 commits.
 
 ### Task 4: Inspector
 
@@ -177,12 +181,12 @@
   - `admin/src/__tests__/overlay-fade.spec.ts`
 - Modify:
   - `admin/src/editor/inspector/controls/GradientField.vue`: import from `directions.ts`
-  - `admin/src/style/schema.ts`: three `choice(...)` entries after `overlay.color`, and `up` on `gradient.direction`
+  - `admin/src/style/schema.ts`: three `choice(...)` entries after `overlay.color`, `up` on `gradient.direction`, and two `LITERAL_UNITS` entries, `'overlay.direction': ANGLE` and `'overlay.fade_end': PERCENT` (they decide whether the admin accepts a stored literal as allowed)
   - `admin/src/editor/inspector/choiceLabels.ts`
   - `admin/src/editor/inspector/StyleTab.vue`: `LABELS`, `hidden`, and the direction row's chooser
   - `admin/src/editor/inspector/controls/ResponsiveField.vue`: expose `custom` (the row's `CustomOffer | null`) and `literal` (`onLiteral`) on the `control` slot
   - `admin/src/api/schema.d.ts`, if regenerated types list the choices
-- Test: `admin/src/__tests__/overlay-fade.spec.ts`, `admin/src/__tests__/gradient-field.spec.ts`
+- Test: `admin/src/__tests__/overlay-fade.spec.ts`, `admin/src/__tests__/gradient-field.spec.ts`, `admin/src/__tests__/style-schema-parity.spec.ts` (unchanged; it must pass against the regenerated snapshots)
 
 **Interfaces:**
 - Consumes: the server schema from Task 1. The admin's `schema.ts` mirrors it.
@@ -194,6 +198,10 @@
 
 - [ ] **Step 1: Write the failing tests** in `overlay-fade.spec.ts`, mounting `StyleTab` with a Container type that offers `overlay`. Use the `gradient-field.spec.ts` helpers `classEditorSchema()` and `style_paths`.
   - `offers Fade, and Direction and Fade ends at only once Fade is Linear`. Without a fade setting, `[data-test="style-field-overlay.fade"]` exists and the direction and fade-end rows do not. With `overlay.fade {base: linear}`, all three exist.
+  - `a class's Linear overridden by the block's None hides the rows`. Class style `overlay.fade {base: linear}`, block style `overlay.fade {base: none}`: no direction or fade-end row, no preview.
+  - `a class's Linear overridden by the block's reset hides the rows`. Same, with the block's `{base: {type: 'reset'}}`.
+  - `Linear only at another width keeps the rows but no preview at a flat width`. Block style `overlay.fade {md: linear}`, active breakpoint `base`: the two rows exist (a width fades), `[data-test="overlay-fade-preview"]` does not; with active breakpoint `lg` (inherits `md`) the preview exists.
+  - `the preview takes its tone and opacity from the Content fields`. Block `data: {overlay: 'dark', overlay_opacity: '75'}`, style `overlay.fade {base: linear}` and nothing else: the preview's background contains `#000 75%`.
   - `the direction row is the shared picker with Up first and Custom`. Inside the direction row, the first icon button's label is "Up", there is no "Radial", and a `CustomEntry` toggle is present. Picking Up emits `set('overlay.direction', 'base', {type:'choice', value:'up'})`.
   - `Custom is disabled on a template that cannot draw it`. With the block type's `custom_unsupported: ['root']`, the direction row's Custom toggle is disabled.
   - `fade ends at offers Half, Three quarters, Full and Custom`.
@@ -206,20 +214,22 @@
   - `the preview draws the active width's fade`. With tone dark, opacity 50, direction across and end 75, the preview's `style.background` contains `90deg`, `50%` and `75%`, and its title is `Solid at the left, clear at the right`.
   - In `gradient-field.spec.ts`: `the gradient direction offers Up first`.
 - [ ] **Step 2: Run and see them fail**
-  - Run: `cd admin && npx vitest run src/__tests__/overlay-fade.spec.ts src/__tests__/gradient-field.spec.ts`
+  - Run: `cd admin && npx vitest run src/__tests__/overlay-fade.spec.ts src/__tests__/gradient-field.spec.ts src/__tests__/style-schema-parity.spec.ts`
   - Expected: the new tests fail.
 - [ ] **Step 3: Implement.**
   - **Direction row:** render it through ResponsiveField's `control` slot with `IconChoiceControl`, using the shared constants minus `radial`, plus `CustomEntry` when the slot's `custom` is non-null.
-  - **Row visibility:** `hidden()` hides `overlay.direction` and `overlay.fade_end` unless `overlay.fade` is `linear` at some width of the block's own style or one of its applied classes.
-  - **Preview:** it sits under the Fade row when Fade is Linear. It reads the active breakpoint's effective tone, opacity, direction and end, falling back to the narrower width, then the defaults. Tone colours: light `#fff`, dark `#000`, Colour from the palette swatch of `overlay.color`.
+  - **Effective values come from the cascade**: `resolve()` from `@/style/resolver` over the block's classes and own style, per width — the same resolution the rows show. A reset resolves to the theme default.
+  - **Row visibility:** `hidden()` hides `overlay.direction` and `overlay.fade_end` unless the effective `overlay.fade` is `linear` at some width.
+  - **Preview:** under the Fade row, shown only when the effective `overlay.fade` at the active width is `linear`. Its tone and opacity are the effective `overlay.tone` and `overlay.opacity` at the active width, else the Container's Content fields as the template reads them (`data.overlay` none/light/dark, `data.overlay_opacity` 25/50/75, default 50); its direction and end are the effective values, else `down` and `100`. Tone colours: light `#fff`, dark `#000`, Colour the palette swatch of `overlay.color`; none draws nothing.
 - [ ] **Step 4: Run the full admin gate**
-  - Run: `cd admin && npx vitest run > $SCRATCH/v.log 2>&1; tail -3 $SCRATCH/v.log; pnpm type-check; npx oxfmt --check <touched files>`
-  - Expected: all files pass, type-check exits 0, and the touched files are formatted.
+  - Run: `cd admin && npx vitest run > $SCRATCH/v.log 2>&1 && pnpm type-check && npx oxfmt --check <touched files>; echo "exit $?"; tail -3 $SCRATCH/v.log`
+  - Expected: `exit 0`; all files pass, type-check clean, touched files formatted.
 - [ ] **Step 5: Add the changelog bullet** under `[Unreleased]` → Added (create the subsection), with no repo links:
   - The Container's overlay can fade to clear: Fade Linear, a Direction (the gradient picker's, Up included, or a custom angle) and Fade ends at (Half, Three quarters, Full or a custom point), each per screen width.
   - Background gradients gain Up.
   - Then run `php scripts/sync-docs-changelog` and `vendor/bin/phpunit tests/Unit/Docs`.
-- [ ] **Step 6: Commit** `feat(admin): overlay fade controls, a preview, and Up in the direction picker`
+- [ ] **Step 6: Run the PHP gates Tasks 1–3 touched** (`tests/Unit/Contracts`, `tests/Unit/Render`, `tests/Integration/Render`, `tests/Integration/Content`, chained with `&&`), then reset the DB.
+- [ ] **Step 7: Commit Tasks 1–4 as one** `feat(style): a Container's overlay can fade to clear; Up joins the direction picker` — every file of Tasks 1–4, listed in Global Constraints.
 
 ### Task 5: Browser proof and docs
 
@@ -232,7 +242,7 @@
   - `docs/reference/04-block-library.md` (the Container row)
 - Test: the two runtime-browser specs
 
-- [ ] **Step 1: Add the fixture cases and the failing specs.** Sample pixels the way `container-overlay.spec.js` already does, comparing each overlay against the bare image.
+- [ ] **Step 1: Add the fixture cases and the failing specs.** Sample pixels the way `container-overlay.spec.js` already does, comparing each overlay against the bare image with the expected alpha where the case states one: a dark overlay at alpha α gives image × (1 − α).
 
   | # | Case | Settings | Expected |
   |---|---|---|---|
@@ -244,14 +254,14 @@
   | 3a | Different angles per width | base up, `md` across | at 375px the bottom is darker than the top; at 1024px the left is darker than the right |
   | 3b | Fade only at `md` | fade `md` linear, direction base up | at 1024px the bottom is darker than the top |
   | 4 | Ends | end custom 30%, and Half | ≈ image from 30% (from 50% for Half) along the direction |
-  | 5 | Opacity 50 | opacity 50 | the solid end is about half as dark as case 1a's |
+  | 5 | Opacity 50 | dark, 50, linear, up | at sampled heights, each pixel ≈ the image's × (1 − α), α = 0.5 × (1 − t/end) for t the distance from the solid end; checked against the bare image, not another case |
   | 6 | Nested | inner Container with no fade inside case 1a's | the inner overlay is flat |
-  | 7 | Older template | a `style_classes()` Container theme override: up preset, then a custom 45° at `md` | Up draws; at `md`, down draws (top darker than bottom) |
+  | 7 | Older template | a `style_classes()` Container theme override: base up, a custom 45° at `md` | the `md` custom is dropped and base Up survives: bottom darker than top at 375px and at 1024px (Down only when no lower declaration survives) |
   | 8 | No fade | dark 50, no fade | pixels equal to today's flat overlay |
   | 9 | Gradient Up | Background gradient, Direction Up | Fade to at the top, From at the bottom |
 
   - Case 7's override follows the pattern `CustomValueOlderTemplateTest` uses for an older template, written as a fixture theme.
-- [ ] **Step 2: Rebuild the fixtures and run the specs**
+- [ ] **Step 2: Rebuild the fixtures and run the specs** (one `&&` chain)
   - Run: `CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing php scripts/build-overlay-fixtures && CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing php scripts/build-gradient-fixtures && (cd tools/runtime-browser && npx playwright test tests/container-overlay.spec.js tests/gradient.spec.js)`
   - Expected: all pass. A case that fails means the code is wrong: debug it, do not loosen the sample.
 - [ ] **Step 3: Rebuild every runtime-browser fixture and run the whole suite**, because `blocks.css` changed. Then reset the DB.
