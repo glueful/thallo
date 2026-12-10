@@ -212,4 +212,35 @@ describe('a block still carrying the Content field', () => {
     const w = mountTab({}, { data: { overlay: 'dark', overlay_opacity: '90' } })
     expect(note(w).text()).toBe('From the Content field: Dark, 50%')
   })
+
+  it('names only what the Content field still draws at this width', () => {
+    const lightClass = [
+      { id: 'c1', style: { overlay: { tone: { base: ch('light') } } } } as StyleClassRef,
+    ]
+    const data = { overlay: 'dark', overlay_opacity: '75' }
+    // A class draws the tone: only the opacity is the field's.
+    expect(note(mountTab({}, { data, classes: lightClass })).text()).toBe(
+      'Opacity from the Content field: 75%',
+    )
+    // The block's own opacity draws: only the tone is the field's.
+    expect(note(mountTab({ overlay: { opacity: { base: ch('25') } } }, { data })).text()).toBe(
+      'From the Content field: Dark',
+    )
+    // Its own tone and opacity both draw: the field draws nothing here.
+    const own = { overlay: { tone: { base: ch('light') }, opacity: { base: ch('25') } } }
+    expect(note(mountTab(own, { data })).exists()).toBe(false)
+  })
+
+  it("the preview's From opacity is the field's as the template draws it", () => {
+    const w = mountTab(
+      { overlay: { ...LINEAR, direction: { base: ch('down') } } },
+      { data: { overlay: 'dark', overlay_opacity: '90' } },
+    )
+    const bg =
+      w
+        .find('[data-test="overlay-fade-preview"] [data-test="overlay-fade-swatch"]')
+        .attributes('style') ?? ''
+    expect(bg).toMatch(/rgb\(0, 0, 0\)( 50%)?, transparent\) 0%/)
+    expect(bg).not.toMatch(/90%/)
+  })
 })

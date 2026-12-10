@@ -204,6 +204,11 @@ draws, as for every other colour setting).
   API writes keep drawing. The builder checks whether block-data validation rejects the removed
   keys on write; if it does, the removed fields stay accepted (and ignored by the editor) for the
   same cycle.
+  *Added after the final review (2026-12-10):* the conversion stops scanning a workspace once its
+  Container no longer defines the fields, so keys written after that (API, import) are drawn by
+  the fallback but not moved. **The release that removes the fallback must first convert every
+  block still carrying the keys, whatever the field definitions say,** trashed entries included
+  (this release converts the trash, but later writes and restores happen after it).
 - **Inspector:** while a block still carries the old data (a left-behind block, an import), the
   Style tab's Overlay row shows its source: "From the Content field: Dark, 50%".
 - **Changelog:** a Changed bullet, plus a Deprecated note naming the fields, what replaces them in

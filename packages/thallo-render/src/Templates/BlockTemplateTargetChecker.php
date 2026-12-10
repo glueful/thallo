@@ -51,10 +51,44 @@ final class BlockTemplateTargetChecker implements BlockTemplateTargetCheck, Bloc
         if ($this->templates?->findCurrentSource($paths['name'], $name) !== null) {
             return false; // an override is unverified, whatever it says
         }
+        $same = false;
         foreach ($paths['templates'] as $dir) {
             $file = $dir . '/' . $name;
             if (is_file($file)) {
-                return (string) file_get_contents($file) === (string) file_get_contents($shipped);
+                $same = (string) file_get_contents($file) === (string) file_get_contents($shipped);
+                break;
+            }
+        }
+        return $same && !$this->modifiersRestyled($blockSlug, $paths);
+    }
+
+    /**
+     * Whether the active theme's own stylesheets, or the site's custom CSS, style the block's
+     * `--modifier` classes: the shipped template then draws through CSS the shipped theme does
+     * not, so what it draws is not the shipped look either.
+     *
+     * @param array{templates: list<string>, assets: string, name: string} $paths
+     */
+    private function modifiersRestyled(string $blockSlug, array $paths): bool
+    {
+        $needle = 'thallo-block-' . $blockSlug . '--';
+        $custom = $this->templates?->findCurrentSource($paths['name'], 'custom.css');
+        if ($custom !== null && str_contains((string) $custom['source'], $needle)) {
+            return true;
+        }
+        $assets = $paths['assets'];
+        if ($assets === dirname(__DIR__, 2) . '/themes/default/assets' || !is_dir($assets)) {
+            return false;
+        }
+        $files = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($assets, \FilesystemIterator::SKIP_DOTS),
+        );
+        foreach ($files as $file) {
+            if (
+                $file->isFile() && strtolower($file->getExtension()) === 'css'
+                && str_contains((string) file_get_contents($file->getPathname()), $needle)
+            ) {
+                return true;
             }
         }
         return false;

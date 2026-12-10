@@ -25,7 +25,11 @@ the admin with several tabs open.
 - **The Overlay is set in the Style tab only.** On upgrade, each Container's Content-tab Overlay
   and its opacity move into its Style settings where the page is proven to look the same. A block
   where that is not proven keeps them, provision's conversion report lists it, and the Style tab
-  shows "From the Content field".
+  shows "From the Content field". Provision also says when the Container type keeps the two
+  fields, and why.
+- **An overlay drawn by custom CSS needs its switch.** Every Container's overlay now starts off
+  (`--thallo-overlay-on: 0`); custom CSS or a theme override that sets `--thallo-overlay-bg` on its
+  own also sets `--thallo-overlay-on: 1`.
 
 ### Deprecated
 - **The Container's `overlay` and `overlay_opacity` data fields.** The default template still reads
@@ -37,11 +41,11 @@ the admin with several tabs open.
   on its own, and a tab that reused a refresh token another tab had already used made the server
   end the session for every tab, about every 15 minutes. Tabs now take turns refreshing and share
   the result.
-- **Rewriting published pages no longer changes their publication date.** A change to a block
-  type's fields, a style class removed or detached, and this release's Overlay move each save a
-  published page as a new version; that new version was stamped as published now, with no
-  publisher, which reordered blog lists and sitemaps. The page now keeps its publication date and
-  publisher.
+- **Rewriting published pages no longer changes their publication date.** A field renamed or
+  deleted on a content type or a block type, a style class removed or detached, and this release's
+  Overlay move each save a published page as a new version; that version was stamped as published
+  now, by the migration, which reordered blog lists and sitemaps. The page now keeps its
+  publication date and publisher.
 
 ## [1.0.0-beta.119] - 2026-12-10 — Developer Preview
 

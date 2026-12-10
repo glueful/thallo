@@ -534,19 +534,30 @@ here, at the base size, wherever the page is proven to look the same. A Containe
 proven keeps them, and provision's conversion report lists it with the reason:
 
 - **template**: the active theme renders Containers with its own template, or the Templates
-  editor overrides it. Only the default theme's shipped `container.twig` is known to read these
-  settings.
+  editor overrides it, or the theme's stylesheets or the site's custom CSS style the Container's
+  `thallo-block-container--` modifier classes. Only the default theme's shipped `container.twig`,
+  drawn by the shipped CSS, is known to look the same.
 - **class**: a style class on the block sets the Overlay or its Opacity.
 - **reset**: the block's own Overlay or Opacity holds a **Reset to theme** at some size, which
   falls back to the Content field's value.
 
-Such a Container still draws as before. Its Overlay row says where the overlay comes from, for
-example **From the Content field: Dark, 50%**. The Container type keeps the two fields until no
-Container uses them. A site that customised them keeps them.
+Such a Container still draws as before. Its Overlay row says what the Content field still draws
+at that size: **From the Content field: Dark, 50%**, or only the tone or only the opacity when the
+block or a class sets the other. Entries in the trash convert too, so a restore keeps its overlay.
+The Container type keeps the two fields until no Container uses them, and a site that customised
+them keeps them; provision says which, and why. A site that keeps a Container gets one
+`storage/conversion/retained.jsonl`, rewritten on each provision, not a new report every time.
 
 The `overlay` (`none`, `light`, `dark`) and `overlay_opacity` (`25`, `50`, `75`) data keys are
 deprecated. The default template still draws them for this release cycle, and a write through the
-API keeps them. Set `overlay.tone` and `overlay.opacity` instead.
+API keeps them. Once a workspace's Container no longer has the fields, provision stops looking for
+them, so keys written after that are drawn by the template but not moved. Set `overlay.tone` and
+`overlay.opacity` instead.
+
+**Custom CSS and the overlay switch.** The layer draws at its opacity times
+`--thallo-overlay-on`, which every Container starts at `0`; a tone, or the deprecated field's
+Light or Dark, sets it to `1`. A theme override or custom CSS that sets `--thallo-overlay-bg` on
+its own, as it could before 1.0.0-beta.120, also sets `--thallo-overlay-on: 1`.
 
 **The Overlay row** is **None** or **On** (settings version 29): On turns the overlay on with
 Black where it is off, and **From** picks White, Black or a palette colour. **None** turns the

@@ -48,6 +48,21 @@ final class BackfillRunnerTest extends AppTestCase
         self::assertSame((string) $versions[1]['uuid'], (string) $publication['version_uuid']);
     }
 
+    public function testAMigratedPublicationKeepsItsPublicationDateAndPublisher(): void
+    {
+        [$type, $entry] = $this->seedRenameMigration(publishedFields: ['title' => 'Hi']);
+        $this->connection()->table('entry_publications')->where('entry_uuid', '=', $entry)
+            ->update(['published_at' => '2026-07-01 09:00:00', 'published_by' => 'user00000001']);
+
+        $this->runner()->run($this->migrationUuid($type));
+
+        $publication = $this->versions()->findPublication($entry, 'en');
+        self::assertSame(['heading' => 'Hi'], json_decode((string) $this->connection()->table('entry_versions')
+            ->where('uuid', '=', (string) $publication['version_uuid'])->first()['fields'], true));
+        self::assertStringStartsWith('2026-07-01 09:00:00', (string) $publication['published_at']);
+        self::assertSame('user00000001', $publication['published_by']);
+    }
+
     public function testDraftTransformedInPlaceAndReTagged(): void
     {
         [$type, $entry] = $this->seedRenameMigration(draftFields: ['title' => 'Hi']);
