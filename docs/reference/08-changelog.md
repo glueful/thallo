@@ -20,6 +20,16 @@ the admin with several tabs open.
   picks White, Black or a palette colour; with Fade on Linear, **Fade to** picks Transparent or a
   colour with its own opacity, and **Fade starts at** holds From solid before the blend. **None**
   turns the whole overlay off at that screen size.
+- **An Image or a Container can be a link.** Both gain **Link** (`url`) and **Open the link in a
+  new tab** (`new_tab`), through `safe_url`, so an unsafe link leaves the block as it was. An
+  Image's picture becomes the link and its caption stays outside it; with no alt text, the caption
+  names the link. In a Gallery, which already links each picture to its full size, an image's own
+  link is not drawn. A Container is covered by its link, under its content: a click on its text,
+  padding or background follows it, while the links, buttons and form fields it holds keep working
+  above it, and a linked Container inside another is its own link. **Link text** (`link_label`)
+  names it for screen readers; left blank, the Container's first heading or text block does. In the
+  editor the Container's blocks can still be picked and edited. `thallo:provision` adds the fields
+  to an existing site.
 
 ### Changed
 - **The Overlay is set in the Style tab only.** On upgrade, each Container's Content-tab Overlay
