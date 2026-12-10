@@ -224,6 +224,15 @@ test('7. an older template draws Up and drops the custom angle it cannot draw', 
   }
 });
 
+test('P1. a custom opacity draws at exactly its percentage', async ({ page: p }) => {
+  // Overlay control spec, Part 1: Custom 33% is a 0.33 layer; the beta.118 fades (1–5) are unchanged.
+  for (const size of [PHONE, WIDE]) {
+    await p.setViewportSize(size);
+    await expectFade(p, 'p1', { flat: true, opacity: 0.33 });
+  }
+  expect(await p.locator('.p1').getAttribute('style')).toContain('--t-custom-ovopacity:33%');
+});
+
 test("8. with no fade, the overlay is today's flat one", async ({ page: p }) => {
   await p.setViewportSize(WIDE);
   await expectFade(p, 'f8', { flat: true, opacity: 0.5 });

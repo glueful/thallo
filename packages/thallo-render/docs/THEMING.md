@@ -1177,7 +1177,8 @@ them; an explicit basis takes its place.
 
 **The overlay.** A container's overlay settings arrive as variables on its root, which
 the theme's overlay layer reads: `--thallo-overlay-bg` (the colour),
-`--thallo-overlay-opacity`, and — for a fade (settings version 27) —
+`--thallo-overlay-opacity` (a percentage since settings version 28, which also takes a custom
+0–100%), and — for a fade (settings version 27) —
 `--thallo-overlay-fade`, a `linear-gradient()` from that colour to clear built from
 `--thallo-overlay-angle` and `--thallo-overlay-end`. A theme that draws its own overlay
 layer reads the fade first:
@@ -1185,7 +1186,7 @@ layer reads the fade first:
 ```css
 .thallo-block-container__overlay {
   background: var(--thallo-overlay-fade, var(--thallo-overlay-bg, transparent));
-  opacity: var(--thallo-overlay-opacity, 0.5);
+  opacity: var(--thallo-overlay-opacity, 50%);
 }
 .thallo-block-container {
   --thallo-overlay-fade: initial; --thallo-overlay-angle: initial; --thallo-overlay-end: initial;
