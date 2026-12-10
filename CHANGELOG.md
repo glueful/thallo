@@ -13,6 +13,12 @@ as the next release, never a mutated tag.
   colour with its own opacity, and **Fade starts at** holds From solid before the blend. **None**
   turns the whole overlay off at that screen size.
 
+### Fixed
+- **The admin no longer signs you out when several tabs are open.** Each tab refreshed its sign-in
+  on its own, and a tab that reused a refresh token another tab had already used made the server
+  end the session for every tab, about every 15 minutes. Tabs now take turns refreshing and share
+  the result.
+
 ## [1.0.0-beta.119] - 2026-12-10 — Developer Preview
 
 Set a Container's overlay to any strength, not only 25, 50 or 75%.

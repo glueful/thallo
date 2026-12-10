@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { toApiError } from '@/api/errors'
 import { core } from '@/api/client'
-import type { PersistOptions } from '@/plugins/pinia-persist-plugin'
+import { decryptData, encryptData, type PersistOptions } from '@/plugins/pinia-persist-plugin'
 
 export interface SessionUser {
   uuid: string
@@ -38,7 +38,9 @@ export interface SessionUser {
 // options type structurally without tripping an excess-property check.
 // Single source of truth for the persisted-session storage key — the persist strategy and
 // clear()'s deterministic purge must never drift apart.
-const SESSION_PERSIST_KEY = 'thallo_session'
+export const SESSION_PERSIST_KEY = 'thallo_session'
+export const SESSION_PERSIST_SECRET: string =
+  import.meta.env.VITE_ADMIN_PERSIST_SECRET ?? 'thallo-admin-dev'
 
 const sessionStoreOptions: { persist: PersistOptions } = {
   persist: {
@@ -47,7 +49,7 @@ const sessionStoreOptions: { persist: PersistOptions } = {
       {
         key: SESSION_PERSIST_KEY,
         storage: localStorage,
-        encrypt: { secret: import.meta.env.VITE_ADMIN_PERSIST_SECRET ?? 'thallo-admin-dev' },
+        encrypt: { secret: SESSION_PERSIST_SECRET },
         mergeStrategy: 'shallow',
         debounce: 100,
       },
@@ -96,6 +98,38 @@ function readChallenge(json: unknown): TwoFactorChallenge | null {
     expiresIn: typeof body.expires_in === 'number' ? body.expires_in : 0,
     deliveredTo: typeof body.delivered_to === 'string' ? body.delivered_to : '',
   }
+}
+
+// SEVERAL TABS, ONE SESSION. Every admin tab holds its own copy of the tokens, and refresh tokens are
+// one-time: presenting a used one makes the framework revoke the whole session (replay protection),
+// which signed every tab out about every access-token lifetime. So (1) a refresh runs under a lock
+// shared by the tabs (Web Locks), (2) inside it a tab first checks whether another tab has already
+// rotated the token, and adopts that pair instead of replaying its own, (3) a rotated pair is saved
+// before the lock is released, not on the persist plugin's debounce, and (4) a tab takes up a pair
+// another tab saves (the `storage` event), so it is never left holding a used token.
+const REFRESH_LOCK = 'thallo-session-refresh'
+
+interface PersistedSession {
+  accessToken: string | null
+  refreshToken: string | null
+  user: SessionUser | null
+}
+
+async function readPersistedSession(raw?: string | null): Promise<PersistedSession | null> {
+  try {
+    const blob = raw === undefined ? localStorage.getItem(SESSION_PERSIST_KEY) : raw
+    if (blob === null || blob === '') return null
+    const state = JSON.parse(await decryptData(blob, SESSION_PERSIST_SECRET)) as PersistedSession
+    return typeof state === 'object' && state !== null ? state : null
+  } catch {
+    return null
+  }
+}
+
+/** Runs `work` while no other tab of this origin is refreshing; alone where Web Locks are missing. */
+function withRefreshLock<T>(work: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
+  return locks ? (locks.request(REFRESH_LOCK, work) as Promise<T>) : work()
 }
 
 export const useSessionStore = defineStore(
@@ -187,20 +221,67 @@ export const useSessionStore = defineStore(
     async function refresh(): Promise<boolean> {
       const token = refreshToken.value
       if (token === null || token === '') return false
+      return withRefreshLock(async () => {
+        // Another tab rotated this token while we waited (or before): take its pair, never replay.
+        const saved = await readPersistedSession()
+        if (adopt(saved, token)) return true
+        try {
+          const { data, error } = await core.POST('/v1/auth/refresh-token', {
+            body: { refresh_token: refreshToken.value ?? token },
+          })
+          if (error || data === undefined) return false
+          const { access, refresh: nextRefresh, user: u } = readAuthBody(data)
+          if (access === null) return false
+          accessToken.value = access
+          if (nextRefresh !== null) refreshToken.value = nextRefresh
+          if (u !== null) user.value = u
+          await persistNow()
+          return true
+        } catch {
+          return false
+        }
+      })
+    }
+
+    /** Takes a saved pair whose refresh token differs from `stale`; false when there is none. */
+    function adopt(saved: PersistedSession | null, stale: string | null): boolean {
+      const next = saved?.refreshToken
+      if (typeof next !== 'string' || next === '' || next === stale) return false
+      if (typeof saved?.accessToken !== 'string' || saved.accessToken === '') return false
+      if (refreshToken.value !== next) refreshToken.value = next
+      if (accessToken.value !== saved.accessToken) accessToken.value = saved.accessToken
+      if (saved.user !== null && saved.user?.uuid !== user.value?.uuid) user.value = saved.user
+      return true
+    }
+
+    /** Saves the pair now, for the other tabs; the persist plugin's own write is debounced. */
+    async function persistNow(): Promise<void> {
       try {
-        const { data, error } = await core.POST('/v1/auth/refresh-token', {
-          body: { refresh_token: token },
-        })
-        if (error || data === undefined) return false
-        const { access, refresh: nextRefresh, user: u } = readAuthBody(data)
-        if (access === null) return false
-        accessToken.value = access
-        if (nextRefresh !== null) refreshToken.value = nextRefresh
-        if (u !== null) user.value = u
-        return true
+        const state: PersistedSession = {
+          accessToken: accessToken.value,
+          refreshToken: refreshToken.value,
+          user: user.value,
+        }
+        localStorage.setItem(
+          SESSION_PERSIST_KEY,
+          await encryptData(JSON.stringify(state), SESSION_PERSIST_SECRET),
+        )
       } catch {
-        return false
+        // storage unavailable (privacy mode): this tab keeps the pair in memory
       }
+    }
+
+    // Another tab saved a pair: take it up while this tab is signed in to the same account.
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', (event) => {
+        if (event.key !== SESSION_PERSIST_KEY || !event.newValue || refreshToken.value === null) {
+          return
+        }
+        void readPersistedSession(event.newValue).then((saved) => {
+          if (saved?.user?.uuid !== undefined && saved.user.uuid !== user.value?.uuid) return
+          adopt(saved, refreshToken.value)
+        })
+      })
     }
 
     async function logout(): Promise<void> {
