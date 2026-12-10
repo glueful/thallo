@@ -219,6 +219,7 @@ final class OverlayConversionTest extends AppTestCase
 
         $run = $this->provision();
         self::assertSame(5, $run['result']['converted']);
+        self::assertSame([], $run['result']['kept_definitions']);
         self::assertMoved($this->draftBlocks($uuid)[0]);
         self::assertMoved($this->publishedBlocks($uuid)[0]);
         self::assertMoved($this->regionBlocks()[0]);
@@ -226,6 +227,24 @@ final class OverlayConversionTest extends AppTestCase
         self::assertMoved($this->layoutBlocks()[0]);
         self::assertNotContains('overlay', $this->containerFields());
         self::assertNotContains('overlay_opacity', $this->containerFields());
+    }
+
+    public function testAConvertedPublicationKeepsItsPublicationDateAndPublisher(): void
+    {
+        $uuid = $this->entry([self::darkSeventyFive('draftblock01')], [
+            self::block('pubnone00001', ['overlay' => 'none', 'overlay_opacity' => '50']),
+        ]);
+        $this->connection()->table('entry_publications')->where('entry_uuid', '=', $uuid)
+            ->update(['published_at' => '2026-07-01 09:00:00', 'published_by' => 'user1']);
+        $before = $this->versions()->findPublication($uuid, 'en');
+
+        $this->provision();
+
+        $after = $this->versions()->findPublication($uuid, 'en');
+        self::assertNotSame($before['version_uuid'], $after['version_uuid'], 'the conversion wrote a new version');
+        self::assertArrayNotHasKey('overlay', $this->publishedBlocks($uuid)[0]['data']);
+        self::assertStringStartsWith('2026-07-01 09:00:00', (string) $after['published_at']);
+        self::assertSame('user1', $after['published_by']);
     }
 
     public function testANestedContainerConverts(): void
@@ -273,6 +292,10 @@ final class OverlayConversionTest extends AppTestCase
         self::assertNotEmpty($retained);
         self::assertSame('resetblock01', $retained[0]['block_id']);
         self::assertSame('reset', $retained[0]['reason']);
+        self::assertSame([[
+            'workspace' => null, 'block_type' => 'container', 'fields' => ['overlay', 'overlay_opacity'],
+            'reason' => 'in_use',
+        ]], $run['result']['kept_definitions'], 'the migration reports the definitions it kept');
     }
 
     public function testACustomisedDefinitionStays(): void
@@ -280,10 +303,19 @@ final class OverlayConversionTest extends AppTestCase
         $this->installLegacyContainer(['name' => 'overlay', 'type' => 'enum',
             'enum' => ['none', 'light', 'dark', 'sepia'], 'group' => 'Background']);
         $uuid = $this->entry([self::darkSeventyFive('draftblock01')], [self::darkSeventyFive('pubblock0001')]);
-        $this->provision();
+        $run = $this->provision();
         self::assertMoved($this->draftBlocks($uuid)[0]);
         self::assertContains('overlay', $this->containerFields());
         self::assertContains('overlay_opacity', $this->containerFields());
+        self::assertSame([[
+            'workspace' => null, 'block_type' => 'container', 'fields' => ['overlay', 'overlay_opacity'],
+            'reason' => 'customised',
+        ]], $run['result']['kept_definitions'], 'the migration reports the definitions it kept');
+        self::assertSame(
+            ['The container block type keeps its overlay and overlay_opacity fields: their definitions were '
+                . 'customised, so they are left for you to remove.'],
+            SettingsConversion::keptDefinitionLines($run['result']['kept_definitions']),
+        );
     }
 
     public function testRetainedThenMoreContentConvertsTheNewAndKeepsTheDefinitions(): void
@@ -384,5 +416,27 @@ final class OverlayConversionTest extends AppTestCase
         $kind->updateTo($definition, 'container', new \Thallo\Core\Content\Starter\SeedContext('t', 'T', 'en', null));
         self::assertContains('overlay', $this->containerFields());
         self::assertContains('overlay_opacity', $this->containerFields());
+    }
+
+    public function testAContainerStillCarryingTheFieldsIsNotCustomisedToStarterSync(): void
+    {
+        // A workspace that kept a block keeps the fields for good; its Container must still match
+        // its starter definition, or starter sync marks it customised and it misses every later
+        // starter update.
+        $kind = $this->container()->get(\Thallo\Core\Content\Starter\Kinds\BlockTypeKind::class);
+        foreach ($kind->definitions() as $candidate) {
+            if ($candidate->definitionKey === 'container') {
+                self::assertContains('overlay', $this->containerFields());
+                self::assertSame($kind->fingerprint($candidate), $kind->locateExact('container')['fingerprint']);
+            }
+        }
+        // A customised definition of a retired field is no longer the starter's to judge either.
+        $this->installLegacyContainer(['name' => 'overlay', 'type' => 'enum',
+            'enum' => ['none', 'light', 'dark', 'sepia'], 'group' => 'Background']);
+        foreach ($kind->definitions() as $candidate) {
+            if ($candidate->definitionKey === 'container') {
+                self::assertSame($kind->fingerprint($candidate), $kind->locateExact('container')['fingerprint']);
+            }
+        }
     }
 }
