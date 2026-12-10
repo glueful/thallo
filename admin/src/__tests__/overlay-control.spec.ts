@@ -189,3 +189,27 @@ describe('the preview', () => {
     expect(w.find('[data-test="overlay-fade-preview"]').exists()).toBe(false)
   })
 })
+
+describe('a block still carrying the Content field', () => {
+  const note = (w: ReturnType<typeof mountTab>) =>
+    w.find('[data-test="overlay-content-field-note"]')
+
+  it('a block still carrying the Content field says so', () => {
+    const w = mountTab({}, { data: { overlay: 'dark' } })
+    expect(note(w).text()).toBe('From the Content field: Dark, 50%')
+    const light = mountTab({}, { data: { overlay: 'light', overlay_opacity: '75' } })
+    expect(note(light).text()).toBe('From the Content field: Light, 75%')
+  })
+
+  it('says nothing when the field is None or absent', () => {
+    expect(note(mountTab({}, { data: { overlay: 'none', overlay_opacity: '75' } })).exists()).toBe(
+      false,
+    )
+    expect(note(mountTab()).exists()).toBe(false)
+  })
+
+  it('an opacity the template does not draw reads as its 50%', () => {
+    const w = mountTab({}, { data: { overlay: 'dark', overlay_opacity: '90' } })
+    expect(note(w).text()).toBe('From the Content field: Dark, 50%')
+  })
+})

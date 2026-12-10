@@ -12,14 +12,25 @@ as the next release, never a mutated tag.
 
 ## [1.0.0-beta.120] - 2026-12-10 — Developer Preview
 
-Fade a Container's overlay from one colour to another, and stay signed in to the admin with several
-tabs open.
+Fade a Container's overlay from one colour to another, set it in one place, and stay signed in to
+the admin with several tabs open.
 
 ### Added
 - **An overlay can fade from one colour to another.** The Overlay row is now None or On; **From**
   picks White, Black or a palette colour; with Fade on Linear, **Fade to** picks Transparent or a
   colour with its own opacity, and **Fade starts at** holds From solid before the blend. **None**
   turns the whole overlay off at that screen size.
+
+### Changed
+- **The Overlay is set in the Style tab only.** On upgrade, each Container's Content-tab Overlay
+  and its opacity move into its Style settings where the page is proven to look the same. A block
+  where that is not proven keeps them, provision's conversion report lists it, and the Style tab
+  shows "From the Content field".
+
+### Deprecated
+- **The Container's `overlay` and `overlay_opacity` data fields.** The default template still reads
+  them for this release cycle; set `overlay.tone` and `overlay.opacity` in the style settings
+  instead. The fallback goes in a later beta.
 
 ### Fixed
 - **The admin no longer signs you out when several tabs are open.** Each tab refreshed its sign-in
