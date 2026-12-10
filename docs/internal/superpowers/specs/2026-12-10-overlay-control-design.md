@@ -53,7 +53,10 @@ The overlay fade shipped with three limits that block real design work:
   builder's call, as long as every existing class draws the same.
 - Older Container templates (no `style_element()`) drop the custom value and its class, as every
   custom value does; the preset at the next narrower width, or the template's default, draws.
-- Ships on its own, ahead of Parts 2 and 3.
+- Bumps the settings (schema) version and the compiler version in its own commit. The versions
+  identify cached artifacts (compiled stylesheets, the schema snapshot), not releases, so Part 1
+  bumps them even when Part 2 ships in the same beta.
+- Ships first, ahead of Parts 2 and 3.
 
 ## Part 2 — From, Fade to and Fade starts at
 
@@ -101,24 +104,33 @@ Tests: Linear with Bronze as Fade to on at base, None at `md` — nothing drawn 
 base; the same with the Linear and Bronze coming from a style class and the None from the block;
 and the reverse (None from a class, the fade from the block).
 
-### Fade to: Clear, removal and unavailable colours
+### Fade to: Clear, Reset, removal and unavailable colours
 
-Clear is a value, not the absence of one:
+Clear is a value, not the absence of one, and the inspector's existing three actions keep their
+meanings:
 
-- **Choosing Clear** stores an explicit Clear for `overlay.to` on that layer. It overrides a
-  coloured Fade to from a style class beneath it.
-- **Removing the block's declaration** (Reset to theme, or clearing the row) stores nothing, so
-  the layer beneath shows through again: a style class's Fade to colour if it has one, otherwise
-  Clear (the theme default).
-- **An unavailable colour** (a brand colour that was cleared, never set up, or over the host's
-  limit) follows the existing palette rule: it is dropped before the cascade is resolved, so a
-  lower layer's colour shows through, otherwise Clear. The inspector shows it as `Unavailable
-  colour: …` like every other colour row.
+- **Choose Clear** stores an explicit Clear for `overlay.to` on that layer. It draws Clear,
+  overriding a coloured Fade to from a style class beneath it.
+- **Reset to theme** stores `reset`, as it does for every setting: it bypasses the style class and
+  draws the theme's default, which is Clear.
+- **Remove the declaration** (the row's Clear action, which deletes the block's value) stores
+  nothing, so the layer beneath shows through again: a style class's Fade to colour if it has one,
+  otherwise the theme's Clear.
+- **An unavailable colour** is exactly what `Palette::isUnavailable()` says: a brand colour that
+  is not configured (cleared, or never set up on this site), or any brand colour while the
+  deployment's limit is 0. A configured colour stays available above a lowered positive limit.
+  The existing palette rule applies, with no new one: an unavailable colour is dropped before the
+  cascade is resolved, so a lower layer's colour shows through, otherwise Clear. The inspector
+  shows it as `Unavailable colour: …` like every other colour row.
 
-Tests: a class with Bronze and the block with Clear (Clear draws); the block's declaration removed
-(Bronze from the class draws again); a block naming a removed brand colour over a class with
-Bronze (Bronze draws) and with no class (Clear draws); and a Replace of the brand colour the
-Fade to names (the new colour draws, as for every other colour setting).
+The inspector names the explicit choice distinctly from the remove action, so an author cannot
+mistake one for the other.
+
+Tests, each over a style class that supplies Bronze: the block chooses Clear (Clear draws); the
+block resets to theme (Clear draws, the class bypassed); the block's declaration is removed (Bronze
+draws again). Then a block naming a removed brand colour over the Bronze class (Bronze draws) and
+with no class (Clear draws); and a Replace of the brand colour the Fade to names (the new colour
+draws, as for every other colour setting).
 
 ### How the page draws it
 
@@ -133,7 +145,8 @@ Fade to names (the new colour draws, as for every other colour setting).
 - New variables follow the fade's pattern: registered custom properties for the custom start and
   Fade to opacity; the theme's `.thallo-block-container` resets them so nested Containers start
   clean; older templates drop custom values with their classes.
-- Settings version and compiler version bump once for Part 2.
+- Part 2 changes the schema and the compiled output again, so it bumps the settings and compiler
+  versions again, past Part 1's.
 
 ### Browser cases (runtime-browser, against the expected colour and alpha, not each other)
 
@@ -169,14 +182,17 @@ Fade to names (the new colour draws, as for every other colour setting).
     overlay today (the class beats the Content field; the block's own style beats the class). Any
     block whose classes set either path at any width is checked under the same equivalence rule,
     and kept where it fails.
-  - **Templates:** the fields move only where the block's Container template is known to draw
-    from the style settings: the default theme's `container.twig`, or another template the
-    migration can establish draws the overlay from `overlay.tone` / `overlay.opacity` (for example
-    one that uses `style_element('root', …)`). A theme override that reads only `data.overlay`
-    (for instance, drawing its overlay layer only when `data.overlay` is set) would lose its
-    overlay if the fields moved, and the default template's fallback does not help it. Where the
-    active theme overrides the Container template and compatibility is not established, every
-    Container keeps its fields and the migration reports the template.
+  - **Templates:** the fields move only where the block's Container template is **verified** to
+    draw its overlay from the style settings. Only the default theme's `container.twig` (the
+    shipped version that this release verifies) counts as verified. Any theme override of the
+    Container template is unverified, and every Container rendered by it keeps its fields; the
+    migration reports the template.
+    - Calling `style_element()` is **not** evidence. A template can call
+      `style_element('root', …)` and still wrap its overlay layer in `{% if data.overlay %}`;
+      deleting the data then removes the layer, and the default template's fallback does not
+      reach it. No inspection of a template's source decides eligibility.
+    - A later release may add a way for a theme to declare its Container template compatible;
+      this design does not.
   - Revision history is not rewritten; restoring an old revision brings the old keys back, and the
     fallback draws them.
 - **Block type:** remove the `overlay` and `overlay_opacity` fields from the starter Container
@@ -202,6 +218,9 @@ Fade to names (the new colour draws, as for every other colour setting).
   - **a Style reset at `md` with an explicit base value** (must keep its fields);
   - **a theme override of the Container template that reads only the Content fields** (every
     Container on it keeps its fields; the page draws the same);
+  - **a mixed theme override** that calls `style_element('root', …)` but draws its overlay layer
+    only inside `{% if data.overlay %}` (every Container on it keeps its fields; the page draws
+    the same);
   - a customised Container field definition (kept).
   Plus the update proof covering the migration on an upgraded install.
 
@@ -217,6 +236,6 @@ Fade to names (the new colour draws, as for every other colour setting).
 
 One plan, three parts in order: Part 1, then Part 2, then Part 3. Each part is its own commits and
 changelog bullet, so a part can be held back from a beta (Part 3 especially, whose upgrade proof
-runs only on CI). One independent review of the whole change at the end. The settings and compiler
-versions bump once, in Part 2; Part 1's bump is folded in if both ship in the same beta, otherwise
-Part 1 bumps them itself.
+runs only on CI). One independent review of the whole change at the end. Part 1 and Part 2 each
+bump the settings and compiler versions in their own commits; the versions identify cached
+artifacts, not releases. Part 3 bumps them only if it changes the schema or the compiled output.
