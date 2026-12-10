@@ -631,7 +631,11 @@ sc_26() { # Simple mode: no cron and no restart confirmation; the admin's Update
 
 sc_27() { # Overlay control, Part 3: a Container's Content-tab Overlay moves into its style; it draws the same.
   local tools="$ROOT/scripts/lib/update-proof"
-  (cd "$SITE" && as_deploy "$PHP_BIN" "$tools/overlay-seed.php" seed) >"$WORK/overlay-seed.log" 2>&1 \
+  # The deploy user runs the seed, and it can't always reach the checkout (CI's lives under
+  # /home/runner, which only the runner may enter): it runs a copy in the work directory.
+  local seed="$WORK/overlay-seed.php"
+  install -m 644 "$tools/overlay-seed.php" "$seed" || return 1
+  (cd "$SITE" && as_deploy "$PHP_BIN" "$seed" seed) >"$WORK/overlay-seed.log" 2>&1 \
     || { cat "$WORK/overlay-seed.log" >&2; return 1; }
   # Appearance, not class names: the conversion replaces the Content modifiers with Style classes.
   local before; before="$("$PHP_BIN" "$tools/overlay-appearance.php" "http://127.0.0.1:$PORT" /landing/page omproof)" \
@@ -645,7 +649,7 @@ sc_27() { # Overlay control, Part 3: a Container's Content-tab Overlay moves int
     || return 1
   [[ "$after" == "$before" ]] || { up_log "after the update the Container drew $after, before $before"; return 1; }
   # The draft and the published version both hold Dark / 75 in the style at base, and no longer the fields.
-  local stored; stored="$(cd "$SITE" && as_deploy "$PHP_BIN" "$tools/overlay-seed.php" check)" || return 1
+  local stored; stored="$(cd "$SITE" && as_deploy "$PHP_BIN" "$seed" check)" || return 1
   "$PHP_BIN" -r '
     $s = json_decode($argv[1], true);
     foreach (["entry_drafts", "entry_versions"] as $t) {
