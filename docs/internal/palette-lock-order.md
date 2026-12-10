@@ -45,7 +45,7 @@ palette mutations' own settings write, which happens after (1) and takes no othe
 | Content bundle import: entry_publication | ContentImporter::upsert | yes (a pointer change is a rollback) | the referenced version, server-loaded; a changed one is appended and pinned | Task 11 |
 | Block-type migration | BlockBackfillRunner::process | no | — | Delete/Rename on data fields; CAS persist |
 | Content-type migration | BackfillRunner::processDraft / processPublished | no | — | DeleteField/RenameField; CAS / pin re-check |
-| Settings converter | SettingsConversion::apply | no | — | no shipped stage; conversion tables predate brand tokens; CAS persist |
+| Settings converter | SettingsConversion::apply | no | — | the one shipped stage (`overlay-content-fields`) writes only choices, never a brand token; CAS persist through each source (drafts, publications, regions, saved sections, layouts) |
 | Tenant seed / starter sync | TenantSeeder / StarterSync kinds | no | — | starter payloads carry no brand token (pinned) |
 | Entry create / discard / delete / unpublish | EntryRepository / PublishService | no | — | write no style values |
 | Replace job | PaletteReplaceRunner (queued as RunPaletteReplaceJob, inside its workspace) | yes (forced, job id asserted; every status change a guarded transition) | current document | Task 14 |

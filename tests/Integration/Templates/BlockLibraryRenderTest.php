@@ -174,11 +174,16 @@ final class BlockLibraryRenderTest extends AppTestCase
     public function testContainerRejectsAnUnknownOverlayAndDropsTheRetiredLayoutFields(): void
     {
         $schema = $this->containerSchema();
+        // The Overlay is a style setting now (overlay control spec, Part 3), but the data key stays
+        // accepted for a release cycle, allowlisted, where a Container is written.
         try {
-            (new FieldValidator())->validate($schema, ['overlay' => 'red; }body{']);
+            $this->container()->get(FieldValidator::class)->validate(
+                ContentTypeSchema::fromArray([['name' => 'body', 'type' => 'blocks']]),
+                ['body' => [['id' => 'oc1', 'type' => 'container', 'data' => ['overlay' => 'red; }body{']]]],
+            );
             self::fail('expected ValidationException');
         } catch (ValidationException $e) {
-            self::assertArrayHasKey('overlay', $e->errors());
+            self::assertArrayHasKey('body.0.overlay', $e->errors());
         }
 
         // The element is allowlisted like every other enum.

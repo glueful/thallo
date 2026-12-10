@@ -525,15 +525,33 @@ Mobile and None on Desktop darkens a photo behind text on a phone only.
 | Fade starts at | `overlay.fade_start` | yes | `t-ovstart-{0,25,50,custom}` | `--thallo-overlay-start:` 0%, 25%, 50%; Custom is a typed `%` 0–100 in `--t-custom-ovstart` |
 | Fade ends at | `overlay.fade_end` | yes | `t-ovend-{50,75,100,custom}` | `--thallo-overlay-end:` 50%, 75%, 100%; Custom is a typed `%` 0–100 in `--t-custom-ovend` |
 
-The layer covers the whole container, its padding included. The block's own **Overlay** and
-**Overlay opacity** fields (Content tab, Background) still apply, at every size: where a size has
-a value here, this one wins. With an Overlay and no opacity, the strength is 50%. A container never
-takes the overlay of the one around it.
+The layer covers the whole container, its padding included. A container never takes the overlay
+of the one around it.
+
+**The overlay is set here only.** Earlier releases also had **Overlay** and **Overlay opacity**
+fields on the Container's Content tab. An upgrade moves each Container's into its own settings
+here, at the base size, wherever the page is proven to look the same. A Container where that is not
+proven keeps them, and provision's conversion report lists it with the reason:
+
+- **template**: the active theme renders Containers with its own template, or the Templates
+  editor overrides it. Only the default theme's shipped `container.twig` is known to read these
+  settings.
+- **class**: a style class on the block sets the Overlay or its Opacity.
+- **reset**: the block's own Overlay or Opacity holds a **Reset to theme** at some size, which
+  falls back to the Content field's value.
+
+Such a Container still draws as before. Its Overlay row says where the overlay comes from, for
+example **From the Content field: Dark, 50%**. The Container type keeps the two fields until no
+Container uses them. A site that customised them keeps them.
+
+The `overlay` (`none`, `light`, `dark`) and `overlay_opacity` (`25`, `50`, `75`) data keys are
+deprecated. The default template still draws them for this release cycle, and a write through the
+API keeps them. Set `overlay.tone` and `overlay.opacity` instead.
 
 **The Overlay row** is **None** or **On** (settings version 29): On turns the overlay on with
 Black where it is off, and **From** picks White, Black or a palette colour. **None** turns the
-whole overlay off at that size, a fade included. Without a tone at a size, the Content tab's
-Overlay field decides; with that None too, nothing is drawn.
+whole overlay off at that size, a fade included. Without a tone at a size, nothing is drawn, unless
+the block still carries the deprecated Content field.
 
 **Fade** (settings version 27) makes the overlay a scrim: From, at its opacity, at the start,
 fading to **Fade to** — clear unless you pick a colour (settings version 29), at its own

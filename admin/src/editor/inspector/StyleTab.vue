@@ -444,6 +444,20 @@ function overlayToneAt(bp: Breakpoint): string | null {
     (field === 'light' || field === 'dark' ? String(field) : null)
   )
 }
+/**
+ * Overlay control spec, Part 3: a block that still carries the Content tab's Overlay (one an
+ * upgrade kept, an import, an API write) says where the overlay comes from, as the template
+ * draws it: its opacity 25, 50 or 75, anything else 50.
+ */
+const contentFieldNote = computed(() => {
+  const data = blockData.value
+  if (multi.value || (props.context ?? 'block') !== 'block') return null
+  if (data.overlay !== 'light' && data.overlay !== 'dark') return null
+  const opacity = ['25', '50', '75'].includes(String(data.overlay_opacity))
+    ? String(data.overlay_opacity)
+    : '50'
+  return `From the Content field: ${data.overlay === 'light' ? 'Light' : 'Dark'}, ${opacity}%`
+})
 const overlayOnAt = (bp: Breakpoint) => ['light', 'dark', 'color'].includes(overlayToneAt(bp) ?? '')
 /** On turns the overlay on with Black where it is off; where it is already on, it writes nothing. */
 function switchOverlay(on: boolean): void {
@@ -878,6 +892,13 @@ function setCount(rows: StylePropertyRow[]): number {
                     {{ on ? 'On' : 'None' }}
                   </button>
                 </div>
+                <p
+                  v-if="contentFieldNote"
+                  class="mt-1 text-xs text-muted"
+                  data-test="overlay-content-field-note"
+                >
+                  {{ contentFieldNote }}
+                </p>
               </template>
               <template v-else-if="item.def.path === 'overlay.color'" #control>
                 <OverlayFromField

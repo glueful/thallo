@@ -152,18 +152,16 @@ final class SeedBlockTypesTest extends AppTestCase
             ['title', 'description', 'variant', 'orientation', 'reverse', 'links', 'links_align'],
             $ctaFields,
         );
-        // Visual builder spec §7.2: the container's overlay is a choice and an opacity step;
-        // colours, corners, border and shadow are settings. Container-layout spec §4: the root's
-        // element is allowlisted structure, and the nine layout fields are settings now.
+        // Colours, corners, border and shadow are settings (visual builder spec §7.2), and so is the
+        // overlay (overlay control spec, Part 3). Container-layout spec §4: the root's element is
+        // allowlisted structure, and the nine layout fields are settings now.
         $container = array_column($repo->findBySlug('container')['schema'], null, 'name');
-        self::assertSame(['none', 'light', 'dark'], $container['overlay']['enum']);
-        self::assertSame(['25', '50', '75'], $container['overlay_opacity']['enum']);
         self::assertSame(
             ['div', 'section', 'article', 'aside', 'header', 'footer'],
             $container['element']['enum'],
         );
         $retiredFields = [
-            'background_color', 'shadow', 'padding_preset', 'overlay_color',
+            'background_color', 'shadow', 'padding_preset', 'overlay_color', 'overlay', 'overlay_opacity',
             'width', 'min_height', 'content_align', 'layout', 'flex_direction',
             'justify', 'align_items', 'flex_wrap', 'gap',
         ];
