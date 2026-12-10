@@ -47,8 +47,23 @@ final class StyleSchemaOverlayFadeTest extends TestCase
         );
     }
 
-    public function testSettingsVersionIs27(): void
+    public function testOverlayOpacityTakesACustomPercentage(): void
     {
-        self::assertSame(27, StyleSchema::VERSION);
+        // Overlay control spec, Part 1: Opacity takes 0–100% per width, beside 25 / 50 / 75.
+        self::assertContains('literal', array_map(
+            static fn ($k) => $k->value,
+            StyleSchema::property('overlay.opacity')?->kinds ?? [],
+        ));
+        self::assertSame(['%' => ['min' => 0.0, 'max' => 100.0]], StyleSchema::literalUnits('overlay.opacity'));
+        $refused = LiteralValue::check('overlay.opacity', ['type' => 'literal', 'number' => 101, 'unit' => '%'])[1];
+        self::assertNotNull($refused);
+        self::assertStringContainsString('overlay opacity', (string) $refused);
+        $ok = LiteralValue::check('overlay.opacity', ['type' => 'literal', 'number' => 33, 'unit' => '%']);
+        self::assertSame(33, $ok[0]['number'] ?? null);
+    }
+
+    public function testSettingsVersionIs28(): void
+    {
+        self::assertSame(28, StyleSchema::VERSION);
     }
 }

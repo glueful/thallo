@@ -328,6 +328,7 @@ const LITERAL_UNITS: Record<string, LiteralUnits> = {
   'gradient.from_stop': PERCENT,
   'gradient.to_stop': PERCENT,
   'overlay.direction': ANGLE,
+  'overlay.opacity': PERCENT,
   'overlay.fade_end': PERCENT,
 }
 

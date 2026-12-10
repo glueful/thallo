@@ -167,6 +167,21 @@ final class CustomValueOlderTemplateTest extends AppTestCase
         self::assertStringNotContainsString('--t-custom-', $html);
     }
 
+    public function testAnOlderTemplateDropsACustomOverlayOpacity(): void
+    {
+        // Overlay control spec, Part 1: the md custom opacity goes with its class; base 75 draws.
+        $html = $this->renderContainer([
+            'tone' => ['base' => ['type' => 'choice', 'value' => 'dark']],
+            'opacity' => [
+                'base' => ['type' => 'choice', 'value' => '75'],
+                'md' => ['type' => 'literal', 'number' => 33, 'unit' => '%'],
+            ],
+        ]);
+        self::assertStringContainsString('t-ovopacity-75', $html);
+        self::assertStringNotContainsString('ovopacity-custom', $html);
+        self::assertStringNotContainsString('--t-custom-', $html);
+    }
+
     public function testAConditionalAttributeNeverSplitsAClassFromItsVariable(): void
     {
         $template = '<div class="x{{ style_classes(\'root\') }}"'
