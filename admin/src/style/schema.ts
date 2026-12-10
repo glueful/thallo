@@ -149,7 +149,7 @@ const BASE_PROPERTIES: PropertyDefinition[] = [
   token('gradient.to', 'gradient', false, 'color'),
   literalOnly('gradient.from_opacity', 'gradient'),
   literalOnly('gradient.to_opacity', 'gradient'),
-  choice('gradient.direction', 'gradient', false, ['down', 'across', 'diagonal', 'radial']),
+  choice('gradient.direction', 'gradient', false, ['up', 'down', 'across', 'diagonal', 'radial']),
   literalOnly('gradient.from_stop', 'gradient'),
   literalOnly('gradient.to_stop', 'gradient'),
   // The third typography property: how far apart a text's lines sit. Responsive, as size is.
@@ -242,6 +242,11 @@ const BASE_PROPERTIES: PropertyDefinition[] = [
   choice('overlay.opacity', 'overlay', true, ['25', '50', '75']),
   // Settings version 23: the colour an overlay set to Colour takes, one for every width.
   token('overlay.color', 'overlay', false, 'color'),
+  // Settings version 27 (overlay fade): the overlay fades to clear, per screen size — Linear, its
+  // direction (the gradient picker's, less radial, or an angle) and where it reaches clear.
+  choice('overlay.fade', 'overlay', true, ['none', 'linear']),
+  choice('overlay.direction', 'overlay', true, ['up', 'down', 'across', 'diagonal']),
+  choice('overlay.fade_end', 'overlay', true, ['50', '75', '100']),
 ]
 
 // Settings version 24 (custom style values spec §1–2): the paths that take a typed length beside
@@ -322,6 +327,8 @@ const LITERAL_UNITS: Record<string, LiteralUnits> = {
   'gradient.direction': ANGLE,
   'gradient.from_stop': PERCENT,
   'gradient.to_stop': PERCENT,
+  'overlay.direction': ANGLE,
+  'overlay.fade_end': PERCENT,
 }
 
 /** A path's custom-length units and bounds, or null for a path that takes none. */

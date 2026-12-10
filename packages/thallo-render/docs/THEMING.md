@@ -1175,6 +1175,28 @@ theme that changes the sizing model must account for it. In a flex row the width
 the item's starting size (`flex-basis: auto` reads it), so it sizes items and can wrap
 them; an explicit basis takes its place.
 
+**The overlay.** A container's overlay settings arrive as variables on its root, which
+the theme's overlay layer reads: `--thallo-overlay-bg` (the colour),
+`--thallo-overlay-opacity`, and — for a fade (settings version 27) —
+`--thallo-overlay-fade`, a `linear-gradient()` from that colour to clear built from
+`--thallo-overlay-angle` and `--thallo-overlay-end`. A theme that draws its own overlay
+layer reads the fade first:
+
+```css
+.thallo-block-container__overlay {
+  background: var(--thallo-overlay-fade, var(--thallo-overlay-bg, transparent));
+  opacity: var(--thallo-overlay-opacity, 0.5);
+}
+.thallo-block-container {
+  --thallo-overlay-fade: initial; --thallo-overlay-angle: initial; --thallo-overlay-end: initial;
+}
+```
+
+and resets the three on every container, beside its other overlay variables, so a nested
+container never takes its parent's fade. A custom fade angle or end is written by
+`style_element()`; a container template still using `style_classes()` keeps the preset
+values only.
+
 ### 12.4 Style classes (the class layer)
 
 A style class is a site-owned, theme-independent record: a name and a `style` in the

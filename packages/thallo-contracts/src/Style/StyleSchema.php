@@ -12,7 +12,7 @@ namespace Thallo\Contracts\Style;
 final class StyleSchema
 {
     /** The settings representation version, stamped on documents as `_schema.settings`. */
-    public const VERSION = 26;
+    public const VERSION = 27;
 
     /**
      * Paths that were once properties and are no longer. A stored value at one is dropped when a
@@ -88,6 +88,8 @@ final class StyleSchema
         // Settings version 26 (gradient backgrounds): the two colours' opacities, the angle and the
         // blend's two stops. Fade to is a colour, not a literal.
         'gradient.from_opacity', 'gradient.to_opacity', 'gradient.direction', 'gradient.from_stop', 'gradient.to_stop',
+        // Settings version 27 (overlay fade): the overlay's fade angle and where it reaches clear.
+        'overlay.direction', 'overlay.fade_end',
     ];
 
     /**
@@ -248,7 +250,7 @@ final class StyleSchema
         $defs[] = new PropertyDefinition('gradient.from_opacity', 'gradient', [ValueKind::Reset], false);
         $defs[] = new PropertyDefinition('gradient.to_opacity', 'gradient', [ValueKind::Reset], false);
         $defs[] = new PropertyDefinition('gradient.direction', 'gradient', $choice, false, null, [
-            'down', 'across', 'diagonal', 'radial',
+            'up', 'down', 'across', 'diagonal', 'radial',
         ]);
         $defs[] = new PropertyDefinition('gradient.from_stop', 'gradient', [ValueKind::Reset], false);
         $defs[] = new PropertyDefinition('gradient.to_stop', 'gradient', [ValueKind::Reset], false);
@@ -407,6 +409,18 @@ final class StyleSchema
         // Brand colours included. One colour serves every width, as every colour setting does; the
         // tone above decides per width whether it shows.
         $byPath['overlay.color'] = new PropertyDefinition('overlay.color', 'overlay', $token, false, 'color');
+        // Settings version 27 (overlay fade spec): the overlay fades from its colour to clear, per
+        // width — a linear fade, its direction (the gradient picker's, less radial, or an angle) and
+        // where it reaches clear (a preset or a percentage). Off by default: a flat overlay.
+        $byPath['overlay.fade'] = new PropertyDefinition('overlay.fade', 'overlay', $choice, true, null, [
+            'none', 'linear',
+        ]);
+        $byPath['overlay.direction'] = new PropertyDefinition('overlay.direction', 'overlay', $choice, true, null, [
+            'up', 'down', 'across', 'diagonal',
+        ]);
+        $byPath['overlay.fade_end'] = new PropertyDefinition('overlay.fade_end', 'overlay', $choice, true, null, [
+            '50', '75', '100',
+        ]);
         foreach (self::LITERAL_PATHS as $path) {
             $def = $byPath[$path];
             $byPath[$path] = new PropertyDefinition(
@@ -439,7 +453,8 @@ final class StyleSchema
             $path === 'typography.size', $path === 'marker.size' => 'font_size',
             $path === 'typography.line_height' => 'line_height',
             $path === 'typography.letter_spacing' => 'letter_spacing',
-            $path === 'gradient.direction' => 'angle',
+            $path === 'gradient.direction', $path === 'overlay.direction' => 'angle',
+            $path === 'overlay.fade_end' => 'percent',
             str_starts_with($path, 'gradient.') => 'percent',
             default => 'space',
         };

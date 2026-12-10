@@ -113,6 +113,60 @@ final class CustomValueOlderTemplateTest extends AppTestCase
         );
     }
 
+    /** A Container template written before style_element(): its root through style_classes(). */
+    private const OLDER_CONTAINER = '<section class="thallo-block thallo-block-container{{ style_classes(\'root\') }}"'
+        . '{{ style_attrs(\'root\') }}><div class="thallo-block-container__overlay"></div></section>';
+
+    /** @param array<string,mixed> $overlay */
+    private function renderContainer(array $overlay): string
+    {
+        $base = $this->container()->get(ApplicationContext::class)->getBasePath();
+        $extension = $this->container()->get(RenderContextExtension::class);
+        $extension->resetPerRenderState();
+        $extension->setAnnotationScope('none');
+        $env = (new TwigFactory(
+            new ThemeLocator('default', $base . '/themes'),
+            $extension,
+            $base . '/storage/cache/twig',
+        ))->environment();
+        $env->setLoader(new ChainLoader([
+            new ArrayLoader(['blocks/container.twig' => self::OLDER_CONTAINER]),
+            $env->getLoader(),
+        ]));
+        return $env->createTemplate('{{ blocks(l) }}')->render(['l' => [[
+            'id' => 'oldercontai1', 'type' => 'container', 'data' => ['content' => []],
+            'settings' => ['style' => ['overlay' => $overlay]],
+        ]]]);
+    }
+
+    public function testAnOlderTemplateDrawsAnUpFadeWithoutACustomVariable(): void
+    {
+        // Overlay fade spec: Up is a preset, so the commonest scrim draws on an older template.
+        $html = $this->renderContainer([
+            'tone' => ['base' => ['type' => 'choice', 'value' => 'dark']],
+            'fade' => ['base' => ['type' => 'choice', 'value' => 'linear']],
+            'direction' => ['base' => ['type' => 'choice', 'value' => 'up']],
+        ]);
+        self::assertStringContainsString('t-ovfade-linear', $html);
+        self::assertStringContainsString('t-ovdir-up', $html);
+        self::assertStringNotContainsString('--t-custom-', $html);
+    }
+
+    public function testAnOlderTemplateDropsACustomOverlayAngle(): void
+    {
+        // The md custom angle is dropped with its class; base Up survives and draws at md too.
+        $html = $this->renderContainer([
+            'fade' => ['base' => ['type' => 'choice', 'value' => 'linear']],
+            'direction' => [
+                'base' => ['type' => 'choice', 'value' => 'up'],
+                'md' => ['type' => 'literal', 'number' => 45, 'unit' => 'deg'],
+            ],
+        ]);
+        self::assertStringContainsString('t-ovdir-up', $html);
+        self::assertStringNotContainsString('ovdir-custom', $html);
+        self::assertStringNotContainsString('--t-custom-', $html);
+    }
+
     public function testAConditionalAttributeNeverSplitsAClassFromItsVariable(): void
     {
         $template = '<div class="x{{ style_classes(\'root\') }}"'
