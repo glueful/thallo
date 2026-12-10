@@ -32,6 +32,11 @@ the admin with several tabs open.
   on its own, and a tab that reused a refresh token another tab had already used made the server
   end the session for every tab, about every 15 minutes. Tabs now take turns refreshing and share
   the result.
+- **Rewriting published pages no longer changes their publication date.** A change to a block
+  type's fields, a style class removed or detached, and this release's Overlay move each save a
+  published page as a new version; that new version was stamped as published now, with no
+  publisher, which reordered blog lists and sitemaps. The page now keeps its publication date and
+  publisher.
 
 ## [1.0.0-beta.119] - 2026-12-10 — Developer Preview
 
