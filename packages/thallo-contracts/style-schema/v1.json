@@ -1,5 +1,5 @@
 {
-    "version": 27,
+    "version": 28,
     "properties": [
         {
             "path": "spacing.padding.top",
@@ -1279,7 +1279,8 @@
             ],
             "kinds": [
                 "choice",
-                "reset"
+                "reset",
+                "literal"
             ]
         },
         {

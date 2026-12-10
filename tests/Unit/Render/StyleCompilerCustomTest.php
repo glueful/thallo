@@ -192,8 +192,8 @@ final class StyleCompilerCustomTest extends TestCase
         self::assertGreaterThan(strpos($css, '.t-radius-custom {'), strpos($css, '.t-corners-tl-bl {'));
     }
 
-    public function testVersionIs38(): void
+    public function testVersionIs39(): void
     {
-        self::assertSame(38, StyleCompiler::VERSION);
+        self::assertSame(39, StyleCompiler::VERSION);
     }
 }

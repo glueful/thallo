@@ -5,6 +5,14 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [Unreleased]
+
+### Added
+- **A Container's overlay opacity takes any value.** Beside 25, 50 and 75%, the Overlay group's
+  **Opacity** offers Custom, 0–100%, per screen size. A Container template that does not use
+  `style_element()` keeps the presets: there a custom opacity is not drawn, and the next preset
+  applies.
+
 ## [1.0.0-beta.118] - 2026-12-09 — Developer Preview
 
 Fade a Container's overlay to clear so text stays readable over a bright photo, point gradients

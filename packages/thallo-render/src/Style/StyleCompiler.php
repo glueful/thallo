@@ -57,7 +57,9 @@ final class StyleCompiler
     // 37: gradient backgrounds — Fade to (`t-gto-*`, `--t-gradient-to`) and one drawing rule per
     //     direction (`t-gdir-*`), reading the registered opacity, stop and angle variables; the
     //     brand colours stylesheet repeats the drawing rules (gradientRules()).
-    public const VERSION = 38;
+    // 38: the overlay fade — overlay.fade, overlay.direction and overlay.fade_end; gradient Up.
+    // 39: overlay opacities are percentages, and a custom one reads `--t-custom-ovopacity*`.
+    public const VERSION = 39;
 
     /** The colour properties that paint a background: a brand colour keeps its entered value there. */
     private const BACKGROUND_PATHS = [
@@ -221,7 +223,9 @@ final class StyleCompiler
             'none' => 'transparent', 'light' => '#fff', 'dark' => '#000',
             'color' => 'var(--thallo-overlay-color, transparent)',
         ]],
-        'overlay.opacity' => ['--thallo-overlay-opacity' => ['25' => '0.25', '50' => '0.5', '75' => '0.75']],
+        // Percentages (overlay control spec, Part 1): `opacity` takes them, and so does color-mix(),
+        // which a fade's stops will need; a custom opacity is a percentage too.
+        'overlay.opacity' => ['--thallo-overlay-opacity' => ['25' => '25%', '50' => '50%', '75' => '75%']],
         // The overlay's fade (overlay fade spec): Linear draws the overlay's colour at the start,
         // clear at the end, along the angle; None takes a narrower width's fade away. The angle and
         // the end are their own variables, so a width can change one and keep the other.
@@ -424,6 +428,7 @@ final class StyleCompiler
             'gradient.from_stop' => "syntax: '<percentage>'; inherits: false; initial-value: 0%;",
             'gradient.direction', 'overlay.direction' => "syntax: '<angle>'; inherits: false; initial-value: 180deg;",
             'overlay.fade_end' => "syntax: '<percentage>'; inherits: false; initial-value: 100%;",
+            'overlay.opacity' => "syntax: '<percentage>'; inherits: false; initial-value: 50%;",
             'typography.line_height' => "syntax: '<number> | <length>'; inherits: false; initial-value: 0;",
             'typography.size', 'marker.size' => "syntax: '*'; inherits: false;",
             default => "syntax: '<length-percentage>'; inherits: false; initial-value: 0px;",
@@ -447,6 +452,7 @@ final class StyleCompiler
             // The overlay fade's variables, read by the fade the theme's overlay layer draws.
             'overlay.direction' => "--thallo-overlay-angle: {$length};",
             'overlay.fade_end' => "--thallo-overlay-end: {$length};",
+            'overlay.opacity' => "--thallo-overlay-opacity: {$length};",
             default => self::TOKEN_PROPERTY[$path] . ": {$length};",
         };
     }

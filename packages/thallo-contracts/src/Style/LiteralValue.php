@@ -37,6 +37,7 @@ final class LiteralValue
         'gradient.to_stop' => 'blend end',
         'overlay.direction' => 'overlay angle',
         'overlay.fade_end' => 'overlay fade end',
+        'overlay.opacity' => 'overlay opacity',
     ];
 
     /**
