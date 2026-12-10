@@ -444,19 +444,29 @@ function overlayToneAt(bp: Breakpoint): string | null {
     (field === 'light' || field === 'dark' ? String(field) : null)
   )
 }
+/** The Content field's opacity as the template draws it: 25, 50 or 75, anything else 50. */
+function fieldOpacity(data: Record<string, unknown>): string {
+  return ['25', '50', '75'].includes(String(data.overlay_opacity))
+    ? String(data.overlay_opacity)
+    : '50'
+}
 /**
  * Overlay control spec, Part 3: a block that still carries the Content tab's Overlay (one an
- * upgrade kept, an import, an API write) says where the overlay comes from, as the template
- * draws it: its opacity 25, 50 or 75, anything else 50.
+ * upgrade kept, an import, an API write) says what the field still draws at this width — the
+ * tone and the opacity that neither the block's own style nor a class sets here.
  */
 const contentFieldNote = computed(() => {
   const data = blockData.value
   if (multi.value || (props.context ?? 'block') !== 'block') return null
   if (data.overlay !== 'light' && data.overlay !== 'dark') return null
-  const opacity = ['25', '50', '75'].includes(String(data.overlay_opacity))
-    ? String(data.overlay_opacity)
-    : '50'
-  return `From the Content field: ${data.overlay === 'light' ? 'Light' : 'Dark'}, ${opacity}%`
+  const bp = props.activeBreakpoint
+  const tone = choiceOf(effective('overlay.tone', bp)) === null
+  const opacity = effective('overlay.opacity', bp, { drawn: true }) === null
+  const name = data.overlay === 'light' ? 'Light' : 'Dark'
+  if (tone && opacity) return `From the Content field: ${name}, ${fieldOpacity(data)}%`
+  if (tone) return `From the Content field: ${name}`
+  if (opacity) return `Opacity from the Content field: ${fieldOpacity(data)}%`
+  return null
 })
 const overlayOnAt = (bp: Breakpoint) => ['light', 'dark', 'color'].includes(overlayToneAt(bp) ?? '')
 /** On turns the overlay on with Black where it is off; where it is already on, it writes nothing. */
@@ -507,7 +517,7 @@ const fadePreview = computed(() => {
   const fieldOn = data.overlay === 'light' || data.overlay === 'dark'
   const fromOpacity =
     percentOf(effective('overlay.opacity', bp, { drawn: true })) ??
-    (fieldOn ? Number(data.overlay_opacity ?? 50) : 50)
+    (fieldOn ? Number(fieldOpacity(data)) : 50)
   let from = TONES[tone] ?? 'transparent'
   let fromName = TONE_NAMES[tone] ?? 'Clear'
   if (tone === 'color') {

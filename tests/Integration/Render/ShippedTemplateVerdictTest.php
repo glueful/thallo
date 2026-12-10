@@ -122,6 +122,30 @@ final class ShippedTemplateVerdictTest extends AppTestCase
         self::assertTrue($this->checker()->isShippedTemplate('container'));
     }
 
+    public function testAThemeWhoseStylesheetRestylesTheModifiersIsNotShipped(): void
+    {
+        // The shipped template, but the theme draws its Overlay modifiers in its own colour: the
+        // compiled Style classes would not, so moving the fields is not proven to look the same.
+        @mkdir($this->themes . '/navy/assets', 0755, true);
+        file_put_contents(
+            $this->themes . '/navy/assets/site.css',
+            ".thallo-block-container--overlay-dark { --thallo-overlay-bg: navy; }\n",
+        );
+        ThemeFixture::write($this->themes . '/navy', 'navy');
+        $this->active = 'navy';
+        self::assertFalse($this->checker()->isShippedTemplate('container'));
+        // Another block's modifiers are its own business.
+        self::assertTrue($this->checker()->isShippedTemplate('rich_text'));
+    }
+
+    public function testCustomCssThatRestylesTheModifiersIsNotShipped(): void
+    {
+        $this->templates()->save('default', 'custom.css', '.x { color: red; }', null);
+        self::assertTrue($this->checker()->isShippedTemplate('container'), 'custom CSS that leaves them alone');
+        $this->templates()->save('default', 'custom.css', '.thallo-block-container--overlay-75 { opacity: .9; }', null);
+        self::assertFalse($this->checker()->isShippedTemplate('container'));
+    }
+
     public function testTheMixedTemplateIsNotShippedThoughItCallsStyleElement(): void
     {
         $this->templates()->save('default', 'blocks/container.twig', self::MIXED, null);

@@ -247,6 +247,48 @@ final class OverlayConversionTest extends AppTestCase
         self::assertSame('user1', $after['published_by']);
     }
 
+    public function testATrashedEntryConvertsSoARestoreKeepsItsOverlay(): void
+    {
+        $uuid = $this->entry([self::darkSeventyFive('draftblock01')], [self::darkSeventyFive('pubblock0001')]);
+        $this->entries()->softDelete($uuid);
+
+        $this->provision();
+
+        self::assertMoved($this->draftBlocks($uuid)[0]);
+        self::assertMoved($this->publishedBlocks($uuid)[0]);
+        self::assertNotContains('overlay', $this->containerFields(), 'nothing carries the fields');
+        self::assertSame(0, $this->connection()->table('entry_references')
+            ->where('source_entry_uuid', '=', $uuid)->count(), 'a trashed entry gains no references');
+    }
+
+    public function testOnceTheFieldsAreRetiredAWorkspaceIsNoLongerScanned(): void
+    {
+        $this->entry([self::darkSeventyFive('draftblock01')], [self::darkSeventyFive('pubblock0001')]);
+        $this->provision();
+        self::assertNotContains('overlay', $this->containerFields());
+        // Written after retirement (the API still accepts the keys this cycle): drawn through the
+        // template's fallback, and not worth a scan of every document on every provision.
+        $this->entry([self::darkSeventyFive('lateblock001')], [self::darkSeventyFive('latepub00001')]);
+        self::assertSame(0, $this->conversion()->evaluate(new DecisionsFile())['pending']);
+    }
+
+    public function testARunThatOnlyKeepsBlocksOverwritesOneReport(): void
+    {
+        $reset = self::block('resetblock01', ['overlay' => 'dark', 'overlay_opacity' => '75'], [
+            'overlay' => ['opacity' => ['base' => ['type' => 'reset']]],
+        ]);
+        $this->entry([$reset, self::darkSeventyFive('movedblock01')], [$reset]);
+        $first = $this->conversion()->evaluate(new DecisionsFile());
+        self::assertMatchesRegularExpression(
+            '~^/site/storage/conversion/report-\d{8}-\d{6}\.jsonl$~',
+            SettingsConversion::reportPath($first, '/site'),
+        );
+        $this->conversion()->apply($first);
+        $again = $this->conversion()->evaluate(new DecisionsFile());
+        self::assertGreaterThan(0, $again['pending'], 'the kept block is still read');
+        self::assertSame('/site/storage/conversion/retained.jsonl', SettingsConversion::reportPath($again, '/site'));
+    }
+
     public function testANestedContainerConverts(): void
     {
         $outer = self::block('outerblock01', ['content' => [self::darkSeventyFive('innerblock01')]]);
