@@ -679,16 +679,16 @@
         },
         {
             "name": "glueful/email-notification",
-            "version": "v1.15.1",
+            "version": "v1.15.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/glueful/email-notification.git",
-                "reference": "e3fa1048326a0f431396f6e12dbe043ca99e729b"
+                "reference": "57d902a4e14cab9d1c2af6213eb9f6e61a80e54d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/glueful/email-notification/zipball/e3fa1048326a0f431396f6e12dbe043ca99e729b",
-                "reference": "e3fa1048326a0f431396f6e12dbe043ca99e729b",
+                "url": "https://api.github.com/repos/glueful/email-notification/zipball/57d902a4e14cab9d1c2af6213eb9f6e61a80e54d",
+                "reference": "57d902a4e14cab9d1c2af6213eb9f6e61a80e54d",
                 "shasum": ""
             },
             "require": {
@@ -718,7 +718,7 @@
                 "glueful": {
                     "icon": "assets/icon.png",
                     "name": "EmailNotification",
-                    "version": "1.15.1",
+                    "version": "1.15.2",
                     "provider": "Glueful\\Extensions\\EmailNotification\\EmailNotificationServiceProvider",
                     "requires": {
                         "glueful": ">=1.79.0",
@@ -774,10 +774,10 @@
             ],
             "support": {
                 "issues": "https://github.com/glueful/email-notification/issues",
-                "source": "https://github.com/glueful/email-notification/tree/v1.15.1"
+                "source": "https://github.com/glueful/email-notification/tree/v1.15.2"
             },
-            "time": "2026-12-06T12:53:53+00:00",
-            "published-time": "2026-12-06T12:56:19+00:00"
+            "time": "2026-12-10T23:47:07+00:00",
+            "published-time": "2026-12-10T23:47:30+00:00"
         },
         {
             "name": "glueful/extension-contracts",
@@ -1811,8 +1811,8 @@
                 "glueful/aegis": "^1.17",
                 "glueful/audit": "^1.5",
                 "glueful/commerce": "^1.18.1",
-                "glueful/email-notification": "^1.15.1",
-                "glueful/framework": "^1.106.0",
+                "glueful/email-notification": "^1.15.2",
+                "glueful/framework": "^1.107.0",
                 "glueful/i18n": "^1.3",
                 "glueful/import-export": "^1.3",
                 "glueful/media": "^1.2.1",
