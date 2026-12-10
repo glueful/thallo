@@ -194,6 +194,11 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'shared' => true,
                 'factory' => [self::class, 'makeBlockTemplateTargetCheck'],
             ],
+            // The same checker: does a block render with the template this release ships?
+            \Thallo\Contracts\Style\ShippedTemplateCheck::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeShippedTemplateCheck'],
+            ],
             // The compile seam provision and a theme switch go through (spec §2.4).
             StyleArtifactCompiler::class => [
                 'shared' => true,
@@ -710,7 +715,28 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ThemeLocator::class),
             $container->has(TemplateRepository::class) ? $container->get(TemplateRepository::class) : null,
             $container->has(CacheStore::class) ? $container->get(CacheStore::class) : null,
+            // Built per call: the theme active in the workspace in context now, never the
+            // request's locator, which named the theme of whichever workspace came first.
+            static function () use ($container): ThemeLocator {
+                $context = $container->get(ApplicationContext::class);
+                return new ThemeLocator(
+                    self::makeActiveThemeSource($container)->name(),
+                    $context->getBasePath() . '/themes',
+                    null,
+                    $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
+                );
+            },
         );
+    }
+
+    public static function makeShippedTemplateCheck(
+        ContainerInterface $container,
+    ): \Thallo\Contracts\Style\ShippedTemplateCheck {
+        $check = $container->get(BlockTemplateTargetCheck::class);
+        if (!$check instanceof \Thallo\Contracts\Style\ShippedTemplateCheck) {
+            throw new \LogicException('the bound template check cannot tell a shipped template');
+        }
+        return $check;
     }
 
     public static function makeStyleArtifactCompiler(ContainerInterface $container): StyleArtifactCompiler

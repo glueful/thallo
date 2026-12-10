@@ -16,6 +16,13 @@
  * case says otherwise. `f7` is drawn by an older `style_classes()` Container template, rendered
  * apart and spliced into the page; `f9` is a background gradient with Direction Up.
  *
+ * Overlay control (Part 2): `oc…` containers fade From one colour To another — Bronze is brand 1,
+ * `#735b3d`, seeded with the page — between Fade starts at and Fade ends at; `oc8` takes its fade
+ * from the style class `occlass00001`; `oc9`/`oc9b` have Content None and no tone of their own.
+ *
+ * Linked containers (container-link.spec.js): `lnkband` links to /menu over a dark overlay and holds
+ * a link of its own and a button; `lnkouter` links to /outer and holds `lnkinner`, linked to /nested.
+ *
  *   CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing php scripts/build-overlay-fixtures
  */
 
@@ -25,12 +32,18 @@ use Glueful\Bootstrap\ApplicationContext;
 use Glueful\Database\Connection;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Thallo\Contracts\Style\BrandSlot;
+use Thallo\Contracts\Style\StyleClassProvider;
 use Thallo\Core\Content\Blocks\StarterBlockTypeSeeder;
 use Thallo\Core\Content\Blocks\StarterBlockTypeSync;
+use Thallo\Core\Content\Palette\PaletteFence;
 use Thallo\Core\Content\Repositories\ContentTypeRepository;
+use Thallo\Core\Settings\BrandColors;
+use Thallo\Core\Settings\GeneralSettings;
 use Thallo\Core\Tests\Support\ListingPageSeed;
 use Thallo\Core\Tests\Support\TestApplication;
 use Thallo\Render\RenderContextExtension;
+use Thallo\Render\Style\RequestPalette;
 use Thallo\Render\ThemeLocator;
 use Thallo\Render\TwigFactory;
 use Twig\Loader\ArrayLoader;
@@ -127,6 +140,48 @@ $body = [
     $fade('f8', ['opacity' => ['base' => $choice('50')]]),
     // Overlay control spec, Part 1: a flat dark overlay at a custom 33%.
     $fade('p1', ['opacity' => ['base' => $lit(33, '%')]]),
+    // Overlay control spec, Part 2 ("Proof"). 2. Black 100% to Bronze 100%, Down.
+    $fade('oc2', ['opacity' => ['base' => $lit(100, '%')], 'fade' => $linear, 'direction' => ['base' => $choice('down')],
+        'to' => $tok('color.brand-1'), 'to_opacity' => ['base' => $choice('100')]]),
+    // 3. From at 50% to Bronze at 25%.
+    $fade('oc3', ['opacity' => ['base' => $choice('50')], 'fade' => $linear, 'direction' => ['base' => $choice('down')],
+        'to' => $tok('color.brand-1'), 'to_opacity' => ['base' => $choice('25')]]),
+    // 4. Starts at 40%, ends at 80%.
+    $fade('oc4', ['fade' => $linear, 'direction' => ['base' => $choice('down')],
+        'fade_start' => ['base' => $lit(40, '%')], 'fade_end' => ['base' => $lit(80, '%')]]),
+    // 6. A container with no overlay inside one that fades to Bronze.
+    $fade('oc6', ['fade' => $linear, 'to' => $tok('color.brand-1')], [
+        ['id' => 'fadeoc6in000', 'type' => 'container', 'data' => ['content' => []],
+            'settings' => ['advanced' => ['css_classes' => ['oc6in', 'proof-tall']]]],
+    ]),
+    // 7. Starts at 80%, ends at 20%: a hard edge at 80%.
+    $fade('oc7', ['fade' => $linear, 'direction' => ['base' => $choice('down')],
+        'fade_start' => ['base' => $lit(80, '%')], 'fade_end' => ['base' => $lit(20, '%')]]),
+    // 8. Linear to Bronze from a class; the block's tone dark, None from md.
+    ['id' => 'fadeoc800000', 'type' => 'container', 'data' => ['content' => []], 'settings' => [
+        'style' => ['colors' => ['surface' => $tok('color.accent')], 'overlay' => [
+            'tone' => ['base' => $choice('dark'), 'md' => $choice('none')], 'opacity' => ['base' => $choice('75')],
+        ]],
+        'classes' => ['occlass00001'],
+        'advanced' => ['css_classes' => ['oc8', 'proof-tall']],
+    ]],
+    // 9. Content None, Linear to Bronze, no tone; 9b. the same with the tone reset (back to None).
+    ['id' => 'fadeoc900000', 'type' => 'container', 'data' => ['content' => [], 'overlay' => 'none'], 'settings' => [
+        'style' => ['colors' => ['surface' => $tok('color.accent')], 'overlay' => [
+            'fade' => $linear, 'to' => $tok('color.brand-1'),
+        ]],
+        'advanced' => ['css_classes' => ['oc9', 'proof-tall']],
+    ]],
+    ['id' => 'fadeoc9b0000', 'type' => 'container', 'data' => ['content' => [], 'overlay' => 'none'], 'settings' => [
+        'style' => ['colors' => ['surface' => $tok('color.accent')], 'overlay' => [
+            'tone' => ['base' => ['type' => 'reset']], 'fade' => $linear, 'to' => $tok('color.brand-1'),
+        ]],
+        'advanced' => ['css_classes' => ['oc9b', 'proof-tall']],
+    ]],
+    // 10. Bronze at both ends, 100%: one flat Bronze, in light and in dark mode.
+    $fade('oc10', ['tone' => ['base' => $choice('color')], 'color' => $tok('color.brand-1'),
+        'opacity' => ['base' => $lit(100, '%')], 'fade' => $linear,
+        'to' => $tok('color.brand-1'), 'to_opacity' => ['base' => $choice('100')]]),
     // 9. A background gradient with Direction Up, no overlay.
     ['id' => 'fadef9000000', 'type' => 'container', 'data' => ['content' => []], 'settings' => [
         'style' => [
@@ -155,12 +210,47 @@ $body = [
             $text('ovcolornesttxt', 'Colour inside it, none of its own.'),
         ]),
     ]),
+
+    // A linked Container (container-link.spec.js): a dark overlay, a link in its text and a button of
+    // its own; and a linked Container inside another linked one.
+    ['id' => 'lnkband00000', 'type' => 'container', 'data' => ['url' => '/menu', 'link_label' => 'See the menu',
+        'content' => [
+            ['id' => 'lnkbandtxt00', 'type' => 'rich_text', 'settings' => [],
+                'data' => ['body' => '<p>The linked band, with <a href="/inner">a link of its own</a>.</p>']],
+            ['id' => 'lnkbandbtn00', 'type' => 'button', 'settings' => [],
+                'data' => ['label' => 'Book a table', 'url' => '/book']],
+        ]], 'settings' => [
+            'style' => ['overlay' => ['tone' => ['base' => $choice('dark')]]],
+            'advanced' => ['css_classes' => ['lnkband', 'proof-tall']],
+        ]],
+    ['id' => 'lnkouter0000', 'type' => 'container', 'data' => ['url' => '/outer', 'content' => [
+        $text('lnkoutertxt', 'The outer linked container.'),
+        ['id' => 'lnkinner0000', 'type' => 'container', 'data' => ['url' => '/nested', 'content' => [
+            $text('lnkinnertxt', 'The nested linked container.'),
+        ]], 'settings' => ['advanced' => ['css_classes' => ['lnkinner']]]],
+    ]], 'settings' => ['advanced' => ['css_classes' => ['lnkouter', 'proof-tall']]]],
 ];
 
 try {
-    $db->transaction(static function () use ($container, $context, $app, $selfContained, $out, $body): void {
+    // The palette row first (docs/internal/palette-lock-order.md): the seeding saves brand colours.
+    $container->get(PaletteFence::class)->within(static function () use ($container, $context, $app, $selfContained, $out, $body): void {
         // A test database seeded before this release keeps the container's old capabilities.
         $container->get(StarterBlockTypeSync::class)->sync();
+        // Overlay control (Part 2): Bronze, and a class that fades the overlay to it.
+        $container->get(GeneralSettings::class)->save([
+            'theme_brand_colors' => BrandColors::encode([1 => new BrandSlot('Bronze', '#735b3d')], [], 1),
+        ]);
+        $container->get(RequestPalette::class)->refresh();
+        $now = gmdate('Y-m-d H:i:s');
+        $container->get(Connection::class)->table('style_classes')->insert([
+            'id' => 'occlass00001', 'name' => 'Bronze scrim', 'name_key' => 'bronze-scrim', 'version' => 1,
+            'style' => json_encode(['overlay' => [
+                'fade' => ['base' => ['type' => 'choice', 'value' => 'linear']],
+                'to' => ['type' => 'token', 'value' => 'color.brand-1'],
+            ]]),
+            'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $container->get(StyleClassProvider::class)->refresh();
         $type = (string) $container->get(ContentTypeRepository::class)->create([
             'slug' => 'landing', 'name' => 'Landing pages', 'public_delivery' => true, 'schema' => [
                 ['name' => 'title', 'type' => 'string', 'required' => true],
@@ -180,6 +270,12 @@ try {
         }
         if (!str_contains($html, 'md:t-ovdir-across') || !str_contains($html, 't-ovdir-custom')) {
             throw new RuntimeException('the page does not carry the overlay fade settings');
+        }
+        if (!str_contains($html, 'thallo-block-container__link')) {
+            throw new RuntimeException('the page does not carry the linked containers');
+        }
+        if (!str_contains($html, 't-ovto-brand-1') || !str_contains($html, 't-ovstart-custom')) {
+            throw new RuntimeException('the page does not carry the overlay From / Fade to settings');
         }
         // 7. An older Container template (its root through style_classes()): base Up, a custom 45deg
         // from md that it cannot draw. Rendered apart, spliced in before the page's main content ends.

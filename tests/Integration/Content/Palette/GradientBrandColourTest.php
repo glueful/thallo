@@ -74,4 +74,24 @@ final class GradientBrandColourTest extends AppTestCase
         );
         self::assertSame(self::tok('color.brand-3'), $out['body'][0]['settings']['style']['gradient']['to']);
     }
+
+    public function testReplaceRewritesAnOverlaysFadeTo(): void
+    {
+        // Overlay control spec, Part 2: Fade to is a colour token like every other.
+        $doc = ['body' => [[
+            'id' => 'cont00000002', 'type' => 'container', 'data' => ['content' => []],
+            'settings' => ['style' => ['overlay' => ['to' => self::tok('color.brand-2')]]],
+        ]]];
+        self::assertSame(
+            ['cont00000002:settings.style.overlay.to' => 'color.brand-2'],
+            $this->walker()->tokens(ColorTokenWalker::KIND_ENTRY, $doc, self::schema()),
+        );
+        $out = $this->walker()->map(
+            ColorTokenWalker::KIND_ENTRY,
+            $doc,
+            static fn (string $loc, string $token): ?string => $token === 'color.brand-2' ? 'color.brand-3' : null,
+            self::schema(),
+        );
+        self::assertSame(self::tok('color.brand-3'), $out['body'][0]['settings']['style']['overlay']['to']);
+    }
 }

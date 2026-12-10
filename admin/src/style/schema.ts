@@ -247,6 +247,11 @@ const BASE_PROPERTIES: PropertyDefinition[] = [
   choice('overlay.fade', 'overlay', true, ['none', 'linear']),
   choice('overlay.direction', 'overlay', true, ['up', 'down', 'across', 'diagonal']),
   choice('overlay.fade_end', 'overlay', true, ['50', '75', '100']),
+  // Settings version 29 (overlay control, Part 2): Fade to (one colour, or Clear), its opacity,
+  // and where the fade starts.
+  token('overlay.to', 'overlay', false, 'color'),
+  choice('overlay.to_opacity', 'overlay', true, ['25', '50', '75', '100']),
+  choice('overlay.fade_start', 'overlay', true, ['0', '25', '50']),
 ]
 
 // Settings version 24 (custom style values spec §1–2): the paths that take a typed length beside
@@ -330,6 +335,8 @@ const LITERAL_UNITS: Record<string, LiteralUnits> = {
   'overlay.direction': ANGLE,
   'overlay.opacity': PERCENT,
   'overlay.fade_end': PERCENT,
+  'overlay.to_opacity': PERCENT,
+  'overlay.fade_start': PERCENT,
 }
 
 /** A path's custom-length units and bounds, or null for a path that takes none. */

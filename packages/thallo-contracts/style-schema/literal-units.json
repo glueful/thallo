@@ -282,5 +282,17 @@
             "min": 0.0,
             "max": 100.0
         }
+    },
+    "overlay.to_opacity": {
+        "%": {
+            "min": 0.0,
+            "max": 100.0
+        }
+    },
+    "overlay.fade_start": {
+        "%": {
+            "min": 0.0,
+            "max": 100.0
+        }
     }
 }

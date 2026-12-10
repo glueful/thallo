@@ -62,8 +62,41 @@ final class StyleSchemaOverlayFadeTest extends TestCase
         self::assertSame(33, $ok[0]['number'] ?? null);
     }
 
-    public function testSettingsVersionIs28(): void
+    public function testFadeToIsOneColourForEveryWidth(): void
     {
-        self::assertSame(28, StyleSchema::VERSION);
+        // Overlay control spec, Part 2: Fade to is a palette colour, one for every width, as
+        // every colour setting is; Clear is the token color.transparent.
+        $def = StyleSchema::property('overlay.to');
+        self::assertNotNull($def);
+        self::assertSame('overlay', $def->group);
+        self::assertFalse($def->responsive);
+        self::assertSame('color', $def->tokenDomain);
+        self::assertSame(['token', 'reset'], array_map(static fn ($k) => $k->value, $def->kinds));
+    }
+
+    public function testFadeToOpacityAndStartAreResponsivePercentages(): void
+    {
+        $expected = [
+            'overlay.to_opacity' => [['25', '50', '75', '100'], 'overlay fade-to opacity'],
+            'overlay.fade_start' => [['0', '25', '50'], 'overlay fade start'],
+        ];
+        foreach ($expected as $path => [$choices, $name]) {
+            $def = StyleSchema::property($path);
+            self::assertNotNull($def, $path);
+            self::assertSame('overlay', $def->group, $path);
+            self::assertTrue($def->responsive, $path);
+            self::assertSame($choices, $def->choices, $path);
+            $kinds = array_map(static fn ($k) => $k->value, $def->kinds);
+            sort($kinds);
+            self::assertSame(['choice', 'literal', 'reset'], $kinds, $path);
+            self::assertSame(['%' => ['min' => 0.0, 'max' => 100.0]], StyleSchema::literalUnits($path), $path);
+            $refused = LiteralValue::check($path, ['type' => 'literal', 'number' => 101, 'unit' => '%'])[1];
+            self::assertStringContainsString($name, (string) $refused, $path);
+        }
+    }
+
+    public function testSettingsVersionIs29(): void
+    {
+        self::assertSame(29, StyleSchema::VERSION);
     }
 }

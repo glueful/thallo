@@ -11,7 +11,12 @@
    contract (claim_priority_image()); a background_video (blob) or background_video_url renders a
    muted looping layer behind the overlay: a blob/direct file URL as <video>, a YouTube/Vimeo URL
    as a cover iframe (id parsed by video_embed, so the raw URL never reaches src). The video wins
-   over the image if both are set. #}
+   over the image if both are set.
+
+   `url` makes the whole Container a link: a cover under its content (an <a> cannot hold the
+   content's own links and buttons), through safe_url, so an unsafe one adds nothing. The content
+   lets the pointer through to it, except on its own links, buttons and fields. It is named by
+   `link_label`, or by the first heading or text block the Container holds. #}
 {% set img = data.background_image ? media_image(data.background_image, [960, 1280, 1920]) : null %}
 {# Background video precedence: uploaded blob > URL. A URL is either a YouTube/Vimeo
    embed (rendered as a cover iframe, id parsed by video_embed so the raw URL never
@@ -33,7 +38,18 @@
   'thallo-block-container--overlay-' ~ ({'25': '25', '50': '50', '75': '75'}[data.overlay_opacity|default('50')] ?? '50'),
 ]|join(' ')) : '' %}
 
-{% set rootClass = ['thallo-block thallo-block-container', overlayMods]|join(' ')|trim %}
+{% set href = data.url|default('')|safe_url %}
+{% set linkLabel = (data.link_label|default(''))|trim %}
+{%- if href and not linkLabel %}
+  {%- for child in data.content|default([]) %}
+    {%- if not linkLabel and child.type|default('') == 'heading' %}
+      {%- set linkLabel = (child.data.text|default(''))|trim %}
+    {%- elseif not linkLabel and child.type|default('') == 'rich_text' %}
+      {%- set linkLabel = (child.data.body|default('')|replace({'</p>': ' ', '</li>': ' ', '<br>': ' '})|striptags)|trim %}
+    {%- endif %}
+  {%- endfor %}
+{%- endif %}
+{% set rootClass = ['thallo-block thallo-block-container', overlayMods, href ? 'thallo-block-container--linked']|join(' ')|trim %}
 {% set bgClass = [
   'thallo-block-container__bg',
   'thallo-block-container__bg--' ~ ({cover: 'cover', contain: 'contain', auto: 'auto'}[data.bg_size|default('cover')] ?? 'cover'),
@@ -63,5 +79,8 @@
     {%- if img.webp ?? null %}</picture>{% endif %}
   {% endif %}
   {% if overlay %}<div class="thallo-block-container__overlay"></div>{% endif %}
+  {%- if href %}<a class="thallo-block-link thallo-block-container__link" href="{{ href }}"
+    {%- if data.new_tab %} target="_blank" rel="noopener noreferrer"{% endif %}
+    {%- if linkLabel %} aria-label="{{ linkLabel }}"{% endif %}></a>{% endif %}
   <div{{ style_element('inner', 'thallo-block-container__inner') }}{{ slot_attrs('content') }}>{{ blocks(data.content) }}</div>
 </{{ tag }}>

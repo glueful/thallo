@@ -7,6 +7,7 @@ namespace Thallo\Core\Tests\Integration\Render;
 use Glueful\Bootstrap\ApplicationContext;
 use Thallo\Contracts\Style\StyleClassProvider;
 use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Core\Tests\Support\Palette\PaletteFixtures;
 use Thallo\Core\Tests\Support\SyncsBlockStyleDeclarations;
 use Thallo\Render\RenderContextExtension;
 use Thallo\Render\ThemeLocator;
@@ -19,6 +20,7 @@ use Thallo\Render\TwigFactory;
 final class OverlayFadeRenderTest extends AppTestCase
 {
     use SyncsBlockStyleDeclarations;
+    use PaletteFixtures;
 
     private const BLOCKS_CSS = __DIR__ . '/../../../packages/thallo-render/themes/default/assets/blocks.css';
 
@@ -103,7 +105,7 @@ final class OverlayFadeRenderTest extends AppTestCase
             '.thallo-block-container--overlay-75 { --thallo-overlay-opacity: 75%; }',
             $css,
         );
-        self::assertStringContainsString('opacity: var(--thallo-overlay-opacity, 50%);', $css);
+        self::assertStringContainsString('var(--thallo-overlay-layer, var(--thallo-overlay-opacity, 50%))', $css);
     }
 
     public function testAFadeWithNoToneDrawsNothing(): void
@@ -149,5 +151,88 @@ final class OverlayFadeRenderTest extends AppTestCase
             '--thallo-overlay-fade: initial; --thallo-overlay-angle: initial; --thallo-overlay-end: initial;',
             $css,
         );
+    }
+
+    /**
+     * Overlay control spec, Part 2: a style class that fades the overlay to Bronze (brand 2).
+     *
+     * @param array<string,mixed> $overlay
+     */
+    private function bronzeClass(array $overlay = []): void
+    {
+        $this->configure(2, 'Bronze', '#8a6a2a');
+        $this->connection()->table('style_classes')->insert([
+            'id' => 'bronzeclass1', 'name' => 'Bronze scrim', 'name_key' => 'bronze-scrim', 'version' => 1,
+            'style' => json_encode(['overlay' => $overlay + [
+                'fade' => ['base' => self::choice('linear')],
+                'to' => self::tok('color.brand-2'),
+            ]]),
+            'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'),
+        ]);
+        $this->container()->get(StyleClassProvider::class)->refresh();
+    }
+
+    /** @param array<string,mixed> $overlay the block's own overlay settings */
+    private function overBronze(array $overlay): string
+    {
+        return self::root($this->render(['classes' => ['bronzeclass1'], 'style' => ['overlay' => $overlay]]));
+    }
+
+    private static function hasClass(string $root, string $class): bool
+    {
+        return preg_match('/class="[^"]*(?<![\w:-])' . preg_quote($class, '/') . '(?![\w-])/', $root) === 1;
+    }
+
+    public function testChoosingTransparentOverridesTheClass(): void
+    {
+        $this->bronzeClass();
+        $root = $this->overBronze(['to' => self::tok('color.transparent')]);
+        self::assertTrue(self::hasClass($root, 't-ovto-transparent'), $root);
+        self::assertFalse(self::hasClass($root, 't-ovto-brand-2'), $root);
+    }
+
+    public function testResetBypassesTheClass(): void
+    {
+        $this->bronzeClass();
+        $root = $this->overBronze(['to' => ['type' => 'reset']]);
+        self::assertTrue(self::hasClass($root, 't-ovto-reset'), $root);
+        self::assertFalse(self::hasClass($root, 't-ovto-brand-2'), $root);
+    }
+
+    public function testRemovingTheDeclarationInheritsTheClass(): void
+    {
+        $this->bronzeClass();
+        $root = $this->overBronze([]);
+        self::assertTrue(self::hasClass($root, 't-ovto-brand-2'), $root);
+        self::assertTrue(self::hasClass($root, 't-ovfade-linear'), $root);
+    }
+
+    public function testAnUnavailableFadeToFallsThrough(): void
+    {
+        $this->bronzeClass();
+        $this->configure(3, 'Teal', '#1f6f6a');
+        $this->clear(3);
+        $root = $this->overBronze(['to' => self::tok('color.brand-3')]);
+        self::assertTrue(self::hasClass($root, 't-ovto-brand-2'), $root);
+        self::assertStringNotContainsString('t-ovto-brand-3', $root);
+        $alone = self::root($this->render(['style' => ['overlay' => ['to' => self::tok('color.brand-3')]]]));
+        self::assertStringNotContainsString('t-ovto', $alone);
+    }
+
+    public function testNoneAtMdTurnsTheWholeOverlayOff(): void
+    {
+        $this->bronzeClass(['tone' => ['base' => self::choice('dark')]]);
+        $root = $this->overBronze(['tone' => ['md' => self::choice('none')]]);
+        foreach (['t-ovtone-dark', 'md:t-ovtone-none', 't-ovfade-linear', 't-ovto-brand-2'] as $class) {
+            self::assertTrue(self::hasClass($root, $class), "{$class} in {$root}");
+        }
+        // The reverse: None from the class, the fade on the block.
+        $this->connection()->table('style_classes')->where('id', '=', 'bronzeclass1')->update([
+            'style' => json_encode(['overlay' => ['tone' => ['base' => self::choice('none')]]]),
+        ]);
+        $this->container()->get(StyleClassProvider::class)->refresh();
+        $root = $this->overBronze(['fade' => ['base' => self::choice('linear')]]);
+        self::assertTrue(self::hasClass($root, 't-ovtone-none'), $root);
+        self::assertTrue(self::hasClass($root, 't-ovfade-linear'), $root);
     }
 }

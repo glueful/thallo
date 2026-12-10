@@ -65,12 +65,14 @@ final class ConvertSettingsCommand extends BaseCommand
         $report->write($reportPath);
         $counts = $report->counts();
         $this->line(sprintf(
-            'Documents pending: %d. Fields: converted %d, kept %d, superseded %d, discarded %d, unmappable %d.',
+            'Documents pending: %d. Fields: converted %d, kept %d, superseded %d, discarded %d, retained %d, '
+                . 'unmappable %d.',
             $evaluation['pending'],
             $counts['converted'],
             $counts['kept'],
             $counts['superseded'],
             $counts['discarded'],
+            $counts['retained'],
             $counts['unmappable'],
         ));
         $this->line("Report: {$reportPath}");
@@ -107,6 +109,9 @@ final class ConvertSettingsCommand extends BaseCommand
                 implode(', ', $result['changed']),
             ));
             return self::FAILURE;
+        }
+        foreach (SettingsConversion::keptDefinitionLines($result['kept_definitions']) as $line) {
+            $this->warning($line);
         }
         $this->success('Settings conversion complete.');
         return self::SUCCESS;

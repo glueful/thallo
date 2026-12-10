@@ -7,6 +7,7 @@ namespace Thallo\Render\Templates;
 use Glueful\Cache\CacheStore;
 use Thallo\Contracts\Style\BlockTemplateLayering;
 use Thallo\Contracts\Style\BlockTemplateTargetCheck;
+use Thallo\Contracts\Style\ShippedTemplateCheck;
 use Thallo\Contracts\Style\StyleTargets;
 use Thallo\Contracts\Style\StyleSchema;
 use Thallo\Render\ThemeLocator;
@@ -21,15 +22,76 @@ use Thallo\Render\ThemeLocator;
  * source, the targets it is judged against and the code that judges it, so a saved template, an
  * edited declaration or an upgrade is a new key, never a stale answer.
  */
-final class BlockTemplateTargetChecker implements BlockTemplateTargetCheck, BlockTemplateLayering
+final class BlockTemplateTargetChecker implements BlockTemplateTargetCheck, BlockTemplateLayering, ShippedTemplateCheck
 {
+    /**
+     * @param (\Closure(): ThemeLocator)|null $locateNow the theme active when it is called — a
+     *        conversion asks in each workspace's context in turn, so the request's locator (built
+     *        once, for whichever workspace came first) never answers {@see isShippedTemplate()}
+     */
     public function __construct(
         private readonly TemplateLinter $linter,
         private readonly ThemeLocator $theme,
         private readonly ?TemplateRepository $templates = null,
         /** @var CacheStore<mixed>|null */
         private readonly ?CacheStore $cache = null,
+        private readonly ?\Closure $locateNow = null,
     ) {
+    }
+
+    public function isShippedTemplate(string $blockSlug): bool
+    {
+        $name = 'blocks/' . $blockSlug . '.twig';
+        $shipped = dirname(__DIR__, 2) . '/themes/default/templates/' . $name;
+        if (!is_file($shipped)) {
+            return false;
+        }
+        $theme = $this->locateNow !== null ? ($this->locateNow)() : $this->theme;
+        $paths = $theme->activePaths();
+        if ($this->templates?->findCurrentSource($paths['name'], $name) !== null) {
+            return false; // an override is unverified, whatever it says
+        }
+        $same = false;
+        foreach ($paths['templates'] as $dir) {
+            $file = $dir . '/' . $name;
+            if (is_file($file)) {
+                $same = (string) file_get_contents($file) === (string) file_get_contents($shipped);
+                break;
+            }
+        }
+        return $same && !$this->modifiersRestyled($blockSlug, $paths);
+    }
+
+    /**
+     * Whether the active theme's own stylesheets, or the site's custom CSS, style the block's
+     * `--modifier` classes: the shipped template then draws through CSS the shipped theme does
+     * not, so what it draws is not the shipped look either.
+     *
+     * @param array{templates: list<string>, assets: string, name: string} $paths
+     */
+    private function modifiersRestyled(string $blockSlug, array $paths): bool
+    {
+        $needle = 'thallo-block-' . $blockSlug . '--';
+        $custom = $this->templates?->findCurrentSource($paths['name'], 'custom.css');
+        if ($custom !== null && str_contains((string) $custom['source'], $needle)) {
+            return true;
+        }
+        $assets = $paths['assets'];
+        if ($assets === dirname(__DIR__, 2) . '/themes/default/assets' || !is_dir($assets)) {
+            return false;
+        }
+        $files = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($assets, \FilesystemIterator::SKIP_DOTS),
+        );
+        foreach ($files as $file) {
+            if (
+                $file->isFile() && strtolower($file->getExtension()) === 'css'
+                && str_contains((string) file_get_contents($file->getPathname()), $needle)
+            ) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private const TTL = 86400;

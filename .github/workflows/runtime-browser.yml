@@ -22,6 +22,8 @@ on:
       - 'scripts/build-product-grid-fixtures'
       - 'scripts/build-header-layout-fixtures'
       - 'scripts/build-overlay-fixtures'
+      - 'scripts/build-overlay-migration-fixtures'
+      - 'core/src/Content/Style/Conversion/**'
       - 'scripts/build-custom-values-fixtures'
       - 'scripts/build-gradient-fixtures'
       - 'packages/thallo-commerce/assets/shop.js'
@@ -67,6 +69,8 @@ on:
       - 'scripts/build-product-grid-fixtures'
       - 'scripts/build-header-layout-fixtures'
       - 'scripts/build-overlay-fixtures'
+      - 'scripts/build-overlay-migration-fixtures'
+      - 'core/src/Content/Style/Conversion/**'
       - 'scripts/build-custom-values-fixtures'
       - 'scripts/build-gradient-fixtures'
       - 'packages/thallo-commerce/assets/shop.js'
@@ -272,6 +276,12 @@ jobs:
       - name: Build the container overlay fixture
         working-directory: .
         run: php scripts/build-overlay-fixtures
+
+      # The overlay migration proof (overlay-migration.spec.js): three scenarios rendered before and
+      # after the settings conversion moves the Container's Content-tab Overlay into its style.
+      - name: Build the overlay migration fixtures
+        working-directory: .
+        run: php scripts/build-overlay-migration-fixtures
 
       # Custom style values as a browser draws them (custom-values.spec.js): a custom minimum height
       # on one Container only, a custom padding per width, and a stage swap to a preset that clears
