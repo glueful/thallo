@@ -5,7 +5,9 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
-## [Unreleased]
+## [1.0.0-beta.119] - 2026-12-10 — Developer Preview
+
+Set a Container's overlay to any strength, not only 25, 50 or 75%.
 
 ### Added
 - **A Container's overlay opacity takes any value.** Beside 25, 50 and 75%, the Overlay group's
