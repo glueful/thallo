@@ -5,7 +5,10 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
-## [Unreleased]
+## [1.0.0-beta.120] - 2026-12-10 — Developer Preview
+
+Fade a Container's overlay from one colour to another, and stay signed in to the admin with several
+tabs open.
 
 ### Added
 - **An overlay can fade from one colour to another.** The Overlay row is now None or On; **From**
