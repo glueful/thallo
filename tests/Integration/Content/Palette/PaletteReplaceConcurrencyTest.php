@@ -99,6 +99,33 @@ final class PaletteReplaceConcurrencyTest extends AppTestCase
         return $fired;
     }
 
+    /**
+     * The walk is in publication order, not storage order: an unordered read returns rows in
+     * whatever order the heap holds them, and a row stored after a later one — a non-HOT update,
+     * or space freed by an earlier delete being reused — comes back out of order. A job that
+     * fails after one document then rewrote either entry at random.
+     */
+    public function testPublishedEntriesAreWalkedInTheOrderTheyWerePublished(): void
+    {
+        $this->configure(1, 'Gold', '#8a6a2a');
+        [$a] = $this->publishedEntryNaming('color.brand-1');
+        [$b] = $this->publishedEntryNaming('color.brand-1');
+        // Move $a's rows behind $b's: changing an indexed column (and back) is never a HOT update.
+        $this->connection()->getPDO()->exec(
+            "UPDATE entries SET status = 'deleted' WHERE uuid = '{$a}';"
+            . " UPDATE entries SET status = 'active' WHERE uuid = '{$a}';"
+            . " UPDATE entry_publications SET locale = locale || '~' WHERE entry_uuid = '{$a}';"
+            . " UPDATE entry_publications SET locale = rtrim(locale, '~') WHERE entry_uuid = '{$a}'",
+        );
+        $seen = [];
+        $this->container()->get(PublishedEntriesSource::class)->each(
+            static function (DocumentRef $ref) use (&$seen): void {
+                $seen[] = $ref->sourceId;
+            },
+        );
+        self::assertSame([$a, $b], array_values(array_intersect($seen, [$a, $b])));
+    }
+
     public function testAConcurrentEditorSaveMakesPersistFailAndTheJobRewritesTheFreshDocument(): void
     {
         $this->configure(1, 'Gold', '#8a6a2a');
