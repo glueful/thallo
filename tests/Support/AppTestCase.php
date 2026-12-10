@@ -54,34 +54,44 @@ abstract class AppTestCase extends TestCase
      * Run before each test, and once more after each class — so a run leaves none behind for what
      * comes next outside the suite (a fixture script seeding the same fixed rows).
      */
+    /** @var array<string,bool> optional tables, checked once per process */
+    private static array $optionalTables = [];
+
     private static function wipe(Connection $db): void
     {
-        // QueryBuilder has no truncate(); delete-all via a tautological predicate
-        // (every Thallo table has an integer `id`). Deletes commit immediately.
-        // forceDelete, NOT delete: the framework's soft-delete handler turns plain
-        // delete() into "UPDATE deleted_at" on tables that carry the column (blobs),
-        // leaving soft-deleted rows whose uuids still occupy unique indexes.
+        // One round trip: the deletes go to Postgres as one multi-statement query, which it runs
+        // as one implicit transaction. Issued one by one through the query builder they were a
+        // test's largest fixed cost (~20 ms each test). Plain DELETE is a real delete — never the
+        // framework's soft-delete UPDATE, which would leave uuids occupying unique indexes.
+        $sql = [];
         foreach (self::TABLES as $t) {
-            $db->table($t)->where('id', '>', 0)->forceDelete();
+            $sql[] = 'DELETE FROM "' . $t . '"';
         }
         // Instance settings (varchar `key` PK — no integer id): a prior test's
         // install/save (e.g. listing_types) must never shadow another test's
         // config/.env fallback.
-        $db->table('settings')->where('key', '!=', '')->forceDelete();
+        $sql[] = 'DELETE FROM settings';
         // Chrome regions (varchar `slug` PK — no integer id): a prior test's saved
         // header/footer must never leak chrome into another test's render.
-        $db->table('regions')->where('slug', '!=', '')->forceDelete();
+        $sql[] = 'DELETE FROM regions';
         // Scheduled-task outcomes (varchar `job_id` PK — no integer id): a test that ticks a real
         // scheduler records them, and Health and Utilities › Scheduled Tasks read them back.
-        if ($db->getSchemaBuilder()->hasTable('thallo_scheduler_task_outcomes')) {
-            $db->table('thallo_scheduler_task_outcomes')->where('job_id', '!=', '')->forceDelete();
+        if (self::hasOptionalTable($db, 'thallo_scheduler_task_outcomes')) {
+            $sql[] = 'DELETE FROM thallo_scheduler_task_outcomes';
         }
         // Tenancy flags too, on the way out as well as in: the NEXT process's boot freezes its
         // compatibility write scope from whatever flags it finds, so a class whose last test left
         // a widened schema behind would stamp tenant_uuid into every later write of that process.
-        if ($db->getSchemaBuilder()->hasTable('thallo_system_flags')) {
-            $db->table('thallo_system_flags')->where('key', 'LIKE', 'tenancy.%')->forceDelete();
+        if (self::hasOptionalTable($db, 'thallo_system_flags')) {
+            $sql[] = "DELETE FROM thallo_system_flags WHERE key LIKE 'tenancy.%'";
         }
+        $db->getPDO()->exec(implode('; ', $sql));
+    }
+
+    /** Whether a table a dependent migration creates exists: asked once per process. */
+    private static function hasOptionalTable(Connection $db, string $table): bool
+    {
+        return self::$optionalTables[$table] ??= $db->getSchemaBuilder()->hasTable($table);
     }
 
     /**
