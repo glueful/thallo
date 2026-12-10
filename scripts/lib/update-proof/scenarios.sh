@@ -628,3 +628,35 @@ sc_26() { # Simple mode: no cron and no restart confirmation; the admin's Update
   status_is succeeded || return 1
   version_is "$TARGET_V" && web_version_is "$TARGET_V" && table_exists update_proof && site_open
 }
+
+sc_27() { # Overlay control, Part 3: a Container's Content-tab Overlay moves into its style; it draws the same.
+  local tools="$ROOT/scripts/lib/update-proof"
+  (cd "$SITE" && as_deploy "$PHP_BIN" "$tools/overlay-seed.php" seed) >"$WORK/overlay-seed.log" 2>&1 \
+    || { cat "$WORK/overlay-seed.log" >&2; return 1; }
+  # Appearance, not class names: the conversion replaces the Content modifiers with Style classes.
+  local before; before="$("$PHP_BIN" "$tools/overlay-appearance.php" "http://127.0.0.1:$PORT" /landing/page omproof)" \
+    || return 1
+  local drawn='{"layer":true,"375":{"bg":"#000","on":"1","opacity":"75%"},"800":{"bg":"#000","on":"1","opacity":"75%"},"1100":{"bg":"#000","on":"1","opacity":"75%"}}'
+  [[ "$before" == "$drawn" ]] || { up_log "before the update the Container drew $before"; return 1; }
+  up_repo_add target 901; request "$TARGET_V"
+  tick_until succeeded || return 1
+  version_is "$TARGET_V" && site_open || return 1
+  local after; after="$("$PHP_BIN" "$tools/overlay-appearance.php" "http://127.0.0.1:$PORT" /landing/page omproof)" \
+    || return 1
+  [[ "$after" == "$before" ]] || { up_log "after the update the Container drew $after, before $before"; return 1; }
+  # The draft and the published version both hold Dark / 75 in the style at base, and no longer the fields.
+  local stored; stored="$(cd "$SITE" && as_deploy "$PHP_BIN" "$tools/overlay-seed.php" check)" || return 1
+  "$PHP_BIN" -r '
+    $s = json_decode($argv[1], true);
+    foreach (["entry_drafts", "entry_versions"] as $t) {
+      $b = $s[$t] ?? null;
+      if ($b === null) { fwrite(STDERR, "no Container in $t\n"); exit(1); }
+      $tone = $b["style"]["overlay"]["tone"]["base"] ?? null; $op = $b["style"]["overlay"]["opacity"]["base"] ?? null;
+      if ($tone !== ["type" => "choice", "value" => "dark"] || $op !== ["type" => "choice", "value" => "75"]) {
+        fwrite(STDERR, "$t style: " . json_encode($b["style"]) . "\n"); exit(1);
+      }
+      if (array_key_exists("overlay", $b["data"]) || array_key_exists("overlay_opacity", $b["data"])) {
+        fwrite(STDERR, "$t data still holds the fields: " . json_encode($b["data"]) . "\n"); exit(1);
+      }
+    }' "$stored" || return 1
+}

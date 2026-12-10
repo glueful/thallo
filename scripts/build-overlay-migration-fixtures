@@ -1,0 +1,280 @@
+#!/usr/bin/env php
+<?php
+
+/**
+ * Builds the overlay migration proof's pages (overlay control spec, Part 3): each scenario's page
+ * rendered BEFORE the settings conversion (Containers carrying the Content tab's Overlay) and AFTER
+ * it (provision's conversion applied), so tools/runtime-browser/tests/overlay-migration.spec.js can
+ * prove every Container draws the same overlay at every width.
+ *
+ *   a: the shipped template — data only (Dark/75, Light/25); data plus an explicit Style value at
+ *      base, and at md only; data plus a style class that sets the overlay; an opacity with overlay
+ *      None; Dark/75 with an opacity reset at base; a reset at md with an explicit base value. The
+ *      Container's field definitions are customised (kept).
+ *   b: a theme override of the Container template that reads only the Content fields.
+ *   c: a mixed override: `style_element('root', …)`, its layer only inside `{% if data.overlay %}`.
+ *
+ * Each scenario is seeded, rendered, converted and rendered again inside one transaction, rolled
+ * back once its pages are written. Writes tools/runtime-browser/fixtures/overlay-migration/
+ * {a,b,c}-{before,after}.html and cases.json (each scenario's Container markers).
+ *
+ *   CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing php scripts/build-overlay-migration-fixtures
+ */
+
+declare(strict_types=1);
+
+use Glueful\Bootstrap\ApplicationContext;
+use Glueful\Cache\CacheStore;
+use Glueful\Database\Connection;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Thallo\Contracts\Style\StyleClassProvider;
+use Thallo\Core\Content\Blocks\BlockTypeRepository;
+use Thallo\Core\Content\Blocks\StarterBlockTypeSeeder;
+use Thallo\Core\Content\Blocks\StarterBlockTypeSync;
+use Thallo\Core\Content\Palette\PaletteFence;
+use Thallo\Core\Content\Repositories\ContentTypeRepository;
+use Thallo\Core\Content\Style\Conversion\ConversionTables;
+use Thallo\Core\Content\Style\Conversion\DecisionsFile;
+use Thallo\Core\Providers\CoreServiceProvider;
+use Thallo\Core\Tests\Support\ListingPageSeed;
+use Thallo\Core\Tests\Support\TestApplication;
+
+require __DIR__ . '/../vendor/autoload.php';
+require __DIR__ . '/lib/layout-thumbnails.php';
+
+foreach (getenv() as $key => $value) {
+    $_ENV[$key] ??= $value;
+}
+$_ENV['DB_POOLING_ENABLED'] = 'false';
+$root = dirname(__DIR__);
+if (is_file($root . '/.env')) {
+    Dotenv\Dotenv::createImmutable($root)->safeLoad();
+}
+$env = static fn (string $key, ?string $default = null): ?string => $_ENV[$key] ?? (getenv($key) === false ? $default : getenv($key));
+if ($env('APP_ENV', 'development') !== 'testing') {
+    fwrite(STDERR, "Refusing to build outside APP_ENV=testing (it seeds the test database).\n");
+    exit(1);
+}
+$database = (string) $env('DB_PGSQL_DATABASE', '');
+if ($database !== 'app_test' && !str_ends_with($database, '_test')) {
+    fwrite(STDERR, "Refusing to seed non-test database '{$database}'.\n");
+    exit(1);
+}
+
+$out = $root . '/tools/runtime-browser/fixtures/overlay-migration';
+if (!is_dir($out) && !mkdir($out, 0755, true)) {
+    fwrite(STDERR, "cannot create {$out}\n");
+    exit(1);
+}
+
+$app = TestApplication::instance();
+$container = $app->getContainer();
+$context = $container->get(ApplicationContext::class);
+$db = $container->get(Connection::class);
+
+/** The page as a self-contained document: stylesheets and fonts inlined, scripts dropped. */
+$selfContained = static fn (string $html): string => layout_self_contained(
+    $html,
+    static fn (Request $request): Response => $app->handle($request),
+    [],
+    $root,
+);
+
+/** Thrown to roll a scenario's seeding back once its pages are written. */
+final class OverlayMigrationScenarioWritten extends RuntimeException
+{
+}
+
+$container->get(StarterBlockTypeSeeder::class)->seedMissing();
+
+$choice = static fn (string $v): array => ['type' => 'choice', 'value' => $v];
+$text = static fn (string $words): array => ['id' => 'tx' . substr(md5($words), 0, 10), 'type' => 'rich_text',
+    'data' => ['body' => "<p>{$words}</p>"], 'settings' => []];
+/** A tall Accent Container marked `$marker`, its data and its own overlay style. */
+$box = static function (string $marker, array $data, array $overlay = [], array $extra = []) use ($text): array {
+    $style = ['colors' => ['surface' => ['type' => 'token', 'value' => 'color.accent']]];
+    if ($overlay !== []) {
+        $style['overlay'] = $overlay;
+    }
+    return ['id' => 'om' . str_pad($marker, 10, '0'), 'type' => 'container',
+        'data' => $data + ['content' => [$text("Container {$marker}.")]],
+        'settings' => ['style' => $style, 'advanced' => ['css_classes' => [$marker, 'proof-tall']]] + $extra];
+};
+$dark75 = ['overlay' => 'dark', 'overlay_opacity' => '75'];
+
+$scenarios = [
+    'a' => [
+        'template' => null,
+        'customised' => true,
+        'body' => [
+            $box('om1a', $dark75),
+            $box('om1b', ['overlay' => 'light', 'overlay_opacity' => '25']),
+            $box('om2a', $dark75, ['tone' => ['base' => $choice('light')]]),
+            $box('om2b', $dark75, ['opacity' => ['md' => $choice('25')]]),
+            $box('om3', ['overlay' => 'dark', 'overlay_opacity' => '50'], [], ['classes' => ['omclass00001']]),
+            $box('om4', ['overlay' => 'none', 'overlay_opacity' => '75']),
+            $box('om5', $dark75, ['opacity' => ['base' => ['type' => 'reset']]]),
+            $box('om6', ['overlay' => 'dark'], ['tone' => [
+                'base' => $choice('light'), 'md' => ['type' => 'reset'],
+            ]]),
+        ],
+        'retained' => ['om3' => 'class', 'om5' => 'reset', 'om6' => 'reset'],
+    ],
+    'b' => [
+        // Reads only the Content fields: its modifiers and its layer come from data alone.
+        'template' => '{% set ov = {light: \'light\', dark: \'dark\'}[data.overlay|default(\'none\')] ?? \'\' %}'
+            . '<section{{ style_element(\'root\', \'thallo-block thallo-block-container\' ~ (ov ? \' '
+            . 'thallo-block-container--overlay-\' ~ ov ~ \' thallo-block-container--overlay-\' ~ '
+            . '({\'25\': \'25\', \'50\': \'50\', \'75\': \'75\'}[data.overlay_opacity|default(\'50\')] ?? \'50\') : \'\')) }}>'
+            . '{% if ov %}<div class="thallo-block-container__overlay"></div>{% endif %}'
+            . '<div{{ style_element(\'inner\', \'thallo-block-container__inner\') }}{{ slot_attrs(\'content\') }}>'
+            . '{{ blocks(data.content) }}</div>'
+            . '</section>',
+        'customised' => false,
+        'body' => [$box('om7a', $dark75), $box('om7b', ['overlay' => 'light', 'overlay_opacity' => '25'])],
+        'retained' => ['om7a' => 'template', 'om7b' => 'template'],
+    ],
+    'c' => [
+        // Calls style_element('root', …), yet draws its layer only for the Content field.
+        'template' => '<section{{ style_element(\'root\', \'thallo-block thallo-block-container\') }}>'
+            . '{% if data.overlay %}<div class="thallo-block-container__overlay"></div>{% endif %}'
+            . '<div{{ style_element(\'inner\', \'thallo-block-container__inner\') }}{{ slot_attrs(\'content\') }}>'
+            . '{{ blocks(data.content) }}</div>'
+            . '</section>',
+        'customised' => false,
+        'body' => [$box('om8a', $dark75), $box('om8b', ['overlay' => 'light'])],
+        'retained' => ['om8a' => 'template', 'om8b' => 'template'],
+    ],
+];
+
+/** The page, as a visitor gets it now: the caches dropped first, so a conversion shows. */
+$render = static function () use ($container, $app, $selfContained): string {
+    $container->get(CacheStore::class)->flush();
+    $response = $app->handle(Request::create('/landing/page', 'GET'));
+    if ($response->getStatusCode() !== 200) {
+        throw new RuntimeException("/landing/page answered {$response->getStatusCode()}: " . substr(strip_tags((string) $response->getContent()), 0, 600));
+    }
+    $html = (string) preg_replace(
+        '~</head\s*>~i',
+        '<style id="proof-context">.proof-tall { min-height: 240px; }</style></head>',
+        (string) $response->getContent(),
+        1,
+    );
+    return $selfContained($html);
+};
+
+$cases = [];
+foreach ($scenarios as $name => $scenario) {
+    try {
+        // The palette row first (docs/internal/palette-lock-order.md), as every seeding does.
+        $container->get(PaletteFence::class)->within(static function () use (
+            $container, $context, $db, $render, $out, $name, $scenario, $choice,
+        ): void {
+            $container->get(StarterBlockTypeSync::class)->sync();
+            // The Container as the previous release installed it: the Overlay fields, customised in a.
+            $types = $container->get(BlockTypeRepository::class);
+            $row = $types->findBySlug('container') ?? throw new RuntimeException('no container type');
+            $schema = array_values(array_filter(
+                (array) $row['schema'],
+                static fn (array $f): bool => !in_array($f['name'] ?? null, ['overlay', 'overlay_opacity'], true),
+            ));
+            $legacy = ConversionTables::overlayLegacyDefinitions();
+            if ($scenario['customised']) {
+                $legacy[0]['enum'][] = 'sepia';
+            }
+            array_splice($schema, count($schema) - 1, 0, $legacy);
+            $types->applyMigratedSchema((string) $row['uuid'], $schema);
+
+            $now = gmdate('Y-m-d H:i:s');
+            $db->table('style_classes')->insert([
+                'id' => 'omclass00001', 'name' => 'Light from lg', 'name_key' => 'light-from-lg', 'version' => 1,
+                'style' => json_encode(['overlay' => ['tone' => ['lg' => $choice('light')]]]),
+                'created_at' => $now, 'updated_at' => $now,
+            ]);
+            $container->get(StyleClassProvider::class)->refresh();
+            if ($scenario['template'] !== null) {
+                // An active override in the Templates editor (rows written directly: its repository
+                // opens its own transaction).
+                $db->table('render_templates')->insert([
+                    'uuid' => 'omtpl0000001', 'theme' => 'default', 'path' => 'blocks/container.twig',
+                    'current_version_uuid' => 'omtplver0001', 'active' => 1,
+                    'created_at' => $now, 'updated_at' => $now,
+                ]);
+                $db->table('render_template_versions')->insert([
+                    'uuid' => 'omtplver0001', 'template_uuid' => 'omtpl0000001',
+                    'source' => $scenario['template'], 'created_by' => null, 'created_at' => $now,
+                ]);
+            }
+            $type = (string) $container->get(ContentTypeRepository::class)->create([
+                'slug' => 'landing', 'name' => 'Landing pages', 'public_delivery' => true, 'schema' => [
+                    ['name' => 'title', 'type' => 'string', 'required' => true],
+                    ['name' => 'body', 'type' => 'blocks'],
+                ],
+            ]);
+            (new ListingPageSeed($container, $context))->publish(
+                $type,
+                'page',
+                ['title' => 'Page', 'body' => $scenario['body']],
+                '2026-07-01 09:00:00',
+            );
+
+            $before = $render();
+            foreach (array_keys($scenario['body']) as $i) {
+                $marker = $scenario['body'][$i]['settings']['advanced']['css_classes'][0];
+                if (!str_contains($before, $marker)) {
+                    throw new RuntimeException("scenario {$name}: the page does not carry {$marker}");
+                }
+            }
+
+            $conversion = CoreServiceProvider::makeSettingsConversion($container);
+            $evaluation = $conversion->evaluate(new DecisionsFile());
+            if ($evaluation['unresolved'] !== 0) {
+                throw new RuntimeException("scenario {$name}: unresolved conversion diagnostics");
+            }
+            $result = $conversion->apply($evaluation);
+            if ($result['changed'] !== []) {
+                throw new RuntimeException("scenario {$name}: documents moved on during the conversion");
+            }
+            $expected = $scenario['retained'];
+            $got = [];
+            foreach ($evaluation['report']->lines() as $line) {
+                if ($line['status'] === 'retained') {
+                    $id = (string) $line['block_id'];
+                    foreach ($scenario['body'] as $block) {
+                        if ($block['id'] === $id) {
+                            $got[$block['settings']['advanced']['css_classes'][0]] = $line['reason'];
+                        }
+                    }
+                }
+            }
+            ksort($got);
+            ksort($expected);
+            if ($got !== $expected) {
+                throw new RuntimeException("scenario {$name}: retained " . json_encode($got)
+                    . ', expected ' . json_encode($expected));
+            }
+            $fields = array_column((array) $types->findBySlug('container')['schema'], 'name');
+            if (!in_array('overlay', $fields, true)) {
+                throw new RuntimeException("scenario {$name}: the Container's field definitions were removed");
+            }
+
+            $after = $render();
+            file_put_contents($out . "/{$name}-before.html", $before);
+            file_put_contents($out . "/{$name}-after.html", $after);
+            throw new OverlayMigrationScenarioWritten();
+        });
+    } catch (OverlayMigrationScenarioWritten) {
+        // Written, and rolled back.
+    } catch (Throwable $e) {
+        fwrite(STDERR, "the overlay migration fixture ({$name}) failed: " . $e::class . ': ' . $e->getMessage() . "\n");
+        exit(1);
+    }
+    $cases[$name] = array_map(
+        static fn (array $block): string => $block['settings']['advanced']['css_classes'][0],
+        $scenario['body'],
+    );
+}
+
+file_put_contents($out . '/cases.json', json_encode($cases, JSON_PRETTY_PRINT) . "\n");
+fwrite(STDOUT, "Wrote the before and after pages to tools/runtime-browser/fixtures/overlay-migration.\n");
