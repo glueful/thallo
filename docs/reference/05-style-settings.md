@@ -515,20 +515,61 @@ Mobile and None on Desktop darkens a photo behind text on a phone only.
 
 | Setting | Path | Responsive | Class | Declaration |
 |---|---|---|---|---|
-| Overlay | `overlay.tone` | yes | `t-ovtone-{none,light,dark,color}` | `--thallo-overlay-bg:` `none` transparent, `light` #fff, `dark` #000, `color` the Overlay colour |
-| Overlay opacity | `overlay.opacity` | yes | `t-ovopacity-{25,50,75,custom}` | `--thallo-overlay-opacity:` 25%, 50%, 75%; Custom is a typed `%` 0–100 in `--t-custom-ovopacity` |
-| Overlay colour | `overlay.color` | no | `t-ovcolor-{color}` | `--thallo-overlay-color:` the palette colour |
-| Fade | `overlay.fade` | yes | `t-ovfade-{none,linear}` | `--thallo-overlay-fade:` `linear` the overlay's colour fading to clear along the angle, `none` initial |
+| Overlay (None / On) and From | `overlay.tone` | yes | `t-ovtone-{none,light,dark,color}` | `--thallo-overlay-bg:` `none` transparent, `light` #fff, `dark` #000, `color` the Overlay colour; `--thallo-overlay-on:` 0 for `none`, 1 for the others |
+| Opacity | `overlay.opacity` | yes | `t-ovopacity-{25,50,75,custom}` | `--thallo-overlay-opacity:` 25%, 50%, 75%; Custom is a typed `%` 0–100 in `--t-custom-ovopacity` |
+| From (a palette colour) | `overlay.color` | no | `t-ovcolor-{color}` | `--thallo-overlay-color:` the palette colour |
+| Fade | `overlay.fade` | yes | `t-ovfade-{none,linear}` | `--thallo-overlay-fade:` `linear` From at its opacity fading to Fade to at its own along the angle, and `--thallo-overlay-layer: 100%`; `none` initial |
 | Direction | `overlay.direction` | yes | `t-ovdir-{up,down,across,diagonal,custom}` | `--thallo-overlay-angle:` 0deg, 180deg, 90deg, 135deg; Custom is a typed `deg` 0–360 in `--t-custom-ovdir` |
+| Fade to | `overlay.to` | no | `t-ovto-{color}` | `--thallo-overlay-to:` the palette colour; Transparent is `color.transparent` |
+| Opacity (of Fade to) | `overlay.to_opacity` | yes | `t-ovtoopacity-{25,50,75,100,custom}` | `--thallo-overlay-to-opacity:` 25%, 50%, 75%, 100%; Custom is a typed `%` 0–100 in `--t-custom-ovtoopacity` |
+| Fade starts at | `overlay.fade_start` | yes | `t-ovstart-{0,25,50,custom}` | `--thallo-overlay-start:` 0%, 25%, 50%; Custom is a typed `%` 0–100 in `--t-custom-ovstart` |
 | Fade ends at | `overlay.fade_end` | yes | `t-ovend-{50,75,100,custom}` | `--thallo-overlay-end:` 50%, 75%, 100%; Custom is a typed `%` 0–100 in `--t-custom-ovend` |
 
-The layer covers the whole container, its padding included. The block's own **Overlay** and
-**Overlay opacity** fields (Content tab, Background) still apply, at every size: where a size has
-a value here, this one wins. With an Overlay and no opacity, the strength is 50%. A container never
-takes the overlay of the one around it.
+The layer covers the whole container, its padding included. A container never takes the overlay
+of the one around it.
 
-**Fade** (settings version 27) makes the overlay a scrim: its colour, at its opacity, at the start,
-fading to clear at **Fade ends at** along **Direction**. The direction points from the solid end to
+**The overlay is set here only.** Earlier releases also had **Overlay** and **Overlay opacity**
+fields on the Container's Content tab. An upgrade moves each Container's into its own settings
+here, at the base size, wherever the page is proven to look the same. A Container where that is not
+proven keeps them, and provision's conversion report lists it with the reason:
+
+- **template**: the active theme renders Containers with its own template, or the Templates
+  editor overrides it, or the theme's stylesheets or the site's custom CSS style the Container's
+  `thallo-block-container--` modifier classes. Only the default theme's shipped `container.twig`,
+  drawn by the shipped CSS, is known to look the same.
+- **class**: a style class on the block sets the Overlay or its Opacity.
+- **reset**: the block's own Overlay or Opacity holds a **Reset to theme** at some size, which
+  falls back to the Content field's value.
+
+Such a Container still draws as before. Its Overlay row says what the Content field still draws
+at that size: **From the Content field: Dark, 50%**, or only the tone or only the opacity when the
+block or a class sets the other. Entries in the trash convert too, so a restore keeps its overlay.
+The Container type keeps the two fields until no Container uses them, and a site that customised
+them keeps them; provision says which, and why. A site that keeps a Container gets one
+`storage/conversion/retained.jsonl`, rewritten on each provision, not a new report every time.
+
+The `overlay` (`none`, `light`, `dark`) and `overlay_opacity` (`25`, `50`, `75`) data keys are
+deprecated. The default template still draws them for this release cycle, and a write through the
+API keeps them. Once a workspace's Container no longer has the fields, provision stops looking for
+them, so keys written after that are drawn by the template but not moved. Set `overlay.tone` and
+`overlay.opacity` instead.
+
+**Custom CSS and the overlay switch.** The layer draws at its opacity times
+`--thallo-overlay-on`, which every Container starts at `0`; a tone, or the deprecated field's
+Light or Dark, sets it to `1`. A theme override or custom CSS that sets `--thallo-overlay-bg` on
+its own, as it could before 1.0.0-beta.120, also sets `--thallo-overlay-on: 1`.
+
+**The Overlay row** is **None** or **On** (settings version 29): On turns the overlay on with
+Black where it is off, and **From** picks White, Black or a palette colour. **None** turns the
+whole overlay off at that size, a fade included. Without a tone at a size, nothing is drawn, unless
+the block still carries the deprecated Content field.
+
+**Fade** (settings version 27) makes the overlay a scrim: From, at its opacity, at the start,
+fading to **Fade to** — clear unless you pick a colour (settings version 29), at its own
+**Opacity** — at **Fade ends at** along **Direction**. **Fade starts at** holds From solid until
+that point; an end before the start draws a hard edge at the start. **Transparent** in Fade to
+is a clear chosen for this block, over a colour a style class gives; the row's **Clear** removes
+the block's choice, so the class's colour applies again. The direction points from the solid end to
 the clear end, as a background gradient's does: **Up** is solid at the bottom, the usual scrim
 behind a headline there. Without a Fade the overlay is flat, as before. A custom angle or end needs
 a Container template that uses `style_element()`; on an older template it is ignored, and the

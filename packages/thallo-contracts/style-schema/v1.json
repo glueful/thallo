@@ -1,5 +1,5 @@
 {
-    "version": 28,
+    "version": 29,
     "properties": [
         {
             "path": "spacing.padding.top",
@@ -1334,6 +1334,50 @@
                 "50",
                 "75",
                 "100"
+            ],
+            "kinds": [
+                "choice",
+                "reset",
+                "literal"
+            ]
+        },
+        {
+            "path": "overlay.to",
+            "group": "overlay",
+            "responsive": false,
+            "token_domain": "color",
+            "choices": null,
+            "kinds": [
+                "token",
+                "reset"
+            ]
+        },
+        {
+            "path": "overlay.to_opacity",
+            "group": "overlay",
+            "responsive": true,
+            "token_domain": null,
+            "choices": [
+                "25",
+                "50",
+                "75",
+                "100"
+            ],
+            "kinds": [
+                "choice",
+                "reset",
+                "literal"
+            ]
+        },
+        {
+            "path": "overlay.fade_start",
+            "group": "overlay",
+            "responsive": true,
+            "token_domain": null,
+            "choices": [
+                "0",
+                "25",
+                "50"
             ],
             "kinds": [
                 "choice",

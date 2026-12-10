@@ -99,8 +99,10 @@ final class StyleSchemaTest extends TestCase
             // A Container's overlay over its background, per width (settings version 22), and a colour
             // from the palette for it (settings version 23).
             'overlay.tone', 'overlay.opacity', 'overlay.color', 'overlay.fade', 'overlay.direction', 'overlay.fade_end',
+            // Fade to, its opacity, and where the fade starts (settings version 29).
+            'overlay.to', 'overlay.to_opacity', 'overlay.fade_start',
         ], $paths);
-        self::assertSame(28, StyleSchema::VERSION);
+        self::assertSame(29, StyleSchema::VERSION);
         self::assertSame(['base', 'md', 'lg'], StyleSchema::BREAKPOINTS);
     }
 
@@ -242,7 +244,7 @@ final class StyleSchemaTest extends TestCase
             StyleSchema::pathsInGroup('layout.item'),
             StyleCapabilities::fromDeclaration(['layout.item'])->paths(),
         );
-        self::assertSame(28, StyleSchema::VERSION);
+        self::assertSame(29, StyleSchema::VERSION);
     }
 
     public function testMotionIsABlocksOwnGroupAndStaggerIsTheArrangersAlone(): void
@@ -506,6 +508,7 @@ final class StyleSchemaTest extends TestCase
             [
                 'overlay.tone', 'overlay.opacity', 'overlay.color',
                 'overlay.fade', 'overlay.direction', 'overlay.fade_end',
+                'overlay.to', 'overlay.to_opacity', 'overlay.fade_start',
             ],
             StyleSchema::pathsInGroup('overlay'),
         );

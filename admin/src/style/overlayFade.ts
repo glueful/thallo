@@ -25,3 +25,11 @@ function sideOf(deg: number): string {
   const step = Math.round((((deg % 360) + 360) % 360) / 45) % 8
   return SIDES[step]!
 }
+
+/**
+ * Overlay control spec, Part 2: the stops as CSS draws them — an end before the start moves to the
+ * start (the colour-stop fix-up), a hard edge there.
+ */
+export function effectiveStops(start: number, end: number): { start: number; end: number } {
+  return { start, end: Math.max(start, end) }
+}

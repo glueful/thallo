@@ -17,6 +17,8 @@ import GradientField from './controls/GradientField.vue'
 import IconChoiceControl from './controls/IconChoiceControl.vue'
 import CustomEntry from './controls/CustomEntry.vue'
 import OverlayFadePreview from './controls/OverlayFadePreview.vue'
+import OverlayFromField from './controls/OverlayFromField.vue'
+import OverlayFadeToField from './controls/OverlayFadeToField.vue'
 import { DIRECTION_ANGLES, DIRECTION_ICONS, DIRECTION_LABELS } from '@/style/directions'
 import { drawnState, type Beneath } from '@/style/gradient'
 import { StageFillKey } from '@/editor/stage/stageFill'
@@ -184,10 +186,13 @@ const LABELS: Record<string, string> = {
   'marker.padding': 'Padding',
   'menu_button.size': 'Icon size',
   'overlay.tone': 'Overlay',
-  'overlay.opacity': 'Overlay opacity',
-  'overlay.color': 'Overlay colour',
+  'overlay.opacity': 'Opacity',
+  'overlay.color': 'From',
   'overlay.fade': 'Fade',
   'overlay.direction': 'Direction',
+  'overlay.to': 'Fade to',
+  'overlay.to_opacity': 'Opacity',
+  'overlay.fade_start': 'Fade starts at',
   'overlay.fade_end': 'Fade ends at',
   'feature.gap': 'Space after icon',
   'feature.align': 'Align icon',
@@ -252,9 +257,30 @@ function itemsOf(rows: StylePropertyRow[]): Item[] {
 }
 
 /** The Typeface leads Typography: it decides which weights the rest can mean (spec §4.1). */
+// Overlay control spec, Part 2: the Overlay group reads as the fade does — the switch, where it
+// starts (From, Opacity), how it fades, and where it ends.
+const OVERLAY_ORDER = [
+  'overlay.tone',
+  'overlay.color',
+  'overlay.opacity',
+  'overlay.fade',
+  'overlay.direction',
+  'overlay.to',
+  'overlay.to_opacity',
+  'overlay.fade_start',
+  'overlay.fade_end',
+]
 function ordered(rows: StylePropertyRow[]): StylePropertyRow[] {
   const family = rows.filter((r) => r.path === 'typography.family')
-  return [...family, ...rows.filter((r) => r.path !== 'typography.family')]
+  const rest = rows.filter((r) => r.path !== 'typography.family')
+  const rank = (r: StylePropertyRow) => {
+    const i = OVERLAY_ORDER.indexOf(r.path)
+    return i === -1 ? Infinity : i
+  }
+  // A stable sort: only the overlay rows move, among themselves.
+  const overlay = rest.filter((r) => rank(r) !== Infinity).sort((a, b) => rank(a) - rank(b))
+  let next = 0
+  return [...family, ...rest.map((r) => (rank(r) === Infinity ? r : overlay[next++]!))]
 }
 
 /**
@@ -379,7 +405,13 @@ function withoutLiterals(s: Record<string, unknown>, path: string): Record<strin
 }
 const choiceOf = (v: StyleValue | null): string | null =>
   v?.type === 'choice' ? (v as { value: string }).value : null
-const FADE_ROWS = new Set(['overlay.direction', 'overlay.fade_end'])
+const FADE_ROWS = new Set([
+  'overlay.direction',
+  'overlay.to',
+  'overlay.to_opacity',
+  'overlay.fade_start',
+  'overlay.fade_end',
+])
 const fadesAt = (bp: Breakpoint, of?: Record<string, unknown>) =>
   choiceOf(effective('overlay.fade', bp, { of })) === 'linear'
 /** With several blocks selected, any of them fading offers the rows, which write to them all. */
@@ -399,46 +431,119 @@ const directionDefault = computed(() =>
 )
 const OVERLAY_DIRECTIONS = ['up', 'down', 'across', 'diagonal']
 const TONES: Record<string, string> = { light: '#fff', dark: '#000' }
-/** The active width's fade as the preview draws it, or null where that width is flat. */
+const TONE_NAMES: Record<string, string> = { light: 'White', dark: 'Black' }
+const blockData = computed(() => (props.block.data ?? {}) as Record<string, unknown>)
+/**
+ * Overlay control spec, Part 2: the tone in force at a width — this width's setting, else the
+ * Container's Content field (Light or Dark), as its template draws it.
+ */
+function overlayToneAt(bp: Breakpoint): string | null {
+  const field = blockData.value.overlay
+  return (
+    choiceOf(effective('overlay.tone', bp)) ??
+    (field === 'light' || field === 'dark' ? String(field) : null)
+  )
+}
+/** The Content field's opacity as the template draws it: 25, 50 or 75, anything else 50. */
+function fieldOpacity(data: Record<string, unknown>): string {
+  return ['25', '50', '75'].includes(String(data.overlay_opacity))
+    ? String(data.overlay_opacity)
+    : '50'
+}
+/**
+ * Overlay control spec, Part 3: a block that still carries the Content tab's Overlay (one an
+ * upgrade kept, an import, an API write) says what the field still draws at this width — the
+ * tone and the opacity that neither the block's own style nor a class sets here.
+ */
+const contentFieldNote = computed(() => {
+  const data = blockData.value
+  if (multi.value || (props.context ?? 'block') !== 'block') return null
+  if (data.overlay !== 'light' && data.overlay !== 'dark') return null
+  const bp = props.activeBreakpoint
+  const tone = choiceOf(effective('overlay.tone', bp)) === null
+  const opacity = effective('overlay.opacity', bp, { drawn: true }) === null
+  const name = data.overlay === 'light' ? 'Light' : 'Dark'
+  if (tone && opacity) return `From the Content field: ${name}, ${fieldOpacity(data)}%`
+  if (tone) return `From the Content field: ${name}`
+  if (opacity) return `Opacity from the Content field: ${fieldOpacity(data)}%`
+  return null
+})
+const overlayOnAt = (bp: Breakpoint) => ['light', 'dark', 'color'].includes(overlayToneAt(bp) ?? '')
+/** On turns the overlay on with Black where it is off; where it is already on, it writes nothing. */
+function switchOverlay(on: boolean): void {
+  const bp = props.activeBreakpoint
+  if (on && overlayOnAt(bp)) return
+  emit('set', 'overlay.tone', bp, { type: 'choice', value: on ? 'dark' : 'none' })
+}
+/** From: White and Black are the tones; a palette colour is the tone Colour and Overlay colour. */
+function pickFrom(from: string): void {
+  const bp = props.activeBreakpoint
+  if (from === 'white' || from === 'black') {
+    emit('set', 'overlay.tone', bp, { type: 'choice', value: from === 'white' ? 'light' : 'dark' })
+    return
+  }
+  emit('set', 'overlay.tone', bp, { type: 'choice', value: 'color' })
+  emit('set', 'overlay.color', null, { type: 'token', value: from })
+}
+const tokenOf = (v: StyleValue | null): string | null =>
+  v?.type === 'token' ? (v as { value: string }).value : null
+/** A colour token's swatch: a brand colour's slot hex, as the colour picker shows it. */
+function swatchOf(name: string): string {
+  const brand = /^color\.brand-(\d+)$/.exec(name)
+  const slotHex = brand ? props.schema.palette?.slots?.[`brand-${brand[1]}`]?.hex : null
+  return (
+    slotHex ??
+    props.schema.palette?.swatches?.[name] ??
+    props.schema.vocabulary.values[name] ??
+    'transparent'
+  )
+}
+const colourName = (name: string) =>
+  props.schema.palette?.labels?.[name] ?? name.replace(/^color\./, '')
+const percentOf = (v: StyleValue | null): number | null =>
+  v?.type === 'literal'
+    ? (v as { number: number }).number
+    : choiceOf(v) !== null
+      ? Number(choiceOf(v))
+      : null
+/** The active width's fade as the preview draws it, or null where that width is flat or off. */
 const fadePreview = computed(() => {
   const bp = props.activeBreakpoint
-  if (multi.value || !fadesAt(bp)) return null
-  const data = (props.block.data ?? {}) as Record<string, unknown>
-  // Tone and opacity: this width's settings, else the Container's Content fields, as its template.
-  const tone = choiceOf(effective('overlay.tone', bp)) ?? String(data.overlay ?? 'none')
-  // The template reads the field's opacity only with the field's Overlay on (light or dark).
+  if (multi.value || !fadesAt(bp) || !overlayOnAt(bp)) return null
+  const data = blockData.value
+  const tone = overlayToneAt(bp) ?? 'none'
+  // The template reads the field's opacity only with the field's Overlay on (light or dark). A
+  // custom opacity is its percentage, as drawn: dropped where the template cannot draw it.
   const fieldOn = data.overlay === 'light' || data.overlay === 'dark'
-  // A custom opacity is its percentage, as drawn: dropped where the template cannot draw it.
-  const opacityValue = effective('overlay.opacity', bp, { drawn: true })
-  const opacity =
-    (opacityValue?.type === 'literal'
-      ? String((opacityValue as { number: number }).number)
-      : null) ??
-    choiceOf(opacityValue) ??
-    (fieldOn ? String(data.overlay_opacity ?? '50') : '50')
-  let colour = TONES[tone] ?? 'transparent'
+  const fromOpacity =
+    percentOf(effective('overlay.opacity', bp, { drawn: true })) ??
+    (fieldOn ? Number(fieldOpacity(data)) : 50)
+  let from = TONES[tone] ?? 'transparent'
+  let fromName = TONE_NAMES[tone] ?? 'Clear'
   if (tone === 'color') {
-    const token = effective('overlay.color', 'base')
-    const name = token?.type === 'token' ? (token as { value: string }).value : null
-    // A brand colour's swatch is its slot's hex, as the colour picker shows it.
-    const brand = name ? /^color\.brand-(\d+)$/.exec(name) : null
-    const slotHex = brand ? props.schema.palette?.slots?.[`brand-${brand[1]}`]?.hex : null
-    colour = name
-      ? (slotHex ??
-        props.schema.palette?.swatches?.[name] ??
-        props.schema.vocabulary.values[name] ??
-        'transparent')
-      : 'transparent'
+    const name = tokenOf(effective('overlay.color', 'base'))
+    from = name ? swatchOf(name) : 'transparent'
+    fromName = name ? colourName(name) : 'Clear'
   }
+  // Fade to: a colour, or clear (Transparent, a reset, or none).
+  const toToken = tokenOf(effective('overlay.to', 'base'))
+  const toClear = toToken === null || toToken === 'color.transparent'
   const literal = (v: StyleValue | null): number | null =>
     v?.type === 'literal' ? (v as { number: number }).number : null
   const dir = effective('overlay.direction', bp, { drawn: true })
-  const end = effective('overlay.fade_end', bp, { drawn: true })
+  const toOpacity = percentOf(effective('overlay.to_opacity', bp, { drawn: true })) ?? 100
+  const start = percentOf(effective('overlay.fade_start', bp, { drawn: true })) ?? 0
+  const end = percentOf(effective('overlay.fade_end', bp, { drawn: true })) ?? 100
   return {
-    colour,
-    opacity: Number.isFinite(Number(opacity)) ? Number(opacity) / 100 : 0.5,
+    from,
+    fromName,
+    fromOpacity: Number.isFinite(fromOpacity) ? fromOpacity / 100 : 0.5,
+    to: toClear ? null : swatchOf(toToken!),
+    toName: toClear ? null : colourName(toToken!),
+    toOpacity: toOpacity / 100,
     angle: literal(dir) ?? DIRECTION_ANGLES[choiceOf(dir) ?? 'down'] ?? 180,
-    end: literal(end) ?? Number(choiceOf(end) ?? 100),
+    start,
+    end,
   }
 })
 function labelOf(path: string): string {
@@ -778,8 +883,56 @@ function setCount(rows: StylePropertyRow[]): number {
               @set-all="(path, value) => emit('set-all', path, value)"
               @update:active-breakpoint="(bp) => emit('update:activeBreakpoint', bp)"
             >
+              <template v-if="item.def.path === 'overlay.tone'" #control>
+                <div class="flex gap-1" role="group" aria-label="Overlay">
+                  <button
+                    v-for="on in [false, true]"
+                    :key="String(on)"
+                    type="button"
+                    class="rounded-md border px-2 py-1 text-xs"
+                    :class="
+                      overlayOnAt(activeBreakpoint) === on
+                        ? 'border-primary bg-primary/10 font-medium text-primary'
+                        : 'border-default text-muted hover:text-default'
+                    "
+                    :aria-pressed="overlayOnAt(activeBreakpoint) === on ? 'true' : 'false'"
+                    :data-test="on ? 'overlay-switch-on' : 'overlay-switch-none'"
+                    @click="switchOverlay(on)"
+                  >
+                    {{ on ? 'On' : 'None' }}
+                  </button>
+                </div>
+                <p
+                  v-if="contentFieldNote"
+                  class="mt-1 text-xs text-muted"
+                  data-test="overlay-content-field-note"
+                >
+                  {{ contentFieldNote }}
+                </p>
+              </template>
+              <template v-else-if="item.def.path === 'overlay.color'" #control>
+                <OverlayFromField
+                  :tone="overlayToneAt(activeBreakpoint)"
+                  :colour="tokenOf(effective('overlay.color', 'base'))"
+                  :names="schema.vocabulary.domains.color ?? []"
+                  :values="schema.vocabulary.values"
+                  :palette="schema.palette"
+                  :scoped-skin="scopedSkin"
+                  @pick="pickFrom"
+                />
+              </template>
+              <template v-else-if="item.def.path === 'overlay.to'" #control="{ value, pick }">
+                <OverlayFadeToField
+                  :value="value"
+                  :names="schema.vocabulary.domains.color ?? []"
+                  :values="schema.vocabulary.values"
+                  :palette="schema.palette"
+                  :scoped-skin="scopedSkin"
+                  @pick="(token) => pick(token)"
+                />
+              </template>
               <template
-                v-if="item.def.path === 'overlay.direction'"
+                v-else-if="item.def.path === 'overlay.direction'"
                 #control="{ value, pick, custom: offer, literal }"
               >
                 <div class="flex flex-wrap items-start gap-1">

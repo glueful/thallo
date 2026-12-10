@@ -10,6 +10,7 @@ use Thallo\Core\Content\Repositories\ContentTypeRepository;
 use Thallo\Core\Content\Repositories\EntryRepository;
 use Thallo\Core\Content\Schema\ContentTypeSchema;
 use Thallo\Core\Content\Style\Conversion\ConversionTables;
+use Thallo\Core\Content\Style\Conversion\OverlayFieldMove;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\Palette\PaletteFixtures;
 
@@ -17,7 +18,8 @@ use Thallo\Core\Tests\Support\Palette\PaletteFixtures;
  * The writers docs/internal/palette-lock-order.md leaves unfenced, pinned to the reason they need no
  * fence (custom palette spec §4.6): starter payloads carry no brand colour; the migration walkers
  * write through revision-conditional writes, so a write based on a read from before a replace rewrote
- * the document fails its condition; and no settings conversion ships.
+ * the document fails its condition; and the one settings conversion that ships (the Container's
+ * Overlay fields) writes only choices, never a brand colour, through those same conditional writes.
  */
 final class UnfencedWritersTest extends AppTestCase
 {
@@ -68,8 +70,31 @@ final class UnfencedWritersTest extends AppTestCase
         );
     }
 
-    public function testNoSettingsConversionShips(): void
+    public function testTheOnlyShippedConversionIsTheReviewedOverlayStage(): void
     {
-        self::assertSame([], ConversionTables::shipped()->all(), 'a shipped conversion must be fenced');
+        $names = array_map(static fn ($stage): string => $stage->name, ConversionTables::shipped()->all());
+        self::assertSame(
+            [ConversionTables::OVERLAY_STAGE],
+            $names,
+            'a new shipped conversion must be reviewed against docs/internal/palette-lock-order.md (fenced, '
+                . 'or writing no brand colour through conditional writes)',
+        );
+    }
+
+    public function testTheOverlayStageWritesNoBrandColour(): void
+    {
+        $out = OverlayFieldMove::decide(
+            ['overlay' => 'dark', 'overlay_opacity' => '75'],
+            ['colors' => ['surface' => ['type' => 'token', 'value' => 'color.brand-1']]],
+            [],
+            true,
+        );
+        $written = json_encode($out->settings, JSON_THROW_ON_ERROR);
+        self::assertStringNotContainsString('color.brand-', $written);
+        foreach ($out->settings as $widths) {
+            foreach ($widths as $value) {
+                self::assertSame('choice', $value['type']);
+            }
+        }
     }
 }

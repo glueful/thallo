@@ -1045,9 +1045,8 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
             ],
             // The settings converter (visual builder spec §7.3).
             \Thallo\Core\Content\Style\Conversion\Converter::class => [
-                'class' => \Thallo\Core\Content\Style\Conversion\Converter::class,
                 'shared' => true,
-                'autowire' => true,
+                'factory' => [self::class, 'makeSettingsConverter'],
             ],
             \Thallo\Core\Content\Style\Conversion\SettingsConversion::class => [
                 'shared' => true,
@@ -1583,12 +1582,47 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
     public static function makeSettingsConversion(
         ContainerInterface $container,
     ): \Thallo\Core\Content\Style\Conversion\SettingsConversion {
+        $db = $container->get(Connection::class);
+        $types = $container->get(\Thallo\Core\Content\Blocks\Sources\BlockContentTypes::class);
         return new \Thallo\Core\Content\Style\Conversion\SettingsConversion(
-            $container->get(\Thallo\Core\Content\Blocks\Sources\BlockDocumentSources::class),
+            // The shared sources, and the trashed entries' drafts and publications, which only the
+            // conversion reads (every other walker leaves the trash alone).
+            new \Thallo\Core\Content\Blocks\Sources\BlockDocumentSources(
+                ...$container->get(\Thallo\Core\Content\Blocks\Sources\BlockDocumentSources::class)->all(),
+                ...[
+                    new \Thallo\Core\Content\Blocks\Sources\EntryDraftsSource($db, $types, true),
+                    new \Thallo\Core\Content\Blocks\Sources\PublishedEntriesSource(
+                        $db,
+                        $types,
+                        $container->get(\Thallo\Core\Content\Repositories\VersionRepository::class),
+                        $container->get(\Thallo\Core\Content\Repositories\ReferenceProjectionRepository::class),
+                        true,
+                    ),
+                ],
+            ),
             $container->get(\Thallo\Core\Content\Style\Conversion\Converter::class),
             $container->get(\Thallo\Core\Content\Blocks\Migration\BlockMigrationRepository::class),
             \Thallo\Core\Content\Style\Conversion\ConversionTables::shipped(),
             $container->get(\Thallo\Core\Content\Blocks\BlockTypeRepository::class),
+            $container->has(\Glueful\Extensions\Contracts\Tenancy\TenantContextRunner::class)
+                ? $container->get(\Glueful\Extensions\Contracts\Tenancy\TenantContextRunner::class)
+                : null,
+            $container->get(\Thallo\Tenancy\System\SystemFlags::class)->tenancyEnabled(),
+            // Each workspace reads its own settings (its active theme among them).
+            static fn () => $container->get(\Thallo\Core\Settings\SettingsStore::class)->clearCache(),
+        );
+    }
+
+    public static function makeSettingsConverter(
+        ContainerInterface $container,
+    ): \Thallo\Core\Content\Style\Conversion\Converter {
+        return new \Thallo\Core\Content\Style\Conversion\Converter(
+            $container->get(\Thallo\Core\Content\Blocks\BlockTypeRepository::class),
+            $container->get(\Thallo\Core\Content\Style\Classes\StyleClassRepository::class),
+            // Without a renderer nothing is verified, and every block keeps its fields.
+            $container->has(\Thallo\Contracts\Style\ShippedTemplateCheck::class)
+                ? $container->get(\Thallo\Contracts\Style\ShippedTemplateCheck::class)
+                : null,
         );
     }
 

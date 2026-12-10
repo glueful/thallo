@@ -12,7 +12,7 @@ namespace Thallo\Contracts\Style;
 final class StyleSchema
 {
     /** The settings representation version, stamped on documents as `_schema.settings`. */
-    public const VERSION = 28;
+    public const VERSION = 29;
 
     /**
      * Paths that were once properties and are no longer. A stored value at one is dropped when a
@@ -92,6 +92,8 @@ final class StyleSchema
         'overlay.direction', 'overlay.fade_end',
         // Settings version 28 (overlay control, Part 1): the overlay's opacity, 0–100%.
         'overlay.opacity',
+        // Settings version 29 (overlay control, Part 2): Fade to's opacity and where the fade starts.
+        'overlay.to_opacity', 'overlay.fade_start',
     ];
 
     /**
@@ -423,6 +425,16 @@ final class StyleSchema
         $byPath['overlay.fade_end'] = new PropertyDefinition('overlay.fade_end', 'overlay', $choice, true, null, [
             '50', '75', '100',
         ]);
+        // Settings version 29 (overlay control spec, Part 2): a fade runs from the overlay's colour
+        // (From) to Fade to — a palette colour, one for every width, or Clear (color.transparent) —
+        // at its own opacity, and holds From solid until Fade starts at.
+        $byPath['overlay.to'] = new PropertyDefinition('overlay.to', 'overlay', $token, false, 'color');
+        $byPath['overlay.to_opacity'] = new PropertyDefinition('overlay.to_opacity', 'overlay', $choice, true, null, [
+            '25', '50', '75', '100',
+        ]);
+        $byPath['overlay.fade_start'] = new PropertyDefinition('overlay.fade_start', 'overlay', $choice, true, null, [
+            '0', '25', '50',
+        ]);
         foreach (self::LITERAL_PATHS as $path) {
             $def = $byPath[$path];
             $byPath[$path] = new PropertyDefinition(
@@ -456,7 +468,8 @@ final class StyleSchema
             $path === 'typography.line_height' => 'line_height',
             $path === 'typography.letter_spacing' => 'letter_spacing',
             $path === 'gradient.direction', $path === 'overlay.direction' => 'angle',
-            $path === 'overlay.fade_end', $path === 'overlay.opacity' => 'percent',
+            $path === 'overlay.fade_end', $path === 'overlay.opacity',
+            $path === 'overlay.to_opacity', $path === 'overlay.fade_start' => 'percent',
             str_starts_with($path, 'gradient.') => 'percent',
             default => 'space',
         };

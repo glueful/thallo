@@ -114,7 +114,8 @@ describe('the overlay fade rows', () => {
   })
 
   it('Linear only at another width keeps the rows but no preview at a flat width', () => {
-    const style = { overlay: { fade: { md: ch('linear') } } }
+    // Overlay control spec, Part 2: the overlay is off until a tone turns it on.
+    const style = { overlay: { tone: { base: ch('dark') }, fade: { md: ch('linear') } } }
     const atBase = mountTab(style, { bp: 'base' })
     expect(field(atBase, 'overlay.direction').exists()).toBe(true)
     expect(field(atBase, 'overlay.fade_end').exists()).toBe(true)
@@ -179,8 +180,8 @@ describe('the preview', () => {
     expect(bg).toContain('90deg')
     expect(bg).toContain('50%')
     expect(bg).toContain('75%')
-    expect(p.attributes('title')).toBe('Solid at the left, clear at the right')
-    expect(p.text()).toContain('Colour')
+    expect(p.attributes('title')).toBe('Black at the left, clear at the right')
+    expect(p.text()).toContain('Black')
     expect(p.text()).toContain('Clear')
   })
 
@@ -268,7 +269,7 @@ describe('deferred minors', () => {
       },
       { type: container({ custom_targets: [], custom_unsupported: ['root'] }), bp: 'md' },
     )
-    expect(preview(w).attributes('title')).toBe('Solid at the bottom, clear at the top')
+    expect(preview(w).attributes('title')).toBe('Black at the bottom, clear at the top')
     const bg = preview(w).find('[data-test="overlay-fade-swatch"]').attributes('style') ?? ''
     expect(bg).toContain('transparent 100%')
   })

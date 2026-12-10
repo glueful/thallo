@@ -59,11 +59,13 @@ final class StyleCompiler
     //     brand colours stylesheet repeats the drawing rules (gradientRules()).
     // 38: the overlay fade — overlay.fade, overlay.direction and overlay.fade_end; gradient Up.
     // 39: overlay opacities are percentages, and a custom one reads `--t-custom-ovopacity*`.
-    public const VERSION = 39;
+    // 40: overlay From / Fade to — overlay.to, .to_opacity, .fade_start; the tone's on switch; a
+    //     fade's stops carry both ends' colour and opacity.
+    public const VERSION = 40;
 
     /** The colour properties that paint a background: a brand colour keeps its entered value there. */
     private const BACKGROUND_PATHS = [
-        'colors.surface', 'aside.surface', 'marker.background', 'overlay.color', 'gradient.to',
+        'colors.surface', 'aside.surface', 'marker.background', 'overlay.color', 'overlay.to', 'gradient.to',
     ];
 
     /** A gradient direction's angle; `radial` draws a circle, `custom` reads its own variable. */
@@ -219,25 +221,43 @@ final class StyleCompiler
         'menu_button.size' => ['--thallo-menu-icon' => ['sm' => '1rem', 'md' => '1.375rem', 'lg' => '1.75rem']],
         // A Container's overlay, read by the theme's overlay layer. Set on the root, where the block's
         // own Overlay field sets them in the theme layer, so a width's value here wins over it.
-        'overlay.tone' => ['--thallo-overlay-bg' => [
-            'none' => 'transparent', 'light' => '#fff', 'dark' => '#000',
-            'color' => 'var(--thallo-overlay-color, transparent)',
-        ]],
+        // The tone is also the overlay's switch (overlay control spec, Part 2): the theme's layer
+        // multiplies its opacity by --thallo-overlay-on, so None takes a fade away with the colour.
+        'overlay.tone' => [
+            '--thallo-overlay-bg' => [
+                'none' => 'transparent', 'light' => '#fff', 'dark' => '#000',
+                'color' => 'var(--thallo-overlay-color, transparent)',
+            ],
+            '--thallo-overlay-on' => ['none' => '0', 'light' => '1', 'dark' => '1', 'color' => '1'],
+        ],
         // Percentages (overlay control spec, Part 1): `opacity` takes them, and so does color-mix(),
         // which a fade's stops will need; a custom opacity is a percentage too.
         'overlay.opacity' => ['--thallo-overlay-opacity' => ['25' => '25%', '50' => '50%', '75' => '75%']],
         // The overlay's fade (overlay fade spec): Linear draws the overlay's colour at the start,
         // clear at the end, along the angle; None takes a narrower width's fade away. The angle and
         // the end are their own variables, so a width can change one and keep the other.
-        'overlay.fade' => ['--thallo-overlay-fade' => [
-            'none' => 'initial',
-            'linear' => 'linear-gradient(var(--thallo-overlay-angle, 180deg), '
-                . 'var(--thallo-overlay-bg, transparent) 0%, transparent var(--thallo-overlay-end, 100%))',
-        ]],
+        // Part 2: each end carries its own colour and opacity in its stop (From at the overlay's
+        // opacity from Fade starts at; Fade to at its own at Fade ends at), so the layer itself
+        // draws at full strength (--thallo-overlay-layer) while it fades.
+        'overlay.fade' => [
+            '--thallo-overlay-fade' => [
+                'none' => 'initial',
+                'linear' => 'linear-gradient(var(--thallo-overlay-angle, 180deg), '
+                    . 'color-mix(in srgb, var(--thallo-overlay-bg, transparent) '
+                    . 'var(--thallo-overlay-opacity, 50%), transparent) var(--thallo-overlay-start, 0%), '
+                    . 'color-mix(in srgb, var(--thallo-overlay-to, transparent) '
+                    . 'var(--thallo-overlay-to-opacity, 100%), transparent) var(--thallo-overlay-end, 100%))',
+            ],
+            '--thallo-overlay-layer' => ['none' => 'initial', 'linear' => '100%'],
+        ],
         'overlay.direction' => ['--thallo-overlay-angle' => [
             'up' => '0deg', 'down' => '180deg', 'across' => '90deg', 'diagonal' => '135deg',
         ]],
         'overlay.fade_end' => ['--thallo-overlay-end' => ['50' => '50%', '75' => '75%', '100' => '100%']],
+        'overlay.to_opacity' => ['--thallo-overlay-to-opacity' => [
+            '25' => '25%', '50' => '50%', '75' => '75%', '100' => '100%',
+        ]],
+        'overlay.fade_start' => ['--thallo-overlay-start' => ['0' => '0%', '25' => '25%', '50' => '50%']],
     ];
 
     /** Track presets: the class value => its `grid-template-columns` and its track count. */
@@ -288,6 +308,8 @@ final class StyleCompiler
         'footer.divider_color' => 'border-bottom-color',
         // The colour a Container's overlay set to Colour takes (overlay.tone reads it).
         'overlay.color' => '--thallo-overlay-color',
+        // The colour a fade reaches (overlay control spec, Part 2); Clear is color.transparent.
+        'overlay.to' => '--thallo-overlay-to',
         'layout.gap.column' => 'column-gap',
         'layout.gap.row' => 'row-gap',
         'layout.gutter' => 'padding-inline',
@@ -429,6 +451,8 @@ final class StyleCompiler
             'gradient.direction', 'overlay.direction' => "syntax: '<angle>'; inherits: false; initial-value: 180deg;",
             'overlay.fade_end' => "syntax: '<percentage>'; inherits: false; initial-value: 100%;",
             'overlay.opacity' => "syntax: '<percentage>'; inherits: false; initial-value: 50%;",
+            'overlay.to_opacity' => "syntax: '<percentage>'; inherits: false; initial-value: 100%;",
+            'overlay.fade_start' => "syntax: '<percentage>'; inherits: false; initial-value: 0%;",
             'typography.line_height' => "syntax: '<number> | <length>'; inherits: false; initial-value: 0;",
             'typography.size', 'marker.size' => "syntax: '*'; inherits: false;",
             default => "syntax: '<length-percentage>'; inherits: false; initial-value: 0px;",
@@ -453,6 +477,8 @@ final class StyleCompiler
             'overlay.direction' => "--thallo-overlay-angle: {$length};",
             'overlay.fade_end' => "--thallo-overlay-end: {$length};",
             'overlay.opacity' => "--thallo-overlay-opacity: {$length};",
+            'overlay.to_opacity' => "--thallo-overlay-to-opacity: {$length};",
+            'overlay.fade_start' => "--thallo-overlay-start: {$length};",
             default => self::TOKEN_PROPERTY[$path] . ": {$length};",
         };
     }
@@ -837,8 +863,13 @@ final class StyleCompiler
         if (isset(self::TOKEN_PROPERTY[$path])) {
             return self::TOKEN_PROPERTY[$path] . ': var(' . self::colourVariable($path, $value) . ');';
         }
-        foreach (self::CHOICE_DECLARATIONS[$path] as $property => $map) {
-            return "{$property}: {$map[$value]};";
+        // Every variable a choice sets (a tone sets its colour and the overlay's switch).
+        $declarations = [];
+        foreach (self::CHOICE_DECLARATIONS[$path] ?? [] as $property => $map) {
+            $declarations[] = "{$property}: {$map[$value]};";
+        }
+        if ($declarations !== []) {
+            return implode(' ', $declarations);
         }
         throw new \LogicException("no declaration for {$path}");
     }

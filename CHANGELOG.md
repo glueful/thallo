@@ -5,6 +5,53 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [1.0.0-beta.120] - 2026-12-10 — Developer Preview
+
+Fade a Container's overlay from one colour to another, set it in one place, and stay signed in to
+the admin with several tabs open.
+
+### Added
+- **An overlay can fade from one colour to another.** The Overlay row is now None or On; **From**
+  picks White, Black or a palette colour; with Fade on Linear, **Fade to** picks Transparent or a
+  colour with its own opacity, and **Fade starts at** holds From solid before the blend. **None**
+  turns the whole overlay off at that screen size.
+- **An Image or a Container can be a link.** Both gain **Link** (`url`) and **Open the link in a
+  new tab** (`new_tab`), through `safe_url`, so an unsafe link leaves the block as it was. An
+  Image's picture becomes the link and its caption stays outside it; with no alt text, the caption
+  names the link. In a Gallery, which already links each picture to its full size, an image's own
+  link is not drawn. A Container is covered by its link, under its content: a click on its text,
+  padding or background follows it, while the links, buttons and form fields it holds keep working
+  above it, and a linked Container inside another is its own link. **Link text** (`link_label`)
+  names it for screen readers; left blank, the Container's first heading or text block does. In the
+  editor the Container's blocks can still be picked and edited. `thallo:provision` adds the fields
+  to an existing site.
+
+### Changed
+- **The Overlay is set in the Style tab only.** On upgrade, each Container's Content-tab Overlay
+  and its opacity move into its Style settings where the page is proven to look the same. A block
+  where that is not proven keeps them, provision's conversion report lists it, and the Style tab
+  shows "From the Content field". Provision also says when the Container type keeps the two
+  fields, and why.
+- **An overlay drawn by custom CSS needs its switch.** Every Container's overlay now starts off
+  (`--thallo-overlay-on: 0`); custom CSS or a theme override that sets `--thallo-overlay-bg` on its
+  own also sets `--thallo-overlay-on: 1`.
+
+### Deprecated
+- **The Container's `overlay` and `overlay_opacity` data fields.** The default template still reads
+  them for this release cycle; set `overlay.tone` and `overlay.opacity` in the style settings
+  instead. The fallback goes in a later beta.
+
+### Fixed
+- **The admin no longer signs you out when several tabs are open.** Each tab refreshed its sign-in
+  on its own, and a tab that reused a refresh token another tab had already used made the server
+  end the session for every tab, about every 15 minutes. Tabs now take turns refreshing and share
+  the result.
+- **Rewriting published pages no longer changes their publication date.** A field renamed or
+  deleted on a content type or a block type, a style class removed or detached, and this release's
+  Overlay move each save a published page as a new version; that version was stamped as published
+  now, by the migration, which reordered blog lists and sitemaps. The page now keeps its
+  publication date and publisher.
+
 ## [1.0.0-beta.119] - 2026-12-10 — Developer Preview
 
 Set a Container's overlay to any strength, not only 25, 50 or 75%.
