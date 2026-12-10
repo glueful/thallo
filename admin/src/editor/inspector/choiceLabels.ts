@@ -30,6 +30,8 @@ export const CHOICE_LABELS: Record<string, Record<string, string>> = {
   'overlay.fade': { none: 'None', linear: 'Linear' },
   'overlay.direction': { up: 'Up', down: 'Down', across: 'Across', diagonal: 'Diagonal' },
   'overlay.fade_end': { '50': 'Half', '75': 'Three quarters', '100': 'Full' },
+  'overlay.to_opacity': percent(['25', '50', '75', '100']),
+  'overlay.fade_start': { '0': 'Start', '25': 'Quarter', '50': 'Half' },
   'hover.opacity': percent(['100', '90', '80', '70', '60', '50']),
   'motion.entrance': words([
     'none',

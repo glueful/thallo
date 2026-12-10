@@ -18,7 +18,7 @@ final class StyleSchemaLiteralTest extends TestCase
         'spacing.margin.top', 'spacing.margin.bottom', 'layout.gap.column', 'layout.gap.row', 'radius',
         'typography.size', 'typography.line_height', 'typography.letter_spacing', 'marker.size',
         'gradient.from_opacity', 'gradient.to_opacity', 'gradient.direction', 'gradient.from_stop', 'gradient.to_stop',
-        'overlay.direction', 'overlay.fade_end', 'overlay.opacity',
+        'overlay.direction', 'overlay.fade_end', 'overlay.opacity', 'overlay.to_opacity', 'overlay.fade_start',
     ];
 
     public function testLiteralIsAdmittedOnExactlyTheSpecPaths(): void
@@ -89,6 +89,6 @@ final class StyleSchemaLiteralTest extends TestCase
 
     public function testVersionIs26(): void
     {
-        self::assertSame(28, StyleSchema::VERSION);
+        self::assertSame(29, StyleSchema::VERSION);
     }
 }

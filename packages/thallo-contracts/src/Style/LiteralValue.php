@@ -38,6 +38,8 @@ final class LiteralValue
         'overlay.direction' => 'overlay angle',
         'overlay.fade_end' => 'overlay fade end',
         'overlay.opacity' => 'overlay opacity',
+        'overlay.to_opacity' => 'overlay fade-to opacity',
+        'overlay.fade_start' => 'overlay fade start',
     ];
 
     /**

@@ -5,6 +5,14 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [Unreleased]
+
+### Added
+- **An overlay can fade from one colour to another.** The Overlay row is now None or On; **From**
+  picks White, Black or a palette colour; with Fade on Linear, **Fade to** picks Transparent or a
+  colour with its own opacity, and **Fade starts at** holds From solid before the blend. **None**
+  turns the whole overlay off at that screen size.
+
 ## [1.0.0-beta.119] - 2026-12-10 — Developer Preview
 
 Set a Container's overlay to any strength, not only 25, 50 or 75%.

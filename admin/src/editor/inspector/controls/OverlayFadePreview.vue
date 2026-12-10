@@ -1,17 +1,37 @@
 <script setup lang="ts">
-// Overlay fade spec, "Inspector": the active width's fade over a checkerboard standing for the photo,
-// its solid end marked Colour and its clear end Clear, so a direction cannot be read backwards.
+// Overlay fade spec, "Inspector", and overlay control spec, Part 2: the active width's fade over a
+// checkerboard standing for the photo — From at its opacity from Fade starts at, Fade to (or clear)
+// at its own at Fade ends at — each end named on its side, so a direction cannot be read backwards.
 import { computed } from 'vue'
-import { clearEnd, solidEnd } from '@/style/overlayFade'
+import { clearEnd, effectiveStops, solidEnd } from '@/style/overlayFade'
 
-const props = defineProps<{ colour: string; opacity: number; angle: number; end: number }>()
+const props = defineProps<{
+  from: string
+  fromName: string
+  fromOpacity: number
+  /** Fade to's colour; null is clear. */
+  to: string | null
+  toName: string | null
+  toOpacity: number
+  angle: number
+  start: number
+  end: number
+}>()
 
-const swatch = computed(() => ({
-  backgroundImage: `linear-gradient(${props.angle}deg, color-mix(in srgb, ${props.colour} ${Math.round(props.opacity * 100)}%, transparent) 0%, transparent ${props.end}%), repeating-conic-gradient(#ccc 0% 25%, #fff 0% 50%)`,
-  backgroundSize: 'auto, 12px 12px',
-}))
+const mix = (colour: string, opacity: number) =>
+  `color-mix(in srgb, ${colour} ${Math.round(opacity * 100)}%, transparent)`
+const swatch = computed(() => {
+  const stops = effectiveStops(props.start, props.end)
+  const to = props.to === null ? 'transparent' : mix(props.to, props.toOpacity)
+  return {
+    backgroundImage: `linear-gradient(${props.angle}deg, ${mix(props.from, props.fromOpacity)} ${stops.start}%, ${to} ${stops.end}%), repeating-conic-gradient(#ccc 0% 25%, #fff 0% 50%)`,
+    backgroundSize: 'auto, 12px 12px',
+  }
+})
+const toLabel = computed(() => props.toName ?? 'Clear')
 const title = computed(
-  () => `Solid at the ${solidEnd(props.angle)}, clear at the ${clearEnd(props.angle)}`,
+  () =>
+    `${props.fromName} at the ${solidEnd(props.angle)}, ${props.toName ?? 'clear'} at the ${clearEnd(props.angle)}`,
 )
 </script>
 
@@ -24,8 +44,8 @@ const title = computed(
       data-test="overlay-fade-swatch"
     />
     <p class="text-[11px] text-muted">
-      <span class="font-medium text-default">Colour</span> at the {{ solidEnd(angle) }},
-      <span class="font-medium text-default">Clear</span> at the {{ clearEnd(angle) }}
+      <span class="font-medium text-default">{{ fromName }}</span> at the {{ solidEnd(angle) }},
+      <span class="font-medium text-default">{{ toLabel }}</span> at the {{ clearEnd(angle) }}
     </p>
   </div>
 </template>
