@@ -1,6 +1,6 @@
 # Overlay control — design
 
-Status: draft for approval (2026-12-10). Follows the overlay fade (approved 2026-12-09, shipped in
+Status: draft for approval (2026-12-10), amended after review the same day. Follows the overlay fade (approved 2026-12-09, shipped in
 1.0.0-beta.118), which it extends and partly supersedes.
 
 ## Why
@@ -76,14 +76,49 @@ Fade           [ None ] [ Linear ]                   per width
   writes tone `color` plus `overlay.color`. The tone is per width; `overlay.color` stays one value
   for every width, as today, so From at different widths can differ between White, Black and the
   one palette colour.
-- **Fade to** (new, `overlay.to`, colour token, one value for every width, absent = Clear) and
-  its **Opacity** (new, `overlay.to_opacity`, 25 / 50 / 75 / 100 + custom 0–100%, per width,
-  default 100). Shown only with Fade on Linear, like Direction.
+- **Fade to** (new, `overlay.to`, one value for every width) and its **Opacity** (new, `overlay.to_opacity`, 25 / 50 / 75 / 100 + custom 0–100%, per width,
+  default 100). Shown only with Fade on Linear, like Direction. See "Fade to: Clear, removal and
+  unavailable colours" below for what Clear and an absent value mean.
 - **Fade starts at** (new, `overlay.fade_start`, 0 / 25 / 50 + custom 0–100%, per width,
   default 0). Before it the From colour holds solid; the blend runs from it to Fade ends at.
-  A start past the end draws as CSS does (a hard edge at the end); the inspector need not stop it.
+  A start past the end is allowed and draws as CSS fixes up colour stops: a stop placed before an
+  earlier one moves forward to it ([CSS Images 3, colour stop fix-up](https://www.w3.org/TR/css-images-3/#color-stop-fixup)),
+  so Fade starts at 80% with Fade ends at 20% gives a hard edge at **80%**: From to 80%, Fade to
+  after. The preview draws the same effective positions.
 - The rows and preview show on the same cascade rules the fade already uses (rows when any width
   fades; preview at a fading active width). The preview draws both ends.
+
+### None turns the whole overlay off
+
+`overlay.tone = none` at a width draws **no overlay at all** at that width: neither the From end
+nor a coloured Fade to. Today None only makes the starting colour transparent, which with a
+coloured Fade to would still draw a transparent-to-colour gradient; that must not happen. The
+width's other overlay settings (fade, direction, Fade to, stops, opacities) stay saved and apply
+again at any width where the overlay is on. This holds wherever the None comes from: the block's
+own style, a style class, or the Content field (while it exists).
+
+Tests: Linear with Bronze as Fade to on at base, None at `md` — nothing drawn at `md`, the fade at
+base; the same with the Linear and Bronze coming from a style class and the None from the block;
+and the reverse (None from a class, the fade from the block).
+
+### Fade to: Clear, removal and unavailable colours
+
+Clear is a value, not the absence of one:
+
+- **Choosing Clear** stores an explicit Clear for `overlay.to` on that layer. It overrides a
+  coloured Fade to from a style class beneath it.
+- **Removing the block's declaration** (Reset to theme, or clearing the row) stores nothing, so
+  the layer beneath shows through again: a style class's Fade to colour if it has one, otherwise
+  Clear (the theme default).
+- **An unavailable colour** (a brand colour that was cleared, never set up, or over the host's
+  limit) follows the existing palette rule: it is dropped before the cascade is resolved, so a
+  lower layer's colour shows through, otherwise Clear. The inspector shows it as `Unavailable
+  colour: …` like every other colour row.
+
+Tests: a class with Bronze and the block with Clear (Clear draws); the block's declaration removed
+(Bronze from the class draws again); a block naming a removed brand colour over a class with
+Bronze (Bronze draws) and with no class (Clear draws); and a Replace of the brand colour the
+Fade to names (the new colour draws, as for every other colour setting).
 
 ### How the page draws it
 
@@ -108,6 +143,8 @@ Fade           [ None ] [ Linear ]                   per width
 4. Fade starts at 40%, ends at 80%: solid From down to 40%, then the blend.
 5. Custom opacity 33% flat (Part 1): alpha 0.33.
 6. A nested Container under a parent with Fade to a colour draws none of it.
+7. Fade starts at 80%, ends at 20%: From down to 80%, a hard edge, Fade to below it.
+8. Linear with Bronze as Fade to, None at `md`: the fade at base width, no overlay pixels at `md`.
 
 ## Part 3 — retire the Content tab's Overlay fields
 
@@ -117,17 +154,35 @@ Fade           [ None ] [ Linear ]                   per width
   `overlay.tone` (`light` / `dark`) and `overlay.opacity`, then remove the two data keys.
   `overlay_opacity` moves only with a `light` or `dark` overlay, because only then does the
   template read it.
-  - Where the block's own style already sets that path at base, its value already wins on the
-    page: keep it and drop the data key.
-  - Where moving the value could change the page (for example a style class that sets the overlay
-    would now be beaten by the block's own base value), leave that block's data in place, where
-    the template's fallback keeps drawing it, and list it in the migration's output. Pixel
-    identity beats completeness.
+  - The rule is equivalence, checked per block: the fields move only where the block draws the
+    same at **every width** after the move, for **both** paths (`overlay.tone` and
+    `overlay.opacity`). Otherwise the block keeps its Content fields and is listed in the
+    migration's output. Pixel identity beats completeness.
+  - **An explicit value** (a choice or a custom value) on the block's own style at a width wins
+    over the Content field there, so the field does not matter at that width.
+  - **A stored reset is not an overriding value.** A reset compiles to `revert-layer`, which falls
+    back to the theme layer, where the Content field's modifier classes live. Content Dark/75 with
+    a Style opacity reset draws at 75% today; deleting the fields would draw the theme's 50%. A
+    reset at `md` can depend on the fields even when base has an explicit value. Any width where
+    the effective value comes from a reset counts as depending on the fields.
+  - **Style classes:** moving the field into the block's own base would beat a class that sets the
+    overlay today (the class beats the Content field; the block's own style beats the class). Any
+    block whose classes set either path at any width is checked under the same equivalence rule,
+    and kept where it fails.
+  - **Templates:** the fields move only where the block's Container template is known to draw
+    from the style settings: the default theme's `container.twig`, or another template the
+    migration can establish draws the overlay from `overlay.tone` / `overlay.opacity` (for example
+    one that uses `style_element('root', …)`). A theme override that reads only `data.overlay`
+    (for instance, drawing its overlay layer only when `data.overlay` is set) would lose its
+    overlay if the fields moved, and the default template's fallback does not help it. Where the
+    active theme overrides the Container template and compatibility is not established, every
+    Container keeps its fields and the migration reports the template.
   - Revision history is not rewritten; restoring an old revision brings the old keys back, and the
     fallback draws them.
 - **Block type:** remove the `overlay` and `overlay_opacity` fields from the starter Container
   type, and from installed Container types only where those two fields are unchanged from the
-  starter's. A site that customised them keeps them.
+  starter's **and** every Container of that type migrated. A site that customised the fields, or
+  any of whose Containers kept them, keeps the field definitions, and the migration reports it.
 - **Template fallback:** the default `container.twig` keeps reading `data.overlay` /
   `data.overlay_opacity` for one release cycle, so theme overrides of the template, imports and
   API writes keep drawing. The builder checks whether block-data validation rejects the removed
@@ -137,10 +192,18 @@ Fade           [ None ] [ Linear ]                   per width
   Style tab's Overlay row shows its source: "From the Content field: Dark, 50%".
 - **Changelog:** a Changed bullet, plus a Deprecated note naming the fields, what replaces them in
   the style settings, and that the fallback goes in a later beta.
-- **Proof:** render every page of a fixture site carrying each combination (data only; data plus
-  style at base; data plus a style class; data with opacity but overlay None) before and after the
-  migration, and compare the HTML's computed overlay; plus the update proof covering the migration
-  on an upgraded install.
+- **Proof:** render a fixture site before and after the migration and compare each Container's
+  computed overlay (colour, opacity, fade) at every width. The fixture carries:
+  - data only (Dark/75, Light/25);
+  - data plus an explicit Style value at base, and at `md` only;
+  - data plus a style class that sets the overlay;
+  - data with an opacity but overlay None (the opacity must not move);
+  - **Content Dark/75 with a Style opacity reset at base** (must keep its fields, or draw 75%);
+  - **a Style reset at `md` with an explicit base value** (must keep its fields);
+  - **a theme override of the Container template that reads only the Content fields** (every
+    Container on it keeps its fields; the page draws the same);
+  - a customised Container field definition (kept).
+  Plus the update proof covering the migration on an upgraded install.
 
 ## Left to the builder
 
@@ -152,5 +215,8 @@ Fade           [ None ] [ Linear ]                   per width
 
 ## Order
 
-Part 1, then Part 2, then Part 3, each its own plan, commits and changelog bullet. Part 3 can ship
-in the same beta as Part 2 or after it.
+One plan, three parts in order: Part 1, then Part 2, then Part 3. Each part is its own commits and
+changelog bullet, so a part can be held back from a beta (Part 3 especially, whose upgrade proof
+runs only on CI). One independent review of the whole change at the end. The settings and compiler
+versions bump once, in Part 2; Part 1's bump is folded in if both ship in the same beta, otherwise
+Part 1 bumps them itself.
