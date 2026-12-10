@@ -85,6 +85,27 @@ final class OverlayFadeRenderTest extends AppTestCase
         self::assertStringContainsString('--t-custom-ovdir-md:45deg', $root);
     }
 
+    public function testACustomOpacityWritesItsVariable(): void
+    {
+        $root = self::root($this->render(['style' => ['overlay' => [
+            'tone' => ['base' => self::choice('dark')],
+            'opacity' => ['md' => ['type' => 'literal', 'number' => 33, 'unit' => '%']],
+        ]]]));
+        self::assertStringContainsString('md:t-ovopacity-custom', $root);
+        self::assertStringContainsString('--t-custom-ovopacity-md:33%', $root);
+    }
+
+    public function testTheThemesOverlayOpacitiesArePercentages(): void
+    {
+        $css = (string) file_get_contents(self::BLOCKS_CSS);
+        self::assertStringContainsString('--thallo-overlay-opacity: 50%;', $css);
+        self::assertStringContainsString(
+            '.thallo-block-container--overlay-75 { --thallo-overlay-opacity: 75%; }',
+            $css,
+        );
+        self::assertStringContainsString('opacity: var(--thallo-overlay-opacity, 50%);', $css);
+    }
+
     public function testAFadeWithNoToneDrawsNothing(): void
     {
         $html = $this->render(['style' => ['overlay' => ['fade' => ['base' => self::choice('linear')]]]]);

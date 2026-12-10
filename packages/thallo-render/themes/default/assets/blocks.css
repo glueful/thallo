@@ -304,9 +304,10 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
 .thallo-block-container__bg--pos-bottom { object-position: bottom; }
 .thallo-block-container__bg--pos-left { object-position: left; }
 .thallo-block-container__bg--pos-right { object-position: right; }
-/* overlay — schema enum: none | light | dark, with an opacity step 25 | 50 | 75. The block's
-   Overlay field sets the two variables here, in the theme layer; the Style tab's Overlay
-   (overlay.tone, overlay.opacity) sets them per width in the settings layer, which wins. Its
+/* overlay — schema enum: none | light | dark, with an opacity step 25 | 50 | 75, as percentages
+   (the Style tab's Opacity also takes a custom 0–100%). The block's Overlay field sets the two
+   variables here, in the theme layer; the Style tab's Overlay (overlay.tone, overlay.opacity)
+   sets them per width in the settings layer, which wins. Its
    Colour tone reads --thallo-overlay-color, which the Overlay colour (overlay.color) sets. A fade
    (overlay.fade, .direction, .fade_end) sets --thallo-overlay-fade: the same colour fading to
    clear, drawn in place of the flat colour; with none, the layer is flat. */
@@ -318,18 +319,18 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
   border-radius: inherit;
   background: var(--thallo-overlay-fade, var(--thallo-overlay-bg, transparent));
   --t-surface-default: var(--thallo-overlay-bg, transparent);
-  opacity: var(--thallo-overlay-opacity, 0.5);
+  opacity: var(--thallo-overlay-opacity, 50%);
 }
 /* Each container starts from no overlay: a nested container's layer must not take its parent's. */
 .thallo-block-container {
-  --thallo-overlay-bg: transparent; --thallo-overlay-opacity: 0.5; --thallo-overlay-color: transparent;
+  --thallo-overlay-bg: transparent; --thallo-overlay-opacity: 50%; --thallo-overlay-color: transparent;
   --thallo-overlay-fade: initial; --thallo-overlay-angle: initial; --thallo-overlay-end: initial;
 }
 .thallo-block-container--overlay-light { --thallo-overlay-bg: #fff; }
 .thallo-block-container--overlay-dark { --thallo-overlay-bg: #000; }
-.thallo-block-container--overlay-25 { --thallo-overlay-opacity: 0.25; }
-.thallo-block-container--overlay-50 { --thallo-overlay-opacity: 0.5; }
-.thallo-block-container--overlay-75 { --thallo-overlay-opacity: 0.75; }
+.thallo-block-container--overlay-25 { --thallo-overlay-opacity: 25%; }
+.thallo-block-container--overlay-50 { --thallo-overlay-opacity: 50%; }
+.thallo-block-container--overlay-75 { --thallo-overlay-opacity: 75%; }
 /* Layout defaults (container-layout spec §3.4–§3.8). Everything here is a THEME default: the
    compiled settings layer outranks it, so an authored or class-supplied value always wins and a
    reset (revert-layer) lands back on these rules. */

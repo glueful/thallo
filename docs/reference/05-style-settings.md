@@ -516,7 +516,7 @@ Mobile and None on Desktop darkens a photo behind text on a phone only.
 | Setting | Path | Responsive | Class | Declaration |
 |---|---|---|---|---|
 | Overlay | `overlay.tone` | yes | `t-ovtone-{none,light,dark,color}` | `--thallo-overlay-bg:` `none` transparent, `light` #fff, `dark` #000, `color` the Overlay colour |
-| Overlay opacity | `overlay.opacity` | yes | `t-ovopacity-{25,50,75}` | `--thallo-overlay-opacity:` 0.25, 0.5, 0.75 |
+| Overlay opacity | `overlay.opacity` | yes | `t-ovopacity-{25,50,75,custom}` | `--thallo-overlay-opacity:` 25%, 50%, 75%; Custom is a typed `%` 0–100 in `--t-custom-ovopacity` |
 | Overlay colour | `overlay.color` | no | `t-ovcolor-{color}` | `--thallo-overlay-color:` the palette colour |
 | Fade | `overlay.fade` | yes | `t-ovfade-{none,linear}` | `--thallo-overlay-fade:` `linear` the overlay's colour fading to clear along the angle, `none` initial |
 | Direction | `overlay.direction` | yes | `t-ovdir-{up,down,across,diagonal,custom}` | `--thallo-overlay-angle:` 0deg, 180deg, 90deg, 135deg; Custom is a typed `deg` 0–360 in `--t-custom-ovdir` |

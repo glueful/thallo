@@ -73,8 +73,29 @@ final class StyleCompilerOverlayFadeTest extends TestCase
         self::assertStringContainsString('.t-gdir-up { background: linear-gradient(0deg, ', self::css());
     }
 
-    public function testCompilerVersionIs38(): void
+    public function testOverlayOpacityPresetsArePercentages(): void
     {
-        self::assertSame(38, StyleCompiler::VERSION);
+        $css = self::css();
+        foreach (['25', '50', '75'] as $step) {
+            self::assertStringContainsString(".t-ovopacity-{$step} { --thallo-overlay-opacity: {$step}%; }", $css);
+        }
+    }
+
+    public function testOverlayCustomOpacityReadsItsWidthsVariable(): void
+    {
+        $css = self::css();
+        self::assertStringContainsString(
+            '.md\\:t-ovopacity-custom { --thallo-overlay-opacity: var(--t-custom-ovopacity-md); }',
+            $css,
+        );
+        self::assertStringContainsString(
+            "@property --t-custom-ovopacity { syntax: '<percentage>'; inherits: false; initial-value: 50%; }",
+            $css,
+        );
+    }
+
+    public function testCompilerVersionIs39(): void
+    {
+        self::assertSame(39, StyleCompiler::VERSION);
     }
 }
