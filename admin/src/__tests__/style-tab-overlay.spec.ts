@@ -44,9 +44,8 @@ describe("a container's Overlay section", () => {
     })
     const group = w.find('[data-test="style-group-overlay"]')
     expect(group.find('[data-test="style-field-overlay.tone"]').text()).toContain('Overlay')
-    expect(group.find('[data-test="style-field-overlay.opacity"]').text()).toContain(
-      'Overlay opacity',
-    )
+    // Overlay control spec, Part 2: under the Overlay row, plain Opacity.
+    expect(group.find('[data-test="style-field-overlay.opacity"]').text()).toContain('Opacity')
     expect(propertyDefinition('overlay.tone')).toMatchObject({
       group: 'overlay',
       responsive: true,
@@ -78,7 +77,8 @@ describe("a container's Overlay section", () => {
     })
     expect(
       w.find('[data-test="style-group-overlay"] [data-test="style-field-overlay.color"]').text(),
-    ).toContain('Overlay colour')
+      // Overlay control spec, Part 2: the colour picker is From.
+    ).toContain('From')
     expect(propertyDefinition('overlay.color')).toMatchObject({
       group: 'overlay',
       responsive: false,

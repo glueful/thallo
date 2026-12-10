@@ -763,12 +763,21 @@ final class StyleCompilerTest extends TestCase
         $css = StyleCompiler::compile($this->vocabulary());
         self::assertSame('t-ovtone-dark', ClassNames::for('overlay.tone', 'dark'));
         self::assertSame('t-ovopacity-75', ClassNames::for('overlay.opacity', '75'));
-        self::assertStringContainsString('.t-ovtone-none { --thallo-overlay-bg: transparent; }', $css);
-        self::assertStringContainsString('.t-ovtone-light { --thallo-overlay-bg: #fff; }', $css);
-        self::assertStringContainsString('.t-ovtone-dark { --thallo-overlay-bg: #000; }', $css);
+        self::assertStringContainsString(
+            '.t-ovtone-none { --thallo-overlay-bg: transparent; --thallo-overlay-on: 0; }',
+            $css,
+        );
+        self::assertStringContainsString(
+            '.t-ovtone-light { --thallo-overlay-bg: #fff; --thallo-overlay-on: 1; }',
+            $css,
+        );
+        self::assertStringContainsString('.t-ovtone-dark { --thallo-overlay-bg: #000; --thallo-overlay-on: 1; }', $css);
         self::assertStringContainsString('.t-ovopacity-25 { --thallo-overlay-opacity: 25%; }', $css);
         // Per width: none on a wide screen takes a phone's overlay away.
-        self::assertStringContainsString('.lg\\:t-ovtone-none { --thallo-overlay-bg: transparent; }', $css);
+        self::assertStringContainsString(
+            '.lg\\:t-ovtone-none { --thallo-overlay-bg: transparent; --thallo-overlay-on: 0; }',
+            $css,
+        );
         self::assertStringContainsString('.md\\:t-ovopacity-50 { --thallo-overlay-opacity: 50%; }', $css);
     }
 
@@ -806,7 +815,7 @@ final class StyleCompilerTest extends TestCase
     {
         $css = StyleCompiler::compile($this->vocabulary());
         self::assertSame('t-ovcolor-accent', ClassNames::for('overlay.color', 'color.accent'));
-        $color = '--thallo-overlay-bg: var(--thallo-overlay-color, transparent);';
+        $color = '--thallo-overlay-bg: var(--thallo-overlay-color, transparent); --thallo-overlay-on: 1;';
         self::assertStringContainsString('.t-ovtone-color { ' . $color . ' }', $css);
         self::assertStringContainsString('.lg\\:t-ovtone-color { ' . $color . ' }', $css);
         self::assertStringContainsString('.t-ovcolor-accent { --thallo-overlay-color: var(--t-color-accent); }', $css);

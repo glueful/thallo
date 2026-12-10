@@ -319,15 +319,19 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
   border-radius: inherit;
   background: var(--thallo-overlay-fade, var(--thallo-overlay-bg, transparent));
   --t-surface-default: var(--thallo-overlay-bg, transparent);
-  opacity: var(--thallo-overlay-opacity, 50%);
+  /* Off unless a tone or the Content field turns it on; a fade's stops carry its opacities, so
+     its layer draws at 100% (--thallo-overlay-layer). */
+  opacity: calc(var(--thallo-overlay-on, 1) * var(--thallo-overlay-layer, var(--thallo-overlay-opacity, 50%)));
 }
 /* Each container starts from no overlay: a nested container's layer must not take its parent's. */
 .thallo-block-container {
   --thallo-overlay-bg: transparent; --thallo-overlay-opacity: 50%; --thallo-overlay-color: transparent;
   --thallo-overlay-fade: initial; --thallo-overlay-angle: initial; --thallo-overlay-end: initial;
+  --thallo-overlay-on: 0; --thallo-overlay-layer: initial; --thallo-overlay-to: transparent;
+  --thallo-overlay-to-opacity: initial; --thallo-overlay-start: initial;
 }
-.thallo-block-container--overlay-light { --thallo-overlay-bg: #fff; }
-.thallo-block-container--overlay-dark { --thallo-overlay-bg: #000; }
+.thallo-block-container--overlay-light { --thallo-overlay-bg: #fff; --thallo-overlay-on: 1; }
+.thallo-block-container--overlay-dark { --thallo-overlay-bg: #000; --thallo-overlay-on: 1; }
 .thallo-block-container--overlay-25 { --thallo-overlay-opacity: 25%; }
 .thallo-block-container--overlay-50 { --thallo-overlay-opacity: 50%; }
 .thallo-block-container--overlay-75 { --thallo-overlay-opacity: 75%; }
