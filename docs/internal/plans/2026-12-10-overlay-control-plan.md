@@ -32,13 +32,14 @@
 - **Explicit Clear is the token `color.transparent`** (already in the `color` domain). Reset stores `{type: reset}` (compiles to `revert-layer`, which falls back to the theme's `--thallo-overlay-to: transparent`). Remove stores nothing.
 - **Variables (Part 2), on the Container root:**
   - `overlay.tone` sets `--thallo-overlay-bg` as today and also `--thallo-overlay-on`: `none` → `0`; `light` `dark` `color` → `1`.
-  - `overlay.to` sets `--thallo-overlay-to` (token-variable map, like `overlay.color`).
+  - **The overlay is off unless something turns it on.** The Container reset sets `--thallo-overlay-on: 0`. Only the Style tone classes (`light` `dark` `color`) and the Content field's legacy modifiers (`.thallo-block-container--overlay-light` and `--overlay-dark`, which add `--thallo-overlay-on: 1`) turn it on. So Content None with Linear and Bronze, and no tone declaration, draws nothing; nor does a tone reset that reverts to Content None.
+  - `overlay.to` sets `--thallo-overlay-to` (token-variable map, like `overlay.color`), and joins `StyleCompiler::BACKGROUND_PATHS`, so a brand colour's Fade to uses its unchanged fill (`-fill` variable), as From does, never its text colour (which can lighten in dark mode).
   - `overlay.to_opacity` sets `--thallo-overlay-to-opacity` (`25%` … `100%`); custom: `var(--t-custom-ovtoopacity[-bp])`.
   - `overlay.fade_start` sets `--thallo-overlay-start` (`0%` `25%` `50%`); custom: `var(--t-custom-ovstart[-bp])`.
   - `overlay.fade` `linear` sets `--thallo-overlay-layer: 100%` and
     `--thallo-overlay-fade: linear-gradient(var(--thallo-overlay-angle, 180deg), color-mix(in srgb, var(--thallo-overlay-bg, transparent) var(--thallo-overlay-opacity, 50%), transparent) var(--thallo-overlay-start, 0%), color-mix(in srgb, var(--thallo-overlay-to, transparent) var(--thallo-overlay-to-opacity, 100%), transparent) var(--thallo-overlay-end, 100%))`.
     `none` sets both to `initial`.
-- **Theme overlay layer (Part 2):** `background: var(--thallo-overlay-fade, var(--thallo-overlay-bg, transparent)); opacity: calc(var(--thallo-overlay-on, 1) * var(--thallo-overlay-layer, var(--thallo-overlay-opacity, 50%)));`. The `.thallo-block-container` reset adds `--thallo-overlay-on: 1; --thallo-overlay-layer: initial; --thallo-overlay-to: transparent; --thallo-overlay-to-opacity: initial; --thallo-overlay-start: initial;`.
+- **Theme overlay layer (Part 2):** `background: var(--thallo-overlay-fade, var(--thallo-overlay-bg, transparent)); opacity: calc(var(--thallo-overlay-on, 1) * var(--thallo-overlay-layer, var(--thallo-overlay-opacity, 50%)));`. The `.thallo-block-container` reset adds `--thallo-overlay-on: 0; --thallo-overlay-layer: initial; --thallo-overlay-to: transparent; --thallo-overlay-to-opacity: initial; --thallo-overlay-start: initial;`.
 - **Registrations:** `--t-custom-ovopacity*`: `<percentage>`, initial `50%`. `--t-custom-ovtoopacity*`: `<percentage>`, initial `100%`. `--t-custom-ovstart*`: `<percentage>`, initial `0%`. All `inherits: false`.
 - **Inspector copy:**
   - Rows: "Overlay" (None / On), "From", "Opacity", "Fade", "Direction", "Fade to", "Opacity" (under Fade to), "Fade starts at", "Fade ends at".
@@ -143,7 +144,7 @@ Tasks 3–5 end in **one feature commit** (the stylesheet does not compile betwe
 ### Task 4: Compiler, theme and rendering
 
 **Files:**
-- Modify: `StyleCompiler.php` (VERSION 40; `CHOICE_DECLARATIONS` for `overlay.tone`, `overlay.fade`, `overlay.to_opacity`, `overlay.fade_start`; the token-variable map: `'overlay.to' => '--thallo-overlay-to'`; registrations; custom declarations), `blocks.css` (layer rule and reset)
+- Modify: `StyleCompiler.php` (VERSION 40; `BACKGROUND_PATHS` gains `overlay.to`; `CHOICE_DECLARATIONS` for `overlay.tone`, `overlay.fade`, `overlay.to_opacity`, `overlay.fade_start`; the token-variable map: `'overlay.to' => '--thallo-overlay-to'`; registrations; custom declarations), `blocks.css` (layer rule and reset)
 - Test: `tests/Unit/Render/StyleCompilerOverlayFadeTest.php`, `tests/Integration/Render/OverlayFadeRenderTest.php`, `tests/Integration/Render/ThemeRestingFillTest.php` (only if its overlay match needs the new rule), the palette Replace and unavailable-colour tests where token paths are enumerated
 
 **Interfaces:**
@@ -160,6 +161,8 @@ Tasks 3–5 end in **one feature commit** (the stylesheet does not compile betwe
     - `testAnUnavailableFadeToFallsThrough`: the block names a cleared brand colour over the Bronze class: Bronze's class only; with no class, no `ovto` class at all (`Palette::isUnavailable()` decides, through the existing path in `RenderContextExtension`).
     - `testReplaceRewritesFadeTo`: a palette Replace of brand-2 rewrites a block's `overlay.to`, like every other colour token.
   - `testNoneAtMdTurnsTheWholeOverlayOff`: Linear and Bronze from a class at base, the block's `overlay.tone {md: none}`: the root has `md:t-ovtone-none`; and the reverse (None from the class, fade on the block).
+  - `testTheOverlayIsOffUntilTurnedOn` (theme CSS): the reset declares `--thallo-overlay-on: 0`; the `--overlay-light` and `--overlay-dark` modifiers declare `--thallo-overlay-on: 1`; `ovtone-light|dark|color` declare `1`.
+  - `testFadeToIsABackgroundPath`: a brand `overlay.to` class reads the brand's `-fill` variable, like `overlay.color`'s.
 - [ ] **Step 2: Run; expect FAIL.**
 - [ ] **Step 3: Implement** to Global Constraints. No commit.
 
@@ -203,7 +206,9 @@ Tasks 3–5 end in **one feature commit** (the stylesheet does not compile betwe
   6. A nested Container under a parent with Fade to a colour draws none of it (computed `background-image: none` on the inner layer).
   7. Start 80%, end 20%: hard edge at 80%.
   8. Linear with Bronze from a class, None at `md`: fade at base width, no overlay pixels at `md` width.
-- [ ] **Step 2: Negative control:** flip `--thallo-overlay-on` for `none` to `1`; case 8 must fail. Restore.
+  9. Content None, Linear and Bronze, no tone declaration: no overlay pixels at any width. **9b:** the same with the block's tone `{base: reset}` (reverts to Content None): none either.
+  10. The same brand colour at both ends (From and Fade to), in light mode and in dark mode: both ends draw the brand's unchanged fill, so the overlay is one flat colour in each mode.
+- [ ] **Step 2: Negative controls:** flip `--thallo-overlay-on` for `none` to `1` (case 8 must fail); set the reset's `--thallo-overlay-on` to `1` (cases 9 and 9b must fail); drop `overlay.to` from `BACKGROUND_PATHS` (case 10 must fail in dark mode). Restore each.
 - [ ] **Step 3: Rebuild all fixtures; run the runtime-browser suite.** Expected: all pass.
 - [ ] **Step 4: Commit** `git commit -m "test(render): overlay From / Fade to browser proof; docs"`
 
@@ -218,13 +223,13 @@ Tasks 3–5 end in **one feature commit** (the stylesheet does not compile betwe
 - Test: `tests/Integration/Render/ShippedTemplateVerdictTest.php`
 
 **Interfaces:**
-- Produces: `isShippedTemplate(string $blockSlug): bool`. True only when **both** hold:
-  - the active theme resolves `blocks/<slug>.twig` to bytes identical to the default theme's shipped file (`packages/thallo-render/themes/default/templates/blocks/<slug>.twig`), and
-  - no active override row for that path exists in `render_templates` for the active theme, **in any workspace** (an unscoped query: a template override is per workspace, a conversion run is not).
+- Produces: `isShippedTemplate(string $blockSlug): bool`, answered for **the workspace in context when it is called** (Part 3 calls it inside `TenantContextRunner::runAsTenant`; a single-site install has one context). True only when **both** hold for that workspace:
+  - its active theme (`ActiveThemeSource::name()` read **at call time**, never a `ThemeLocator` cached from another workspace) resolves `blocks/<slug>.twig` to bytes identical to the default theme's shipped file (`packages/thallo-render/themes/default/templates/blocks/<slug>.twig`), and
+  - it has no active override of that path in `render_templates` for that theme.
 
   No source inspection: calling `style_element()` is not evidence.
 
-- [ ] **Step 1: Failing tests:** the default theme with no override → true; an active DB override (any workspace) → false; an inactive override → true; a theme whose file differs by one byte → false; the mixed template (calls `style_element('root', …)`, draws its layer inside `{% if data.overlay %}`) as an override → false.
+- [ ] **Step 1: Failing tests:** the default theme with no override → true; an active DB override → false; an inactive override → true; a theme whose file differs by one byte → false; the mixed template (calls `style_element('root', …)`, draws its layer inside `{% if data.overlay %}`) as an override → false; **two workspaces**, one on the default theme and one on a theme overriding the Container template, called in each one's context in turn → true then false, and again in the reverse order (no answer leaks from one context to the other).
 - [ ] **Step 2: Implement; run; commit** `git commit -m "feat(render): tell whether a block renders with its shipped template"`
 
 ### Task 8: The conversion stage
@@ -253,6 +258,11 @@ Tasks 3–5 end in **one feature commit** (the stylesheet does not compile betwe
   6. Otherwise write the data value at base.
   Result: `moved(<writes>, ['overlay', 'overlay_opacity'])`.
 - Stage sources: entry drafts, published entries, regions, saved sections, layouts. **Not** retained entry versions: history is not rewritten (spec).
+- **Execution model: per workspace.** `SettingsConversion` runs each stage inside `TenantContextRunner::forEachTenant` (a single-site install runs once), so documents, style classes, block types and the template verdict are all that workspace's. A document's identity in the report and in decisions carries its workspace (`DocumentRef::$meta['workspace']`, or a prefix on `identity()`), so identically named regions and layouts in two workspaces never collide.
+- **Pending is content, not a stamp, for this stage.** `ConversionStage` gains `isPending(array $fields): bool`; this stage's predicate is "some Container block in the document still carries `overlay` or `overlay_opacity` in its data". Layouts and saved sections persist only their blocks (they drop `_schema`), so a stamp cannot be their record of completion. A converted document has no legacy keys left, so it is never pending again, whatever its source keeps.
+- **Write only what changed.** The Converter marks a document changed only when a block changed; adding or updating the `_schema` stamp alone never causes a write. A document whose only outcomes are `retained` is unchanged: not persisted, no new version, no lock or revision bump.
+- **Retained documents stay pending and reportable.** Because pending is content, a document with a retained block is evaluated, and its block reported as `retained`, on every provision, until its condition clears (then it converts).
+- **Retirement counts every remaining live use.** After applying, retire a workspace's Container fields only when a fresh scan of all this stage's sources in that workspace finds **no** Container still carrying either key (whatever this run's report says), and its installed field definitions equal the recorded legacy definitions. Otherwise keep them.
 - Legacy definitions recorded in the stage: `['name' => 'overlay', 'type' => 'enum', 'enum' => ['none','light','dark'], …]` and the `overlay_opacity` one, copied verbatim from `StarterBlockTypes.php` before Step 3 removes them.
 
 - [ ] **Step 1: Failing unit tests** (`OverlayFieldMoveTest`), one per rule plus:
@@ -267,6 +277,9 @@ Tasks 3–5 end in **one feature commit** (the stylesheet does not compile betwe
   - A retained entry version keeps its data.
   - One retained block leaves both field definitions on the Container type; with none retained and unchanged definitions they are removed; a customised definition (an extra enum value) stays.
   - Provision is not stopped by a retained block; the report lists it.
+  - **Retained, then more content:** retain one block (reset case), finish provision; add another unconverted Container document; provision again: the new one converts, the field definitions **remain**, and the retained block is listed again.
+  - **Idempotent:** provision twice over all five sources; the second run persists no document, appends no entry version, moves no publication pointer, and changes no lock version or revision.
+  - **Two workspaces** with different themes (one overriding the Container template) and identically named regions and layouts: the default-theme workspace converts; the other retains every Container and keeps its field definitions; report lines name each workspace.
   - After retirement, writing a Container with `data.overlay: 'dark'` through the content API is accepted and renders the legacy modifiers. If the validator rejects it, keep the two keys accepted for the deprecation cycle and pin that instead.
 - [ ] **Step 3: Implement;** admin: while `block.data.overlay` is `light` or `dark`, the Overlay row shows the note `From the Content field: Dark, 50%` (test: `a block still carrying the Content field says so`).
 - [ ] **Step 4: Gates** (Unit, Integration shards, phpcs, admin, type-check) **and commit** with the changelog:
@@ -278,7 +291,7 @@ Tasks 3–5 end in **one feature commit** (the stylesheet does not compile betwe
 
 **Files:**
 - Create: `scripts/build-overlay-migration-fixtures`, `tools/runtime-browser/tests/overlay-migration.spec.js`
-- Modify: `scripts/update-proof` (one scenario), `tests/Integration` shard lists in `.github/workflows/ci.yml` (place the new tests in a shard; keep it under ~3 min locally)
+- Modify: `scripts/update-proof` (one scenario); the `tests/Integration` shard lists in `.github/workflows/ci.yml` (place the new tests in a shard; keep it under ~3 min locally); `.github/workflows/runtime-browser.yml` (a build step running `php scripts/build-overlay-migration-fixtures`, and the script added to **both** `paths` filters, beside `build-overlay-fixtures`)
 
 - [ ] **Step 1: Fixture**, rendered **before** (unconverted) and **after** (`SettingsConversion` applied) as two pages. Containers:
   - data only (Dark/75; Light/25);
@@ -291,7 +304,7 @@ Tasks 3–5 end in **one feature commit** (the stylesheet does not compile betwe
   - a page under the mixed override (`style_element('root', …)` + `{% if data.overlay %}`);
   - a customised Container field definition.
 - [ ] **Step 2: Spec:** for each Container at widths 375, 800 and 1100, the overlay layer's computed `background-image`, `background-color` and `opacity` are equal before and after (presence of the layer included). Negative control: drop rule 4 (reset); the reset cases must fail. Restore.
-- [ ] **Step 3: Update-proof scenario:** install the previous release with a Container carrying `data.overlay: dark` / `75`, update, provision; assert the block's style holds tone `dark` / opacity `75` at base, its data no longer holds the fields, and the page's overlay classes are unchanged. Run it in the podman image `thallo-proof-ci` (batch of ≤ 9 scenarios).
+- [ ] **Step 3: Update-proof scenario:** install the previous release with a Container carrying `data.overlay: dark` / `75`, update, provision; assert the block's style holds tone `dark` / opacity `75` at base and its data no longer holds the fields. Compare **appearance, not class names** (conversion intentionally replaces the Content modifiers with Style classes): map the rendered root's overlay classes, before and after, to the colour and opacity they draw (the Content modifiers through `blocks.css`, the Style classes through the compiled stylesheet) and assert the pairs are equal at each width. Run it in the podman image `thallo-proof-ci` (batch of ≤ 9 scenarios).
 - [ ] **Step 4: Gates; commit** `git commit -m "test(content): overlay field conversion proof — before/after render and update proof"`
 
 **Part 3 ships only once Task 9 passes locally and the `update-proof` CI job is green on its commit.** Otherwise hold Tasks 7–9 back from the beta and report why.
