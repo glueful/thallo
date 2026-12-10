@@ -5,7 +5,7 @@
 // Only properties `tabMap` assigns to Style appear here; width, placement and content
 // distribution moved to the Layout tab (container-layout spec §5), because how wide a box is and
 // how it sits in its parent are layout decisions, not styling ones.
-import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, onBeforeUnmount, ref, toRaw, watch } from 'vue'
 import type { BlockType } from '@/queries/blockTypes'
 import { customAvailability } from './customAvailability'
 import type { StylePropertyRow, StyleSchemaResult } from '@/queries/styleSchema'
@@ -14,6 +14,10 @@ import type { BlockInstance } from '@/fields/components/blocks/useBlockListOps'
 import ResponsiveField from './controls/ResponsiveField.vue'
 import BoxField from './controls/BoxField.vue'
 import GradientField from './controls/GradientField.vue'
+import IconChoiceControl from './controls/IconChoiceControl.vue'
+import CustomEntry from './controls/CustomEntry.vue'
+import OverlayFadePreview from './controls/OverlayFadePreview.vue'
+import { DIRECTION_ANGLES, DIRECTION_ICONS, DIRECTION_LABELS } from '@/style/directions'
 import { drawnState, type Beneath } from '@/style/gradient'
 import { StageFillKey } from '@/editor/stage/stageFill'
 import { BREAKPOINT_LABELS } from '@/editor/breakpoint'
@@ -182,6 +186,9 @@ const LABELS: Record<string, string> = {
   'overlay.tone': 'Overlay',
   'overlay.opacity': 'Overlay opacity',
   'overlay.color': 'Overlay colour',
+  'overlay.fade': 'Fade',
+  'overlay.direction': 'Direction',
+  'overlay.fade_end': 'Fade ends at',
   'feature.gap': 'Space after icon',
   'feature.align': 'Align icon',
   'hover.colors.text': 'Text colour',
@@ -319,12 +326,129 @@ watch(
 )
 const hidden = (r: StylePropertyRow) =>
   (r.group === 'gradient' && !gradientOffered.value) ||
-  (r.path === 'colors.surface_opacity' && gradientActive.value)
+  (r.path === 'colors.surface_opacity' && gradientActive.value) ||
+  (FADE_ROWS.has(r.path) && !fadesAnywhere.value)
+
+/**
+ * Overlay fade spec, "Inspector": a property's value in force at a width, through the same cascade
+ * the rows show — the block's classes, then its own style; a reset falls to the theme default.
+ */
+function effective(
+  path: string,
+  bp: Breakpoint,
+  opts: { of?: Record<string, unknown>; drawn?: boolean } = {},
+): StyleValue | null {
+  const row = props.schema.properties.find((r) => r.path === path)
+  if (!row) return null
+  // As drawn: where the template cannot draw a custom value, the page drops it with its class and
+  // the width falls through to the next layer or a narrower width — so drop it here too.
+  const drop = opts.drawn === true && row.literal_units != null && customFor(row) !== 'on'
+  const own = opts.of ?? style.value
+  const classes = drop
+    ? props.classes.map((c) => ({ ...c, style: withoutLiterals(c.style ?? {}, path) }))
+    : props.classes
+  const resolved = resolve(path, classes, drop ? withoutLiterals(own, path) : own, {
+    path,
+    group: row.group,
+    responsive: row.responsive,
+    tokenDomain: row.token_domain,
+    choices: row.choices,
+    kinds: row.kinds,
+  }) as Record<string, { value: StyleValue | null }>
+  return (resolved[bp] ?? resolved.base)?.value ?? null
+}
+/** A style with the literal values at one path removed, every width; the rest untouched. */
+function withoutLiterals(s: Record<string, unknown>, path: string): Record<string, unknown> {
+  const parts = path.split('.')
+  const copy = structuredClone(toRaw(s)) as Record<string, unknown>
+  let node: unknown = copy
+  for (const part of parts.slice(0, -1)) {
+    if (typeof node !== 'object' || node === null) return copy
+    node = (node as Record<string, unknown>)[part]
+  }
+  const leaf = parts[parts.length - 1]!
+  const values =
+    typeof node === 'object' && node !== null ? (node as Record<string, unknown>)[leaf] : null
+  if (typeof values === 'object' && values !== null) {
+    const byWidth = values as Record<string, unknown>
+    for (const [bp, v] of Object.entries(byWidth)) {
+      if ((v as { type?: string } | null)?.type === 'literal') delete byWidth[bp]
+    }
+  }
+  return copy
+}
+const choiceOf = (v: StyleValue | null): string | null =>
+  v?.type === 'choice' ? (v as { value: string }).value : null
+const FADE_ROWS = new Set(['overlay.direction', 'overlay.fade_end'])
+const fadesAt = (bp: Breakpoint, of?: Record<string, unknown>) =>
+  choiceOf(effective('overlay.fade', bp, { of })) === 'linear'
+/** With several blocks selected, any of them fading offers the rows, which write to them all. */
+const fadesAnywhere = computed(() =>
+  (styles.value ?? [style.value]).some((s) => BREAKPOINTS.some((bp) => fadesAt(bp, s))),
+)
+/**
+ * Down is marked "the theme's default, in force" only where it is: one block, its own style (not a
+ * class's), and no direction — preset or custom — at this width or a narrower one.
+ */
+const directionDefault = computed(() =>
+  !multi.value &&
+  (props.context ?? 'block') !== 'class' &&
+  effective('overlay.direction', props.activeBreakpoint) === null
+    ? 'down'
+    : null,
+)
+const OVERLAY_DIRECTIONS = ['up', 'down', 'across', 'diagonal']
+const TONES: Record<string, string> = { light: '#fff', dark: '#000' }
+/** The active width's fade as the preview draws it, or null where that width is flat. */
+const fadePreview = computed(() => {
+  const bp = props.activeBreakpoint
+  if (multi.value || !fadesAt(bp)) return null
+  const data = (props.block.data ?? {}) as Record<string, unknown>
+  // Tone and opacity: this width's settings, else the Container's Content fields, as its template.
+  const tone = choiceOf(effective('overlay.tone', bp)) ?? String(data.overlay ?? 'none')
+  // The template reads the field's opacity only with the field's Overlay on (light or dark).
+  const fieldOn = data.overlay === 'light' || data.overlay === 'dark'
+  const opacity =
+    choiceOf(effective('overlay.opacity', bp)) ??
+    (fieldOn ? String(data.overlay_opacity ?? '50') : '50')
+  let colour = TONES[tone] ?? 'transparent'
+  if (tone === 'color') {
+    const token = effective('overlay.color', 'base')
+    const name = token?.type === 'token' ? (token as { value: string }).value : null
+    // A brand colour's swatch is its slot's hex, as the colour picker shows it.
+    const brand = name ? /^color\.brand-(\d+)$/.exec(name) : null
+    const slotHex = brand ? props.schema.palette?.slots?.[`brand-${brand[1]}`]?.hex : null
+    colour = name
+      ? (slotHex ??
+        props.schema.palette?.swatches?.[name] ??
+        props.schema.vocabulary.values[name] ??
+        'transparent')
+      : 'transparent'
+  }
+  const literal = (v: StyleValue | null): number | null =>
+    v?.type === 'literal' ? (v as { number: number }).number : null
+  const dir = effective('overlay.direction', bp, { drawn: true })
+  const end = effective('overlay.fade_end', bp, { drawn: true })
+  return {
+    colour,
+    opacity: (Number(opacity) || 50) / 100,
+    angle: literal(dir) ?? DIRECTION_ANGLES[choiceOf(dir) ?? 'down'] ?? 180,
+    end: literal(end) ?? Number(choiceOf(end) ?? 100),
+  }
+})
 function labelOf(path: string): string {
   if (path === 'colors.surface' && gradientActive.value) return 'From'
   return LABELS[path] ?? path
 }
 const HOVER_NOTE = 'Shows this flat colour instead of the gradient'
+
+/** From's Change on the gradient: the Background row, scrolled to and its first choice focused. */
+const tabRoot = ref<HTMLElement | null>(null)
+function focusBackground(): void {
+  const row = tabRoot.value?.querySelector<HTMLElement>('[data-test="style-field-colors.surface"]')
+  row?.scrollIntoView?.({ block: 'nearest' })
+  row?.querySelector<HTMLElement>('button')?.focus()
+}
 
 const groups = computed(() =>
   GROUPS.map((g) => {
@@ -476,7 +600,7 @@ function setCount(rows: StylePropertyRow[]): number {
 </script>
 
 <template>
-  <div class="space-y-4" data-test="style-tab">
+  <div ref="tabRoot" class="space-y-4" data-test="style-tab">
     <p v-if="groups.length === 0" class="text-xs text-muted" data-test="style-none">
       This block declares no styling.
     </p>
@@ -602,7 +726,9 @@ function setCount(rows: StylePropertyRow[]): number {
               :styles="styles"
               :beneath="beneath"
               :resting-fill="restingFill"
+              :can-edit-from="allowed.has('colors.surface')"
               @set="(path, bp, value) => emit('set', path, bp, value)"
+              @edit-from="focusBackground"
             />
             <BoxField
               :context="context"
@@ -646,6 +772,28 @@ function setCount(rows: StylePropertyRow[]): number {
               @set="(path, bp, value) => emit('set', path, bp, value)"
               @set-all="(path, value) => emit('set-all', path, value)"
               @update:active-breakpoint="(bp) => emit('update:activeBreakpoint', bp)"
+            >
+              <template
+                v-if="item.def.path === 'overlay.direction'"
+                #control="{ value, pick, custom: offer, literal }"
+              >
+                <div class="flex flex-wrap items-start gap-1">
+                  <IconChoiceControl
+                    :choices="OVERLAY_DIRECTIONS"
+                    :icons="DIRECTION_ICONS"
+                    :labels="DIRECTION_LABELS"
+                    :model-value="value"
+                    :default-value="directionDefault"
+                    name="Direction"
+                    @update:model-value="pick"
+                  />
+                  <CustomEntry v-if="offer" :offer="offer" @pick="literal" />
+                </div>
+              </template>
+            </ResponsiveField>
+            <OverlayFadePreview
+              v-if="item.kind === 'row' && item.def.path === 'overlay.fade' && fadePreview"
+              v-bind="fadePreview"
             />
           </template>
         </div>

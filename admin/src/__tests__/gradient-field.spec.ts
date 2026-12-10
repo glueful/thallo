@@ -358,3 +358,74 @@ describe("the Blend strip's From", () => {
     expect(strip(w)).toContain('rgb(1, 2, 3)')
   })
 })
+
+describe('the From line', () => {
+  const palette = paletteFixture()
+  const from = (w: ReturnType<typeof mountTab>) => w.find('[data-test="gradient-from"]')
+
+  it('says what the gradient does before anything is picked', () => {
+    expect(mountTab().find('[data-test="gradient-field"]').text()).toContain(
+      'Fades the Background into a second colour',
+    )
+  })
+
+  it('names the Background the gradient starts from, before and after Fade to is picked', () => {
+    const style = { colors: { surface: tok('color.brand-2') } }
+    expect(from(mountTab(style, { palette })).text()).toContain('Rose')
+    expect(
+      from(mountTab({ ...style, gradient: { to: tok('color.accent') } }, { palette })).text(),
+    ).toContain('Rose')
+  })
+
+  it("names the theme's colour, or none, when no Background is set", async () => {
+    const fill = async () => 'rgb(1, 2, 3)'
+    const themed = mountTab({}, { fill })
+    await flushPromises()
+    expect(from(themed).text()).toContain("The theme's colour")
+    expect(from(mountTab()).text()).toContain('None — transparent')
+  })
+
+  it('shows a preview from From to Fade to once a gradient is active', () => {
+    expect(mountTab().find('[data-test="gradient-preview"]').exists()).toBe(false)
+    expect(mountTab(ACTIVE).find('[data-test="gradient-preview"]').exists()).toBe(true)
+  })
+
+  it('Change moves focus to the Background row', async () => {
+    const w = mount(StyleTab, {
+      attachTo: document.body,
+      props: {
+        block: { id: 'b1', type: 'container', data: {}, settings: { style: {} } },
+        blockType: band(),
+        schema,
+        classes: [],
+        activeBreakpoint: 'base',
+      } as never,
+    })
+    await w.find('[data-test="gradient-from-change"]').trigger('click')
+    const row = w.find('[data-test="style-field-colors.surface"]').element
+    expect(row.contains(document.activeElement)).toBe(true)
+    w.unmount()
+  })
+})
+
+describe('the gradient direction', () => {
+  it('offers Up first', () => {
+    const w = mountTab({ gradient: { to: tok('color.accent') } })
+    const first = w.find('[data-test="style-field-gradient.direction"] button')
+    expect(first.attributes('aria-label') ?? first.attributes('title')).toContain('Up')
+  })
+})
+
+describe('the gradient direction with a custom angle', () => {
+  it('marks no preset as the default in force', () => {
+    const w = mountTab({
+      gradient: {
+        to: tok('color.accent'),
+        direction: { type: 'literal', number: 45, unit: 'deg' },
+      },
+    })
+    expect(w.find('[data-test="style-field-gradient.direction"]').html()).not.toContain(
+      "the theme's default, in force",
+    )
+  })
+})

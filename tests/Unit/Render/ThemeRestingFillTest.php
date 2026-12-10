@@ -103,9 +103,11 @@ final class ThemeRestingFillTest extends TestCase
         return trim((string) preg_replace('~\s*!important$~', '', $value));
     }
 
+    /** A gradient, a URL, or the Container overlay's fade (overlay fade spec), which holds a gradient. */
     private static function isImage(string $value): bool
     {
-        return str_contains($value, 'gradient(') || str_contains($value, 'url(');
+        return str_contains($value, 'gradient(') || str_contains($value, 'url(')
+            || str_starts_with($value, 'var(--thallo-overlay-fade');
     }
 
     private static function isClear(string $value): bool

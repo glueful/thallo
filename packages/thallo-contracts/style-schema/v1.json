@@ -1,5 +1,5 @@
 {
-    "version": 26,
+    "version": 27,
     "properties": [
         {
             "path": "spacing.padding.top",
@@ -683,6 +683,7 @@
             "responsive": false,
             "token_domain": null,
             "choices": [
+                "up",
                 "down",
                 "across",
                 "diagonal",
@@ -1290,6 +1291,53 @@
             "kinds": [
                 "token",
                 "reset"
+            ]
+        },
+        {
+            "path": "overlay.fade",
+            "group": "overlay",
+            "responsive": true,
+            "token_domain": null,
+            "choices": [
+                "none",
+                "linear"
+            ],
+            "kinds": [
+                "choice",
+                "reset"
+            ]
+        },
+        {
+            "path": "overlay.direction",
+            "group": "overlay",
+            "responsive": true,
+            "token_domain": null,
+            "choices": [
+                "up",
+                "down",
+                "across",
+                "diagonal"
+            ],
+            "kinds": [
+                "choice",
+                "reset",
+                "literal"
+            ]
+        },
+        {
+            "path": "overlay.fade_end",
+            "group": "overlay",
+            "responsive": true,
+            "token_domain": null,
+            "choices": [
+                "50",
+                "75",
+                "100"
+            ],
+            "kinds": [
+                "choice",
+                "reset",
+                "literal"
             ]
         }
     ]

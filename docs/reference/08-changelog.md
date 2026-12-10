@@ -10,6 +10,26 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [1.0.0-beta.118] - 2026-12-09 — Developer Preview
+
+Fade a Container's overlay to clear so text stays readable over a bright photo, point gradients
+Up, and see at a glance where a gradient starts.
+
+### Added
+- **A Container's overlay can fade to clear.** The Overlay group gains **Fade** (None or Linear),
+  **Direction** (the gradient's picker — Up, Down, Across, Diagonal — or a custom angle) and **Fade
+  ends at** (Half, Three quarters, Full or a custom point), each per screen size. The overlay's
+  colour, at its opacity, is solid at the start and clear at the end: a scrim behind text that
+  leaves the rest of the photo bright. A preview shows which end is solid. Custom angles and ends
+  need a Container template that uses `style_element()`; the presets draw on any.
+- **Background gradients gain Up**, solid From at the bottom, Fade to at the top.
+
+### Changed
+- **The gradient says where it starts.** The Style tab's Gradient field now opens with a line on
+  what it does and a **From** line naming the colour the gradient starts from — the block's
+  Background, the theme's colour, or none — with **Change** to go to Background. Once a Fade to is
+  picked, a bar under it previews the gradient from From to Fade to.
+
 ## [1.0.0-beta.117] - 2026-12-09 — Developer Preview
 
 Fade a block's background into a second colour, and give its type an exact size, line height

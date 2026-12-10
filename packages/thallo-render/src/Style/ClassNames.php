@@ -115,6 +115,9 @@ final class ClassNames
         'overlay.tone' => 'ovtone',
         'overlay.opacity' => 'ovopacity',
         'overlay.color' => 'ovcolor',
+        'overlay.fade' => 'ovfade',
+        'overlay.direction' => 'ovdir',
+        'overlay.fade_end' => 'ovend',
     ];
 
     /**
