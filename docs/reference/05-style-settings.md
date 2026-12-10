@@ -515,11 +515,14 @@ Mobile and None on Desktop darkens a photo behind text on a phone only.
 
 | Setting | Path | Responsive | Class | Declaration |
 |---|---|---|---|---|
-| Overlay | `overlay.tone` | yes | `t-ovtone-{none,light,dark,color}` | `--thallo-overlay-bg:` `none` transparent, `light` #fff, `dark` #000, `color` the Overlay colour |
-| Overlay opacity | `overlay.opacity` | yes | `t-ovopacity-{25,50,75,custom}` | `--thallo-overlay-opacity:` 25%, 50%, 75%; Custom is a typed `%` 0–100 in `--t-custom-ovopacity` |
-| Overlay colour | `overlay.color` | no | `t-ovcolor-{color}` | `--thallo-overlay-color:` the palette colour |
-| Fade | `overlay.fade` | yes | `t-ovfade-{none,linear}` | `--thallo-overlay-fade:` `linear` the overlay's colour fading to clear along the angle, `none` initial |
+| Overlay (None / On) and From | `overlay.tone` | yes | `t-ovtone-{none,light,dark,color}` | `--thallo-overlay-bg:` `none` transparent, `light` #fff, `dark` #000, `color` the Overlay colour; `--thallo-overlay-on:` 0 for `none`, 1 for the others |
+| Opacity | `overlay.opacity` | yes | `t-ovopacity-{25,50,75,custom}` | `--thallo-overlay-opacity:` 25%, 50%, 75%; Custom is a typed `%` 0–100 in `--t-custom-ovopacity` |
+| From (a palette colour) | `overlay.color` | no | `t-ovcolor-{color}` | `--thallo-overlay-color:` the palette colour |
+| Fade | `overlay.fade` | yes | `t-ovfade-{none,linear}` | `--thallo-overlay-fade:` `linear` From at its opacity fading to Fade to at its own along the angle, and `--thallo-overlay-layer: 100%`; `none` initial |
 | Direction | `overlay.direction` | yes | `t-ovdir-{up,down,across,diagonal,custom}` | `--thallo-overlay-angle:` 0deg, 180deg, 90deg, 135deg; Custom is a typed `deg` 0–360 in `--t-custom-ovdir` |
+| Fade to | `overlay.to` | no | `t-ovto-{color}` | `--thallo-overlay-to:` the palette colour; Transparent is `color.transparent` |
+| Opacity (of Fade to) | `overlay.to_opacity` | yes | `t-ovtoopacity-{25,50,75,100,custom}` | `--thallo-overlay-to-opacity:` 25%, 50%, 75%, 100%; Custom is a typed `%` 0–100 in `--t-custom-ovtoopacity` |
+| Fade starts at | `overlay.fade_start` | yes | `t-ovstart-{0,25,50,custom}` | `--thallo-overlay-start:` 0%, 25%, 50%; Custom is a typed `%` 0–100 in `--t-custom-ovstart` |
 | Fade ends at | `overlay.fade_end` | yes | `t-ovend-{50,75,100,custom}` | `--thallo-overlay-end:` 50%, 75%, 100%; Custom is a typed `%` 0–100 in `--t-custom-ovend` |
 
 The layer covers the whole container, its padding included. The block's own **Overlay** and
@@ -527,8 +530,17 @@ The layer covers the whole container, its padding included. The block's own **Ov
 a value here, this one wins. With an Overlay and no opacity, the strength is 50%. A container never
 takes the overlay of the one around it.
 
-**Fade** (settings version 27) makes the overlay a scrim: its colour, at its opacity, at the start,
-fading to clear at **Fade ends at** along **Direction**. The direction points from the solid end to
+**The Overlay row** is **None** or **On** (settings version 29): On turns the overlay on with
+Black where it is off, and **From** picks White, Black or a palette colour. **None** turns the
+whole overlay off at that size, a fade included. Without a tone at a size, the Content tab's
+Overlay field decides; with that None too, nothing is drawn.
+
+**Fade** (settings version 27) makes the overlay a scrim: From, at its opacity, at the start,
+fading to **Fade to** — clear unless you pick a colour (settings version 29), at its own
+**Opacity** — at **Fade ends at** along **Direction**. **Fade starts at** holds From solid until
+that point; an end before the start draws a hard edge at the start. **Transparent** in Fade to
+is a clear chosen for this block, over a colour a style class gives; the row's **Clear** removes
+the block's choice, so the class's colour applies again. The direction points from the solid end to
 the clear end, as a background gradient's does: **Up** is solid at the bottom, the usual scrim
 behind a headline there. Without a Fade the overlay is flat, as before. A custom angle or end needs
 a Container template that uses `style_element()`; on an older template it is ignored, and the

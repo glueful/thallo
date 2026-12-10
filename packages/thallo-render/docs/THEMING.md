@@ -1179,22 +1179,31 @@ them; an explicit basis takes its place.
 the theme's overlay layer reads: `--thallo-overlay-bg` (the colour),
 `--thallo-overlay-opacity` (a percentage since settings version 28, which also takes a custom
 0–100%), and — for a fade (settings version 27) —
-`--thallo-overlay-fade`, a `linear-gradient()` from that colour to clear built from
-`--thallo-overlay-angle` and `--thallo-overlay-end`. A theme that draws its own overlay
-layer reads the fade first:
+`--thallo-overlay-fade`, a `linear-gradient()` built from `--thallo-overlay-angle` and
+`--thallo-overlay-end`. Since settings version 29 its stops carry both ends' colour and
+opacity — `color-mix()` of the From colour at `--thallo-overlay-opacity` from
+`--thallo-overlay-start`, and of `--thallo-overlay-to` (clear by default) at
+`--thallo-overlay-to-opacity` — and a fade sets `--thallo-overlay-layer: 100%`, so the layer
+itself draws at full strength. `--thallo-overlay-on` is the overlay's switch: a tone sets it
+(`none` 0, the others 1), and so do the Content field's Light and Dark. A theme that draws its
+own overlay layer reads the fade first and multiplies by the switch:
 
 ```css
 .thallo-block-container__overlay {
   background: var(--thallo-overlay-fade, var(--thallo-overlay-bg, transparent));
-  opacity: var(--thallo-overlay-opacity, 50%);
+  opacity: calc(var(--thallo-overlay-on, 1) * var(--thallo-overlay-layer, var(--thallo-overlay-opacity, 50%)));
 }
 .thallo-block-container {
   --thallo-overlay-fade: initial; --thallo-overlay-angle: initial; --thallo-overlay-end: initial;
+  --thallo-overlay-on: 0; --thallo-overlay-layer: initial; --thallo-overlay-to: transparent;
+  --thallo-overlay-to-opacity: initial; --thallo-overlay-start: initial;
 }
+.thallo-block-container--overlay-light { --thallo-overlay-bg: #fff; --thallo-overlay-on: 1; }
+.thallo-block-container--overlay-dark { --thallo-overlay-bg: #000; --thallo-overlay-on: 1; }
 ```
 
-and resets the three on every container, beside its other overlay variables, so a nested
-container never takes its parent's fade. A custom fade angle or end is written by
+and resets them on every container, beside its other overlay variables, so a nested container
+never takes its parent's fade, and an overlay is off until something turns it on. A custom fade angle or end is written by
 `style_element()`; a container template still using `style_classes()` keeps the preset
 values only.
 
