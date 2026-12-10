@@ -100,7 +100,7 @@ final class StyleSchemaTest extends TestCase
             // from the palette for it (settings version 23).
             'overlay.tone', 'overlay.opacity', 'overlay.color', 'overlay.fade', 'overlay.direction', 'overlay.fade_end',
         ], $paths);
-        self::assertSame(27, StyleSchema::VERSION);
+        self::assertSame(28, StyleSchema::VERSION);
         self::assertSame(['base', 'md', 'lg'], StyleSchema::BREAKPOINTS);
     }
 
@@ -242,7 +242,7 @@ final class StyleSchemaTest extends TestCase
             StyleSchema::pathsInGroup('layout.item'),
             StyleCapabilities::fromDeclaration(['layout.item'])->paths(),
         );
-        self::assertSame(27, StyleSchema::VERSION);
+        self::assertSame(28, StyleSchema::VERSION);
     }
 
     public function testMotionIsABlocksOwnGroupAndStaggerIsTheArrangersAlone(): void

@@ -408,8 +408,13 @@ const fadePreview = computed(() => {
   const tone = choiceOf(effective('overlay.tone', bp)) ?? String(data.overlay ?? 'none')
   // The template reads the field's opacity only with the field's Overlay on (light or dark).
   const fieldOn = data.overlay === 'light' || data.overlay === 'dark'
+  // A custom opacity is its percentage, as drawn: dropped where the template cannot draw it.
+  const opacityValue = effective('overlay.opacity', bp, { drawn: true })
   const opacity =
-    choiceOf(effective('overlay.opacity', bp)) ??
+    (opacityValue?.type === 'literal'
+      ? String((opacityValue as { number: number }).number)
+      : null) ??
+    choiceOf(opacityValue) ??
     (fieldOn ? String(data.overlay_opacity ?? '50') : '50')
   let colour = TONES[tone] ?? 'transparent'
   if (tone === 'color') {
@@ -431,7 +436,7 @@ const fadePreview = computed(() => {
   const end = effective('overlay.fade_end', bp, { drawn: true })
   return {
     colour,
-    opacity: (Number(opacity) || 50) / 100,
+    opacity: Number.isFinite(Number(opacity)) ? Number(opacity) / 100 : 0.5,
     angle: literal(dir) ?? DIRECTION_ANGLES[choiceOf(dir) ?? 'down'] ?? 180,
     end: literal(end) ?? Number(choiceOf(end) ?? 100),
   }

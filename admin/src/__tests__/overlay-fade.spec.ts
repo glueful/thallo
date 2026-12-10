@@ -273,3 +273,22 @@ describe('deferred minors', () => {
     expect(bg).toContain('transparent 100%')
   })
 })
+
+describe('custom overlay opacity', () => {
+  it('opacity offers Custom', () => {
+    const w = mountTab({ overlay: { tone: { base: ch('dark') } } })
+    expect(field(w, 'overlay.opacity').find('[data-test="custom-entry"]').exists()).toBe(true)
+  })
+
+  it('the preview uses a custom opacity', () => {
+    const w = mountTab({
+      overlay: {
+        tone: { base: ch('dark') },
+        fade: { base: ch('linear') },
+        opacity: { base: { type: 'literal', number: 33, unit: '%' } },
+      },
+    })
+    const bg = preview(w).find('[data-test="overlay-fade-swatch"]').attributes('style') ?? ''
+    expect(bg).toContain('33%')
+  })
+})

@@ -125,6 +125,8 @@ $body = [
     ]),
     // 8. No fade: today's flat overlay.
     $fade('f8', ['opacity' => ['base' => $choice('50')]]),
+    // Overlay control spec, Part 1: a flat dark overlay at a custom 33%.
+    $fade('p1', ['opacity' => ['base' => $lit(33, '%')]]),
     // 9. A background gradient with Direction Up, no overlay.
     ['id' => 'fadef9000000', 'type' => 'container', 'data' => ['content' => []], 'settings' => [
         'style' => [

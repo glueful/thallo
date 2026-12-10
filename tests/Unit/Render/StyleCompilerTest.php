@@ -766,10 +766,10 @@ final class StyleCompilerTest extends TestCase
         self::assertStringContainsString('.t-ovtone-none { --thallo-overlay-bg: transparent; }', $css);
         self::assertStringContainsString('.t-ovtone-light { --thallo-overlay-bg: #fff; }', $css);
         self::assertStringContainsString('.t-ovtone-dark { --thallo-overlay-bg: #000; }', $css);
-        self::assertStringContainsString('.t-ovopacity-25 { --thallo-overlay-opacity: 0.25; }', $css);
+        self::assertStringContainsString('.t-ovopacity-25 { --thallo-overlay-opacity: 25%; }', $css);
         // Per width: none on a wide screen takes a phone's overlay away.
         self::assertStringContainsString('.lg\\:t-ovtone-none { --thallo-overlay-bg: transparent; }', $css);
-        self::assertStringContainsString('.md\\:t-ovopacity-50 { --thallo-overlay-opacity: 0.5; }', $css);
+        self::assertStringContainsString('.md\\:t-ovopacity-50 { --thallo-overlay-opacity: 50%; }', $css);
     }
 
     public function testAWhiteOrBlackBackgroundRecomputesTheColourTokensInsideIt(): void

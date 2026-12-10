@@ -12,7 +12,7 @@ namespace Thallo\Contracts\Style;
 final class StyleSchema
 {
     /** The settings representation version, stamped on documents as `_schema.settings`. */
-    public const VERSION = 27;
+    public const VERSION = 28;
 
     /**
      * Paths that were once properties and are no longer. A stored value at one is dropped when a
@@ -90,6 +90,8 @@ final class StyleSchema
         'gradient.from_opacity', 'gradient.to_opacity', 'gradient.direction', 'gradient.from_stop', 'gradient.to_stop',
         // Settings version 27 (overlay fade): the overlay's fade angle and where it reaches clear.
         'overlay.direction', 'overlay.fade_end',
+        // Settings version 28 (overlay control, Part 1): the overlay's opacity, 0–100%.
+        'overlay.opacity',
     ];
 
     /**
@@ -454,7 +456,7 @@ final class StyleSchema
             $path === 'typography.line_height' => 'line_height',
             $path === 'typography.letter_spacing' => 'letter_spacing',
             $path === 'gradient.direction', $path === 'overlay.direction' => 'angle',
-            $path === 'overlay.fade_end' => 'percent',
+            $path === 'overlay.fade_end', $path === 'overlay.opacity' => 'percent',
             str_starts_with($path, 'gradient.') => 'percent',
             default => 'space',
         };
