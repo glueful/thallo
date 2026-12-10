@@ -7,6 +7,8 @@
   {% set uuid = item.data.image|default('') %}
   {% set image = uuid ? media_image(uuid, []) : null %}
   {% if image %}
+    {#- The gallery links each picture to its full size; an image's own link would sit inside it. #}
+    {%- set item = item|merge({data: item.data|merge({url: ''})}) %}
     {% set resolved = resolved|merge([{item: item, full: image.src, alt: item.data.alt|default('')}]) %}
   {% endif %}
 {% endfor %}

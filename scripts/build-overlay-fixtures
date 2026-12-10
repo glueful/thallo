@@ -20,6 +20,9 @@
  * `#735b3d`, seeded with the page — between Fade starts at and Fade ends at; `oc8` takes its fade
  * from the style class `occlass00001`; `oc9`/`oc9b` have Content None and no tone of their own.
  *
+ * Linked containers (container-link.spec.js): `lnkband` links to /menu over a dark overlay and holds
+ * a link of its own and a button; `lnkouter` links to /outer and holds `lnkinner`, linked to /nested.
+ *
  *   CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing php scripts/build-overlay-fixtures
  */
 
@@ -207,6 +210,25 @@ $body = [
             $text('ovcolornesttxt', 'Colour inside it, none of its own.'),
         ]),
     ]),
+
+    // A linked Container (container-link.spec.js): a dark overlay, a link in its text and a button of
+    // its own; and a linked Container inside another linked one.
+    ['id' => 'lnkband00000', 'type' => 'container', 'data' => ['url' => '/menu', 'link_label' => 'See the menu',
+        'content' => [
+            ['id' => 'lnkbandtxt00', 'type' => 'rich_text', 'settings' => [],
+                'data' => ['body' => '<p>The linked band, with <a href="/inner">a link of its own</a>.</p>']],
+            ['id' => 'lnkbandbtn00', 'type' => 'button', 'settings' => [],
+                'data' => ['label' => 'Book a table', 'url' => '/book']],
+        ]], 'settings' => [
+            'style' => ['overlay' => ['tone' => ['base' => $choice('dark')]]],
+            'advanced' => ['css_classes' => ['lnkband', 'proof-tall']],
+        ]],
+    ['id' => 'lnkouter0000', 'type' => 'container', 'data' => ['url' => '/outer', 'content' => [
+        $text('lnkoutertxt', 'The outer linked container.'),
+        ['id' => 'lnkinner0000', 'type' => 'container', 'data' => ['url' => '/nested', 'content' => [
+            $text('lnkinnertxt', 'The nested linked container.'),
+        ]], 'settings' => ['advanced' => ['css_classes' => ['lnkinner']]]],
+    ]], 'settings' => ['advanced' => ['css_classes' => ['lnkouter', 'proof-tall']]]],
 ];
 
 try {
@@ -248,6 +270,9 @@ try {
         }
         if (!str_contains($html, 'md:t-ovdir-across') || !str_contains($html, 't-ovdir-custom')) {
             throw new RuntimeException('the page does not carry the overlay fade settings');
+        }
+        if (!str_contains($html, 'thallo-block-container__link')) {
+            throw new RuntimeException('the page does not carry the linked containers');
         }
         if (!str_contains($html, 't-ovto-brand-1') || !str_contains($html, 't-ovstart-custom')) {
             throw new RuntimeException('the page does not carry the overlay From / Fade to settings');

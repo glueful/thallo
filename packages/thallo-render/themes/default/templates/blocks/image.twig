@@ -2,7 +2,9 @@
    <img> is skipped when it nulls (private/unresolvable/non-image blob). Sizing is a
    `width` token and placement on the `root` target; corners and shadow on the
    optional `picture` target (visual builder spec §2.5) — nothing here is inline.
-   Fields: image, alt, caption, width, height, fill. A blank alt or caption falls back on the file's own, set in the
+   Fields: image, alt, caption, width, height, fill, url, new_tab. `url` makes the picture a link
+   (through safe_url, so an unsafe one adds nothing; never an empty link when the picture does not
+   resolve); the caption stays outside it, and with no alt text the caption names it. A blank alt or caption falls back on the file's own, set in the
    media library (media_text()).
    Image discipline (storefront-performance spec §4): resolve FIRST, claim the
    at-most-one priority slot only on a non-null resolve, attributes from the claim. #}
@@ -20,15 +22,21 @@
 {% set words = data.image and (not data.alt or not data.caption) ? media_text(data.image) : {alt: '', caption: ''} %}
 <figure{{ style_element('root', 'thallo-block thallo-block-image' ~ (fill ? ' thallo-block-image--fill')) }}>
   {% if img %}
+    {%- set href = data.url|default('')|safe_url %}
+    {%- set alt = data.alt ?: words.alt %}
+    {%- if href %}<a class="thallo-block-image__link" href="{{ href }}"
+      {%- if data.new_tab %} target="_blank" rel="noopener noreferrer"{% endif %}
+      {%- if not alt and (data.caption ?: words.caption) %} aria-label="{{ data.caption ?: words.caption }}"{% endif %}>{% endif %}
     {% set priority = claim_priority_image() %}
     {% set sizes = width > 0 ? '(max-width: ' ~ width ~ 'px) 100vw, ' ~ width ~ 'px' : '(max-width: 64rem) 100vw, 60rem' %}
     {% if img.webp ?? null %}<picture class="thallo-picture"><source type="image/webp" srcset="{{ img.webp }}" sizes="{{ sizes }}">{% endif -%}
     <img{{ style_element('picture', 'thallo-block-image__img') }} src="{{ img.src }}"
          {%- if img.srcset %} srcset="{{ img.srcset }}" sizes="{{ sizes }}"{% endif %}
          {%- if width > 0 %} width="{{ width }}"{% endif %}{% if height > 0 %} height="{{ height }}"{% endif %}
-         alt="{{ data.alt ?: words.alt }}"
+         alt="{{ alt }}"
          {%- if priority %} loading="eager" fetchpriority="high"{% else %} loading="lazy" decoding="async"{% endif %}>
     {%- if img.webp ?? null %}</picture>{% endif %}
+    {%- if href %}</a>{% endif %}
   {% endif %}
   {% if data.caption %}<figcaption>{{ data.caption|editable_text('caption') }}</figcaption>
   {%- elseif words.caption %}<figcaption>{{ words.caption }}</figcaption>{% endif %}
