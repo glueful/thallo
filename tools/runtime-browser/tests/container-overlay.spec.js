@@ -104,9 +104,59 @@ function along(angle, w, h, x, y) {
   const length = Math.abs(w * sin) + Math.abs(h * cos);
   return ((x - 0.5) * w * sin - (y - 0.5) * h * cos) / length + 0.5;
 }
-const alphaAt = ({ angle, opacity = 0.75, end = 1, flat = false }, w, h, x, y) =>
-  flat ? opacity : opacity * Math.max(0, Math.min(1, 1 - along(angle, w, h, x, y) / end));
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
+// Oklab (Björn Ottosson's matrices): a gradient whose stops use the modern colour syntax —
+// color-mix() returns `color(srgb …)` — interpolates in Oklab, premultiplied, by CSS Color 4's default.
+const toLinear = (c) => {
+  const v = c / 255;
+  return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+};
+const fromLinear = (v) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+function oklab([r, g, b]) {
+  const [R, G, B] = [r, g, b].map(toLinear);
+  const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+  const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+  const s2 = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s2,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s2,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s2,
+  ];
+}
+function srgb([L, a, b]) {
+  const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s2 = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s2,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s2,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s2,
+  ].map((v) => Math.max(0, Math.min(255, fromLinear(Math.max(0, v)))));
+}
+
+/**
+ * Overlay control spec, Part 2: the pixel a fade draws over `accent` at (x, y). From (`from`, black
+ * by default) at `opacity` from `start`, Fade to (`to`, clear when null) at `toOpacity` at `end`, an
+ * end before the start moved to it (a hard edge); the two blend in Oklab, premultiplied, and the
+ * result is composited over the accent. Flat: From at `opacity` everywhere. Off: the bare accent.
+ */
+function pixelAt(fade, accent, w, h, x, y) {
+  const { angle = 180, opacity = 0.75, end = 1, start = 0, flat = false, off = false } = fade;
+  const from = fade.from ?? [0, 0, 0];
+  if (off) return accent;
+  if (flat) return accent.map((c, i) => opacity * from[i] + (1 - opacity) * c);
+  const toA = fade.to ? (fade.toOpacity ?? 1) : 0;
+  const stop = Math.max(start, end);
+  const t = along(angle, w, h, x, y);
+  const u = stop === start ? (t < start ? 0 : 1) : clamp01((t - start) / (stop - start));
+  const a = (1 - u) * opacity + u * toA;
+  if (a === 0) return accent;
+  const F = oklab(from);
+  const T = fade.to ? oklab(fade.to) : [0, 0, 0];
+  const mixed = srgb(F.map((f, i) => ((1 - u) * opacity * f + u * toA * T[i]) / a));
+  return accent.map((c, i) => a * mixed[i] + (1 - a) * c);
+}
 const near = (a, b, tolerance = 10) => a.every((c, i) => Math.abs(c - b[i]) <= tolerance);
 const show = (rgb) => `rgb(${rgb.join(', ')})`;
 
@@ -156,11 +206,10 @@ async function expectFade(p, marker, fade) {
   const accent = await colourOf(p, 'var(--t-color-accent)');
   const { w, h, colours } = await shot(p, `.${marker}`, GRID);
   GRID.forEach(([x, y], i) => {
-    const alpha = alphaAt(fade, w, h, x, y);
-    const expected = accent.map((c) => Math.round(c * (1 - alpha)));
+    const expected = pixelAt(fade, accent, w, h, x, y).map(Math.round);
     expect(
       near(colours[i], expected),
-      `${marker} at (${x}, ${y}): ${show(colours[i])}, expected ${show(expected)} (α ${alpha.toFixed(3)})`,
+      `${marker} at (${x}, ${y}): ${show(colours[i])}, expected ${show(expected)}`,
     ).toBe(true);
   });
 }
@@ -249,4 +298,69 @@ test('9. a background gradient set to Up has its Fade to at the top', async ({ p
   const { colours } = await shot(p, '.f9', [[0.5, 0.995], [0.5, 0.005]]);
   expect(near(colours[0], accent, 12), `bottom ${show(colours[0])}`).toBe(true);
   expect(near(colours[1], text, 12), `top ${show(colours[1])}`).toBe(true);
+});
+
+// Overlay control spec, Part 2 ("Proof"): From one colour to another, between a start and an end.
+// Bronze is brand 1, #735b3d, an expected colour of its own, never read back from the page.
+const BRONZE = [0x73, 0x5b, 0x3d];
+
+test('Part 2, 1. the beta.118 fade to clear is unchanged', async ({ page: p }) => {
+  await p.setViewportSize(WIDE);
+  await expectFade(p, 'f1b', { angle: 180 });
+  await expectFade(p, 'f5', { angle: 0, opacity: 0.5 });
+});
+
+test('Part 2, 2. Black 100% fades to Bronze 100%', async ({ page: p }) => {
+  await p.setViewportSize(WIDE);
+  await expectFade(p, 'oc2', { angle: 180, opacity: 1, to: BRONZE, toOpacity: 1 });
+});
+
+test('Part 2, 3. From at 50% fades to Bronze at 25%', async ({ page: p }) => {
+  await p.setViewportSize(WIDE);
+  await expectFade(p, 'oc3', { angle: 180, opacity: 0.5, to: BRONZE, toOpacity: 0.25 });
+});
+
+test('Part 2, 4. the fade starts at 40% and ends at 80%', async ({ page: p }) => {
+  await p.setViewportSize(WIDE);
+  await expectFade(p, 'oc4', { angle: 180, start: 0.4, end: 0.8 });
+});
+
+test("Part 2, 6. a container inside one fading to Bronze draws none of it", async ({ page: p }) => {
+  await p.setViewportSize(WIDE);
+  // A container with no overlay of its own draws no layer at all, or one that is off and has no fade.
+  const inner = await p.evaluate(() => {
+    const el = document.querySelector('.oc6in > .thallo-block-container__overlay');
+    if (el === null) return null;
+    const cs = getComputedStyle(el);
+    return { image: cs.backgroundImage, opacity: cs.opacity };
+  });
+  expect(inner === null || (inner.image === 'none' && inner.opacity === '0'), JSON.stringify(inner)).toBe(true);
+  expect(await p.locator('.oc6in').count()).toBe(1);
+});
+
+test('Part 2, 7. an end before the start draws a hard edge at the start', async ({ page: p }) => {
+  await p.setViewportSize(WIDE);
+  await expectFade(p, 'oc7', { angle: 180, start: 0.8, end: 0.2 });
+});
+
+test("Part 2, 8. None at md takes a class's fade away with the colour", async ({ page: p }) => {
+  await p.setViewportSize(PHONE);
+  await expectFade(p, 'oc8', { angle: 180, to: BRONZE, toOpacity: 1 });
+  await p.setViewportSize(WIDE);
+  await expectFade(p, 'oc8', { off: true });
+});
+
+test('Part 2, 9. Content None with a fade and no tone draws nothing; nor does a tone reset', async ({ page: p }) => {
+  for (const size of [PHONE, WIDE]) {
+    await p.setViewportSize(size);
+    await expectFade(p, 'oc9', { off: true });
+    await expectFade(p, 'oc9b', { off: true });
+  }
+});
+
+test('Part 2, 10. a brand colour at both ends is its fill in light and in dark mode', async ({ page: p }) => {
+  await p.setViewportSize(WIDE);
+  await expectFade(p, 'oc10', { flat: true, opacity: 1, from: BRONZE });
+  await p.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+  await expectFade(p, 'oc10', { flat: true, opacity: 1, from: BRONZE });
 });
