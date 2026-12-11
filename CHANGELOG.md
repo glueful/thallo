@@ -5,7 +5,7 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
-## [1.0.0-beta.121] - 2026-12-10 — Developer Preview
+## [1.0.0-beta.121] - 2026-12-11 — Developer Preview
 
 A template's test email names your site instead of Glueful.
 
