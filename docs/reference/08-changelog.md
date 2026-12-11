@@ -10,6 +10,17 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [1.0.0-beta.121] - 2026-12-11 — Developer Preview
+
+A template's test email names your site instead of Glueful.
+
+### Fixed
+- **A template's test email names your site.** Under Settings → Email, a template's test send
+  filled `{{app_name}}` with the sample "Glueful" and left the year out, so the test read "Welcome
+  to Glueful" and "© Glueful." while real emails named the site. It now uses your site's name
+  (`APP_NAME`) and the current year, as a real email does, and the template list shows your site's
+  name as `{{app_name}}`'s example. Thallo now requires glueful/email-notification ^1.15.2.
+
 ## [1.0.0-beta.120] - 2026-12-10 — Developer Preview
 
 Fade a Container's overlay from one colour to another, set it in one place, and stay signed in to
