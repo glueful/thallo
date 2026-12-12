@@ -400,6 +400,8 @@ testAWorkspaceThatFellBackFromABrokenChoiceReturnsWhenItIsValid(); testAMissingR
 
 With the contracts unbound (no render pack) it behaves as today.
 
+**Which spelling's edits count** (found in Task 6): edits are kept under the name as it was chosen, and `ThemeUsage::overrides()` and `overrideSources()` take the stored choice's spelling. A save that changes `Birch` to `birch`, or clears the choice with `RENDER_THEME=birch`, will render with the other set, so activation must check the spelling that will be in use. Let the caller name it, with a trailing optional parameter. `custom.css` is in those lists like any other edit and is not a template.
+
 - [ ] **Step 1: Write the failing tests**
 
 ```php
@@ -641,7 +643,7 @@ testTheNextOperationCleansUp(); testRequestsDuringRepeatedReplacementsSeeOneVers
 
 **Interfaces — Produces:** `ThemeReviews::delete(string $name, string $userUuid): ThemeReview` and `ThemeChanges::delete(string $token, string $userUuid): void`.
 
-Order under the lock: binding → refused while an active workspace chose it **or is live on it**, `RENDER_THEME` names it, or another theme links into its folder → `assertHeld()` → write the record marked deleted → deactivate its overrides in every workspace (SQL under `runAsSystem`, versions kept) → remove the hand-copied folder and every version nobody is reading → remove the record. **Links** (found in Task 6): a workspace that chose `current`, a link to this theme, has `chose` false and `live` true, so both are asked. Another theme that links a part of itself, such as `templates/`, into this folder would break too: the refusal names that theme and the link. Deleting a theme that is itself a link removes the link, never what it leads to.
+Order under the lock: binding → refused while an active workspace chose it **or is live on it**, `RENDER_THEME` names it, or another theme links into its folder → `assertHeld()` → write the record marked deleted → deactivate its overrides in every workspace (SQL under `runAsSystem`, versions kept) → remove the hand-copied folder and every version nobody is reading → remove the record. **Links** (found in Task 6): a workspace that chose `current`, a link to this theme, has `chose` false and `live` true, so both are asked. Another theme that links a part of itself, such as `templates/`, into this folder would break too: the refusal names that theme and the link. Deleting a theme that is itself a link removes the link, never what it leads to. A served folder outside `themes/` counts as well: when `RENDER_THEME` is a path, its `templates`, `assets` and `theme.json` are followed the same way, and the path is followed as given, also when it ends at a theme with a record.
 
 **The record always goes, even when a version is still leased or cannot be removed.** That version is then a folder no record names, which cleanup takes once its lease is free. So no deleted record is left to hide, or to remove, a later theme of the same name. Only a killed Delete leaves a record marked deleted, and every operation's cleanup finishes that before it looks at whether the name is free; if the hand-copied folder cannot be removed, the name stays taken. Cleanup finishes any record still marked deleted, from the deactivation on; each step can be repeated.
 
