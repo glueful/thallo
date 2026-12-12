@@ -213,7 +213,8 @@ The copy carries all of this already. Keep it as you rewrite the markup.
   carousel, tabs, navigation, colour mode and forms all run from it. Themes ship CSS, not
   JavaScript.
 - **Ken Burns.** Where a block sets a picture drifting, the picture stays the direct child of the
-  element that carries the frame's target, and you set no `transform` of your own on it.
+  element that carries the frame's target, and you set no `transform` of your own on it. An `<img>`
+  in a `<picture>` counts: the `<picture>` is the direct child, and the `<img>` is what moves.
 - **The container.** If you restyle `.thallo-block-container`, keep `display: flex` and
   `flex-direction: column` on its inner element, keep its `gap`, and keep the rule that clears the
   vertical margin of its children. Without them a container's children touch.

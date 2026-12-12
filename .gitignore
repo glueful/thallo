@@ -73,7 +73,7 @@ tools/runtime-browser/fixtures/palette/
 tools/runtime-browser/fixtures/product-grid/
 # scripts/build-header-layout-fixtures renders one page under five headers (header-layout.spec.js).
 tools/runtime-browser/fixtures/header-layout/
-# scripts/build-overlay-fixtures renders three pages of containers (the container-*.spec.js files).
+# scripts/build-overlay-fixtures renders four pages (the container-*.spec.js files and ken-burns.spec.js).
 tools/runtime-browser/fixtures/container-overlay/
 tools/runtime-browser/fixtures/overlay-migration/
 # Built by scripts/build-custom-values-fixtures (custom-values.spec.js).

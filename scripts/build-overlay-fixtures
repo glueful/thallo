@@ -33,6 +33,10 @@
  * container-image-corners.spec.js: each rounding twice, `-webp` with a background image the server
  * also has as WebP (in a `<picture>`) and `-plain` with one it has not. The spec answers the images.
  *
+ * A fourth, `drift.html` and `drift-stage.html`, holds the frames of ken-burns.spec.js, again
+ * `-webp` and `-plain`: a Container's background and a Hero's image under each Ken Burns drift, a
+ * background that does not fill, a video, and images deeper in the content, which keep still.
+ *
  *   CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing php scripts/build-overlay-fixtures
  */
 
@@ -319,9 +323,39 @@ foreach (['webp' => 'web', 'plain' => 'old'] as $format => $stored) {
     );
 }
 
+// Ken Burns (ken-burns.spec.js): the same images, drifting in a Container and in a Hero.
+$drifts = [];
+foreach (['webp' => 'web', 'plain' => 'old'] as $format => $stored) {
+    $drift = static fn (string $name, string $type, string $way, array $data): array => [
+        'id' => str_pad($name . $format, 12, '0'), 'type' => $type, 'data' => $data, 'settings' => [
+            'style' => ['motion' => ['ken_burns' => $choice($way)]],
+            'advanced' => ['css_classes' => ["{$name}-{$format}", 'drift']],
+        ],
+    ];
+    $image = "corner{$stored}red";
+    $inside = static fn (string $in): array => [['id' => str_pad("in{$in}{$format}", 12, '0'), 'type' => 'image', 'settings' => [],
+        'data' => ['image' => $image, 'alt' => 'Deeper']]];
+    $link = static fn (string $in): array => [['id' => str_pad("b{$in}{$format}", 12, '0'), 'type' => 'button', 'settings' => [],
+        'data' => ['label' => 'Book a table', 'url' => '/book']]];
+    foreach (['zin' => 'zoom-in', 'zout' => 'zoom-out', 'pleft' => 'pan-left', 'prite' => 'pan-right'] as $name => $way) {
+        $drifts[] = $drift("c{$name}", 'container', $way, ['background_image' => $image, 'content' => $link($name)]);
+        $drifts[] = $drift("h{$name}", 'hero', $way, ['title' => 'Hero', 'image' => $image]);
+    }
+    $drifts[] = $drift('cfit', 'container', 'zoom-in', ['background_image' => $image, 'bg_size' => 'contain',
+        'bg_position' => 'left', 'content' => []]);
+    $drifts[] = $drift('cauto', 'container', 'pan-left', ['background_image' => $image, 'bg_size' => 'auto',
+        'bg_position' => 'top', 'content' => []]);
+    $drifts[] = $drift('cdeep', 'container', 'zoom-in', ['background_image' => $image, 'content' => $inside('c')]);
+    $drifts[] = $drift('hdeep', 'hero', 'zoom-in', ['title' => 'Hero', 'aside' => $inside('h')]);
+}
+$drifts[] = ['id' => 'driftvideo00', 'type' => 'container', 'data' => $clip + ['content' => []], 'settings' => [
+    'style' => ['motion' => ['ken_burns' => $choice('zoom-in')]],
+    'advanced' => ['css_classes' => ['cvideo', 'drift']],
+]];
+
 try {
     // The palette row first (docs/internal/palette-lock-order.md): the seeding saves brand colours.
-    $container->get(PaletteFence::class)->within(static function () use ($container, $context, $app, $selfContained, $out, $body, $videos, $corners): void {
+    $container->get(PaletteFence::class)->within(static function () use ($container, $context, $app, $selfContained, $out, $body, $videos, $corners, $drifts): void {
         // A test database seeded before this release keeps the container's old capabilities.
         $container->get(StarterBlockTypeSync::class)->sync();
         // Overlay control (Part 2): Bronze, and a class that fades the overlay to it.
@@ -420,8 +454,14 @@ try {
                 'created_by' => 'user00000001', 'created_at' => '2026-07-01 00:00:00',
             ]);
         }
-        $pages = ['video' => [$videos, '<video class="thallo-block-container__video"', 7], 'corners' => [$corners, '<picture class="thallo-picture">', 11]];
-        foreach ($pages as $slug => [$blocks, $mark, $times]) {
+        // Each page's blocks, and how often its mark must be on it: published, and on the stage, where a
+        // Hero shows its aside slot and not its image.
+        $pages = [
+            'video' => [$videos, '<video class="thallo-block-container__video"', 7, 7],
+            'corners' => [$corners, '<picture class="thallo-picture">', 11, 11],
+            'drift' => [$drifts, '<picture class="thallo-picture">', 13, 9],
+        ];
+        foreach ($pages as $slug => [$blocks, $mark, $times, $staged]) {
             $entry = (new ListingPageSeed($container, $context))->publish(
                 $type,
                 $slug,
@@ -440,7 +480,7 @@ try {
                 Request::create('/_preview/' . $token . '?canvas=1', 'GET'),
                 $token,
             );
-            foreach ([$slug => $public, "{$slug}-stage" => $stage] as $name => $response) {
+            foreach ([[$slug, $public, $times], ["{$slug}-stage", $stage, $staged]] as [$name, $response, $times]) {
                 $html = (string) $response->getContent();
                 if ($response->getStatusCode() !== 200 || substr_count($html, $mark) !== $times) {
                     throw new RuntimeException("{$name}: {$response->getStatusCode()}, or not {$times} of {$mark}");
@@ -459,4 +499,4 @@ try {
     exit(1);
 }
 
-fwrite(STDOUT, "Wrote page.html, video and corners (public and stage) to tools/runtime-browser/fixtures/container-overlay.\n");
+fwrite(STDOUT, "Wrote page.html, video, corners and drift (public and stage) to tools/runtime-browser/fixtures/container-overlay.\n");
