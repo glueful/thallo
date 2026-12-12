@@ -13,7 +13,7 @@ use Thallo\Render\Twig\RenderDepthExtension;
  * read too, because a theme's file can break one of them.
  *
  * A circle refuses when it is certain never to end: every step always runs, and none is in a block
- * that another step, an `extends` or an `embed`, may replace. Any other circle is a notice.
+ * that another step, an `extends`, an `embed` or a `use`, may replace. Any other circle is a notice.
  */
 final class TemplateGraph
 {
@@ -70,7 +70,7 @@ final class TemplateGraph
                 if (!$needs['inBlock']) {
                     $outsideBlocks[$name][$target] ??= $line;
                 }
-                if ($kind !== 'extends' && $kind !== 'embed') {
+                if ($kind === 'include') {
                     $replacingNothing[$name][$target] ??= $line;
                 }
             }
