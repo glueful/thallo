@@ -28,6 +28,7 @@ final class ThemeCheckTest extends AppTestCase
             ->check(dirname(__DIR__, 3) . '/packages/thallo-render/themes/default');
 
         self::assertSame([], self::lines($result->problems));
+        self::assertSame([], self::lines($result->warnings));
         self::assertTrue($result->passes());
         self::assertSame(
             ['templates/blocks/html.twig', 'templates/blocks/shortcode.twig'],
@@ -132,6 +133,26 @@ final class ThemeCheckTest extends AppTestCase
             $lines[0],
         );
         self::assertStringStartsWith('assets/css/site.css:9 @import cannot be delivered', $lines[1]);
+    }
+
+    /** What the site's own rules miss is only told: it changes neither the problems nor the answer. */
+    public function testAnImportantTheSiteMissesIsAWarning(): void
+    {
+        $theme = $this->theme();
+        $this->put($theme, 'assets/site.css', ".a{}\n.thallo-block{color:red ! important;&:hover{z-index:1}}");
+        $this->put($theme, 'assets/unlisted.css', '.thallo-block{color:red ! important}');
+
+        $result = $this->check($theme);
+
+        self::assertSame([], self::lines($result->problems));
+        self::assertSame([], $result->notices);
+        self::assertSame(
+            ['assets/site.css:2 !important on managed property color in a block rule (.thallo-block) '
+                . 'would defeat managed settings'],
+            self::lines($result->warnings),
+        );
+        self::assertTrue($result->passes());
+        self::assertFalse($result->toArray()['warnings'][0]['refuses']);
     }
 
     public function testALinterViolationNamesTemplateAndLine(): void

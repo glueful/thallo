@@ -242,8 +242,8 @@ which is the one difference from editing on disk, where nothing checks your work
 $ php glueful render:theme:check my-theme
 ```
 
-It lists every problem as file, line and message, and exits 1 when there is one. They come in two
-lists:
+It lists every problem as file, line and message, and exits 1 when there is one. Problems come in
+two lists:
 
 - **Stops the site using this theme**: a missing `templates/`, and what is wrong in its `theme.json`
   and its stylesheets. Such a theme has no card, and look here when the site has dropped the one you
@@ -253,6 +253,12 @@ lists:
   admin, and templates that need one another in a way that cannot work: one that names a template
   that is not there, and a circle that never ends. These do not take a theme you copied to the
   server off the Appearance page.
+
+**CSS to look at** holds warnings, not problems. Each is an `!important` that beats a block's
+settings like the ones [the build refuses](#ship-your-own-css), written in a way the build does not
+notice: before a nested rule, as `! important`, after a brace or `/*` in a string, in a last rule with
+no closing brace, or with an escape in the name. The site uses the theme as it is, but what you set
+on the Style tab for that property does nothing in those blocks.
 
 A template that includes itself inside an `if` or a `for` is an ordinary way to draw a tree, so it is
 only mentioned. The command also lists what it finds that runs in your visitors' browsers: script files,

@@ -72,6 +72,22 @@ final class ThemeCheckCommandTest extends AppTestCase
         self::assertStringContainsString('It keeps its card', $output);
     }
 
+    /** A warning is for the owner: the site, and the command's answer, stay as they were. */
+    public function testACssWarningIsListedAndChangesNothingElse(): void
+    {
+        [$exit, $output] = $this->checkTheme($this->theme([
+            'assets/site.css' => "\n.thallo-block { margin: 0 ! important; }",
+        ]));
+
+        self::assertSame(0, $exit);
+        self::assertStringContainsString(
+            "CSS to look at (these do not stop the site using the theme):\n  assets/site.css:2 !important on",
+            $output,
+        );
+        self::assertStringNotContainsString('Stops the site', $output);
+        self::assertStringContainsString('passes', $output);
+    }
+
     /** The site may serve such a theme with its page cache off; the command still says. */
     public function testACssProblemIsReportedWhateverThePageCacheDoes(): void
     {

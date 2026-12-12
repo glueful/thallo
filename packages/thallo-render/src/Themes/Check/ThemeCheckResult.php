@@ -16,6 +16,8 @@ final class ThemeCheckResult
      * @param list<ThemeProblem> $stops the first of $problems: what keeps the site from using it
      * @param list<ThemeProblem> $stopsWithPageCache those after them: what will, once the page cache
      *        is on; empty while it is, because $stops then holds them
+     * @param list<ThemeProblem> $warnings CSS that defeats managed settings and the site's own rules
+     *        miss; the site delivers it as it is
      */
     public function __construct(
         public readonly array $problems,
@@ -25,6 +27,7 @@ final class ThemeCheckResult
         public readonly array $counts,
         public readonly array $stops = [],
         public readonly array $stopsWithPageCache = [],
+        public readonly array $warnings = [],
     ) {
     }
 
@@ -55,6 +58,7 @@ final class ThemeCheckResult
             'counts' => $this->counts,
             'stops' => $rows($this->stops),
             'stops_with_page_cache' => $rows($this->stopsWithPageCache),
+            'warnings' => $rows($this->warnings),
         ];
     }
 }

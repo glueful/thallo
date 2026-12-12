@@ -90,7 +90,24 @@ final class ThemeCheck
             ],
             array_slice($load, 0, $always),
             array_slice($load, $always),
+            self::styleWarnings($dir),
         );
+    }
+
+    /** @return list<ThemeProblem> in the stylesheets the site delivers as the theme's own */
+    private static function styleWarnings(string $dir): array
+    {
+        $warnings = [];
+        foreach (ThemeLoadCheck::stylesheetsOf($dir) as $sheet) {
+            $file = $dir . '/' . $sheet;
+            if (!is_file($file) || !is_readable($file)) {
+                continue; // a problem already
+            }
+            foreach (ManagedCssWarnings::in((string) file_get_contents($file)) as $found) {
+                $warnings[] = new ThemeProblem($sheet, $found['line'], $found['message'], false);
+            }
+        }
+        return $warnings;
     }
 
     /** @return list<ThemeProblem> over the theme, the packs and the default theme, as the site looks */
