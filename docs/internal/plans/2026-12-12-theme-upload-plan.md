@@ -1,6 +1,6 @@
 # Theme Upload and Download Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development to implement this plan task-by-task (chosen 2026-12-12), with an independent whole-part review at each checkpoint. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** An owner checks a theme (Part 1), installs one from a zip and downloads one (Part 2), and replaces, restores and deletes one (Part 3), without the live site ever serving half a theme.
 
@@ -8,12 +8,12 @@
 
 **Tech Stack:** PHP 8.4, Twig 3, PostgreSQL, PHPUnit, Vue 3 + TypeScript (vitest), Playwright (`admin/e2e`).
 
-**Spec:** `docs/internal/superpowers/specs/2026-12-12-theme-upload-design.md` (approved at `4725e7bbc`).
+**Spec:** `docs/internal/superpowers/specs/2026-12-12-theme-upload-design.md` (approved; third review's corrections folded in).
 
 ## Global Constraints
 
 - **Order:** Part 1 → Part 2 → Part 3. Each part has its own commits, tests, docs and changelog bullets under `[Unreleased]` (same commit as the change), and ships alone. **Stop and report at each checkpoint.** Cutting a beta, the split, tags, pushes and publishing are the user's.
-- **Limits** (`config/render.php`, key `themes`): `max_zip_bytes` 20971520, `max_unpacked_bytes` 52428800, `max_files` 2000. Constants: upload lifetime 3600 s; retired version kept 3600 s; resolver memory in a long-lived process 600 s; lock wait 10 s; nesting limit 128.
+- **Limits** (`config/render.php`, key `themes`): `max_zip_bytes` 20971520, `max_unpacked_bytes` 52428800, `max_files` 2000. Constants: upload lifetime 3600 s; retired version kept 3600 s and while leased; lock wait 10 s; nesting limit 128.
 - **Names:** `/\A[a-z0-9][a-z0-9_-]*\z/`, never `default`. Reserved-name, folder and record lookups compare lower-cased.
 - **Nothing decided under the lock uses a value read before it.** Every operation starts its locked section with `ThemeResolver::forget()` and `clearstatcache(true)`.
 - **The lock is outermost:** never acquired inside a transaction (`LogicException`), taken before the palette, region and layout locks.
@@ -21,6 +21,8 @@
 - **Existing constructor signatures keep working:** about 60 test files build `ThemeLocator`, `TwigFactory`, `RenderThemeValidator`, `ThemeGallery`, `ThemeCloner` and `TemplateCatalog` by hand. New dependencies are trailing optional parameters.
 - **Permissions:** `templates.manage` on every route here. With `SystemFlags::enforcementActive()`, changing themes (Upload, Install, Duplicate, Replace, Restore, Delete) also needs `tenancy.access_any`. Download does not. A single site is never asked for `tenancy.access_any`.
 - All routes sit inside the existing `whenEnabled('render.db_templates')` group.
+- **`GET /themes` keeps `content.manage`**, which Appearance users hold without `templates.manage`.
+- **A review is never changed once written.** Every confirmation takes one review's token, and no operation takes a `name` or `action` of its own.
 - **No preview, no URL, no execution** of anything in `.incoming/`.
 - **Copy:** use the spec's wording for the warning ("A theme can run code in your visitors' browsers."), the tick box ("I trust where this theme came from."), "Make it live on: {workspaces}" and "Replace live theme".
 - **Tests:** new integration tests go in `tests/Integration/Themes/`, assigned to `INTEGRATION_SHARD_G` in `.github/workflows/ci.yml` (Task 3; the coverage guard fails otherwise). Time shard G after each part and keep it under three minutes.
@@ -45,12 +47,14 @@ All under `packages/thallo-render/src/` unless noted.
 | `Twig/RenderDepthExtension.php`, `Twig/RenderDepthNodeVisitor.php`, `Twig/EnterTemplateNode.php`, `Twig/LeaveTemplateNode.php` | The nesting limit |
 | `Themes/ThemeSettingsBlock.php` | The `settings` rules, moved out of `ThemeLocator` |
 | `Themes/Check/TemplateLayers.php`, `TemplateDependencies.php`, `TemplateGraph.php` | Which template a name means, what it needs, what is wrong |
+| `Themes/Check/ThemeLoadCheck.php` | What makes a theme unloadable, from its folder alone |
 | `Themes/Check/ThemeCheck.php`, `ThemeProblem.php`, `ThemeCheckResult.php`, `ThemeScripts.php` | The whole check and its answer |
 | `Themes/Store/ThemeRecord.php`, `ThemeRecords.php`, `ThemeResolver.php`, `ResolvedTheme.php`, `ThemeFiles.php` | Records, name → folder, hashing, copying and removing |
+| `Themes/Store/ThemeLease.php`, `Themes/JobBoundaryMonitor.php` | Protect a version being read; start each job afresh |
 | `Themes/Store/ThemeCleanup.php` | Expired uploads, retired and unnamed versions |
 | `Themes/ThemeLock.php`, `Themes/ThemeUsage.php`, `Themes/OverrideCheck.php` | The lock, who uses a theme, files against overrides |
 | `Themes/Archive/ThemeArchiveRules.php`, `ThemeArchiveReader.php`, `ThemeArchiveWriter.php` | The zip, both directions |
-| `Themes/ThemeReview.php`, `ThemeUploads.php`, `ThemeChanges.php` | Staging, the bound confirmation, the operations |
+| `Themes/ThemeReview.php`, `ThemeReviews.php`, `ThemeUploads.php`, `ThemeChanges.php` | Reviews and their tokens, staging, the operations |
 | `Http/Controllers/ThemesAdminController.php`, `Console/Theme*Command.php` | The admin API and the terminal |
 | `packages/thallo-contracts/src/Themes/{ThemeChangeLock,ThemeActivationCheck,ThemeChangeAuthority}.php` | What core needs from render, and render from core |
 | `core/src/Content/Authorization/WorkspaceThemeAuthority.php` | The permission rule |
@@ -146,7 +150,7 @@ testTheShippedDefaultThemeHasNoProblems(); // with every pack's real template fo
 
 ### Task 3: ThemeCheck, the stricter validator and `render:theme:check`
 
-**Files:** Create `Themes/ThemeSettingsBlock.php`, `Themes/Check/{ThemeCheck,ThemeCheckResult,ThemeScripts}.php`, `Console/ThemeCheckCommand.php`. Modify `ThemeLocator.php`, `RenderThemeValidator.php`, `RenderServiceProvider.php`, `.github/workflows/ci.yml`. Docs: `docs/guides/13-make-a-theme.md`, `docs/reference/01-cli.md`, `CHANGELOG.md`. Test: `tests/Integration/Themes/{ThemeCheckTest,ThemeCheckCommandTest,StricterThemeValidatorTest}.php`.
+**Files:** Create `Themes/ThemeSettingsBlock.php`, `Themes/Check/{ThemeLoadCheck,ThemeCheck,ThemeCheckResult,ThemeScripts}.php`, `Console/ThemeCheckCommand.php`. Modify `ThemeLocator.php`, `RenderThemeValidator.php`, `RenderServiceProvider.php`, `.github/workflows/ci.yml`. Docs: `docs/guides/13-make-a-theme.md`, `docs/reference/01-cli.md`, `CHANGELOG.md`. Test: `tests/Integration/Themes/{ThemeCheckTest,ThemeCheckCommandTest,StricterThemeValidatorTest,ThemeContainerBootTest}.php`.
 
 **Interfaces**
 
@@ -161,11 +165,16 @@ final class ThemeCheckResult { /** @var list<ThemeProblem> */ public readonly ar
     /** @var list<string> */ public readonly array $diskOnly;
     /** @var array{templates:int,stylesheets:int,fonts:int} */ public readonly array $counts;
     public function passes(): bool; public function toArray(): array; }
-final class ThemeCheck { public function check(string $dir): ThemeCheckResult;
-    /** @return list<string> the first two steps only: what makes a theme unloadable */ public function loadErrors(string $dir): array; }
+/** Steps 1 and 2: what makes a theme unloadable, from its folder alone. */
+final class ThemeLoadCheck { public function __construct(?CacheStore $cache = null) {}
+    /** @return list<ThemeProblem> */ public function problems(string $dir): array; }
+final class ThemeCheck { public function __construct(ThemeLoadCheck $load, TemplateLinter $linter, TemplateGraph $graph, /* template folders */) {}
+    public function check(string $dir): ThemeCheckResult; }
 ```
 
-- `loadErrors()` is what `RenderThemeValidator` calls, through a trailing optional `?CacheStore`. Its key is `theme:loads:` plus a hash of the folder and the modification time and size of `theme.json` and every listed stylesheet. With no cache it runs each time.
+- **`ThemeLoadCheck` must not reach the linter, `RenderContextExtension`, `ThemeLocator` or `ActiveThemeSource`**, directly or through the container. `TemplateLinter` → `RenderContextExtension` → `ThemeLocator` → `ActiveThemeSource` → the validator, so anything else is a cycle. It calls `ThemeSettingsBlock`, `ThemeVocabulary`, `ThemeStylesheetArtifact::build()` with the theme's own files only (a pack's CSS is not the theme's fault), and `StyleCompiler`.
+- `RenderThemeValidator` takes it as a trailing optional parameter, `ThemeCheck` as a required one. Nothing the validator is needed by may consume `ThemeCheck`.
+- Its cache key is `theme:loads:` plus a hash of the folder and the modification time and size of `theme.json` and every listed stylesheet. With no cache it runs each time.
 - `ThemeScripts` lists `.js`/`.mjs` assets, `<script` other than one whose `src` is `runtime_script()`, `on*=` attributes and `javascript:` in templates, and SVGs holding `<script` or `on*=`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -180,6 +189,9 @@ testScriptsAreListed(); testTheRuntimeScriptIsNotListed(); testAnSvgWithAScriptI
 testABadSettingsKeyLosesTheCard(); testABadStylesheetRuleLosesTheCard(); testFixingTheFileRestoresIt(); // same request cache, new mtime
 testAChosenThemeThatNowFailsFallsBackToRenderTheme(); testABrokenRenderThemeStillThrows();
 testABadTemplateDoesNotLoseTheCard();            // steps 3 and 4 never apply to hand-copied themes
+// ThemeContainerBootTest: a fresh application boot, theme_json on disk, the `theme` setting naming it. For each entry point in a new
+// container: ActiveThemeSource, PreviewThemeValidator, ThemeLocator, TemplateLinter, ThemeCheck, TwigFactory, ThemeGallery
+testEveryThemeServiceResolvesWithANonDefaultThemeChosen(); testTheHomePageRendersWithIt();
 // ThemeCheckCommandTest: exit 0 and "passes"; exit 1 with "templates/index.twig:3"; unknown name exits 1
 ```
 
@@ -190,7 +202,7 @@ testABadTemplateDoesNotLoseTheCard();            // steps 3 and 4 never apply to
 - [ ] **Step 6:** Run the new tests, `tests/Unit/Render`, `tests/Integration/Render`, `tests/Integration/Templates`, `tests/Unit/Docs`. Expected: PASS.
 - [ ] **Step 7: Commit** `feat(themes): check a theme the way the site loads it`
 
-**Checkpoint 1.** Full gates (phpcs, Unit, shards A–I in sequence). Stop and report.
+**Checkpoint 1.** Full gates (phpcs, Unit, shards A–I in sequence), then an independent review of the whole part. Stop and report for the beta decision.
 
 ---
 
@@ -198,7 +210,7 @@ testABadTemplateDoesNotLoseTheCard();            // steps 3 and 4 never apply to
 
 ### Task 4: Records and the resolver
 
-**Files:** Create `Themes/Store/{ThemeRecord,ThemeRecords,ThemeResolver,ResolvedTheme,ThemeFiles}.php`. Test: `tests/Unit/Render/{ThemeRecordsTest,ThemeResolverTest,ThemeFilesTest}.php`.
+**Files:** Create `Themes/Store/{ThemeRecord,ThemeRecords,ThemeResolver,ResolvedTheme,ThemeFiles,ThemeLease}.php`. Test: `tests/Unit/Render/{ThemeRecordsTest,ThemeResolverTest,ThemeFilesTest,ThemeLeaseTest}.php`.
 
 **Interfaces — Produces:**
 
@@ -208,28 +220,37 @@ final class ResolvedTheme { public readonly string $name, $dir; public readonly 
 final class ThemeRecord { // immutable; with…() return copies
     public const FOLDER = 'folder';                 // in place of a version id: the hand-copied themes/{name}/
     public readonly string $name; public readonly ?string $current, $previous; public readonly string $revision;
-    /** @var array<string,string> version id|'folder' => the last revision it served under */ public readonly array $revisions;
+    /** @var array<string,string> revision => version id|'folder', every one of a version still on disk */ public readonly array $revisions;
     /** @var array<string,int> version id => when it was retired */ public readonly array $retired;
     public readonly bool $deleted;
     public static function installed(string $name, string $version): self;
     public function replacedBy(string $version): self;  // current→previous, previous→retired unless it is FOLDER
     public function restored(): self;                   // swaps, new revision, both off the retired list
-    public function markDeleted(): self; }
+    public function markDeleted(): self;
+    public function without(string $version): self; }  // cleanup: drops it and its revisions; LogicException for current or previous
 final class ThemeRecords { public function __construct(string $themesDir) {}
     public function read(string $name): ?ThemeRecord; public function write(ThemeRecord $r): void; // temp, flush, fsync, rename, 0644
     public function remove(string $name): void; /** @return list<string> */ public function names(): array; }
-final class ThemeResolver { public function __construct(string $themesDir, string $packThemesDir, ?int $memorySeconds = null) {}
+final class ThemeResolver { public function __construct(string $themesDir, string $packThemesDir) {}
     public function resolve(string $name): ?ResolvedTheme;            // null: no such theme, or deleted
     public function resolveRevision(string $name, string $revision): ?ResolvedTheme; // previous and kept retired versions too
-    /** @return list<string> */ public function names(): array; public function forget(): void;
+    /** @return list<string> */ public function names(): array;
+    public function forget(): void;                                  // drops what it remembers and its leases, and counts a new unit
+    public function unit(): int;                                     // changes with every forget()
     public function versionDir(string $name, string $version): string; }
+final class ThemeLease { // flock on .installed/{name}/{version}.lease, opened for reading
+    public static function hold(string $versionDir): ?self; public function release(): void;
+    public static function heldByAnyone(string $versionDir): bool; }
 final class ThemeFiles { public static function fingerprint(string $dir): string; // sha256 over sorted path, size, sha256; links refused
     public static function copy(string $from, string $to): void; public static function remove(string $dir): void; } // remove never follows a link
 ```
 
 - Revisions and version ids are 16 hex characters from `random_bytes(8)`. Every `with` that changes what is served draws a new revision.
 - An unreadable record throws `ThemeConfigError` naming the file. It is never treated as absent: that would silently serve an old folder.
-- `$memorySeconds` null means for the life of the object (a web request). The provider passes 600 when `PHP_SAPI === 'cli'`.
+- The resolver remembers until `forget()`, with no clock. Task 5 calls it at every job boundary.
+- `replacedBy()` and `restored()` add the new revision to `revisions` and keep every older one. Entries go only with their version, through `without()`.
+- `resolve()` takes a lease on an installed version, kept until `forget()`, and reads the record again after taking it: if the version is no longer named or on disk it starts over. The installer creates the lease file before the record names the version. Locks die with the process. The hour a retired version is kept covers the moment between reading the record and taking the lease.
+- An install over a record that is only waiting for leased versions (Task 16) keeps those as retired.
 - `names()` skips names that start with a dot.
 - The render pack cannot use core's `Updater\AtomicFile`; `ThemeRecords` does the same steps itself.
 
@@ -241,7 +262,9 @@ testRestoreSwapsAndDrawsANewRevision(); testRestoringTwiceNeverReusesARevision()
 testRepeatedRestoresNeverPutCurrentOrPreviousOnTheRetiredList(); testTheFolderIsNeverRetired();
 testAWriteThatFailsLeavesTheOldRecord();          // an unwritable .installed
 testABrokenRecordIsLoud(); testNamesAreMatchedWithoutRegardToCase();
-testTheResolverRemembersUntilForgotten(); testInALongProcessItRemembersForTenMinutes(); // injected clock
+testTheResolverRemembersUntilForgotten(); testEveryRevisionOfAKeptVersionIsKnown(); // A, B, restore A, restore B: revisions 1 and 3 → A, 2 and 4 → B
+testDroppingAVersionDropsItsRevisionsAndNeverCurrentOrPrevious();
+testALeaseIsSeenByAnotherProcessAndEndsWithIt(); testForgettingReleasesTheLease();
 testAFingerprintChangesWithAByteAPathOrAMissingFile(); testRemoveDoesNotFollowALink();
 ```
 
@@ -250,12 +273,20 @@ testAFingerprintChangesWithAByteAPathOrAMissingFile(); testRemoveDoesNotFollowAL
 
 ### Task 5: Everything reads through the resolver, with the revision
 
-**Files:** Modify `ThemeLocator`, `RenderThemeValidator`, `TwigFactory`, `RenderContextExtension` (`asset()`), `ThemeAppearanceSource`, `Style/{ThemeStylesheetArtifacts,CompiledStyleArtifacts,ThemeStyleArtifactCompiler}`, `Http/Controllers/{RenderController,ThemeScreenshotController}`, `Templates/{TemplateCatalog,ThemeCloner,BlockTemplateTargetChecker}`, `Themes/{ThemeGallery,ThemeCard}`, `RenderServiceProvider`, `core/src/Setup/Doctor/Doctor.php`. Test: `tests/Integration/Themes/{ResolverAdoptionTest,ThemeRevisionTest}.php`.
+**Files:** Create `Themes/JobBoundaryMonitor.php`. Modify `ActiveThemeSource`, `ThemeLocator`, `RenderThemeValidator`, `TwigFactory`, `RenderPageCache`, `RenderErrorCache`, `Templates/{DatabaseTemplateLoader,CustomCssUrl}`, commerce's `ShopPageCache`, `RenderContextExtension` (`asset()`), `ThemeAppearanceSource`, `Style/{ThemeStylesheetArtifacts,CompiledStyleArtifacts,ThemeStyleArtifactCompiler}`, `Http/Controllers/{RenderController,ThemeScreenshotController}`, `Templates/{TemplateCatalog,ThemeCloner,BlockTemplateTargetChecker}`, `Themes/{ThemeGallery,ThemeCard}`, `RenderServiceProvider`, `core/src/Setup/Doctor/Doctor.php`. Test: `tests/Integration/Themes/{ResolverAdoptionTest,ThemeRevisionTest,ThemePerJobTest}.php`.
 
 **Interfaces**
 
 - Consumes: Task 4.
 - Produces: `ThemeLocator::__construct(…, ?ThemeResolver $resolver = null)` and `ThemeLocator::revision(): ?string`; every other reader takes the same trailing parameter. The container shares one `ThemeResolver`.
+
+**One theme per job, in a process that lives on.**
+
+- `JobBoundaryMonitor implements WorkerMonitorInterface` wraps the bound monitor and delegates everything. `recordJobStart()`, which `QueueWorker` calls before every job, first calls `ThemeResolver::forget()`. The inner monitor is queue-ops' own when that package is installed, else the framework's `NullWorkerMonitor`. The scheduler has no such hook: `forget()` runs after each of its jobs, on `ScheduledJobSucceeded` and `ScheduledJobFailed`.
+- The shared `ThemeLocator` is built by `ThemeLocator::following(\Closure $name, ThemeResolver $resolver, …)`. Each getter compares `ThemeResolver::unit()` with the one it loaded under and reloads when it differs, so every service holding that object follows. Locators built with `new` stay fixed.
+- `ActiveThemeSource` drops its remembered name with the unit, and reads the stored choice past `SettingsStore`'s memory.
+- Services that copied a name or an environment at construction take `string|\Closure` for the name (both page caches, the shop cache, `DatabaseTemplateLoader`) or rebuild when the unit changes (`RenderController`'s kept Twig environment).
+- Code that visits several workspaces in one job builds its locator per call, as `BlockTemplateTargetChecker` does today.
 
 Where the revision goes, only when there is one:
 
@@ -267,7 +298,7 @@ Where the revision goes, only when there is one:
 | `asset()` | `&r={revision}` after `&v=` |
 | Screenshot URL | `&r={revision}` |
 
-`themeAsset` reads `r`: when it names the previous or a kept retired version of the active theme, the file comes from that version; unknown or absent, from the current one. The preview asset route does the same.
+`themeAsset` reads `t` and `r`. With an `r`, the file comes from the version that revision maps to in the record of the theme `t` (the active theme with no `t`), and **an unknown revision is a 404 sent with `Cache-Control: no-store`**. With no `r` it behaves exactly as today. The preview asset route does the same.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -279,6 +310,11 @@ testDuplicateCanCopyIt(); testTheDoctorFindsIt(); testNoSourceFileBuildsAThemesP
 testAHandCopiedThemesCacheKeyAndAssetUrlsAreUnchanged();   // literal expected strings captured before this task
 testANewRevisionChangesThePageErrorAndShopKeys(); testANewRevisionServesTemplatesOlderThanTheCompiledOnes();
 testAnAssetAskedForByThePreviousRevisionComesFromIt(); testOneRequestUsesOneRevisionThroughout(); // the record changes mid-render
+testRevisionOneStillGetsItsFilesAfterReplaceRestoreRestore(); testAnUnknownRevisionIs404(); testNoRevisionServesTheCurrentFile();
+// ThemePerJobTest: a real QueueWorker process over a database queue, with jobs that render a marker through TwigFactory
+testTwoJobsInOneWorkerEachUseTheThemeOfTheirTime(); // the record changes between them; then the chosen theme does
+testAJobThatSpansAReplacementUsesOneVersionThroughout(); testTheWrappedMonitorStillGetsEveryCall();
+testAScheduledJobAfterAnotherResolvesAfresh();
 ```
 
 - [ ] **Step 2:** Capture the literal keys and URLs on the current code and put them in the test. Run. Expected: the rest FAIL.
@@ -298,14 +334,17 @@ interface ThemeChangeAuthority { public function allows(Request $request): bool;
 interface ThemeActivationCheck { /** @return list<string> why this workspace cannot serve it; '' = RENDER_THEME */
     public function problems(string $theme): array; }
 final class WorkspaceUse { public readonly ?string $uuid, $name; public readonly bool $active, $chose, $live; }
+final class WorkspaceEffect { public readonly WorkspaceUse $workspace; public readonly string $before, $after; }
 final class ThemeUsage { /** @return list<WorkspaceUse> chose it or live on it, inactive included */ public function of(string $name): array;
+    /** The theme in effect everywhere, now and once $name is loadable ($valid) or gone. @return list<WorkspaceEffect> where either is $name */
+    public function effects(string $name, bool $valid): array;
     public function isRenderTheme(string $name): bool;
     /** @return array<string,array<string,string>> workspace uuid ('' on a single site) => path => version uuid */
     public function overrides(string $name): array; /** @return array<string,string> path => source */ public function overrideSources(string $name, string $workspace): array; }
 ```
 
 - The lock polls `pg_try_advisory_lock` / `_shared` on key `crc32('thallo:themes') & 0x7FFFFFFF` every 100 ms for 10 s, then throws `ThemeChangeBusy`; it unlocks in `finally`. Inside a transaction it throws `LogicException`. `exclusive()` calls `ThemeResolver::forget()` and `clearstatcache(true)` after acquiring, and `forget()` again on the way out.
-- `ThemeUsage` reads `settings`, `render_templates` and `tenants` directly with SQL under `TenantContextRunner::runAsSystem()`, never through `SettingsStore` (it memoises) nor `forEachTenant()` (it skips inactive workspaces). A choice is valid by `ThemeCheck::loadErrors()`; an invalid or absent one is live on `RENDER_THEME`.
+- `ThemeUsage` reads `settings`, `render_templates` and `tenants` directly with SQL under `TenantContextRunner::runAsSystem()`, never through `SettingsStore` (it memoises) nor `forEachTenant()` (it skips inactive workspaces). A choice is valid when `ThemeLoadCheck` finds nothing. In effect is: the valid choice, else `RENDER_THEME` if its folder exists (broken or not), else `default`. **"Going live" everywhere below means `effects($name, true)` with `after === $name`**, so it covers a workspace live now, one that returns from fallback, and one following a `RENDER_THEME` that had no folder.
 - The authority: `!enforcementActive()` → true; otherwise `PermissionManager::can($uuid, 'tenancy.access_any', 'thallo', $context)`, as `TenancyAccessController` asks it.
 
 - [ ] **Step 1: Write the failing tests**
@@ -314,6 +353,7 @@ final class ThemeUsage { /** @return list<WorkspaceUse> chose it or live on it, 
 testTwoProcessesNeverHoldItTogether(); testSharedHoldersCoexistAndBlockExclusive(); testItGivesUpAfterTheWait(); // 1 s in the test
 testAKilledHolderReleasesIt(); testItRefusesInsideATransaction(); testThePaletteFenceRunsInsideIt();
 testAStoredChoiceWithNoFolderStillCounts(); testAWorkspaceWithNoChoiceIsLiveOnRenderTheme(); testAnotherCaseOfTheNameCounts();
+testAWorkspaceThatFellBackFromABrokenChoiceReturnsWhenItIsValid(); testAMissingRenderThemeIsLiveOnceInstalled();
 // tenancy: testASuspendedWorkspaceCounts(); testOverridesAreListedPerWorkspace(); testAccessAnyDecidesWithWorkspacesOn();
 ```
 
@@ -322,12 +362,12 @@ testAStoredChoiceWithNoFolderStillCounts(); testAWorkspaceWithNoChoiceIsLiveOnRe
 
 ### Task 7: The override check, and activation
 
-**Files:** Create `Themes/OverrideCheck.php`. Modify `core/src/Http/Controllers/GeneralSettingsController.php`, `Http/Controllers/TemplatesAdminController.php` (save and restore run inside `shared()`), `RenderServiceProvider.php`, `CHANGELOG.md`. Test: `tests/Integration/Themes/{OverrideCheckTest,ThemeActivationTest}.php`, `tests/Integration/Tenancy/ThemeActivationTenancyTest.php`.
+**Files:** Create `Themes/OverrideCheck.php`. Modify `core/src/Http/Controllers/GeneralSettingsController.php`, `Http/Controllers/TemplatesAdminController.php` (save, restore **and delete** run inside `shared()`, the existence check and `deactivate()` together), `RenderServiceProvider.php`, `CHANGELOG.md`. Test: `tests/Integration/Themes/{OverrideCheckTest,ThemeActivationTest}.php`, `tests/Integration/Tenancy/ThemeActivationTenancyTest.php`.
 
 **Interfaces**
 
 - Consumes: Tasks 2, 6.
-- Produces: `OverrideCheck implements ThemeActivationCheck`, with `against(string $dir, string $name, list<string> $goingLive = []): list<OverrideConflict>`. `OverrideConflict` carries `workspace: WorkspaceUse`, `problem: ThemeProblem` and `refuses` (live there, or its uuid is in `$goingLive`). Only problems the overrides **add** are reported: compute the graph with and without them and subtract.
+- Produces: `OverrideCheck implements ThemeActivationCheck`, with `against(string $dir, string $name, list<WorkspaceEffect> $effects): list<OverrideConflict>`. `OverrideConflict` carries `workspace: WorkspaceUse`, `problem: ThemeProblem` and `refuses` (its workspace ends on this theme). Every other caller of `TemplateRepository::save()` and `deactivate()` takes the shared lock too; a test lists the callers. Only problems the overrides **add** are reported: compute the graph with and without them and subtract.
 
 `update()` when `$input->theme !== null`:
 
@@ -346,6 +386,7 @@ testChoosingAThemeWithAConflictIsRefusedAndSavesNothingElse();  // site_name in 
 testClearingTheChoiceChecksRenderTheme(); testSavingWithTheThemeUnchangedIgnoresAnOldConflict();
 testFixingTheOverrideLetsItThrough(); testADeactivatedOverrideDoesNotCount();
 testABusyLockIsA409(); testAnOverrideSaveWaitsForAThemeChange();
+testRemovingAnOverrideWaitsForAThemeChange(); testTheOverrideCheckWaitsForARemoval(); testEveryOverrideWriterTakesTheLock();
 // tenancy: testOnlyThisWorkspacesOverridesDecideItsActivation();
 ```
 
@@ -364,9 +405,9 @@ Links are entries whose external attributes carry Unix mode `0120000`. Bytes are
 - [ ] **Step 2:** Run. Expected: FAIL. **Step 3:** Implement. **Step 4:** Run. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(themes): read a theme zip, and refuse what does not belong in one`
 
-### Task 9: Uploads and the bound review
+### Task 9: Uploads, and reviews that never change
 
-**Files:** Create `Themes/{ThemeUploads,ThemeReview}.php`, `Themes/Store/ThemeCleanup.php`. Test: `tests/Integration/Themes/{ThemeUploadsTest,ThemeReviewTest}.php`.
+**Files:** Create `Themes/{ThemeUploads,ThemeReviews,ThemeReview}.php`, `Themes/Store/ThemeCleanup.php`. Test: `tests/Integration/Themes/{ThemeUploadsTest,ThemeReviewTest,ThemeCleanupTest}.php`.
 
 **Interfaces**
 
@@ -375,32 +416,43 @@ Links are entries whose external attributes carry Unix mode `0120000`. Bytes are
 
 ```php
 final class ThemeUploads { /** @return string upload id (32 hex) */ public function stage(string $zip, string $userUuid): string;
-    public function review(string $id, string $userUuid, string $action, string $destination): ThemeReview; // writes the binding beside the upload
-    /** Under the lock only. Null: still as reviewed. Otherwise why not. */
-    public function changedSince(string $id, string $userUuid, string $action, string $destination): ?string;
-    public function dir(string $id): string; public function discard(string $id): void; }
-final class ThemeReview { public function toArray(): array; // card, check, conflicts, overridden (by workspace), uses, reserved, goesLiveOn,
+    public function dir(string $id, string $userUuid): ?string; public function discard(string $id, string $userUuid): void; }
+final class ThemeReviews {
+    public function install(string $uploadId, string $userUuid, string $name): ThemeReview;
+    public function duplicate(string $from, string $userUuid, string $name): ThemeReview;
+    /** The stored review; null when unknown, used, expired, another user's or for another action. */
+    public function find(string $token, string $userUuid, string $action): ?ThemeReview;
+    /** Under the lock only. Null: still as reviewed. Otherwise why not. */ public function changedSince(ThemeReview $review): ?string;
+    public function again(ThemeReview $review): ThemeReview; // a new review of the same request, with a new token
+    public function used(ThemeReview $review): void; }
+final class ThemeReview { public readonly string $token, $action, $destination, $userUuid; public readonly ?string $upload, $source;
+    /** @var list<WorkspaceEffect> who ends on this theme */ public readonly array $goesLiveOn;
+    public function toArray(): array; // token, card, check, conflicts, overridden (by workspace), uses, reserved, goes_live_on,
     // screenshot as a data: URI, destination, action, installable
     /** @return array what the confirmation is tied to */ public function binding(): array; }
 final class ThemeCleanup { public function run(?int $now = null): void; }
 ```
 
-- The binding: user, created-at, the staged folder's `ThemeFiles::fingerprint()`, action, destination, the destination's revision or `absent`, its folder's fingerprint when it has one, and the sorted workspaces using it with each one's override version ids. `changedSince()` rebuilds it from disk and database and compares.
+- **A review is one file, `.incoming/reviews/{token}.json`, created with `fopen(…, 'x')` and never written again.** The token is 32 random hex characters. Reviewing again makes another file, so two tabs never share one. `used()` deletes it, under the lock, after the commit.
+- The binding: user, created-at, action, destination, the upload's `ThemeFiles::fingerprint()` (Duplicate: the source's name, revision and fingerprint), the destination's revision or `absent`, its folder's fingerprint when it has one, and for every workspace that names the theme or is in `effects()`: its uuid, its stored choice, the theme in effect before and after, and its override version ids. `changedSince()` rebuilds it from disk and database and compares.
+- **An upload never changes after `stage()`.** Operations work on a copy.
 - The screenshot is re-checked with `getimagesize()` and sent only as PNG, JPEG or WebP. No field holds a path or URL.
-- Cleanup re-reads each record and removes only: uploads older than an hour, retired versions older than an hour that are neither current nor previous, version folders no record names, and unfinished deletes. With a version go the Twig cache folders of the revisions it served under. A failure to remove is logged and skipped.
+- Cleanup re-reads each record and removes only: uploads, copies and reviews older than an hour; versions retired over an hour ago that are neither current nor previous; version folders no record names; and unfinished deletes. **It removes a version only while holding its lease exclusively (`LOCK_EX | LOCK_NB`)**, and leaves it for next time otherwise. The record is written without the version before its folder goes. With a version go its lease file and the Twig cache folders of its revisions. A failure to remove is logged and skipped.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```php
 testAReviewNamesProblemsConflictsAndScripts(); testItHoldsNoUrlIntoTheUpload(); testAFakePngIsNotShown();
-testAnotherUserAnExpiredAndAnAlteredUploadAreRefused(); testAnotherDestinationNeedsItsOwnReview();
-testATakenNameANewRevisionAnEditedFolderANewUserAndANewOverrideEachChangeTheBinding();
-testCleanupKeepsCurrentAndPreviousWhateverTheRetiredListSays(); testCleanupRemovesAVersionNoRecordNames();
-testCleanupGoesOnPastAFileItCannotRemove();
+testReviewingAgainLeavesTheFirstReviewAsItWas(); testATokenIsForOneUserOneActionAndOneHour(); testAUsedTokenIsGone();
+testATakenNameANewRevisionAnEditedFolderANewUserAndANewOverrideEachChangeTheBinding(); testAnAlteredUploadChangesTheBinding();
+testAnEditedSourceChangesADuplicatesBinding();
+// ThemeCleanupTest
+testItKeepsCurrentAndPreviousWhateverTheRetiredListSays(); testItRemovesAVersionNoRecordNames();
+testItLeavesAVersionAnotherProcessIsReadingAndTakesItLater(); testItGoesOnPastAFileItCannotRemove();
 ```
 
 - [ ] **Step 2:** Run. Expected: FAIL. **Step 3:** Implement. **Step 4:** Run. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(themes): hold an upload, review it, and tie the confirmation to what was reviewed`
+- [ ] **Step 5: Commit** `feat(themes): hold an upload, review it, and tie each confirmation to its own review`
 
 ### Task 10: Install, and Duplicate under the same rules
 
@@ -409,17 +461,20 @@ testCleanupGoesOnPastAFileItCannotRemove();
 **Interfaces**
 
 - Consumes: Task 9.
-- Produces: `ThemeChanges::install(string $uploadId, string $userUuid, string $name, bool $goLive): ResolvedTheme` and `duplicate(string $name, string $from, bool $goLive, ?string $userUuid): ResolvedTheme`. Both throw `ThemeChangeRefused` (`reason`: `changed`, `taken`, `reserved`, `problems`, `conflict`, `unwritable`; plus the list to show). `?callable $step` on the constructor is called with each step's name, for the crash tests.
+- Produces: `ThemeChanges::install(string $token, string $userUuid, bool $live): ResolvedTheme` and `duplicate(string $token, string $userUuid, bool $live): ResolvedTheme`. The terminal passes `cli` as the user. Both throw `ThemeChangeRefused` (`reason`: `changed`, `taken`, `live`, `problems`, `conflict`, `unwritable`; plus the list to show). `?callable $step` on the constructor is called with each step's name, for the crash tests.
 
-The locked part of Install, in order: cleanup → `changedSince()` → name free → reserved names need `$goLive` → write the name into the staged `theme.json` → `ThemeCheck` → `OverrideCheck` (`$goingLive` = the workspaces that chose it) → rename to the version folder → write the record → `ThemeChanged` → audit (`theme.installed`). Duplicate copies into `.incoming/` before the lock, and its commit is the rename to `themes/{name}/`. It keeps the two disk-only templates.
+Before the lock, Install copies the upload into a fresh folder in `.incoming/` and writes the name into the copy's `theme.json`. The locked part, in order: cleanup → `changedSince()` → the copy matches the reviewed files apart from that name → name free → a review with any `goes_live_on` needs `$live` → `ThemeCheck` on the copy → `OverrideCheck` with fresh `effects()` → rename to the version folder and create its lease file → write the record → `used()` → `ThemeChanged` → audit (`theme.installed`). Duplicate copies its source the same way, and its commit is the rename to `themes/{name}/`. It keeps the two disk-only templates.
+
+A name that is only reserved by a suspended workspace also needs `$live`: it would come back on it.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```php
 testAnInstalledThemeHasACardAndIsNotLive(); testTheRewrittenManifestIsWhatWasChecked();
-testANameAWorkspaceChoseIsRefusedAndPagesDoNotChange(); testARenderThemeNameIsRefused(); testGoLiveMakesItLiveAndSaysWhere();
+testANameAWorkspaceChoseIsRefusedAndPagesDoNotChange(); testARenderThemeNameIsRefused(); testLiveMakesItLiveAndSaysWhere();
+testTwoTabsReviewingOneUploadEachInstallWhatTheyShowed(); testAnInstallTokenDoesNotDuplicate();
 testOldOverridesOnAFreeNameAreListedAndChecked(); testGoingLiveOverAConflictIsRefused();
-testDuplicateFollowsTheSameRules(); testADuplicateKilledWhileCopyingLeavesNoFolderAndNoCard();
+testDuplicateFollowsTheSameRules(); testAWorkspaceChoosingTheNameAfterDuplicatesWarningRefusesIt(); testADuplicateKilledWhileCopyingLeavesNoFolderAndNoCard();
 // ThemeChangeRaceTest, real processes: the child resolves the name, pauses before the lock; the parent installs that name; the child
 // answers "changed" and the parent's theme is untouched
 testAConfirmationPausedBeforeTheLockAsksForAFreshReview(); testChoosingAThemeAndInstallingItsNameDoNotCross();
@@ -452,35 +507,37 @@ testTheShippedDefaultThemeSurvivesTheRoundTrip();
 
 ### Task 12: The admin API and the terminal
 
-**Files:** Create `Http/Controllers/ThemesAdminController.php`, `Console/{ThemeInstallCommand,ThemeReviewPrinter}.php`. Modify `routes/admin-routes.php`, `TemplatesAdminController.php` (`themes()` and `createTheme()` only), `ThemeCheckCommand.php` (accept a `.zip`), the OpenAPI document (array cache, then splice only the changed operations). Test: `tests/Integration/Themes/{ThemesApiTest,ThemeCommandsTest}.php`, `tests/Integration/Tenancy/ThemesApiTenancyTest.php`.
+**Files:** Create `Http/Controllers/ThemesAdminController.php`, `Console/{ThemeInstallCommand,ThemeReviewPrinter}.php`. Modify `routes/admin-routes.php`, `TemplatesAdminController.php` (`themes()` and `createTheme()` only), `ThemeCheckCommand.php` (accept a `.zip`), `Console/ThemeCloneCommand.php`, the OpenAPI document (array cache, then splice only the changed operations). Test: `tests/Integration/Themes/{ThemesApiTest,ThemeCommandsTest}.php`, `tests/Integration/Tenancy/ThemesApiTenancyTest.php`.
 
 **Interfaces — Produces** (prefix `/v1/admin/render`):
 
 | Route | Body | Answer |
 |---|---|---|
-| `POST /themes/uploads` | multipart `file` | 201 `{upload, review}` (action `install`, the manifest's name as destination) |
-| `POST /themes/uploads/{id}/review` | `{action, name}` | 200 `{review}` |
-| `POST /themes/uploads/{id}/install` | `{name, trust, go_live}` | 200 `{theme, themes}`; 409 `{reason, message, review}` when changed; 422 otherwise |
+| `POST /themes/uploads` | multipart `file` | 201 `{upload, review}` (an install review, the manifest's name as destination) |
+| `POST /themes/uploads/{id}/review` | `{name}` | 200 `{review}`, a new token each time |
+| `POST /themes/install` | `{review, trust, live}` | 200 `{theme, themes}`; 409 `{reason, message, review}` when changed, with a new review; 422 otherwise |
+| `POST /themes/duplicate/review` | `{from, name}` | 200 `{review}` |
+| `POST /themes` (Duplicate) | `{review, live}` | as install |
 | `DELETE /themes/uploads/{id}` | | 200 |
 | `GET /themes/{name}/download?overrides=1` | | the zip |
 | `GET /themes/{name}/download/check?overrides=1` | | 200 `{left_out, problems}` |
 
-- `trust` must be `true` or 422. `GET /themes` gains `manage: {allowed, writable, reason, max_bytes, command}` and, per card, `source`, `revision`, `has_previous`, `hidden_folder`.
-- `POST /themes` (Duplicate) takes `go_live` and answers the reserved-name refusal as `{reason: 'reserved', workspaces}`.
+- `trust` must be `true` or 422. `GET /themes` **stays on `content.manage`** and gains `manage: {allowed, writable, reason, max_bytes, command}`, with only `allowed: false` for someone who may not change themes, and, per card, `source`, `revision`, `has_previous`, `hidden_folder`.
+- `POST /themes` no longer takes `{name, from}`: the changelog and `docs/upgrading.md` say so (Task 14). A confirmation whose token is unknown, used or expired answers 409 with no review and says to start again.
 - With no `file` and a `Content-Length` over `post_max_size` or `upload_max_filesize`, answer "too large" with the real limit.
-- `render:theme:install <zip> [--name=] [--live] [--yes]` prints the review, warning first, and asks. Not interactive without `--yes`: exit 1, nothing changed.
+- `render:theme:install <zip> [--name=] [--live] [--yes]` prints the review, warning first, and asks. A review that would go live anywhere is refused without `--live`; with it, the workspaces are listed and it asks. Not interactive without `--yes`: exit 1, nothing changed. `--yes` alone never goes live. `render:theme:clone` gains the same `--live` and `--yes`, and still runs without asking when nothing would go live.
 
-- [ ] **Step 1: Write the failing tests:** the happy path; each refusal's status and shape; without `templates.manage` 403; `trust` absent; a stale confirmation answers 409 with a new review; `RENDER_DB_TEMPLATES=false` gives 404; an upload over PHP's limit; unwritable `themes/`. Tenancy: `templates.manage` alone is 403 for upload, install and Duplicate, and 200 for download; a single-site administrator may Duplicate and upload. Commands: install, taken name, reserved without and with `--live`, no `--yes`.
+- [ ] **Step 1: Write the failing tests:** the happy path; each refusal's status and shape; without `templates.manage` 403; `trust` absent; a missing token; another user's token; a stale confirmation answers 409 with a new review; `RENDER_DB_TEMPLATES=false` gives 404; an upload over PHP's limit; unwritable `themes/`. Tenancy: `templates.manage` alone is 403 for upload, install and Duplicate, and 200 for download; a single-site administrator may Duplicate and upload. `content.manage` without `templates.manage` still gets `GET /themes`, with `manage.allowed` false and no path or command. Commands: install, taken name, reserved without `--live`, with `--live` alone in a script, with `--live --yes`; no `--yes`.
 - [ ] **Step 2:** Run. Expected: FAIL. **Step 3:** Implement. **Step 4:** Run, plus the route-coverage and OpenAPI tests. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(themes): upload, review, install and download over the API and the terminal`
 
 ### Task 13: The Appearance page
 
-**Files:** Create `admin/src/queries/themes.ts`, `components/{ThemeUploadDialog,ThemeCardMenu,ThemeReviewPanel}.vue`. Modify `components/ThemeGallery.vue`, `pages/appearance/index.vue`, `pages/templates/index.vue` (Duplicate's reserved-name step). Test: `admin/src/__tests__/{theme-upload,theme-gallery,appearancePage,templatesPage}.spec.ts`, `admin/e2e/tests/theme-upload.spec.ts`.
+**Files:** Create `admin/src/queries/themes.ts`, `components/{ThemeUploadDialog,ThemeCardMenu,ThemeReviewPanel}.vue`. Modify `components/ThemeGallery.vue`, `pages/appearance/index.vue`, `pages/templates/index.vue` (Duplicate's review and reserved-name step). Test: `admin/src/__tests__/{theme-upload,theme-gallery,appearancePage,templatesPage}.spec.ts`, `admin/e2e/tests/theme-upload.spec.ts`.
 
 - The menu is not inside the radio button, nor a child of the `radiogroup` that `onKeydown` walks by index. Move each card and its menu into a wrapper, and find the next radio with `querySelectorAll('[role=radio]')`.
 - The panel renders every string from the theme as text, never `v-html`.
-- A 409 replaces the review and shows its message; the tick box is cleared.
+- A 409 replaces the review, token included, and shows its message; the tick boxes are cleared. The button always sends the token of the review on screen: changing the name disables it until the new review arrives.
 
 - [ ] **Step 1: Write the failing vitest specs:** Upload disabled with its reason; problems hide Install; Install needs the tick; changing the name re-reviews before Install enables; a reserved name shows "Make it live on: Shop"; a 409 shows the fresh review and clears the tick; arrow keys still move between cards with menus present; a title holding `<img onerror>` shows as text; Download offers the overrides choice and lists what is left out.
 - [ ] **Step 2:** Run `pnpm vitest run` on them. Expected: FAIL. **Step 3:** Implement.
@@ -491,11 +548,11 @@ testTheShippedDefaultThemeSurvivesTheRoundTrip();
 
 **Files:** `docs/guides/{01-appearance,13-make-a-theme}.md`, `docs/concepts/{04-themes,08-workspaces}.md`, `docs/operations/{04-backups,06-security}.md`, `docs/reference/{01-cli,02-configuration,06-permissions}.md`, `CHANGELOG.md`.
 
-- [ ] **Step 1:** Write them: uploading and what the check refuses; packaging a theme; the trust warning in plain words; the workspace rule, and that Duplicate now needs it too; the limits from the spec (one server, mirrored deploys, backups); the new settings and command.
+- [ ] **Step 1:** Write them: uploading and what the check refuses; packaging a theme; the trust warning in plain words; the workspace rule, and that Duplicate now needs it too; the limits from the spec (one server, mirrored deploys, backups); the new settings and commands, `--live` included; the new Duplicate request in `docs/upgrading.md`.
 - [ ] **Step 2:** Run `vendor/bin/phpunit tests/Unit/Docs`. Expected: PASS.
 - [ ] **Step 3: Commit** `docs(themes): uploading, installing and downloading a theme`
 
-**Checkpoint 2.** Full gates, admin gates, admin e2e, shard G timed. Stop and report.
+**Checkpoint 2.** Full gates, admin gates, admin e2e, shard G timed, then an independent review of the whole part. Stop and report for the beta decision.
 
 ---
 
@@ -508,14 +565,15 @@ testTheShippedDefaultThemeSurvivesTheRoundTrip();
 **Interfaces — Produces:**
 
 ```php
-ThemeChanges::replace(string $uploadId, string $userUuid, string $name, bool $live): ResolvedTheme;
-ThemeChanges::reviewRestore(string $name, string $userUuid): ThemeReview;       // its binding is returned as an opaque token
-ThemeChanges::restore(string $name, string $userUuid, string $token, bool $live): ResolvedTheme;
+ThemeReviews::replace(string $uploadId, string $userUuid, string $name): ThemeReview;
+ThemeReviews::restore(string $name, string $userUuid): ThemeReview;
+ThemeChanges::replace(string $token, string $userUuid, bool $live): ResolvedTheme;
+ThemeChanges::restore(string $token, string $userUuid, bool $live): ResolvedTheme;
 ```
 
-- `$live` must be true when the theme is live anywhere, else refused with reason `live` and the workspaces.
+- `$live` must be true when any workspace ends on the theme (`effects()`), else refused with reason `live` and the workspaces. That includes one whose broken choice this operation repairs.
 - Replace: the locked order of Install, with `replacedBy()`. For a hand-copied theme the record starts with `previous: 'folder'`.
-- Restore checks the previous version and its override conflicts before the one record write. Bindings for Restore and Delete are stored like uploads, under `.incoming/{id}.json`.
+- Restore checks the previous version and its override conflicts before the one record write.
 - The record write is the last thing that can fail. Events, audit and cleanup come after it, and their failure is logged, not thrown.
 
 - [ ] **Step 1: Write the failing tests**
@@ -526,7 +584,10 @@ testReplaceKeepsThePreviousAndRetiresTheOneBefore(); testRestoreSwapsAndCanBeUnd
 testAHandCopiedFolderIsHiddenAndComesBackEditable(); testTwoReplacementsAndAnHourLeaveTheFolderOnDisk();
 testRepeatedRestoresThenCleanupLeaveBothVersions(); testOverridesSurviveBoth();
 testDroppingAPartialALiveOverrideNeedsIsRefusedAndNamed(); testElsewhereItWarnsAndReplaces();
-testALiveThemeNeedsToBeConfirmedAsLive(); testDefaultCannotBeReplaced();
+testALiveThemeNeedsToBeConfirmedAsLive();
+testRepairingABrokenChosenThemeNeedsTheLiveConfirmationAndChecksOverrides(); testRestoringAWorkingVersionOverABrokenOneDoesToo();
+testAnOverrideRemovedDuringTheCheckWaits(); // a child process calls the Theme editor's delete
+testARunningJobKeepsTheVersionItStartedWith(); // two replacements and an hour later its folder is still there testDefaultCannotBeReplaced();
 testASecondAdminsReplacementAsksTheFirstForAFreshReview();      // sequential, and a child paused before the lock
 // ThemeFreshnessTest, each for Replace and for Restore
 testIdenticalCssStillShowsTheNewTemplates(); testTemplatesOlderThanTheOldOnesAreUsed();
@@ -543,9 +604,9 @@ testTheNextOperationCleansUp(); testRequestsDuringRepeatedReplacementsSeeOneVers
 
 **Files:** Modify `Themes/ThemeChanges.php`, `Themes/Store/ThemeCleanup.php`. Test: `tests/Integration/Themes/ThemeDeleteTest.php`, `tests/Integration/Tenancy/ThemeDeleteTenancyTest.php`.
 
-**Interfaces — Produces:** `reviewDelete(string $name, string $userUuid): ThemeReview` and `delete(string $name, string $userUuid, string $token): void`.
+**Interfaces — Produces:** `ThemeReviews::delete(string $name, string $userUuid): ThemeReview` and `ThemeChanges::delete(string $token, string $userUuid): void`.
 
-Order under the lock: binding → refused while an active workspace chose it or `RENDER_THEME` names it → write the record marked deleted → deactivate its overrides in every workspace (SQL under `runAsSystem`, versions kept) → remove the version folders and the hand-copied folder → remove the record. Cleanup finishes any record still marked deleted, from the deactivation on; each step can be repeated.
+Order under the lock: binding → refused while an active workspace chose it or `RENDER_THEME` names it → write the record marked deleted → deactivate its overrides in every workspace (SQL under `runAsSystem`, versions kept) → remove the hand-copied folder and every version nobody is reading → remove the record. With a version still leased, the record stays, marked deleted, until cleanup can take it; the name is free meanwhile. Cleanup finishes any record still marked deleted, from the deactivation on; each step can be repeated.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -553,7 +614,7 @@ Order under the lock: binding → refused while an active workspace chose it or 
 testAnUnusedThemeIsGoneWithItsCardAndFolder(); testAThemeInUseIsRefusedAndNamesTheWorkspace(); testRenderThemesThemeIsRefused();
 testDefaultCannotBeDeleted(); testItsOverridesAreSwitchedOffAndKeepTheirHistory();
 testKilledBeforeTheMarkLeavesItIntact(); testKilledAfterTheMarkItIsGoneAndTheNextOperationFinishes();
-testAFolderThatComesBackIsAnOrdinaryTheme(); testChoosingItWhileItIsDeletedEndsWithOneRefused(); // both orders, real processes
+testAVersionAJobIsReadingOutlivesTheDeleteAndTheNameIsFree(); testAFolderThatComesBackIsAnOrdinaryTheme(); testChoosingItWhileItIsDeletedEndsWithOneRefused(); // both orders, real processes
 // tenancy: testASuspendedWorkspaceIsWarnedAboutNotRefused(); testEveryWorkspacesOverridesAreSwitchedOff();
 ```
 
@@ -566,11 +627,11 @@ testAFolderThatComesBackIsAnOrdinaryTheme(); testChoosingItWhileItIsDeletedEndsW
 
 | Route | Body |
 |---|---|
-| `POST /themes/{name}/replace` | `{upload, trust, live}` |
-| `POST /themes/{name}/restore/review`, `POST /themes/{name}/restore` | — / `{token, live}` |
-| `POST /themes/{name}/delete/review`, `DELETE /themes/{name}` | — / `{token}` |
+| `POST /themes/{name}/replace/review`, `POST /themes/{name}/replace` | `{upload}` / `{review, trust, live}` |
+| `POST /themes/{name}/restore/review`, `POST /themes/{name}/restore` | — / `{review, live}` |
+| `POST /themes/{name}/delete/review`, `DELETE /themes/{name}` | — / `{review}` |
 
-- Every mutation answers a stale confirmation with the Task 12 409 shape. All five need the theme-change permission.
+- A token whose destination is not `{name}` is a 422. Every mutation answers a stale confirmation with the Task 12 409 shape. All of them need the theme-change permission.
 - Commands: `render:theme:replace <name> <zip>`, `render:theme:restore <name>`, `render:theme:delete <name>`, each with `--yes`, and `--live` where the live site changes.
 - Card menu: Replace… (opens the file picker for that card; the review's title is "Replace Aurora"), Restore previous (only with `has_previous`), Delete… (with Download first). A card with `hidden_folder` says: "Your own copy in themes/aurora/ is kept, but not used."
 
