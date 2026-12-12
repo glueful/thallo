@@ -43,6 +43,7 @@ use Thallo\Contracts\Navigation\MenuUpdated;
 use Thallo\Render\Console\ClearRenderCacheCommand;
 use Thallo\Render\Contribution\RenderContributionRegistry;
 use Thallo\Tenancy\Cache\TenantCacheSegment;
+use Thallo\Render\Console\ThemeCheckCommand;
 use Thallo\Render\Console\ThemeCloneCommand;
 use Thallo\Contracts\Delivery\PreviewSessionVerifier;
 use Thallo\Contracts\Delivery\SeoHeadResolver;
@@ -53,6 +54,10 @@ use Thallo\Render\Http\Controllers\RenderAdminController;
 use Thallo\Render\Http\Controllers\StyleSchemaController;
 use Thallo\Render\Http\Controllers\RuntimeAssetController;
 use Thallo\Render\Http\Controllers\ThemeScreenshotController;
+use Thallo\Render\Themes\Check\TemplateDependencies;
+use Thallo\Render\Themes\Check\TemplateGraph;
+use Thallo\Render\Themes\Check\ThemeCheck;
+use Thallo\Render\Themes\Check\ThemeLoadCheck;
 use Thallo\Render\Themes\ThemeGallery;
 use Thallo\Render\Http\Controllers\TemplatesAdminController;
 use Thallo\Render\Templates\TemplateCatalog;
@@ -266,6 +271,18 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeCloneCommand'],
             ],
+            ThemeLoadCheck::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeLoadCheck'],
+            ],
+            ThemeCheck::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeCheck'],
+            ],
+            ThemeCheckCommand::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeCheckCommand'],
+            ],
             ClearRenderCacheCommand::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeClearRenderCacheCommand'],
@@ -408,7 +425,51 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
     public static function makeRenderThemeValidator(ContainerInterface $container): RenderThemeValidator
     {
         $context = $container->get(ApplicationContext::class);
-        return new RenderThemeValidator($context->getBasePath() . '/themes');
+        return new RenderThemeValidator(
+            $context->getBasePath() . '/themes',
+            $container->get(ThemeLoadCheck::class),
+        );
+    }
+
+    /**
+     * ActiveThemeSource asks the validator, which asks this: it may ask the container for nothing
+     * that needs the active theme.
+     */
+    public static function makeThemeLoadCheck(ContainerInterface $container): ThemeLoadCheck
+    {
+        return new ThemeLoadCheck($container->has(CacheStore::class) ? $container->get(CacheStore::class) : null);
+    }
+
+    public static function makeThemeCheck(ContainerInterface $container): ThemeCheck
+    {
+        $contributed = $container->get(RenderContributionRegistry::class)->frozenTemplatePaths();
+        $default = dirname(__DIR__) . '/themes/default';
+        // Only its function names matter here. Over the default theme, because the active one may be
+        // the broken theme somebody is checking.
+        $extension = self::makeRenderContextExtension(
+            $container,
+            new ThemeLocator('default', dirname($default), null, $contributed),
+        );
+        return new ThemeCheck(
+            $container->get(ThemeLoadCheck::class),
+            new TemplateLinter(
+                $extension,
+                $container->has(BlockStyleRegistry::class) ? $container->get(BlockStyleRegistry::class) : null,
+            ),
+            new TemplateGraph(new TemplateDependencies($extension)),
+            $contributed,
+            $default,
+        );
+    }
+
+    public static function makeThemeCheckCommand(ContainerInterface $container): ThemeCheckCommand
+    {
+        return new ThemeCheckCommand(
+            // Built when the command runs: the console builds every command it lists.
+            static fn (): ThemeCheck => $container->get(ThemeCheck::class),
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+            dirname(__DIR__) . '/themes',
+        );
     }
 
     public static function makeThemeGallery(ContainerInterface $container): ThemeGallery
@@ -791,8 +852,12 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         return new PurgeRenderCacheOnAppearanceChange($container);
     }
 
-    public static function makeRenderContextExtension(ContainerInterface $container): RenderContextExtension
-    {
+    /** @param ThemeLocator|null $theme null = the active one */
+    public static function makeRenderContextExtension(
+        ContainerInterface $container,
+        ?ThemeLocator $theme = null,
+    ): RenderContextExtension {
+        $theme ??= $container->get(ThemeLocator::class);
         $context = $container->get(ApplicationContext::class);
         // MenuReader is OPTIONAL — render has no hard dependency on thallo-navigation.
         $menus = $container->has(MenuReader::class) ? $container->get(MenuReader::class) : null;
@@ -840,7 +905,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             // custom_css() (custom-css spec): pack-internal — repo + active theme.
             new CustomCssUrl(
                 $container->get(TemplateRepository::class),
-                $container->get(ThemeLocator::class),
+                $theme,
             ),
             // asset() theme buster (theme-setting spec §3).
             $container->get(ActiveThemeSource::class),
@@ -855,7 +920,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             // asset() content fingerprint (theme-setting spec §3 P1): the active theme's
             // assets dir — the SAME dir themeAsset() serves from — so ?v=<mtime> matches
             // the file the browser actually fetches.
-            themeAssetsDir: $container->get(ThemeLocator::class)->activePaths()['assets'],
+            themeAssetsDir: $theme->activePaths()['assets'],
             // entries() (blog-posts spec): soft-bound; null = [] (block renders nothing).
             entryReader: $container->has(EntryListReader::class)
                 ? $container->get(EntryListReader::class)
@@ -1058,6 +1123,6 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
 
         // OUTSIDE the capability gate (analytics-pack precedent): an operator may need
         // to clear stale pages right after disabling the capability.
-        $this->commands([ClearRenderCacheCommand::class, ThemeCloneCommand::class]);
+        $this->commands([ClearRenderCacheCommand::class, ThemeCloneCommand::class, ThemeCheckCommand::class]);
     }
 }

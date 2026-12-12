@@ -1,0 +1,80 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Core\Tests\Integration\Themes;
+
+use Symfony\Component\Console\Tester\CommandTester;
+use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Render\Console\ThemeCheckCommand;
+
+final class ThemeCheckCommandTest extends AppTestCase
+{
+    use ThemeFolders;
+
+    protected function tearDown(): void
+    {
+        $this->removeThemes();
+        parent::tearDown();
+    }
+
+    public function testAThemeThatPassesExitsZeroAndSaysSo(): void
+    {
+        [$exit, $output] = $this->checkTheme($this->theme([
+            'assets/menu.js' => '',
+            'templates/index.twig' => '<script>x</script>',
+            'templates/_tree.twig' => "{% if deep %}{% include '_tree.twig' %}{% endif %}",
+        ]));
+
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('passes', $output);
+        self::assertStringContainsString('2 templates, 1 stylesheet, 0 fonts', $output);
+        self::assertStringContainsString('templates/_tree.twig:1', $output);
+        self::assertStringContainsString('assets/menu.js', $output);
+        self::assertStringContainsString('templates/index.twig:1 <script> tag', $output);
+    }
+
+    public function testTheDefaultThemeIsTheShippedOne(): void
+    {
+        [$exit, $output] = $this->checkTheme('default');
+
+        self::assertSame(0, $exit);
+        self::assertStringContainsString('templates/blocks/shortcode.twig', $output);
+    }
+
+    public function testAThemeWithProblemsExitsOneAndNamesThePlace(): void
+    {
+        [$exit, $output] = $this->checkTheme($this->theme(['templates/index.twig' => "\n\n{{ a|shuffle }}"]));
+
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('templates/index.twig:3 Filter "shuffle" is not allowed.', $output);
+        self::assertStringNotContainsString('passes', $output);
+    }
+
+    /** What a theme holds is printed as text: no console styles, no control characters. */
+    public function testTheThemesOwnTextIsPrintedAsText(): void
+    {
+        $theme = $this->theme(['templates/index.twig' => "{% include '<info>a</info>\e[31m' %}"]);
+
+        [, $output] = $this->checkTheme($theme);
+
+        self::assertStringContainsString('"<info>a</info> [31m" does not exist', $output);
+    }
+
+    public function testAnUnknownNameExitsOne(): void
+    {
+        foreach (['no-such-theme', '../themes', ''] as $name) {
+            [$exit, $output] = $this->checkTheme($name);
+            self::assertSame(1, $exit);
+            self::assertStringContainsString('There is no theme', $output);
+        }
+    }
+
+    /** @return array{int, string} */
+    private function checkTheme(string $name): array
+    {
+        $tester = new CommandTester($this->container()->get(ThemeCheckCommand::class));
+        $exit = $tester->execute(['name' => $name]);
+        return [$exit, $tester->getDisplay()];
+    }
+}

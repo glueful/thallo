@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render;
 
 use Thallo\Render\Style\ThemeVocabulary;
+use Thallo\Render\Themes\ThemeSettingsBlock;
 
 /**
  * Resolves the active theme's filesystem paths per the spec §4 ladder:
@@ -75,7 +76,7 @@ final class ThemeLocator
         $templates[] = $default . '/templates';
 
         $this->active = ['templates' => $templates, 'assets' => $assets, 'name' => $name];
-        $this->settings = $this->validateSettings($json['settings'] ?? [], $name);
+        $this->settings = ThemeSettingsBlock::validate($json['settings'] ?? [], $name);
         // The vocabulary and stylesheet manifest (visual builder spec §2.2): a theme missing any
         // baseline name or listing a stylesheet that does not exist fails to load, loudly.
         $this->themeDir = $name === 'default' ? $default : $appTheme;
@@ -95,75 +96,13 @@ final class ThemeLocator
     }
 
     /**
-     * The ACTIVE theme's validated `settings` block (modern-default-theme spec
-     * §5a). Fixed vocabulary on purpose — presentation is a system contract:
-     * top level allows `show_title` (bool), `layout` ('full'|'centered'), and
-     * `types` (map of content-type slug -> the same two keys). Anything else
-     * is rejected LOUDLY, same posture as an invalid theme.json.
+     * The ACTIVE theme's validated `settings` block ({@see ThemeSettingsBlock}).
      *
      * @return array<string,mixed>
      */
     public function settings(): array
     {
         return $this->settings;
-    }
-
-    /** @return array<string,mixed> */
-    private function validateSettings(mixed $raw, string $themeName): array
-    {
-        if ($raw === null || $raw === []) {
-            return [];
-        }
-        if (!is_array($raw)) {
-            throw new ThemeConfigError("Theme \"{$themeName}\": `settings` must be an object.");
-        }
-        $clean = $this->validateSettingPair($raw, $themeName, 'settings');
-        if (isset($raw['types'])) {
-            if (!is_array($raw['types'])) {
-                throw new ThemeConfigError("Theme \"{$themeName}\": `settings.types` must be an object.");
-            }
-            $types = [];
-            foreach ($raw['types'] as $slug => $typeRaw) {
-                if (!is_array($typeRaw)) {
-                    throw new ThemeConfigError(
-                        "Theme \"{$themeName}\": `settings.types.{$slug}` must be an object.",
-                    );
-                }
-                $types[(string) $slug] = $this->validateSettingPair($typeRaw, $themeName, "settings.types.{$slug}");
-            }
-            $clean['types'] = $types;
-        }
-        return $clean;
-    }
-
-    /**
-     * @param array<mixed> $raw
-     * @return array<string,mixed>
-     */
-    private function validateSettingPair(array $raw, string $themeName, string $path): array
-    {
-        $clean = [];
-        foreach ($raw as $key => $value) {
-            if ($key === 'types' && $path === 'settings') {
-                continue; // validated by the caller
-            }
-            if ($key === 'show_title') {
-                if (!is_bool($value)) {
-                    throw new ThemeConfigError("Theme \"{$themeName}\": `{$path}.show_title` must be a boolean.");
-                }
-                $clean['show_title'] = $value;
-            } elseif ($key === 'layout') {
-                if (!in_array($value, ['full', 'centered'], true)) {
-                    throw new ThemeConfigError(
-                        "Theme \"{$themeName}\": `{$path}.layout` must be 'full' or 'centered'.",
-                    );
-                }
-                $clean['layout'] = $value;
-            } else {
-                throw new ThemeConfigError("Theme \"{$themeName}\": unknown setting `{$path}.{$key}`.");
-            }
-        }
-        return $clean;
     }
 
     /** @return array{templates: list<string>, assets: string, name: string} */

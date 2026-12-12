@@ -7,7 +7,18 @@ as the next release, never a mutated tag.
 
 ## [Unreleased]
 
+### Added
+- **Check a theme before you use it.** `php glueful render:theme:check <name>` lists every problem in
+  a theme on disk, with the file and line: what stops it loading, what the template rules refuse,
+  and templates that name a missing one or go round for ever. It also lists the scripts it finds in
+  the theme.
+
 ### Fixed
+- **A theme that would break the site is no longer offered.** A theme with a wrong `settings` entry
+  in its `theme.json`, or with CSS that Thallo cannot deliver, had a card under Site › Appearance,
+  and choosing it made every page fail. It now has no card until it is fixed. If it is already the
+  chosen theme, the site serves the `RENDER_THEME` theme until then, and the log says so. The line
+  given for a stylesheet problem is now the line it is on.
 - **A template that never ends no longer takes the server down.** A template that kept including
   itself, from a theme or from the Theme editor, ran until the server was out of memory. Thallo now
   stops a page whose templates, blocks and macros nest more than 128 deep: the visitor gets your

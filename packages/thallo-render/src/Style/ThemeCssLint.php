@@ -32,40 +32,65 @@ final class ThemeCssLint
      */
     public static function lint(string $css, string $file): array
     {
-        $errors = [];
+        return array_map(
+            static fn (array $problem): string => "{$file}:{$problem['line']}: {$problem['message']}",
+            self::problems($css),
+        );
+    }
+
+    /** @return list<array{line:int,message:string}> in line order; empty when clean */
+    public static function problems(string $css): array
+    {
+        $problems = [];
         foreach (['@import', '@charset', '@namespace'] as $construct) {
             $offset = 0;
             while (($pos = stripos($css, $construct, $offset)) !== false) {
-                $line = substr_count(substr($css, 0, $pos), "\n") + 1;
-                $errors[] = "{$file}:{$line}: {$construct} cannot be delivered inside @layer theme; "
-                    . 'declare the stylesheet in theme.json instead';
+                $problems[] = [
+                    'line' => self::line($css, $pos),
+                    'message' => "{$construct} cannot be delivered inside @layer theme; "
+                        . 'declare the stylesheet in theme.json instead',
+                ];
                 $offset = $pos + strlen($construct);
             }
         }
 
-        // Rules: selector { declarations }. Comments are stripped first; nested at-rules
-        // (media queries) leave their inner rules matchable because we scan for `{...}` pairs
-        // whose selector text contains .thallo-block.
-        $stripped = (string) preg_replace('~/\*.*?\*/~s', '', $css);
+        // Rules: selector { declarations }. Comments are blanked first, keeping their lines; nested
+        // at-rules (media queries) leave their inner rules matchable because we scan for `{...}`
+        // pairs whose selector text contains .thallo-block.
+        $stripped = (string) preg_replace_callback(
+            '~/\*.*?\*/~s',
+            static fn (array $m): string => str_repeat("\n", substr_count($m[0], "\n")),
+            $css,
+        );
         if (preg_match_all('~([^{}]+)\{([^{}]*)\}~', $stripped, $matches, PREG_OFFSET_CAPTURE)) {
-            foreach ($matches[1] as $i => [$selector, $selectorOffset]) {
+            foreach ($matches[1] as $i => [$selector]) {
                 if (!str_contains($selector, '.thallo-block')) {
                     continue;
                 }
-                $declarations = $matches[2][$i][0];
+                [$declarations, $offset] = $matches[2][$i];
                 foreach (explode(';', $declarations) as $declaration) {
+                    $start = $offset;
+                    $offset += strlen($declaration) + 1;
                     if (stripos($declaration, '!important') === false) {
                         continue;
                     }
                     $property = strtolower(trim((string) strstr($declaration, ':', true)));
                     if (in_array($property, self::MANAGED_PROPERTIES, true)) {
-                        $line = substr_count(substr($stripped, 0, $selectorOffset), "\n") + 1;
-                        $errors[] = "{$file}:{$line}: !important on managed property {$property} in a block rule "
-                            . '(' . trim($selector) . ') would defeat managed settings';
+                        $problems[] = [
+                            'line' => self::line($stripped, $start + strspn($declaration, " \t\r\n")),
+                            'message' => "!important on managed property {$property} in a block rule "
+                                . '(' . trim($selector) . ') would defeat managed settings',
+                        ];
                     }
                 }
             }
         }
-        return $errors;
+        usort($problems, static fn (array $a, array $b): int => $a['line'] <=> $b['line']);
+        return $problems;
+    }
+
+    private static function line(string $css, int $offset): int
+    {
+        return substr_count($css, "\n", 0, $offset) + 1;
     }
 }
