@@ -37,6 +37,7 @@ use Twig\Source;
  *   - `include`: the tag or the function.
  *   - `embed`: an include of a small template written in place, which extends the target.
  *   - `block`: `block('name', 'other.twig')`, which draws one block of the other template.
+ *   - `has block`: `block('name', 'other.twig') is defined`, which loads the other and draws nothing.
  *   - `import`: `import` or `from`, which takes the macros and draws nothing. `_self` is no target.
  *
  * `target` is null when it is not a constant string. `optional` is `ignore missing`. `conditional`
@@ -46,7 +47,7 @@ use Twig\Source;
  * `{% block %}`, which a template that extends, embeds or uses this one may replace.
  *
  * @phpstan-type Dependency array{
- *   kind:'extends'|'include'|'block'|'use'|'embed'|'import',
+ *   kind:'extends'|'include'|'block'|'use'|'embed'|'has block'|'import',
  *   target:?string, line:int, optional:bool, conditional:bool, inBlock:bool
  * }
  */
@@ -138,7 +139,8 @@ final class TemplateDependencies
                 $this->add('import', $from, false, $conditional, $inBlock);
             }
         } elseif ($node instanceof BlockReferenceExpression && $node->hasNode('template')) {
-            $this->add('block', $node->getNode('template'), false, true, $inBlock);
+            $kind = $node->isDefinedTestEnabled() ? 'has block' : 'block';
+            $this->add($kind, $node->getNode('template'), false, true, $inBlock);
         } elseif ($node instanceof BlockReferenceExpression && !$node->isDefinedTestEnabled()) {
             // `block('a') is defined` draws nothing.
             $this->drawBlock((string) StyleCalls::constant($node->getNode('name')), $conditional, $module, $drawn);
@@ -186,7 +188,7 @@ final class TemplateDependencies
      * The same step twice on a line is one, and always runs if either does. One in a block and one
      * outside stay two.
      *
-     * @param 'extends'|'include'|'block'|'use'|'embed'|'import' $kind
+     * @param 'extends'|'include'|'block'|'use'|'embed'|'has block'|'import' $kind
      */
     private function add(string $kind, Node $target, bool $optional, bool $conditional, bool $inBlock): void
     {

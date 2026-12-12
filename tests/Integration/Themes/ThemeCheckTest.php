@@ -6,6 +6,7 @@ namespace Thallo\Core\Tests\Integration\Themes;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Render\RenderThemeValidator;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeCheckResult;
 use Thallo\Render\Themes\Check\ThemeProblem;
@@ -116,6 +117,81 @@ final class ThemeCheckTest extends AppTestCase
 
         self::assertSame(array_map(static fn (string $p): string => "{$p}:1 cannot be read.", $paths), $lines);
         self::assertContains('theme.json:1 cannot be read.', $manifest);
+    }
+
+    /** @return iterable<string, array{string, int}> a folder, and what its owner may do with it */
+    public static function closedFolders(): iterable
+    {
+        foreach (['templates', 'templates/sub', 'templates/sub/deep'] as $folder) {
+            yield "{$folder}, closed" => [$folder, 0];
+            yield "{$folder}, names only" => [$folder, 0444];
+            yield "{$folder}, not its names" => [$folder, 0111];
+        }
+    }
+
+    /** The site draws the default theme's templates in place of what it cannot open, and says nothing. */
+    #[DataProvider('closedFolders')]
+    public function testAFolderThatCannotBeOpenedIsReportedAndKeepsItsCard(string $folder, int $mode): void
+    {
+        $theme = $this->theme(['templates/index.twig' => 'x', 'templates/sub/deep/a.twig' => 'x']);
+        chmod($this->themeDir($theme) . '/' . $folder, $mode);
+        if (is_readable($this->themeDir($theme) . '/' . $folder) && $mode === 0) {
+            self::markTestSkipped('This user can read everything.');
+        }
+        try {
+            $result = $this->check($theme);
+            $offered = (new RenderThemeValidator(dirname($this->themeDir($theme))))->isValidTheme($theme);
+        } finally {
+            chmod($this->themeDir($theme) . '/' . $folder, 0755);
+        }
+
+        self::assertSame(["{$folder}:1 cannot be read."], self::lines($result->problems));
+        self::assertSame([], $result->stops);
+        self::assertTrue($offered);
+    }
+
+    public function testAnAssetsFolderThatCannotBeOpenedMayHoldScripts(): void
+    {
+        $theme = $this->theme(['assets/js/menu.js' => '']);
+        chmod($this->themeDir($theme) . '/assets/js', 0);
+        if (is_readable($this->themeDir($theme) . '/assets/js')) {
+            self::markTestSkipped('This user can read everything.');
+        }
+        try {
+            $result = $this->check($theme);
+        } finally {
+            chmod($this->themeDir($theme) . '/assets/js', 0755);
+        }
+
+        self::assertTrue($result->passes());
+        self::assertSame([[
+            'file' => 'assets/js',
+            'line' => 1,
+            'what' => 'could not be read to its end; treat it as holding scripts',
+        ]], $result->scripts);
+    }
+
+    /** An upload refuses links. On the server one works, and what it names is checked like the rest. */
+    public function testALinkedTemplateIsCheckedAndMentioned(): void
+    {
+        $theme = $this->theme(['shared/card.twig' => "x\n{{ a|shuffle }}", 'shared/more/b.twig' => 'x']);
+        $dir = $this->themeDir($theme);
+        symlink($dir . '/shared/card.twig', $dir . '/templates/card.twig');
+        symlink($dir . '/shared/more', $dir . '/templates/more');
+
+        $result = $this->check($theme);
+
+        self::assertSame(
+            ['templates/card.twig:2 Filter "shuffle" is not allowed.'],
+            self::lines($result->problems),
+        );
+        self::assertSame([
+            'templates/card.twig:1 is a link. It works here, and an upload refuses links.',
+            'templates/more:1 is a link to a folder. It works here, its templates are not checked, '
+                . 'and an upload refuses links.',
+        ], self::lines($result->notices));
+        self::assertSame([], $result->stops);
+        self::assertTrue((new RenderThemeValidator(dirname($dir)))->isValidTheme($theme));
     }
 
     public function testImportantOnAManagedPropertyNamesStylesheetAndLine(): void

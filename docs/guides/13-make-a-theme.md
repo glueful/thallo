@@ -261,12 +261,19 @@ no closing brace, or with an escape in the name. The site uses the theme as it i
 on the Style tab for that property does nothing in those blocks.
 
 A template that includes itself inside an `if` or a `for` is an ordinary way to draw a tree, so it is
-only mentioned. The command also lists what it finds that runs in your visitors' browsers: script files,
-`<script>` tags other than `runtime_script()`, inline event handlers and `javascript:` links, in
-templates and in SVG files. It lists up to 50 for one file, and says so when a file could not be read
-to its end. That list is a help when you are handed somebody else's theme, not a
-guarantee. `blocks/html.twig` and `blocks/shortcode.twig` are never checked, because the policy does
-not allow what they do.
+only mentioned. So is a template that is a link to a file elsewhere on the server: it works, and an
+upload refuses links. A linked folder works too, but what is in it is not checked.
+
+A templates folder the command cannot open is a problem, because nothing in it was checked. The site
+keeps running and draws the default theme's templates in place of those it cannot open.
+
+The command also lists what it finds that runs in your visitors' browsers: script files, `<script>`
+tags other than `runtime_script()`, inline event handlers, `javascript:` links, a page refresh to
+`javascript:` or `data:`, and `data:` documents in frames, in templates and in SVG files. It says so
+when it cannot tell, such as a link a template may join from parts, or a file it could not read to
+its end. It lists up to 50 for one file. That list is a help when you are handed somebody else's
+theme, not a guarantee. `blocks/html.twig` and `blocks/shortcode.twig` are never checked, because the
+policy does not allow what they do.
 
 ## Check it worked
 

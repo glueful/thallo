@@ -13,7 +13,10 @@ as the next release, never a mutated tag.
   from what the template rules refuse and templates that name a missing one or go round for ever. It
   also lists the scripts it finds in the theme, and warns about CSS that overrides what you set on a
   block's Style tab where the site does not refuse it, such as `! important` with a space. A warning
-  does not stop the site using the theme.
+  does not stop the site using the theme. The list of scripts includes ones that are easy to miss,
+  such as a page written inside a frame's address or a link joined from parts, and says when it
+  cannot tell. A templates folder that cannot be opened is reported, and a linked template is
+  mentioned.
 
 ### Fixed
 - **A theme that would break the site is no longer offered.** A theme with a wrong `settings` entry
