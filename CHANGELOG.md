@@ -16,15 +16,17 @@ as the next release, never a mutated tag.
   does not stop the site using the theme. The list of scripts includes ones that are easy to miss,
   such as a page written inside a frame's address or a link joined from parts, and says when it
   cannot tell. A templates folder that cannot be opened is reported, and a linked template is
-  mentioned.
+  mentioned, as is one that needs a template of Commerce or Accounts while that is switched off.
 
 ### Fixed
 - **Choosing a theme checks what you changed for it in the Theme editor.** A template you edited can
   need a file that the theme no longer has, and choosing that theme made the pages that use the
-  template fail. General settings now refuses the choice and names each template and what it is
-  missing, so you can correct it or remove your change first. Nothing else in that save is stored.
-  A problem the theme has without your changes, and changes made for the theme the site is already
-  using, do not stop a save.
+  template fail. Site › Appearance now refuses the choice and names the templates and what each is
+  missing, so you can correct them or remove your changes first. With more than five problems it
+  names the first five and says how many more there are. Nothing else in that save is stored. A
+  problem the theme has without your changes, and changes made for the theme the site is already
+  using, do not stop a save. Neither does a changed shop or account template that needs another one
+  of Commerce or Accounts while that is switched off.
 - **A chosen theme that stopped working no longer blocks the Appearance page.** The page sends the
   current theme with every save, so when that theme was broken or gone, no other setting on the page
   could be saved.

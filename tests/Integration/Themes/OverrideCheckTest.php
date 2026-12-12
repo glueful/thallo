@@ -67,6 +67,7 @@ final class OverrideCheckTest extends AppTestCase
         $this->edit($theme, 'custom.css', "a{} {% include 'partials/gone.twig' %}");
         $this->edit($theme, 'tree.twig', "{% if item %}{% include 'tree.twig' %}{% endif %}");
         $this->edit($theme, 'maybe.twig', "{% include 'partials/gone.twig' ignore missing %}");
+        $this->edit($theme, 'named.twig', "{% set t = 'index.twig' %}{{ block('title', t) }}");
 
         self::assertSame([], $this->check()->problems($theme));
         self::assertSame([], $this->against($theme));

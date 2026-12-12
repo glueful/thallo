@@ -502,6 +502,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
             dirname(__DIR__) . '/themes/default',
             (bool) config($container->get(ApplicationContext::class), 'render.cache_enabled', true),
+            $container->get(RenderContributionRegistry::class)->switchedOffTemplatePaths(),
         );
     }
 
@@ -542,6 +543,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 return $uuid !== '' ? $uuid : throw new TenantContextRequiredException('theme activation');
             },
             (bool) config($context, 'render.db_templates', true),
+            $container->get(RenderContributionRegistry::class)->switchedOffTemplatePaths(),
         );
     }
 

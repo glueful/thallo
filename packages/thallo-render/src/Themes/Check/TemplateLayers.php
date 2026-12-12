@@ -26,12 +26,15 @@ final class TemplateLayers
      * @param string|null $themeDir null = the default theme itself
      * @param list<string> $contributedDirs in registry order
      * @param array<string,string> $overrides path => source
+     * @param array<string,string> $switchedOff folder => the pack it belongs to. No layer: the site does
+     *        not look there.
      */
     public function __construct(
         private readonly ?string $themeDir,
         private readonly array $contributedDirs,
         private readonly string $defaultDir,
         array $overrides = [],
+        private readonly array $switchedOff = [],
     ) {
         // DatabaseTemplateLoader ignores an override of these two.
         $this->overrides = array_diff_key($overrides, TemplatePolicy::DISK_ONLY_TEMPLATES);
@@ -70,6 +73,17 @@ final class TemplateLayers
     public function exists(string $name): bool
     {
         return isset($this->overrides[$name]) || $this->layerOf($name) !== null;
+    }
+
+    /** The pack that would supply it if it were on; null when none would. */
+    public function switchedOffPackWith(string $name): ?string
+    {
+        foreach ($this->switchedOff as $dir => $pack) {
+            if (self::loader([$dir])->exists($name)) {
+                return $pack;
+            }
+        }
+        return null;
     }
 
     /**
@@ -118,7 +132,7 @@ final class TemplateLayers
      */
     public function withOverrides(array $overrides): self
     {
-        return new self($this->themeDir, $this->contributedDirs, $this->defaultDir, $overrides);
+        return new self($this->themeDir, $this->contributedDirs, $this->defaultDir, $overrides, $this->switchedOff);
     }
 
     /** @param list<string> $dirs */

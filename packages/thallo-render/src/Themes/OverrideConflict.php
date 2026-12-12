@@ -11,7 +11,7 @@ final class OverrideConflict
 {
     /**
      * @param ThemeProblem $problem its file as the Theme editor names it, from the templates folder on
-     * @param bool $refuses the workspace's pages will render with the theme; false = a warning
+     * @param bool $refuses the workspace's pages will render with the theme and break; false = a warning
      */
     public function __construct(
         public readonly WorkspaceUse $workspace,

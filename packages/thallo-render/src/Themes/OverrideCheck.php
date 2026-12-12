@@ -24,6 +24,7 @@ final class OverrideCheck implements ThemeActivationCheck
      * @param string $defaultThemeDir the shipped default theme's folder
      * @param \Closure(): string $workspace the uuid of the one in context; '' on a single site
      * @param bool $areRendered whether the site renders edits at all (RENDER_DB_TEMPLATES)
+     * @param array<string,string> $switchedOff templates folder => the installed pack that is off
      */
     public function __construct(
         private readonly ThemeUsage $usage,
@@ -33,6 +34,7 @@ final class OverrideCheck implements ThemeActivationCheck
         private readonly string $defaultThemeDir,
         private readonly \Closure $workspace,
         private readonly bool $areRendered = true,
+        private readonly array $switchedOff = [],
     ) {
     }
 
@@ -65,7 +67,10 @@ final class OverrideCheck implements ThemeActivationCheck
                 . ($problem->missing !== null
                     ? "needs \"{$problem->missing}\", which the theme does not have"
                     : rtrim($problem->message, '.')),
-            $this->added($layers, $edits),
+            array_values(array_filter(
+                $this->added($layers, $edits),
+                static fn (ThemeProblem $problem): bool => $problem->refuses,
+            )),
         );
     }
 
@@ -91,7 +96,11 @@ final class OverrideCheck implements ThemeActivationCheck
             $uuid = (string) $workspace->uuid;
             $edits = $this->templates(fn (): array => $this->usage->overrideSources($name, $uuid));
             foreach ($edits === [] ? [] : $this->added($layers, $edits) as $problem) {
-                $conflicts[] = new OverrideConflict($workspace, $problem, isset($endsOnIt[$uuid]));
+                $conflicts[] = new OverrideConflict(
+                    $workspace,
+                    $problem,
+                    $problem->refuses && isset($endsOnIt[$uuid]),
+                );
             }
         }
         return $conflicts;
@@ -118,6 +127,7 @@ final class OverrideCheck implements ThemeActivationCheck
             $name === 'default' ? null : $dir . '/templates',
             $this->contributedTemplateDirs,
             $this->defaultThemeDir . '/templates',
+            switchedOff: $this->switchedOff,
         );
     }
 
@@ -135,13 +145,14 @@ final class OverrideCheck implements ThemeActivationCheck
     /**
      * By file and message, not by line: an edit of a file that has the fault already only moves it.
      *
-     * @return array<string,ThemeProblem> those that stop a page, and no notices
+     * @return array<string,ThemeProblem> those that stop a page, and of the notices only what a
+     *         switched-off pack would supply
      */
     private function wrongIn(TemplateLayers $layers): array
     {
         $problems = [];
         foreach (($this->graph)()->problems($layers) as $problem) {
-            if ($problem->refuses) {
+            if ($problem->refuses || $problem->missing !== null) {
                 $problems["{$problem->file}:{$problem->message}"] ??= $problem;
             }
         }
