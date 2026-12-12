@@ -49,4 +49,18 @@ trait ThemeStoreFolder
             self::markTestSkipped('This user is not held back by file permissions.');
         }
     }
+
+    /** Leaves themes/.installed there and of no use, in one of the ways it can be. */
+    private function spoilRecordsFolder(string $how): void
+    {
+        $dir = $this->themes . '/.installed';
+        if ($how === 'dangling') {
+            symlink($this->base . '/not-mounted', $dir);
+        } elseif ($how === 'file') {
+            touch($dir);
+        } else {
+            mkdir($dir);
+            $this->forbid($dir, $how === 'closed' ? 0 : 0311, is_readable(...));
+        }
+    }
 }

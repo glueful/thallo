@@ -292,6 +292,10 @@ final class ThemeRecordsTest extends TestCase
         yield 'a retired folder' => [['retired' => ['folder' => 1]]];
         yield 'a retired time that is none' => [['retired' => [self::B => 'yesterday']]];
         yield 'deleted that is neither' => [['deleted' => 'no']];
+        yield 'a previous no revision names' => [['previous' => self::B]];
+        yield 'a previous that is the current' => [['previous' => self::A]];
+        yield 'deleted with a current' => [['deleted' => true]];
+        yield 'deleted with a previous' => [['deleted' => true, 'current' => null, 'previous' => self::A]];
         yield 'nothing current' => [['current' => null]];
     }
 
@@ -321,18 +325,53 @@ final class ThemeRecordsTest extends TestCase
         $this->records()->read('aurora');
     }
 
-    /** Nothing can be seen inside such a folder, which must not read as "there is no record". */
-    public function testARecordsFolderThatCannotBeOpenedIsLoud(): void
+    /** @return iterable<string, array{string}> */
+    public static function unusable(): iterable
     {
-        $this->records()->write(ThemeRecord::installed('aurora', self::A));
-        $this->forbid($this->themes . '/.installed', 0, is_executable(...));
+        yield 'a link to storage that is not mounted' => ['dangling'];
+        yield 'a file' => ['file'];
+        yield 'a folder with no rights' => ['closed'];
+        yield 'a folder that can be entered and not listed' => ['unlisted'];
+    }
+
+    /** Nothing can be seen in it, which must not read as "there is no record". */
+    #[DataProvider('unusable')]
+    public function testAnUnusableRecordsFolderIsLoud(string $how): void
+    {
+        $this->spoilRecordsFolder($how);
         foreach ([fn () => $this->records()->read('aurora'), fn () => $this->records()->names()] as $ask) {
             try {
                 $ask();
                 self::fail('it read as no record');
             } catch (ThemeConfigError $e) {
-                self::assertStringContainsString('.installed', $e->getMessage());
+                self::assertStringContainsString($this->themes . '/.installed', $e->getMessage());
             }
+        }
+    }
+
+    public function testARecordsFolderThatIsALinkToOneWorks(): void
+    {
+        mkdir($this->base . '/shared');
+        symlink($this->base . '/shared', $this->themes . '/.installed');
+        $record = ThemeRecord::installed('aurora', self::A);
+        $this->records()->write($record);
+        self::assertEquals($record, $this->records()->read('aurora'));
+        self::assertSame(['aurora'], $this->records()->names());
+    }
+
+    public function testEveryFolderAWriteMakesCanBeOpenedByTheWebUser(): void
+    {
+        rmdir($this->themes);
+        $umask = umask(0077);
+        try {
+            $this->records()->write(ThemeRecord::installed('aurora', self::A));
+            self::assertSame(0077, umask(), 'the process keeps its own umask');
+        } finally {
+            umask($umask);
+        }
+        clearstatcache();
+        foreach ([$this->themes, $this->themes . '/.installed'] as $dir) {
+            self::assertSame(0755, fileperms($dir) & 0777, $dir);
         }
     }
 

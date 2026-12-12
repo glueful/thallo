@@ -75,6 +75,76 @@ final class ThemeFilesTest extends TestCase
         }
     }
 
+    /** A hand-copied theme may hold links. They are counted and copied as Duplicate copies them. */
+    public function testLinksInAHandCopiedThemeAreCountedByTargetAndContents(): void
+    {
+        $dir = $this->theme();
+        $plain = ThemeFiles::fingerprint($dir);
+        self::assertSame($plain, ThemeFiles::fingerprint($dir, true), 'with no link there is no difference');
+
+        $shared = $this->file('outside/logo.svg', 'logo');
+        $print = function (string $target) use ($dir): string {
+            @unlink($dir . '/assets/link');
+            symlink($target, $dir . '/assets/link');
+            return ThemeFiles::fingerprint($dir, true);
+        };
+        $file = $print($shared);
+        self::assertSame($file, $print($shared));
+        file_put_contents($shared, 'LOGO');
+        self::assertNotSame($file, $print($shared), 'what a linked file holds');
+        file_put_contents($shared, 'logo');
+        $this->file('outside/same.svg', 'logo');
+        self::assertNotSame($file, $print($this->base . '/outside/same.svg'), 'where it points');
+
+        $folder = $print($this->base . '/outside');
+        $this->file('outside/more.txt');
+        self::assertSame($folder, $print($this->base . '/outside'), 'a linked folder is not entered');
+        self::assertNotSame($print('nowhere'), $print('elsewhere'), 'a broken link is its target');
+
+        unlink($dir . '/assets/link');
+        $this->file('aurora/assets/link', 'logo');
+        self::assertNotSame($file, ThemeFiles::fingerprint($dir, true), 'a link is never the file it points to');
+    }
+
+    /** A target may hold any character but a null, a line break included. */
+    public function testALinksTargetNeverReadsAsAnotherEntry(): void
+    {
+        foreach ([['one', "t\nb", 'c'], ['two', 't', "b\nc"]] as [$name, $target, $path]) {
+            mkdir("{$this->base}/{$name}");
+            symlink($target, "{$this->base}/{$name}/a");
+            symlink('x', "{$this->base}/{$name}/{$path}");
+        }
+        self::assertNotSame(
+            ThemeFiles::fingerprint($this->base . '/one', true),
+            ThemeFiles::fingerprint($this->base . '/two', true),
+        );
+    }
+
+    public function testACopyOfAHandCopiedThemeHoldsNoLinks(): void
+    {
+        $dir = $this->theme();
+        $this->file('outside/logo.svg', 'logo');
+        symlink('../../outside/logo.svg', $dir . '/assets/logo.svg');
+        symlink('../../outside', $dir . '/assets/folder');
+        $copy = $this->base . '/copy';
+        ThemeFiles::copy($dir, $copy, true);
+        self::assertFalse(is_link($copy . '/assets/logo.svg'));
+        self::assertSame('logo', file_get_contents($copy . '/assets/logo.svg'));
+        self::assertFalse(is_link($copy . '/assets/folder'));
+        self::assertSame(['.', '..'], scandir($copy . '/assets/folder'));
+        self::assertNotSame('', ThemeFiles::fingerprint($copy));
+
+        ThemeFiles::remove($copy);
+        symlink('nowhere', $dir . '/assets/broken');
+        try {
+            ThemeFiles::copy($dir, $copy, true);
+            self::fail('a broken link was copied');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('assets/broken', $e->getMessage());
+        }
+        self::assertDirectoryDoesNotExist($copy);
+    }
+
     /** A hand-copied theme may itself be a link, and is served through it. */
     public function testAFolderReachedThroughALinkIsTheFolder(): void
     {
