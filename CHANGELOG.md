@@ -37,6 +37,9 @@ as the next release, never a mutated tag.
   CSS were enough to end a page. Five megabytes now take well under a second and little memory. A
   comment of a megabyte or more also hid a forbidden `!important` after it; Thallo now finds it, and
   lists at most 50 problems for one stylesheet.
+- **A stylesheet the server cannot read no longer spoils the site.** A theme's CSS file with the
+  wrong permissions gave an error page, or dropped out of the site's CSS without a word. The page now
+  shows without that file, the log names it, and the next request after you fix it has the full CSS.
 - **A template that never ends no longer takes the server down.** A template that kept including
   itself, from a theme or from the Theme editor, ran until the server was out of memory. Thallo now
   stops a page whose templates, blocks and macros nest more than 128 deep: the visitor gets your

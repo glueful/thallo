@@ -825,6 +825,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         return new ThemeStylesheetArtifacts(
             $context->getBasePath() . '/storage/cache/style',
             $container->get(RenderContributionRegistry::class),
+            $container->get(\Psr\Log\LoggerInterface::class),
         );
     }
 
