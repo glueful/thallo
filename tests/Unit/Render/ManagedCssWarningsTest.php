@@ -48,6 +48,26 @@ final class ManagedCssWarningsTest extends TestCase
             '.thallo-block{padding:1px !important',
             ['1:padding (.thallo-block)'],
         ];
+        yield 'after a custom property outside a rule' => [
+            '--x:a{}.thallo-block{color:red! important}',
+            ['1:color (.thallo-block)'],
+        ];
+        yield 'after one that could be a selector' => [
+            '--x:hover{}.thallo-block{color:red ! important}',
+            ['1:color (.thallo-block)'],
+        ];
+        yield 'after one in an at-rule' => [
+            '@media print{--x:a{}.thallo-block{color:red! important}}',
+            ['1:color (.thallo-block)'],
+        ];
+        yield 'after an HTML comment mark in a value' => [
+            '.thallo-block{color:var(--y) <!-- ! important}',
+            ['1:color (.thallo-block)'],
+        ];
+        yield 'after an HTML comment mark between rules' => [
+            '}<!--.thallo-block{color:red! important}',
+            ['1:color (.thallo-block)'],
+        ];
         yield 'an escaped property' => ['.thallo-block{p\\61 dding:1px !important}', ['1:padding (.thallo-block)']];
         yield 'an escaped important' => ['.thallo-block{width:1px !\\69mportant}', ['1:width (.thallo-block)']];
         yield 'an escaped class' => ['.thallo-bl\\6f ck{width:1px !important}', ['1:width (.thallo-bl\\6f ck)']];
@@ -99,6 +119,8 @@ final class ManagedCssWarningsTest extends TestCase
         ];
         yield 'reported, with a comment mark in an attribute' => ['[a="/* */"].thallo-block{width:0 !important}'];
         yield 'reported, with a brace in an attribute' => ['[a="}"].thallo-block{width:0 !important}'];
+        yield 'reported, where a browser starts again' => ['--x:a{}.thallo-block{color:red!important}'];
+        yield 'reported, after an HTML comment mark' => ['.thallo-block{color:var(--y) <!-- !important}'];
         yield 'another property' => ['.thallo-block{z-index:1 ! important;--color:red ! important}'];
         yield 'not important' => ['.thallo-block{content:"! important";color:var(--a,! important);width:1px}'];
         yield 'important in a comment' => ['.thallo-block{color:red/*! important*/;&:hover{}}'];
@@ -113,6 +135,10 @@ final class ManagedCssWarningsTest extends TestCase
         yield 'a rule a browser drops' => [
             '.a,,.thallo-block{width:1px ! important}.thallo-block!{width:1px ! important}',
         ];
+        yield 'a rule after a semicolon' => ['a{};.thallo-block{width:1px ! important}'];
+        yield 'a rule after a semicolon in an at-rule' => ['@media print{;.thallo-block{width:1px ! important}}'];
+        yield 'a rule after an HTML comment mark in the layer' => ['<!--.thallo-block{width:1px ! important}'];
+        yield 'in a custom property outside a rule' => ['--x:.thallo-block{width:1px ! important}'];
         yield 'a commented rule' => ['/*' . self::MISSED . '*/'];
         yield 'a rule in a comment that never ends' => ['/*' . self::MISSED];
         yield 'a rule in a string' => ['a{content:"' . self::MISSED . '"}'];

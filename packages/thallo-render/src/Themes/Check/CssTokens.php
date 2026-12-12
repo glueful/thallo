@@ -10,7 +10,8 @@ namespace Thallo\Render\Themes\Check;
  *
  * A bracket, `:`, `;` or `,` is its own type. A `function` holds its opening bracket, and an `url`
  * all of `url(…)` when what is in it has no quotes. `bad` is a string with a line break in it, or an
- * address with something it may not hold. `number` is anything that starts with a digit.
+ * address with something it may not hold. `number` is anything that starts with a digit. `mark` is
+ * one of the two ends of an HTML comment, `<!--` or `-->`, which hide nothing in CSS.
  */
 final class CssTokens
 {
@@ -19,7 +20,7 @@ final class CssTokens
     private const DIGITS = '0123456789';
     private const LETTERS = 'etaoinsrhldcumfpgwybvkxjqzETAOINSRHLDCUMFPGWYBVKXJQZ_';
 
-    /** 'space'|'ident'|'function'|'at'|'hash'|'number'|'string'|'url'|'bad'|'delim', or the sign itself */
+    /** 'space'|'ident'|'function'|'at'|'hash'|'number'|'string'|'url'|'bad'|'mark'|'delim', or the sign itself */
     public string $type = '';
 
     /** Where the token starts, and where what follows it does. */
@@ -62,6 +63,9 @@ final class CssTokens
         }
         if (($digits = strspn($css, self::DIGITS, $at)) > 0) {
             return $this->token('number', $this->nameEnd($at + $digits));
+        }
+        if (substr($css, $at, 4) === '<!--' || substr($css, $at, 3) === '-->') {
+            return $this->token('mark', $at + ($char === '<' ? 4 : 3));
         }
         if ($this->startsName($at)) {
             $end = $this->nameEnd($at);
