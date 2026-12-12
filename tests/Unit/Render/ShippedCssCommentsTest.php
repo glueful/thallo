@@ -21,6 +21,9 @@ final class ShippedCssCommentsTest extends TestCase
         yield 'stars inside' => ["/** t-bg-*, t-fg-* **/ a { } /***/", []];
         yield 'names with a slash between them' => ["a { }\n/* t-bg-*/t-fg-*/t-bc-*). */\nb { }", [2]];
         yield 'an apostrophe in what is left' => ["/* t-bg-*/the block's own */\nb { }", [1]];
+        yield 'in a string' => ['[accept="*/*"], [accept=\'image/*\'] { } /* a */ b { content: "\\"*/"; }', []];
+        yield 'between an apostrophe and a string' => ["/* t-bg-*/the block's */\nb { content: 'x'; }", [1]];
+        yield 'an apostrophe, then a string on its line' => ["/* t-bg-*/the block's */ b { content: 'x'; }", [1]];
         yield 'the end on a later line' => ["/* t-bg-*/and\n the rest */\nb { }", [2]];
     }
 
@@ -76,13 +79,16 @@ final class ShippedCssCommentsTest extends TestCase
 
     /**
      * The line of each comment end outside a comment: a comment that ended early leaves its real end
-     * behind. At most one for a line.
+     * behind. At most one for a line. What a string holds ends nothing. An apostrophe after a
+     * letter is one in the words a comment left behind, and starts no string.
      *
      * @return list<int>
      */
     private static function strayEnds(string $css): array
     {
-        $read = preg_match_all('~/\*.*?(?:\*/|\z)(*SKIP)(*FAIL)|\*/~s', $css, $ends, PREG_OFFSET_CAPTURE);
+        $comment = '/\*.*?(?:\*/|\z)';
+        $string = '"(?:[^"\\\\\n]++|\\\\.)*+"|(?<!\w)\'(?:[^\'\\\\\n]++|\\\\.)*+\'';
+        $read = preg_match_all("~(?:{$comment}|{$string})(*SKIP)(*FAIL)|\*/~s", $css, $ends, PREG_OFFSET_CAPTURE);
         self::assertNotFalse($read, preg_last_error_msg());
         $lines = [];
         foreach ($ends[0] as [, $at]) {

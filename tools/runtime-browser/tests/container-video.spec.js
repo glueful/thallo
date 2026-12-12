@@ -50,15 +50,6 @@ const measure = (p, marker, layer) => p.evaluate(({ marker, layer }) => {
   return measured;
 }, { marker, layer });
 
-/** The href a pointer at the middle of `selector` would follow. */
-const linkAt = (p, selector, fx = 0.5, fy = 0.5) => p.evaluate(({ selector, fx, fy }) => {
-  const el = document.querySelector(selector);
-  el.scrollIntoView({ block: 'center', behavior: 'instant' });
-  const box = el.getBoundingClientRect();
-  const hit = document.elementFromPoint(box.left + box.width * fx, box.top + box.height * fy);
-  return hit?.closest('a')?.getAttribute('href') ?? null;
-}, { selector, fx, fy });
-
 test.beforeEach(async ({ page: p, baseURL }) => {
   await p.route((url) => !url.href.startsWith(baseURL) && url.protocol !== 'data:', (route) => route.abort());
 });
@@ -110,15 +101,66 @@ test('a video fills its box by cropping, not by stretching', async ({ page: p })
   }
 });
 
-test("a click goes through the video to the content's link and button", async ({ page: p }) => {
-  await p.goto(PAGES['the published page']);
-  for (const marker of VIDEOS) {
-    expect(await linkAt(p, `.${marker} p a`)).toBe('/inner');
-    expect(await linkAt(p, `.${marker} a.thallo-block-button, .${marker} .thallo-block-button a`)).toBe('/book');
+/** Clicks at (fx, fy) of `selector`: the link it follows, or null. A click a frame takes is null too. */
+async function click(p, selector, fx = 0.5, fy = 0.5) {
+  const at = await p.evaluate(({ selector, fx, fy }) => {
+    window.followed = null;
+    document.addEventListener('click', (event) => {
+      event.preventDefault();
+      window.followed = event.target.closest('a')?.getAttribute('href') ?? null;
+    }, { capture: true, once: true });
+    const el = document.querySelector(selector);
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const box = el.getBoundingClientRect();
+    return { x: box.left + box.width * fx, y: box.top + box.height * fy };
+  }, { selector, fx, fy });
+  await p.mouse.click(at.x, at.y);
+  return p.evaluate(() => window.followed);
+}
+
+// A linked container around a card with a background video: the card is part of the link.
+for (const outer of ['lnkfile', 'lnkyoutube', 'lnkvimeo', 'lnkdeep']) {
+  for (const width of WIDTHS) {
+    test(`${outer} at ${width}px: the background takes no click from the link around it`, async ({ page: p }) => {
+      await p.setViewportSize({ width, height: 800 });
+      await p.goto(PAGES['the published page']);
+      const words = `.${outer} p`;
+      // Its words, left of their link; the empty area beside its button; its own link and button.
+      expect(await click(p, words, 0.02)).toBe('/menu');
+      expect(await click(p, `.${outer}`, 0.95, 0.85)).toBe('/menu');
+      expect(await click(p, `${words} a`)).toBe('/inner');
+      expect(await click(p, `.${outer} a[href="/book"]`)).toBe('/book');
+    });
   }
-  // A linked container: a click on the rest of it, where only the video and overlay are, follows its link.
-  expect(await linkAt(p, '.vidover', 0.98, 0.5)).toBe('/menu');
-  expect(await linkAt(p, '.vidfile', 0.98, 0.5)).toBe(null);
+
+  test(`${outer}: on the stage, a click on the card picks the card`, async ({ page: p }) => {
+    await p.goto(PAGES['the stage']);
+    const picked = await p.evaluate((outer) => {
+      const layer = document.querySelector(`.${outer} :is(video, .thallo-block-container__video-cover)`);
+      const card = layer.parentElement;
+      card.style.padding = '40px';
+      card.scrollIntoView({ block: 'center', behavior: 'instant' });
+      const box = card.getBoundingClientRect();
+      const block = (el) => el.closest('[data-thallo-block]');
+      // Its edge, where there is nothing but the background.
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.bottom - 20);
+      return { card: block(hit) === block(card), background: layer.contains(hit) };
+    }, outer);
+    expect(picked).toEqual({ card: true, background: false });
+  });
+}
+
+test('a Video block in a linked container keeps its player under the pointer', async ({ page: p }) => {
+  for (const url of Object.values(PAGES)) {
+    await p.goto(url);
+    const hits = await p.evaluate(() => [...document.querySelectorAll('.lnkplayer .thallo-block-video :is(video, iframe)')]
+      .map((player) => {
+        player.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const box = player.getBoundingClientRect();
+        return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === player;
+      }));
+    expect(hits).toEqual([true, true]);
+  }
 });
 
 test('the overlay is drawn over the video', async ({ page: p }) => {
