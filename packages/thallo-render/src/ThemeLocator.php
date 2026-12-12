@@ -18,10 +18,11 @@ use Thallo\Render\Themes\ThemeSettingsBlock;
  *   4. per-TEMPLATE fallback happens in the Twig loader: activePaths() returns the app
  *      theme first, then any contributed template dirs, then the pack default last, so a
  *      theme may omit any template and a contribution may omit any template.
- * Resolution happens at construction. The container builds one per request, naming the theme
- * ActiveThemeSource resolves then (the Appearance page's choice, else RENDER_THEME, else
- * `default`), so a theme chosen in the admin applies on the next request; only a change to
- * RENDER_THEME itself waits for a restart, because it is read with the config at boot.
+ * Resolution happens at construction, and one built with `new` stays with what it found. The
+ * container builds one per request, {@see following()} the theme ActiveThemeSource resolves (the
+ * Appearance page's choice, else RENDER_THEME, else `default`), so a theme chosen in the admin
+ * applies on the next request, and in a queue worker to the next job; only a change to RENDER_THEME
+ * itself waits for a restart, because it is read with the config at boot.
  *
  * Contributed template dirs (storefront-rendering spec §5.2) resolve BETWEEN the app theme
  * and the render default: the app theme overrides a contribution, and a contribution overrides
@@ -46,17 +47,58 @@ final class ThemeLocator
     /** Null when the shipped theme is served. */
     private ?ResolvedTheme $resolved;
 
+    private readonly string $packThemesDir;
+
+    /** The name of the theme to follow; null = this one stays with the theme it was built with. */
+    private ?\Closure $following = null;
+
+    /** The unit of work the theme was loaded in ({@see ThemeResolver::unit()}). */
+    private int $unit;
+
     /** @param list<string> $contributedTemplateDirs absolute dirs, in registry order (spec §5.2) */
     public function __construct(
         string $themeName,
         string $appThemesDir,
         ?string $packThemesDir = null,
-        array $contributedTemplateDirs = [],
+        private readonly array $contributedTemplateDirs = [],
         ?ThemeResolver $resolver = null,
     ) {
-        $packThemesDir ??= dirname(__DIR__) . '/themes';
-        $this->resolver = $resolver ?? new ThemeResolver($appThemesDir, $packThemesDir);
-        $default = $packThemesDir . '/default';
+        $this->packThemesDir = $packThemesDir ?? dirname(__DIR__) . '/themes';
+        $this->resolver = $resolver ?? new ThemeResolver($appThemesDir, $this->packThemesDir);
+        $this->load($themeName);
+    }
+
+    /**
+     * One that loads the theme again in each unit of work, for a container that outlives a request.
+     *
+     * @param \Closure(): string $themeName
+     * @param list<string> $contributedTemplateDirs
+     */
+    public static function following(
+        \Closure $themeName,
+        ThemeResolver $resolver,
+        string $appThemesDir,
+        ?string $packThemesDir = null,
+        array $contributedTemplateDirs = [],
+    ): self {
+        $theme = new self($themeName(), $appThemesDir, $packThemesDir, $contributedTemplateDirs, $resolver);
+        $theme->following = $themeName;
+        return $theme;
+    }
+
+    /** A theme that fails to load fails every time it is asked for, until a unit in which it loads. */
+    private function current(): self
+    {
+        if ($this->following !== null && $this->unit !== $this->resolver->unit()) {
+            $this->load(($this->following)());
+        }
+        return $this;
+    }
+
+    private function load(string $themeName): void
+    {
+        $unit = $this->resolver->unit();
+        $default = $this->packThemesDir . '/default';
         if (!is_dir($default . '/templates') || $this->readThemeJson($default) === null) {
             throw new \RuntimeException(
                 'The thallo-render default theme is missing or invalid — broken install.',
@@ -82,7 +124,7 @@ final class ThemeLocator
             $name = $themeName;
             $json = $appJson;
         }
-        foreach ($contributedTemplateDirs as $contributedDir) {
+        foreach ($this->contributedTemplateDirs as $contributedDir) {
             $templates[] = $contributedDir;
         }
         $templates[] = $default . '/templates';
@@ -93,24 +135,25 @@ final class ThemeLocator
         // baseline name or listing a stylesheet that does not exist fails to load, loudly.
         $this->themeDir = $appTheme ?? $default;
         $this->vocabulary = ThemeVocabulary::fromThemeJson($json, $this->themeDir);
+        $this->unit = $unit;
     }
 
     /** The active theme's vocabulary mapping and stylesheet manifest. */
     public function vocabulary(): ThemeVocabulary
     {
-        return $this->vocabulary;
+        return $this->current()->vocabulary;
     }
 
     /** The active theme's directory (its theme.json, assets and templates live under it). */
     public function themeDir(): string
     {
-        return $this->themeDir;
+        return $this->current()->themeDir;
     }
 
     /** What the active theme is served under; null when no record names it. */
     public function revision(): ?string
     {
-        return $this->resolved?->revision;
+        return $this->current()->resolved?->revision;
     }
 
     /**
@@ -119,7 +162,7 @@ final class ThemeLocator
      */
     public function cacheName(): string
     {
-        return $this->resolved?->revision === null
+        return $this->current()->resolved?->revision === null
             ? $this->active['name']
             : "{$this->resolved->name}@{$this->resolved->revision}";
     }
@@ -131,13 +174,13 @@ final class ThemeLocator
      */
     public function settings(): array
     {
-        return $this->settings;
+        return $this->current()->settings;
     }
 
     /** @return array{templates: list<string>, assets: string, name: string} */
     public function activePaths(): array
     {
-        return $this->active;
+        return $this->current()->active;
     }
 
     /** @return array<string,mixed>|null null = missing or invalid */
