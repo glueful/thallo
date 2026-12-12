@@ -12,15 +12,21 @@ use Twig\Node\Node;
 #[YieldReady]
 final class LeaveTemplateNode extends Node
 {
+    /** @param string $env as given to the EnterTemplateNode it closes */
+    public function __construct(string $env = '$this->env')
+    {
+        parent::__construct([], ['env' => $env]);
+    }
+
     public function compile(Compiler $compiler): void
     {
         $compiler
             ->outdent()
             ->write("} finally {\n")
             ->indent()
-            ->write('$this->extensions[')
+            ->write($this->getAttribute('env') . '->getExtension(')
             ->repr(RenderDepthExtension::class)
-            ->raw("]->leave();\n")
+            ->raw(")->leave();\n")
             ->outdent()
             ->write("}\n");
     }

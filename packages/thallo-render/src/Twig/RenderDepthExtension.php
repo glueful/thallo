@@ -6,6 +6,7 @@ namespace Thallo\Render\Twig;
 
 use Twig\Error\RuntimeError;
 use Twig\Extension\AbstractExtension;
+use Twig\Template;
 
 /**
  * Stops a template that never ends: a render may nest this many templates, blocks and macros and
@@ -23,6 +24,12 @@ final class RenderDepthExtension extends AbstractExtension
     /** @var list<string> what is being rendered, outermost first */
     private array $stack = [];
 
+    /** @var list<string> the parents followed one from another, without drawing any */
+    private array $parents = [];
+
+    /** The parent last answered: asking it for its own goes one further along the same chain. */
+    private ?Template $lastParent = null;
+
     public function __construct(private readonly int $limit = self::LIMIT)
     {
     }
@@ -36,10 +43,7 @@ final class RenderDepthExtension extends AbstractExtension
     public function enter(string $what): void
     {
         if (count($this->stack) >= $this->limit) {
-            $round = [...array_slice($this->stack, 1 - self::NAMED), $what];
-            throw new RuntimeError(
-                "The template nests more than {$this->limit} deep: " . implode(' > ', $round),
-            );
+            $this->refuse([...$this->stack, $what]);
         }
         $this->stack[] = $what;
     }
@@ -52,5 +56,45 @@ final class RenderDepthExtension extends AbstractExtension
     public function depth(): int
     {
         return count($this->stack);
+    }
+
+    /**
+     * A template's parent, for the getParent() GuardedParentNode writes. Twig looks for a block or
+     * a macro from parent to parent, recursively or in a loop, without drawing any of them, so
+     * nothing is entered: a circle of parents shows only as a chain that goes on too long.
+     *
+     * @param \Closure(): (Template|false) $find
+     */
+    public function parentOf(Template $template, \Closure $find): Template|false
+    {
+        $name = $template->getTemplateName();
+        $parents = $template === $this->lastParent ? $this->parents : [];
+        $this->lastParent = null;
+        $this->parents = [];
+        if (count($parents) >= $this->limit) {
+            $this->refuse([...$parents, $name]);
+        }
+        // A parent chosen by an expression can itself need this template's parent.
+        $this->enter($name);
+        try {
+            $parent = $find();
+        } finally {
+            $this->leave();
+        }
+        if ($parent !== false) {
+            $this->lastParent = $parent;
+            $this->parents = [...$parents, $name];
+        }
+        return $parent;
+    }
+
+    /** @param list<string> $names outermost first */
+    private function refuse(array $names): never
+    {
+        $round = array_slice($names, -self::NAMED);
+        if (count($round) < count($names)) {
+            array_unshift($round, '...');
+        }
+        throw new RuntimeError("The template nests more than {$this->limit} deep: " . implode(' > ', $round));
     }
 }
