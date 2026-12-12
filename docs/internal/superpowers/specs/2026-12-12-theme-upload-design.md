@@ -262,6 +262,9 @@ same code the site runs:
 
 1. `theme.json`: name, vocabulary, the stylesheet list and the `settings` block.
 2. The stylesheet build with its CSS rules, and the compiled style settings.
+   CSS that breaks the rules in a way they miss today is a warning in `render:theme:check` and costs
+   no theme its card. CSS that only mentions a forbidden rule, in a comment or a quoted string, is
+   accepted before uploads arrive. Stricter rules for uploads alone are a later decision.
 3. `TemplateLinter` on every template.
 4. **Template dependencies**, over the order the site really uses: the theme, then the active
    packs' templates, then the default theme.
