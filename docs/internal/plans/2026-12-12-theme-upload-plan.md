@@ -4,7 +4,7 @@
 
 **Goal:** An owner checks a theme (Part 1), installs one from a zip and downloads one (Part 2), and replaces, restores and deletes one (Part 3), without the live site ever serving half a theme.
 
-**Architecture:** Uploaded themes live in immutable version folders under `themes/.installed/{name}/{version}/`. One JSON record per theme names the current and previous version, and an atomic rename of that record is the commit. One resolver turns a name into a folder and a revision; the revision joins every cache identity. One PostgreSQL session lock serialises theme changes, and everything a commit depends on is read again under it. `ThemeCheck` runs the site's own validation, plus a template dependency walk that can be layered with a workspace's overrides.
+**Architecture:** Uploaded themes live in immutable version folders under `themes/.installed/{name}/{version}/`. One JSON record per theme names the current and previous version, and an atomic rename of that record is the commit. One resolver turns a name into a folder and a revision; the revision joins every cache identity. One PostgreSQL advisory lock, on a connection of its own, serialises theme changes, and everything a commit depends on is read again under it. `ThemeCheck` runs the site's own validation, plus a template dependency walk that can be layered with a workspace's overrides.
 
 **Tech Stack:** PHP 8.4, Twig 3, PostgreSQL, PHPUnit, Vue 3 + TypeScript (vitest), Playwright (`admin/e2e`).
 
@@ -365,7 +365,7 @@ final class ThemeUsage { /** @return list<WorkspaceUse> chose it or live on it, 
     public function overrides(string $name): array; /** @return array<string,string> path => source */ public function overrideSources(string $name, string $workspace): array; }
 ```
 
-- The lock polls `pg_try_advisory_lock` / `_shared` on key `crc32('thallo:themes') & 0x7FFFFFFF` every 100 ms for 10 s, then throws `ThemeChangeBusy`; it unlocks in `finally`. Inside a transaction it throws `LogicException`. `exclusive()` calls `ThemeResolver::forget()` and `clearstatcache(true)` after acquiring, and `forget()` again on the way out.
+- The lock has its own connection, where it begins a transaction, polls `pg_try_advisory_xact_lock` / `_shared`, and commits to release (changed after Task 7's review: a session lock stays behind a pooler in transaction mode). Key `crc32('thallo:themes') & 0x7FFFFFFF` every 100 ms for 10 s, then `ThemeChangeBusy`; released in `finally`. With a transaction open on the site's connection it throws `LogicException`. `exclusive()` calls `ThemeResolver::forget()` and `clearstatcache(true)` after acquiring, and `forget()` again on the way out.
 - `ThemeUsage` reads `settings`, `render_templates` and `tenants` directly with SQL under `TenantContextRunner::runAsSystem()`, never through `SettingsStore` (it memoises) nor `forEachTenant()` (it skips inactive workspaces). A choice is valid when `ThemeLoadCheck` finds nothing. In effect is: the valid choice, else `RENDER_THEME` if its folder exists (broken or not), else `default`. **"Going live" everywhere below means `effects($name, true)` with `after === $name`**, so it covers a workspace live now, one that returns from fallback, and one following a `RENDER_THEME` that had no folder.
 - The authority: `!enforcementActive()` → true; otherwise `PermissionManager::can($uuid, 'tenancy.access_any', 'thallo', $context)`, as `TenancyAccessController` asks it.
 
@@ -559,6 +559,7 @@ testTheShippedDefaultThemeSurvivesTheRoundTrip();
 | `GET /themes/{name}/download?overrides=1` | | the zip |
 | `GET /themes/{name}/download/check?overrides=1` | | 200 `{left_out, problems}` |
 
+- The OpenAPI document also gains the 409s Task 7 added: the settings save, and saving, restoring and removing a template.
 - `trust` must be `true` or 422. `GET /themes` **stays on `content.manage`** and gains `manage: {allowed, writable, reason, max_bytes, command}`, with only `allowed: false` for someone who may not change themes, and, per card, `source`, `revision`, `has_previous`, `hidden_folder`.
 - `POST /themes` no longer takes `{name, from}`: the changelog and `docs/upgrading.md` say so (Task 14). A confirmation whose token is unknown, used or expired answers 409 with no review and says to start again.
 - With no `file` and a `Content-Length` over `post_max_size` or `upload_max_filesize`, answer "too large" with the real limit.
@@ -575,6 +576,8 @@ testTheShippedDefaultThemeSurvivesTheRoundTrip();
 - The menu is not inside the radio button, nor a child of the `radiogroup` that `onKeydown` walks by index. Move each card and its menu into a wrapper, and find the next radio with `querySelectorAll('[role=radio]')`.
 - The panel renders every string from the theme as text, never `v-html`.
 - A 409 replaces the review, token included, and shows its message; the tick boxes are cleared. The button always sends the token of the review on screen: changing the name disables it until the new review arrives.
+
+- A refused theme choice (a 422 on `theme`) shows its text under the gallery until the next save, not only in a toast that closes by itself: it can name several files. Test it with a long list.
 
 - [ ] **Step 1: Write the failing vitest specs:** Upload disabled with its reason; problems hide Install; Install needs the tick; changing the name re-reviews before Install enables; a reserved name shows "Make it live on: Shop"; a 409 shows the fresh review and clears the tick; arrow keys still move between cards with menus present; a title holding `<img onerror>` shows as text; Download offers the overrides choice and lists what is left out.
 - [ ] **Step 2:** Run `pnpm vitest run` on them. Expected: FAIL. **Step 3:** Implement.

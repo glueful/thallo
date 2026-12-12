@@ -136,8 +136,11 @@ One PostgreSQL advisory lock covers theme changes, from the admin and the termin
   inside, so a theme cannot be deleted or replaced between the check and the save, and a refusal
   leaves nothing half saved. **Saving, restoring or removing an override** takes it shared, so the override check below sees
   a settled set.
-- It is a session lock, not a transaction's: the settings save runs several transactions inside it,
-  and the palette fence refuses to start inside someone else's. It is the outermost lock, taken
+- It has a database connection of its own, and is held by a transaction on that connection. The
+  settings save runs several transactions on the site's connection meanwhile, and the palette fence
+  refuses to start inside someone else's, so it can never be the work's own transaction. A session
+  lock would stay behind on a site whose connections are shared by a pooler such as PgBouncer, and
+  then every template save would be refused. It is the outermost lock, taken
   before the palette, region and layout locks and never inside a transaction, and it joins the
   documented lock order. It waits at most ten seconds, then answers that another change is running.
 
@@ -286,6 +289,10 @@ the chosen name has been written into `theme.json`.
 workspace's active overrides for that name on top, because an override may include a partial the new
 files do not have. A problem in a workspace where the theme is live, or is about to be, refuses the
 operation and names the workspace and file. In any other workspace it is a warning.
+
+**A template that belongs to a pack that is switched off is not missing.** Edits to shop templates stay
+when Commerce is switched off, and nothing draws those pages then. What such a pack would supply gives
+a notice that names the pack, never a refusal, here and in the check of the theme itself.
 
 **Activation checks them again.** Choosing a theme runs the same override check for that workspace,
 and refuses the save until the problem is fixed, naming the files. That is where an earlier warning
