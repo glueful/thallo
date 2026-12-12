@@ -217,9 +217,9 @@ final class StyleCompilerTest extends TestCase
     {
         $css = StyleCompiler::compile($this->vocabulary());
 
-        // The class lands on the FRAME, which clips; what moves is the picture that is its
-        // DIRECT child — never a picture deeper inside (a container's content is not its
-        // background). `none` does nothing.
+        // The class lands on the FRAME, which clips; what moves is the image or video that is its
+        // DIRECT child, or the image of a <picture> that is — never one deeper inside (a container's
+        // content is not its background). `none` does nothing.
         foreach (['zoom-in', 'zoom-out', 'pan-left', 'pan-right'] as $drift) {
             self::assertStringContainsString(".t-kenburns-{$drift} { overflow: clip; }", $css);
         }
@@ -228,23 +228,25 @@ final class StyleCompilerTest extends TestCase
 
         $frames = ':is(.t-kenburns-zoom-in, .t-kenburns-zoom-out, .t-kenburns-pan-left, .t-kenburns-pan-right)';
         self::assertStringContainsString(
-            "{$frames} > :is(img, picture, video) { animation: t-kenburns 20s ease-in-out 2 alternate both; "
-                . 'transform-origin: center; }',
+            "{$frames} > :is(img, video), {$frames} > picture > img "
+                . '{ animation: t-kenburns 20s ease-in-out 2 alternate both; transform-origin: center; }',
             $css,
         );
         // WCAG 2.2.2: the drift ends (there and back, then rests) and holds still under the
         // pointer or keyboard focus.
         self::assertStringContainsString(
-            "{$frames}:is(:hover, :focus-within) > :is(img, picture, video) { animation-play-state: paused; }",
+            "{$frames}:is(:hover, :focus-within) > :is(img, video), "
+                . "{$frames}:is(:hover, :focus-within) > picture > img { animation-play-state: paused; }",
             $css,
         );
         self::assertStringContainsString(
-            '.t-kenburns-zoom-in > :is(img, picture, video) { --t-kb-from: scale(1); --t-kb-to: scale(1.15); }',
+            '.t-kenburns-zoom-in > :is(img, video), .t-kenburns-zoom-in > picture > img '
+                . '{ --t-kb-from: scale(1); --t-kb-to: scale(1.15); }',
             $css,
         );
         self::assertStringContainsString(
-            '.t-kenburns-pan-left > :is(img, picture, video) { --t-kb-from: scale(1.12) translateX(3%); '
-                . '--t-kb-to: scale(1.12) translateX(-3%); }',
+            '.t-kenburns-pan-left > :is(img, video), .t-kenburns-pan-left > picture > img '
+                . '{ --t-kb-from: scale(1.12) translateX(3%); --t-kb-to: scale(1.12) translateX(-3%); }',
             $css,
         );
         self::assertStringContainsString(

@@ -181,7 +181,7 @@ ran. A canvas render never notes anything. Stagger is
 `:nth-child(k of :not(script))` on the host's children, capped at 12, through a registered
 non-inheriting `--t-enter-stagger`; like a span, the rule also reaches through the stage's
 `display: contents` block wrapper, which takes the child's place there. Ken Burns is CSS only: the frame clips, its direct
-`img, picture, video` child animates between `--t-kb-from` and `--t-kb-to`; those two are stated
+`img` or `video` child, or the `img` of its direct `picture` child, animates between `--t-kb-from` and `--t-kb-to`; those two are stated
 outside the reduced-motion query because the editor's Play reads them. Empty rules are written
 for values that declare nothing (`none`, `once`), as for modifiers. In the canvas motion is held
 still and `thallo:motion-play` replays one block (`data-thallo-motion-play`: `from`, a forced

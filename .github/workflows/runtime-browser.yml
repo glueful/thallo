@@ -272,9 +272,9 @@ jobs:
         run: php scripts/build-header-layout-fixtures
 
       # A Container's overlay as a browser draws it (container-overlay.spec.js): the Overlay field,
-      # the Style tab's overlay per width, both at once and a nested container, then rolled back. Two
-      # more pages hold the background videos (container-video.spec.js) and the background images'
-      # corners (container-image-corners.spec.js).
+      # the Style tab's overlay per width, both at once and a nested container, then rolled back. Three
+      # more pages hold the background videos (container-video.spec.js), the background images'
+      # corners (container-image-corners.spec.js) and Ken Burns (ken-burns.spec.js).
       - name: Build the container overlay fixture
         working-directory: .
         run: php scripts/build-overlay-fixtures

@@ -66,6 +66,11 @@ as the next release, never a mutated tag.
   Container inside it with a YouTube or Vimeo background took the clicks on its words and empty
   space, and a video file did where it showed. Those clicks now follow the link, and the inner
   Container's own links and buttons still work. A Video block inside a linked Container plays as before.
+- **Ken Burns moves a picture in every format.** Where the server makes WebP copies, a JPEG or PNG
+  with Ken Burns on stood still, as a Container's background or a Hero's image. It now drifts,
+  and Play shows it for a Container in the editor. **Some pictures that are still today will start to
+  move:** only those you turned Ken Burns on for, and never for a visitor who asks for less motion.
+  To keep one still, set its Ken Burns to None.
 
 ## [1.0.0-beta.121] - 2026-12-11 — Developer Preview
 
