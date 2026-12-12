@@ -150,14 +150,16 @@ final class ThemeLoadCheck
             if (!is_file($path)) {
                 continue;
             }
-            if (!is_readable($path)) {
+            $css = is_readable($path) ? file_get_contents($path) : false;
+            if ($css === false) {
                 $problems[] = new ThemeProblem($sheet, 1, 'cannot be read.');
                 continue;
             }
-            foreach (ThemeCssLint::problems((string) file_get_contents($path)) as $found) {
+            foreach (ThemeCssLint::problems($css) as $found) {
                 $problems[] = new ThemeProblem($sheet, $found['line'], $found['message']);
             }
         }
+        unset($css); // the build below reads them again
         if ($vocabulary === null) {
             return $problems;
         }
