@@ -193,7 +193,15 @@ final class ThemeArchiveReaderTest extends TestCase
         $lie = substr_replace($more, "\1\0\1\0", $end + 8, 4);
         self::assertStringContainsString($says, $this->refusalOf($lie));
         // The list is read again for every end there is.
-        $twoEnds = $this->refusalOf($zip . substr($zip, -22));
+        $end = substr($zip, -22);
+        $twoEnds = $this->refusalOf($zip . $end);
+        self::assertStringContainsString('damaged or incomplete', $twoEnds);
+        // With the long form of the end in front, the reader does not look at the short one's disk numbers.
+        ['entries' => $entries, 'size' => $size, 'start' => $start] = unpack('ventries/Vsize/Vstart', $end, 10);
+        $long = pack('VPvvVVPPPP', 0x06064b50, 44, 45, 45, 0, 0, $entries, $entries, $size, $start);
+        $pointer = pack('VVPV', 0x07064b50, 0, strlen($zip) - 22, 1);
+        $short = pack('VvvvvVVv', 0x06054b50, 1, 1, 0xffff, 0xffff, 0xffffffff, 0xffffffff, 0);
+        $twoEnds = $this->refusalOf(substr($zip, 0, -22) . $long . $pointer . $short . $pointer . $short);
         self::assertStringContainsString('damaged or incomplete', $twoEnds);
         // None is missed where one read ends and the next begins.
         for ($i = 0; $i < 60; $i++) {
@@ -274,12 +282,34 @@ final class ThemeArchiveReaderTest extends TestCase
             [['name' => 'templates/a.twig']],
             [['name' => 'aurora/templates/a.twig']],
             [['name' => 'aurora/my-theme.json']],
+            // A file of the theme's own.
+            [['name' => 'templates/a.twig'], ['name' => 'assets/theme.json']],
+            [['name' => 'templates/theme.json'], ['name' => 'assets/data/theme.json']],
+            [['name' => 'aurora/templates/a.twig'], ['name' => 'aurora/assets/data/theme.json']],
             [['name' => 'Theme.json']],
             [['name' => '__MACOSX/theme.json']],
             [['name' => 'theme.json/', 'data' => '']],
         ];
         foreach ($zips as $entries) {
             self::assertSame(self::NOT_A_THEME, $this->refusalOf(HandMadeZip::bytes($entries)));
+        }
+    }
+
+    public function testAnImageMayHoldTheBytesThatMarkTheEndOfAZip(): void
+    {
+        $image = '';
+        foreach (["\1\0\0\0", "\0\0\1\0", "\0\1\0\0", "\0\0\0\1", 'abcd'] as $next) {
+            $image .= random_bytes(200) . "PK\5\6" . $next;
+        }
+        foreach ([0, 8] as $method) {
+            $zip = HandMadeZip::bytes([
+                ['name' => 'theme.json'],
+                ['name' => 'assets/a.png', 'data' => $image, 'method' => $method],
+            ]);
+            self::assertSame(6, substr_count($zip, "PK\5\6"), 'as they are, compressed too');
+            $this->extract($zip);
+            self::assertSame($image, file_get_contents($this->into . '/assets/a.png'));
+            $this->emptyInto();
         }
     }
 
@@ -291,6 +321,7 @@ final class ThemeArchiveReaderTest extends TestCase
             'Aurora' => [['name' => 'Aurora/theme.json'], ['name' => 'aurora/templates/a.twig']],
             // The one nearest the top.
             'boreal' => [
+                ['name' => 'assets/theme.json'],
                 ['name' => 'documentation/a/theme.json'],
                 ['name' => 'boreal/theme.json'],
                 ['name' => 'carina/theme.json'],

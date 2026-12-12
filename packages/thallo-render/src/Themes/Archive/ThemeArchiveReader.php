@@ -22,6 +22,12 @@ final class ThemeArchiveReader
     /** How far from the end of the file the zip's end may start: its longest comment, and its own size. */
     private const END = 65535 + 22 + 20;
 
+    /**
+     * An end for which the list is read: on disk 0, or after a pointer to its long form (zip64), when the
+     * disk is not looked at. Anything else is a file that happens to hold these four bytes.
+     */
+    private const END_MARK = '/PK\x05\x06(?:(?=\0{4})|(?<=PK\x06\x07.{20}))/s';
+
     /** Room for the folders, and for the hidden file that macOS adds for each. */
     private const MOST_ENTRIES_PER_FILE = 10;
 
@@ -112,7 +118,7 @@ final class ThemeArchiveReader
             );
         }
         fseek($in, max(0, (int) filesize($zip) - self::END));
-        if (substr_count((string) stream_get_contents($in), "PK\5\6") > 1) {
+        if (preg_match_all(self::END_MARK, (string) stream_get_contents($in)) > 1) {
             throw new ThemeArchiveRefused(self::DAMAGED);
         }
     }
@@ -210,7 +216,9 @@ final class ThemeArchiveReader
         if ($outside === [] && in_array($folder . 'theme.json', $names, true)) {
             return $folder;
         }
-        $found = array_filter($names, static fn (string $name): bool => str_ends_with($name, '/theme.json'));
+        // One in the theme's own folders is a file of the theme.
+        $found = array_filter($names, static fn (string $name): bool => str_ends_with($name, '/theme.json')
+            && preg_match('~(?:\A|/)(?:assets|templates)/~', $name) !== 1);
         if ($found === []) {
             throw new ThemeArchiveRefused('This is not a Thallo theme: it has no theme.json.');
         }
