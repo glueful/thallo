@@ -245,6 +245,18 @@ final class TemplateGraphTest extends TestCase
         self::assertFalse($problems[0]->refuses);
     }
 
+    /** It draws nothing, but it loads the template it names. */
+    public function testAskingWhetherABlockIsThereIsNoStep(): void
+    {
+        $this->write('theme', [
+            'ask.twig' => "{% if block('a', 'ask.twig') is defined %}x{% endif %}"
+                . "{{ block('a', 'ask.twig') is not defined ? 'x' : 'y' }}",
+            'lost.twig' => "{{ block('a', 'nowhere.twig') is defined ? 'x' : 'y' }}",
+        ]);
+
+        self::assertSame(['lost.twig:1 block target "nowhere.twig" does not exist.'], $this->lines());
+    }
+
     /** @return iterable<string, array{string}> */
     public static function stepsThatSometimesRun(): iterable
     {

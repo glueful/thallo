@@ -54,7 +54,7 @@ final class TemplateLayers
         return self::sorted($names);
     }
 
-    /** @return list<string> every folder below a templates folder that cannot be read, sorted */
+    /** @return list<string> every templates folder, or one below it, that cannot be read, sorted */
     public function unreadableFolders(): array
     {
         $names = [];
@@ -159,7 +159,7 @@ final class TemplateLayers
     {
         foreach ($this->loaders as $loader) {
             foreach ($loader->getPaths() as $dir) {
-                if (!is_readable($dir)) {
+                if (!is_readable($dir) || !is_executable($dir)) {
                     yield '.' => new \SplFileInfo($dir);
                     continue;
                 }

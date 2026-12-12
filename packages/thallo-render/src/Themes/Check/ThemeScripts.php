@@ -6,9 +6,9 @@ namespace Thallo\Render\Themes\Check;
 
 /**
  * What in a theme runs in a visitor's browser: script files, and in its templates and SVGs the
- * `<script>` tags, the inline event handlers, the `javascript:` links and any of these in a frame's
- * `srcdoc`. It reads them as text, so it is a help to whoever decides to trust a theme, not a
- * guarantee.
+ * `<script>` tags, the inline event handlers, the `javascript:` links and refreshes, the `data:`
+ * documents in a frame, and any of these in a frame's `srcdoc`. It reads them as text, so it is a
+ * help to whoever decides to trust a theme, not a guarantee: what it cannot tell, it lists as such.
  */
 final class ThemeScripts
 {
@@ -17,6 +17,19 @@ final class ThemeScripts
 
     private const UNREADABLE = 'could not be read to its end; treat it as holding scripts';
     private const MAX_NAME = 100;
+
+    private const LINK = 'javascript: link';
+    private const UNSURE_LINK = 'may be a javascript: link; could not be read for certain';
+    private const DOCUMENT = 'data: document';
+
+    /** What shows the document at its `src`, or its `data`. */
+    private const FRAMES = ['iframe', 'frame', 'fencedframe', 'object', 'embed'];
+
+    /** `data:` types that run nothing in a frame. None at all is plain text. */
+    private const INERT = '~\A(?:|text/plain|(?:audio|video|font)/.*|image/(?!svg).*)\z~s';
+
+    /** What an SVG may say it is written in, for its markup to read as ASCII does. */
+    private const LIKE_ASCII = '~\A(?:utf-?(?:8|16(?:le|be)?)|(?:us-)?ascii|iso-8859-\d+|windows-\d+|koi8-.)\z~i';
 
     /** What PCRE calls white space. */
     private const SPACE = " \t\n\v\f\r";
@@ -30,11 +43,15 @@ final class ThemeScripts
 
     /**
      * @param list<string> $files the theme's files, relative to its folder
+     * @param list<string> $closed folders in it that cannot be opened
      * @return list<array{file:string,line:int,what:string}> by file, then line
      */
-    public static function in(string $dir, array $files): array
+    public static function in(string $dir, array $files, array $closed = []): array
     {
-        $scripts = [];
+        $scripts = array_map(
+            static fn (string $folder): array => ['file' => $folder, 'line' => 1, 'what' => self::UNREADABLE],
+            $closed,
+        );
         foreach ($files as $file) {
             $type = strtolower(pathinfo($file, PATHINFO_EXTENSION));
             if ($type === 'js' || $type === 'mjs') {
@@ -55,14 +72,22 @@ final class ThemeScripts
         if ($source === false) {
             return [[1, self::UNREADABLE]];
         }
-        // The two markers are this class's own: nothing in a file may pass for one.
-        $source = str_replace([self::RUNTIME, self::PRINTED], '', $source);
+        $rows = [];
         try {
-            $found = $type === 'twig' ? self::template($source) : self::markup($source);
+            $source = $type === 'svg' ? self::inUtf8($source) : $source;
+            // The two markers are this class's own: nothing in a file may pass for one.
+            $source = str_replace([self::RUNTIME, self::PRINTED], '', $source);
+            $declared = '~\A\s*+<\?xml[^>]*?\sencoding\s*+=\s*+["\']([^"\'>]*+)~i';
+            if (
+                $type === 'svg' && self::match($declared, substr($source, 0, 1000), $encoding)
+                && !self::match(self::LIKE_ASCII, $encoding[1][0])
+            ) {
+                $rows[] = [1, self::UNREADABLE];
+            }
+            $found = $type === 'twig' ? self::template($source) : self::markup($source, svg: true);
         } catch (\UnexpectedValueException) {
             return [[1, self::UNREADABLE]];
         }
-        $rows = [];
         foreach ($found as $line => $there) {
             foreach (array_keys($there) as $what) {
                 if (count($rows) === self::MAX_ROWS) {
@@ -72,6 +97,17 @@ final class ThemeScripts
             }
         }
         return $rows;
+    }
+
+    /** A browser reads an SVG in UTF-16 too, by its mark or by the zero beside its first `<`. */
+    private static function inUtf8(string $source): string
+    {
+        $encoding = match (true) {
+            str_starts_with($source, "\xFF\xFE"), self::match('~\A<\0[^\0]\0~', $source) => 'UTF-16LE',
+            str_starts_with($source, "\xFE\xFF"), self::match('~\A\0<\0[^\0]~', $source) => 'UTF-16BE',
+            default => null,
+        };
+        return $encoding === null ? $source : (string) mb_convert_encoding($source, 'UTF-8', $encoding);
     }
 
     /** @return array<int, array<string, true>> line => what is there */
@@ -114,13 +150,10 @@ final class ThemeScripts
                     break;
                 }
                 $code = substr($source, $start, $at - $start);
-                if (
-                    count($links) <= self::MAX_ROWS
-                    && self::match('~["\']\s*+javascript:~i', $code, $link)
-                ) {
-                    $line += substr_count($source, "\n", $counted, $start + $link[0][1] - $counted);
-                    $counted = $start + $link[0][1];
-                    $links[$line] = true;
+                foreach (count($links) <= self::MAX_ROWS ? self::strings($code) : [] as $offset => $what) {
+                    $line += substr_count($source, "\n", $counted, $start + $offset - $counted);
+                    $counted = $start + $offset;
+                    $links[$line][$what] = true;
                 }
                 $runtime = '~\A\{\{[-\~]?\s*+runtime_script\(\s*+\)\s*+[-\~]?\}\}\z~';
                 $kept = match (true) {
@@ -133,10 +166,105 @@ final class ThemeScripts
             $copied = $at;
         }
         $found = self::markup($markup . substr($source, $copied));
-        foreach (array_keys($links) as $line) {
-            $found[$line]['javascript: link'] = true;
+        foreach ($links as $line => $there) {
+            $found[$line] = ($found[$line] ?? []) + $there;
         }
         return self::sorted($found);
+    }
+
+    /**
+     * What the strings in one `{{ }}` or `{% %}` make: each on its own, and all of them in a row,
+     * because a template can join an address from parts.
+     *
+     * @return array<int, string> where the first of each kind starts => what it is, in order
+     */
+    private static function strings(string $code): array
+    {
+        if (strpbrk($code, '"\'') === false) {
+            return [];
+        }
+        if (self::match('~["\']\s*+javascript:~i', $code, $link)) {
+            return [$link[0][1] => self::LINK];
+        }
+        // Nothing to join on: no colon, no first letters of the word, no escape that hides them.
+        if (strpbrk($code, ':\\') === false && stripos($code, 'jav') === false) {
+            return [];
+        }
+        $unsure = $document = $last = null;
+        // The strings joined, with a marker between two that only might be, and where each starts.
+        $joined = '';
+        $starts = [];
+        $at = $end = 0;
+        $length = strlen($code);
+        while (($at += strcspn($code, '"\'#', $at)) < $length) {
+            if ($code[$at] === '#') {
+                $at += strcspn($code, "\n", $at);
+                continue;
+            }
+            $quote = $at++;
+            while (($at += strcspn($code, $code[$quote] . '\\', $at)) < $length && $code[$at] === '\\') {
+                $at += 2;
+            }
+            $text = substr($code, $quote + 1, $at - $quote - 1);
+            if ($code[$quote] === '"') {
+                // What it prints in place, up to the first brace: the rest reads as text.
+                $text = (string) preg_replace('~#\{[^}]*+\}?~', "\x1A", $text);
+            }
+            // `\x02` in a string is not this class's marker.
+            $text = str_replace(
+                ["\x1A", self::RUNTIME],
+                [self::PRINTED, ''],
+                str_replace(self::PRINTED, '', stripcslashes($text)),
+            );
+            $text = strtolower(self::address($text));
+            $joins = trim(substr($code, $end, $quote - $end), " \t\r\n()") === '~';
+            $end = $at = min($at + 1, $length);
+            $followed = ($code[$end + strspn($code, " \t\r\n)", $end)] ?? '') === '~';
+
+            $joined .= $joins || $joined === '' ? '' : self::PRINTED;
+            $starts[strlen($joined)] = $quote;
+            $joined .= $text;
+            $isPart = self::mayRun(self::PRINTED . $text) || ($followed && self::mayRun($text . self::PRINTED))
+                || self::mayRun($text)
+                || (strlen($text) > 4 && $text !== 'javascript' && str_starts_with('javascript', $text));
+            $unsure ??= $isPart ? $quote : null;
+            $document ??= self::match('~\Adata:(?:text/html|(?:text|application)/(?:xhtml\+)?xml)~', $text)
+                ? $quote
+                : null;
+        }
+        $found = [];
+        for ($at = 0; ($at = strpos($joined, 'javascript:', $at)) !== false; $at++) {
+            if (isset($starts[$at])) {
+                $found[$starts[$at]] = self::LINK;
+                break;
+            }
+        }
+        if ($found === [] && $unsure === null) {
+            // The same with the markers out, and each start moved back past those before it.
+            $markers = 0;
+            $from = 0;
+            $moved = [];
+            foreach ($starts as $start => $quote) {
+                $markers += substr_count($joined, self::PRINTED, $from, $start - $from);
+                $from = $start;
+                $moved[$start - $markers] = $quote;
+            }
+            $plain = str_replace(self::PRINTED, '', $joined);
+            for ($at = 0; ($at = strpos($plain, 'javascript:', $at)) !== false; $at++) {
+                if (isset($moved[$at])) {
+                    $unsure = $moved[$at];
+                    break;
+                }
+            }
+        }
+        if ($found === [] && $unsure !== null) {
+            $found[$unsure] = self::UNSURE_LINK;
+        }
+        if ($document !== null) {
+            $found[$document] ??= self::DOCUMENT;
+        }
+        ksort($found);
+        return $found;
     }
 
     /**
@@ -185,10 +313,19 @@ final class ThemeScripts
 
     /**
      * @param bool $framed whether this is itself a srcdoc: a frame in a frame is listed unread
+     * @param bool $svg whether this is an SVG file
+     * @param bool $inStyle whether this is what a `<style>` holds
      * @return array<int, array<string, true>> line => what is there
      */
-    private static function markup(string $source, bool $framed = false): array
-    {
+    private static function markup(
+        string $source,
+        bool $framed = false,
+        bool $svg = false,
+        bool $inStyle = false,
+    ): array {
+        // In an SVG or a formula, a `<style>` holds markup like any other tag.
+        $drawing = $svg || $inStyle;
+        $nextScript = -1;
         $found = [];
         $rows = 0;
         $at = 0;
@@ -228,13 +365,22 @@ final class ThemeScripts
                 continue;
             }
             $at += strcspn($source, self::SPACE . '/>', $at);
-            $name = self::localName(substr($source, $start + 1, $at - $start - 1));
+            $tag = substr($source, $start + 1, $at - $start - 1);
+            $name = self::localName($tag);
+            $drawing = $drawing || $name === 'svg' || $name === 'math';
+            $isFrame = in_array($name, self::FRAMES, true) || str_contains($tag, self::PRINTED);
+            $refresh = null;
+            $address = null;
             // Exempt only when nothing but the runtime can be what it loads: every src, and no
             // href, which is what a script in an SVG runs.
             $sources = [];
             $inTag = [];
             while ($at < $length && self::match($attribute, $source, $m, $at)) {
                 $at = $m[0][1] + strlen($m[0][0]);
+                $before = substr($m[0][0], 0, isset($m[1]) ? $m[1][1] - $m[0][1] : null);
+                if (str_contains($before, self::PRINTED)) {
+                    $refresh ??= true; // it may print this one's http-equiv
+                }
                 if (!isset($m[1])) {
                     break;
                 }
@@ -253,9 +399,23 @@ final class ThemeScripts
                     }
                 } elseif (self::match('~\Aon(?:[a-z]{3,}+|[a-z]*+\x02.*)\z~s', $key)) {
                     $inTag[] = [$m[1][1], self::shown($key) . ' handler'];
-                } elseif (in_array(self::localName($key), self::ADDRESSES, true) && self::runs($value)) {
-                    $inTag[] = [$m[1][1], 'javascript: link'];
+                } elseif (in_array(self::localName($key), self::ADDRESSES, true)) {
+                    $what = self::runs($value);
+                    if ($isFrame && in_array($key, ['src', 'data'], true) && self::isDocument($value)) {
+                        $what = self::DOCUMENT;
+                    }
+                    if ($what !== null) {
+                        $inTag[] = [$m[1][1], $what];
+                    }
+                } elseif ($key === 'http-equiv') {
+                    $refresh = str_contains($value, self::PRINTED) || strtolower($value) === 'refresh';
+                } elseif ($key === 'content' && $name === 'meta') {
+                    $address ??= [$m[1][1], self::refreshed($value)];
                 }
+            }
+            if ($refresh === true && isset($address[1])) {
+                $inTag[] = $address;
+                sort($inTag);
             }
             if ($name === 'script' && array_keys($sources) !== ['src' . self::RUNTIME]) {
                 $report($start, '<script> tag');
@@ -263,17 +423,49 @@ final class ThemeScripts
             foreach ($inTag as [$offset, $what]) {
                 $report($offset, $what);
             }
-            // Their contents are not markup.
+            // Their contents are not markup, except a style's in a drawing.
             if (($name === 'script' || $name === 'style') && !isset($unclosed[$name])) {
                 $end = strpos($lower, '</' . $name, $at);
                 if ($end === false) {
                     $unclosed[$name] = true;
                 } else {
+                    if ($nextScript < $at) {
+                        $nextScript = strpos($lower, '<script', $at);
+                        $nextScript = $nextScript === false ? $length : $nextScript;
+                    }
+                    // A template may be drawn inside another's SVG, so a script in a style is listed
+                    // wherever it is.
+                    if ($name === 'style' && ($drawing || $nextScript < $end)) {
+                        $held = substr($source, $at, $end - $at);
+                        $line += substr_count($source, "\n", $counted, $at - $counted);
+                        $counted = $at;
+                        $held = $svg ? self::withoutText($held) : $held;
+                        foreach (self::markup($held, $framed, $svg, true) as $below => $there) {
+                            $rows += count($there);
+                            $found[$line + $below - 1] = ($found[$line + $below - 1] ?? []) + $there;
+                        }
+                    }
                     $at = $end;
                 }
             }
         }
         return self::sorted($found);
+    }
+
+    /** XML with each `<![CDATA[ ]]>` in it, which is text, down to its line breaks. */
+    private static function withoutText(string $source): string
+    {
+        $kept = '';
+        $from = 0;
+        while (($open = strpos($source, '<![CDATA[', $from)) !== false) {
+            $close = strpos($source, ']]>', $open);
+            if ($close === false) {
+                break;
+            }
+            $kept .= substr($source, $from, $open - $from) . self::breaks($source, $open, $close);
+            $from = $close + 3;
+        }
+        return $kept . substr($source, $from);
     }
 
     /** Past the `-->` or `--!>` that ends a comment, or the end of the file. */
@@ -324,11 +516,85 @@ final class ThemeScripts
         return substr($name, (int) strrpos(':' . $name, ':'));
     }
 
-    /** Whether an address is code. A browser reads its entities and skips white space in it. */
-    private static function runs(string $address): bool
+    /** An address as a browser reads it: its white space and control characters left out. */
+    private static function address(string $address): string
     {
-        $address = html_entity_decode($address, ENT_QUOTES | ENT_HTML5);
-        return stripos(str_replace(array_map(chr(...), range(0, 32)), '', $address), 'javascript:') === 0;
+        $skipped = array_diff(array_map(chr(...), range(0, 32)), [self::PRINTED]);
+        return str_replace($skipped, '', $address);
+    }
+
+    /** What an address is when it is code, or may be. */
+    private static function runs(string $address): ?string
+    {
+        $address = strtolower(self::address(html_entity_decode($address, ENT_QUOTES | ENT_HTML5)));
+        return match (true) {
+            str_starts_with(str_replace(self::PRINTED, '', $address), 'javascript:') => self::LINK,
+            self::mayRun($address) => self::UNSURE_LINK,
+            default => null,
+        };
+    }
+
+    /**
+     * Whether what the template prints could make this `javascript:…`. At least four characters of
+     * the word must be there already: anything could be made from fewer.
+     *
+     * @param string $address in lower case, with a marker for each thing printed
+     */
+    private static function mayRun(string $address): bool
+    {
+        if (!str_contains($address, self::PRINTED)) {
+            return false;
+        }
+        $word = 'javascript:';
+        $colon = strpos($address, ':');
+        $head = $colon === false ? $address : substr($address, 0, $colon + 1);
+        $first = strcspn($head, self::PRINTED);
+        if ($colon === false) {
+            // A colon may be in what is printed first.
+            return $first >= 4 && $first < strlen($head) && str_starts_with($word, substr($head, 0, $first));
+        }
+        $written = strlen($head) - substr_count($head, self::PRINTED);
+        if ($first === strlen($head) || $written < 4 || $written > strlen($word)) {
+            return false;
+        }
+        $last = substr($head, (int) strrpos($head, self::PRINTED) + 1);
+        if (!str_starts_with($word, substr($head, 0, $first)) || !str_ends_with($word, $last)) {
+            return false;
+        }
+        // The parts between, in order.
+        $at = $first;
+        foreach (array_filter(explode(self::PRINTED, substr($head, $first, -strlen($last)))) as $part) {
+            $found = strpos($word, $part, $at);
+            if ($found === false) {
+                return false;
+            }
+            $at = $found + strlen($part);
+        }
+        return true;
+    }
+
+    /** Whether a frame's address is a document written in place that can run something. */
+    private static function isDocument(string $address): bool
+    {
+        $address = strtolower(self::address(html_entity_decode($address, ENT_QUOTES | ENT_HTML5)));
+        return str_starts_with($address, 'data:')
+            && !self::match(self::INERT, substr($address, 5, strcspn($address, ',;', 5)));
+    }
+
+    /** What a refresh goes to, by its `content`, when that runs something: `5; url=…`. */
+    private static function refreshed(string $content): ?string
+    {
+        $content = html_entity_decode($content, ENT_QUOTES | ENT_HTML5);
+        $form = '~\A[\s\d.]*+(?:\x02[\s\d.\x02]*+)?[\s;,]++(?:url\s*+=\s*+)?["\']?~i';
+        if (!self::match($form, $content, $m) || strpbrk($m[0][0], '0123456789.' . self::PRINTED) === false) {
+            return null;
+        }
+        $address = substr($content, strlen($m[0][0]));
+        return match (true) {
+            self::runs($address) === self::LINK => 'meta refresh to javascript:',
+            stripos(self::address($address), 'data:') === 0 => 'meta refresh to data:',
+            default => self::runs($address),
+        };
     }
 
     /**

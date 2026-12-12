@@ -58,22 +58,23 @@ final class TemplateGraph
             }
             foreach ($this->dependencies->of($template['source'], $name) as $needs) {
                 ['kind' => $kind, 'target' => $target, 'line' => $line] = $needs;
+                $says = $kind === 'has block' ? 'block' : $kind;
                 if ($target === null) {
                     if (in_array($template['layer'], ['theme', 'override'], true)) {
-                        $report($name, $line, "{$kind} target must be a constant string.");
+                        $report($name, $line, "{$says} target must be a constant string.");
                     }
                     continue;
                 }
                 if (!$layers->exists($target)) {
                     if (!$needs['optional']) {
-                        $report($name, $line, "{$kind} target \"{$target}\" does not exist.");
+                        $report($name, $line, "{$says} target \"{$target}\" does not exist.");
                     }
                     continue;
                 }
                 $target = $layers->canonical($target);
                 $queue[] = $target;
-                // An import draws nothing, so a circle of them ends by itself.
-                if ($kind === 'import') {
+                // These draw nothing, so a circle of them ends by itself.
+                if ($kind === 'import' || $kind === 'has block') {
                     continue;
                 }
                 $steps[$name][$target] ??= $line;

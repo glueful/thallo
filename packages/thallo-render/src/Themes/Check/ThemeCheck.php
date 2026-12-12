@@ -41,7 +41,9 @@ final class ThemeCheck
     public function check(string $dir, ?string $name = null): ThemeCheckResult
     {
         $dir = rtrim($dir, '/');
-        $files = [...self::files($dir, 'assets'), ...self::files($dir, 'templates')];
+        [$assets, $closedAssets] = self::files($dir, 'assets');
+        [$inTemplates, , $links] = self::files($dir, 'templates');
+        $files = [...$assets, ...$inTemplates];
         $diskOnly = [];
         $templates = [];
         foreach ($files as $file) {
@@ -67,7 +69,7 @@ final class ThemeCheck
         foreach ($this->dependencies($dir) as $problem) {
             $found["{$problem->file}:{$problem->line}:{$problem->message}"] ??= $problem;
         }
-        $found = array_values($found);
+        $found = [...array_values($found), ...$links];
         usort($found, static fn (ThemeProblem $a, ThemeProblem $b): int
             => [$a->file, $a->line] <=> [$b->file, $b->line]);
 
@@ -81,7 +83,7 @@ final class ThemeCheck
                 ...array_values(array_filter($found, static fn (ThemeProblem $p): bool => $p->refuses)),
             ],
             array_values(array_filter($found, static fn (ThemeProblem $p): bool => !$p->refuses)),
-            ThemeScripts::in($dir, $files),
+            ThemeScripts::in($dir, $files, $closedAssets),
             $diskOnly,
             [
                 'templates' => count($templates),
@@ -137,26 +139,48 @@ final class ThemeCheck
         return $problems;
     }
 
-    /** @return list<string> every file below one of the theme's folders, as `{folder}/…`, sorted */
+    /**
+     * What is below one of the theme's folders, each as `{folder}/…`, sorted: its files, the folders
+     * that cannot be opened, and a notice for each link, because an upload refuses them.
+     *
+     * @return array{list<string>, list<string>, list<ThemeProblem>}
+     */
     private static function files(string $dir, string $folder): array
     {
         $root = $dir . '/' . $folder;
-        if (!is_dir($root) || !is_readable($root)) {
-            return [];
+        if (!is_dir($root)) {
+            return [[], [], []];
+        }
+        if (!is_readable($root)) {
+            return [[], [$folder], []];
         }
         $files = [];
+        $closed = is_executable($root) ? [] : [$folder];
+        $links = [];
         $entries = new \RecursiveIteratorIterator(
             new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::LEAVES_ONLY,
+            \RecursiveIteratorIterator::SELF_FIRST,
             \RecursiveIteratorIterator::CATCH_GET_CHILD,
         );
         foreach ($entries as $entry) {
+            $path = str_replace('\\', '/', substr($entry->getPathname(), strlen($dir) + 1));
             if ($entry->isFile()) {
-                $files[] = str_replace('\\', '/', substr($entry->getPathname(), strlen($dir) + 1));
+                $files[] = $path;
+            } elseif ($entry->isDir() && !($entry->isReadable() && $entry->isExecutable())) {
+                $closed[] = $path;
+            }
+            if ($entry->isLink()) {
+                $links[] = new ThemeProblem($path, 1, match (true) {
+                    $entry->isFile() => 'is a link. It works here, and an upload refuses links.',
+                    $entry->isDir() => 'is a link to a folder. It works here, its templates are not checked, '
+                        . 'and an upload refuses links.',
+                    default => 'is a link to nothing, so the site passes it over.',
+                }, false);
             }
         }
         sort($files, SORT_STRING);
-        return $files;
+        sort($closed, SORT_STRING);
+        return [$files, $closed, $links];
     }
 
     private static function extension(string $file): string
