@@ -224,7 +224,8 @@ final class ThemeLockTest extends AppTestCase
                 $this->lines[] = "{$level}: {$message}";
             }
         };
-        $lock = $this->lock(0.2, $log);
+        // The server may take a moment to end the session, and the lock goes only then.
+        $lock = $this->lock(2.0, $log);
 
         self::assertSame('done', $lock->exclusive(function (): string {
             $this->endTheLocksSession();
@@ -265,7 +266,7 @@ final class ThemeLockTest extends AppTestCase
 
     public function testALockThatIsGoneStopsTheWorkBeforeItWrites(): void
     {
-        $lock = $this->lock(0.2);
+        $lock = $this->lock(2.0);
         $wrote = false;
         try {
             $lock->exclusive(function () use ($lock, &$wrote): void {
