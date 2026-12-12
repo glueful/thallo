@@ -17,7 +17,8 @@ use Thallo\Tenancy\System\SystemFlags;
  *
  * The theme in effect is the one {@see \Thallo\Render\ActiveThemeSource} and
  * {@see \Thallo\Render\ThemeLocator} serve: the stored choice if it is valid, else RENDER_THEME if it
- * is there, broken or not, else `default`.
+ * is there, broken or not, else `default`. A workspace whose theme is a link into another's folder is
+ * live on that one too: it stays as it is when the other is replaced, and loses its theme with it.
  *
  * The database is read at every call and nothing is kept, so under the lock on theme changes the
  * answer is the one that holds. The files are as {@see ThemeResolver} has them in this unit of work.
@@ -51,8 +52,9 @@ final class ThemeUsage
      * The theme in effect everywhere, now and once the named one can be loaded or is gone. A workspace
      * goes live on it where `after` is the name.
      *
-     * @param bool $valid true = it can be loaded; false = it is gone
-     * @return list<WorkspaceEffect> those where either is the name
+     * @param bool $valid true = it can be loaded; false = it is gone, and its folder with it
+     * @return list<WorkspaceEffect> those where either is the name, less those that a change of its
+     *         files does not reach, because a link has them on its old folder
      */
     public function effects(string $name, bool $valid): array
     {
@@ -60,10 +62,11 @@ final class ThemeUsage
         foreach ($this->workspaces() as $workspace) {
             $before = $this->inEffect($workspace['choice']);
             $after = $this->inEffect($workspace['choice'], $name, $valid);
-            if ($this->themes->means($before, $name) || $this->themes->means($after, $name)) {
+            $isLive = $this->isServedBy($before, $name);
+            if ($valid ? $this->themes->means($after, $name) : $isLive) {
                 $effects[] = new WorkspaceEffect(
                     $this->useOf($name, $workspace, $before),
-                    $this->themes->means($before, $name) ? $name : $before,
+                    $isLive ? $name : $before,
                     $this->themes->means($after, $name) ? $name : $after,
                 );
             }
@@ -71,15 +74,16 @@ final class ThemeUsage
         return $effects;
     }
 
-    /** Whether RENDER_THEME names it, there or not. */
+    /** Whether RENDER_THEME names it, there or not, or is a link into its folder. */
     public function isRenderTheme(string $name): bool
     {
-        return $this->themes->means($this->renderTheme, $name);
+        return $this->isServedBy($this->renderTheme, $name);
     }
 
     /**
      * The template edits switched on for a theme, whichever spelling of its name they were saved
-     * under. Where two spellings have the same file, the one the workspace renders with counts.
+     * under. Where two spellings have the same file, the one the workspace renders with once the
+     * theme works counts: the choice's, else that of RENDER_THEME.
      *
      * @return array<string,array<string,string>> workspace uuid ('' on a single site) => path => version uuid
      */
@@ -105,8 +109,14 @@ final class ThemeUsage
             $workspace['name'],
             $workspace['active'],
             $this->isChoice($workspace['choice'], $name),
-            $this->themes->means($inEffect, $name),
+            $this->isServedBy($inEffect, $name),
         );
+    }
+
+    /** Whether a name is the theme's, or leads into its folder. */
+    private function isServedBy(string $given, string $name): bool
+    {
+        return $this->themes->means($given, $name) || $this->themes->isServedThrough($given, $name);
     }
 
     /** A theme is chosen by its plain name: the site takes no path for a choice. */
@@ -128,14 +138,20 @@ final class ThemeUsage
             $isValid = $changed !== null && $this->isChoice($choice, $changed)
                 ? $valid
                 : $this->validator->isValidTheme($choice);
-            if ($isValid) {
+            if ($isValid && !$this->goesWith($choice, $changed, $valid)) {
                 return $choice;
             }
         }
         $isThere = $changed !== null && $this->themes->means($this->renderTheme, $changed)
             ? $valid
-            : $this->isThere($this->renderTheme);
+            : $this->isThere($this->renderTheme) && !$this->goesWith($this->renderTheme, $changed, $valid);
         return $isThere ? $this->renderTheme : 'default';
+    }
+
+    /** Whether a theme there now is a link into the folder that is gone. */
+    private function goesWith(string $theme, ?string $changed, bool $valid): bool
+    {
+        return $changed !== null && !$valid && $this->themes->isServedThrough($theme, $changed);
     }
 
     private function isThere(string $theme): bool
@@ -196,7 +212,7 @@ final class ThemeUsage
         foreach ($this->workspaces() as ['uuid' => $uuid, 'choice' => $choice]) {
             $inUse = match (true) {
                 $this->isChoice($choice, $name) => $choice,
-                $this->isRenderTheme($name) => $this->renderTheme,
+                $this->themes->means($this->renderTheme, $name) => $this->renderTheme,
                 default => $name,
             };
             foreach ($rows as $row) {

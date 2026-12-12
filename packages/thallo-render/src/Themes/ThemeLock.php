@@ -8,6 +8,7 @@ use Glueful\Database\Connection;
 use Psr\Log\LoggerInterface;
 use Thallo\Contracts\Themes\ThemeChangeBusy;
 use Thallo\Contracts\Themes\ThemeChangeLock;
+use Thallo\Contracts\Themes\ThemeChangeLockLost;
 use Thallo\Render\Themes\Store\ThemeResolver;
 
 /**
@@ -24,6 +25,9 @@ final class ThemeLock implements ThemeChangeLock
 
     /** @var 'exclusive'|'shared'|null how this process holds it now */
     private ?string $held = null;
+
+    /** The session that holds it; null while none does. */
+    private ?\PDO $session = null;
 
     public function __construct(
         private readonly Connection $db,
@@ -58,6 +62,26 @@ final class ThemeLock implements ThemeChangeLock
         });
     }
 
+    public function assertHeld(): void
+    {
+        if ($this->held !== 'exclusive' || $this->session === null) {
+            throw new \LogicException('The lock on theme changes is not held exclusively here.');
+        }
+        try {
+            $isHeld = $this->session->query(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory'"
+                    . ' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())'
+                    . ' AND classid = 0 AND objid = ' . self::key() . ' AND objsubid = 1'
+                    . " AND mode = 'ExclusiveLock' AND granted)",
+            )->fetchColumn() === true;
+        } catch (\PDOException $e) {
+            throw new ThemeChangeLockLost($e);
+        }
+        if (!$isHeld) {
+            throw new ThemeChangeLockLost();
+        }
+    }
+
     /** @param 'exclusive'|'shared' $mode */
     private function holding(string $mode, callable $work): mixed
     {
@@ -66,12 +90,12 @@ final class ThemeLock implements ThemeChangeLock
                 'The lock on theme changes is taken before any transaction (docs/internal/palette-lock-order.md).',
             );
         }
-        $session = $this->acquire($mode);
+        $session = $this->session = $this->acquire($mode);
         $this->held = $mode;
         try {
             return $work();
         } finally {
-            $this->held = null;
+            $this->held = $this->session = null;
             $this->release($session, $mode);
         }
     }
@@ -80,13 +104,13 @@ final class ThemeLock implements ThemeChangeLock
     {
         $session = $this->db->newPdo();
         $try = 'SELECT pg_try_advisory_lock' . self::suffix($mode) . '(' . self::key() . ')';
-        $deadline = microtime(true) + $this->waitSeconds;
+        $deadline = hrtime(true) + (int) ($this->waitSeconds * 1e9); // whatever is done to the clock
         while ($session->query($try)->fetchColumn() !== true) {
-            $left = $deadline - microtime(true);
+            $left = $deadline - hrtime(true);
             if ($left <= 0) {
                 throw new ThemeChangeBusy();
             }
-            usleep((int) min(self::POLL_MS * 1000, ceil($left * 1_000_000)));
+            usleep((int) min(self::POLL_MS * 1000, ceil($left / 1000)));
         }
         return $session;
     }

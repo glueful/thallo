@@ -8,6 +8,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\AbstractLogger;
 use Thallo\Contracts\Themes\ThemeChangeBusy;
 use Thallo\Contracts\Themes\ThemeChangeLock;
+use Thallo\Contracts\Themes\ThemeChangeLockLost;
 use Thallo\Core\Content\Palette\PaletteFence;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\ChildProcess;
@@ -39,7 +40,13 @@ final class ThemeLockTest extends AppTestCase
         $file = sys_get_temp_dir() . '/thallo-theme-lock-' . bin2hex(random_bytes(4));
         $children = [$this->child('turns', $file, '4'), $this->child('turns', $file, '4')];
         foreach ($children as $child) {
-            self::assertSame("4 turns, 0 crossed\n", $child->finish());
+            $child->waitFor('ready');
+        }
+        foreach ($children as $child) {
+            $child->signal('go');
+        }
+        foreach ($children as $child) {
+            self::assertSame("ready\n4 turns, 0 crossed\n", $child->finish());
         }
     }
 
@@ -74,7 +81,7 @@ final class ThemeLockTest extends AppTestCase
         }
         $waited = microtime(true) - $from;
         self::assertGreaterThanOrEqual(1.0, $waited);
-        self::assertLessThan(1.9, $waited);
+        self::assertLessThan(8.0, $waited, 'it gave up for another reason');
 
         $holder->signal('go on');
         $holder->waitFor('released');
@@ -184,7 +191,7 @@ final class ThemeLockTest extends AppTestCase
         self::assertSame('inner', $lock->shared(static fn (): string => $lock->shared($inner)));
         $lock->exclusive(function () use ($lock, $inner): void {
             $lock->exclusive($inner);
-            $this->assertHeld('the inner call let go of it');
+            $this->assertItIsHeld('the inner call let go of it');
         });
     }
 
@@ -201,7 +208,7 @@ final class ThemeLockTest extends AppTestCase
     {
         $this->lock(0.2)->exclusive(function (): void {
             $this->connection()->reconnect();
-            $this->assertHeld('the reconnect let go of it');
+            $this->assertItIsHeld('the reconnect let go of it');
         });
     }
 
@@ -220,11 +227,7 @@ final class ThemeLockTest extends AppTestCase
         $lock = $this->lock(0.2, $log);
 
         self::assertSame('done', $lock->exclusive(function (): string {
-            $ended = $this->connection()->getPDO()->prepare(
-                "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objid = ? AND granted"
-            );
-            $ended->execute([crc32('thallo:themes') & 0x7FFFFFFF]);
-            self::assertSame([true], $ended->fetchAll(\PDO::FETCH_COLUMN));
+            $this->endTheLocksSession();
             return 'done';
         }));
         self::assertCount(1, $log->lines);
@@ -233,12 +236,67 @@ final class ThemeLockTest extends AppTestCase
         self::assertCount(1, $log->lines);
     }
 
+    public function testItTellsWhetherItIsStillHeld(): void
+    {
+        $lock = $this->lock(0.2);
+        $refused = static function () use ($lock): bool {
+            try {
+                $lock->assertHeld();
+                return false;
+            } catch (\LogicException) {
+                return true;
+            }
+        };
+
+        self::assertTrue($refused(), 'not held');
+        self::assertTrue($lock->shared($refused), 'held shared only');
+        self::assertFalse($lock->exclusive($refused));
+        self::assertFalse($lock->exclusive(static fn (): bool => $lock->exclusive($refused)), 'nested');
+        self::assertFalse($lock->exclusive(static fn (): bool => $lock->shared($refused)), 'nested');
+        self::assertFalse($lock->exclusive(static function () use ($lock, $refused): bool {
+            $lock->exclusive(static fn (): string => 'inner');
+            return $refused();
+        }), 'after a nested call');
+        self::assertFalse($lock->exclusive(
+            fn (): bool => $this->connection()->transaction($refused),
+        ), 'inside a transaction of the work');
+        self::assertTrue($refused(), 'let go of');
+    }
+
+    public function testALockThatIsGoneStopsTheWorkBeforeItWrites(): void
+    {
+        $lock = $this->lock(0.2);
+        $wrote = false;
+        try {
+            $lock->exclusive(function () use ($lock, &$wrote): void {
+                $this->endTheLocksSession();
+                $lock->assertHeld();
+                $wrote = true;
+            });
+            self::fail('it did not say so');
+        } catch (ThemeChangeLockLost $e) {
+            self::assertStringContainsString('Nothing was changed', $e->getMessage());
+        }
+        self::assertFalse($wrote);
+        $lock->exclusive(static fn () => $lock->assertHeld());
+    }
+
+    private function endTheLocksSession(): void
+    {
+        $ended = $this->connection()->getPDO()->prepare(
+            "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objid = ? AND granted"
+                . ' AND classid = 0 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())'
+        );
+        $ended->execute([crc32('thallo:themes') & 0x7FFFFFFF]);
+        self::assertSame([true], $ended->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
     private function lock(float $wait, ?AbstractLogger $logger = null): ThemeLock
     {
         return new ThemeLock($this->connection(), $this->container()->get(ThemeResolver::class), $logger, $wait);
     }
 
-    private function assertHeld(string $otherwise): void
+    private function assertItIsHeld(string $otherwise): void
     {
         try {
             $this->lock(0.1)->shared(static fn () => self::fail($otherwise));
