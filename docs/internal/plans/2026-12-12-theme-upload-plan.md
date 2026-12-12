@@ -204,6 +204,20 @@ testEveryThemeServiceResolvesWithANonDefaultThemeChosen(); testTheHomePageRender
 
 **Make the CSS rules safe for a large file** (moved here from Task 9 by the re-review: provision and the Appearance page now run them, and 3 MB of ordinary CSS exhausts 128 MB of memory). `ThemeCssLint` takes 12 s on 100 KB and 47 s on 200 KB of hostile CSS, and a 2 MB comment makes its comment pattern fail, which it reads as "no problems". Scan in linear time and walk rules one at a time, never collecting them all, treat a failed pattern as a problem and never as a pass, and cap both the number of problems and the length of a quoted selector. Tests: the reviewer's four slow shapes at 2 MB each in under a few seconds, 5 MB of ordinary rules within 128 MB, a 2 MB comment before an `!important`, and unchanged answers for every existing case. Its own commit: `fix(render): check a very large stylesheet quickly, and never pass one it could not read`.
 
+### Addition to Part 1: CSS warnings, and the small issues (owner's decision, 2026-12-12)
+
+**CSS the check misses today: warnings first.** `render:theme:check` warns about an `!important` the runtime rules miss on a property Thallo manages: before a nested rule, written `! important`, after a brace or `/*` in a string, in an unclosed last block, or with an escaped property name. Warnings come from a separate reader that follows CSS's own rules for comments, strings and escapes. `ThemeCssLint`, the validator, the site's stylesheet build, the doctor, provision and the command's exit code do not change. Stricter rules for new uploads are a separate, later decision.
+
+**The eight small issues:**
+1. The script list also finds `data:` documents in frames, objects and embeds, a meta refresh to `javascript:` or `data:`, a script inside an SVG's `<style>`, scripts in a UTF-16 SVG, and a `javascript:` link joined from parts in Twig. What cannot be read for certain is listed as such.
+2. A linked template file in a copied theme is mentioned as a note that an upload refuses links. It keeps its card.
+3. A templates folder, or a folder inside it, that cannot be opened is reported, never passed over.
+4. `block(...) is defined` gives no notice.
+5. The doctor reads `RENDER_THEME` and `RENDER_CACHE_ENABLED` as the application does, the server's own environment included. Provision must not newly stop because of it.
+6. When the chosen theme is broken and `RENDER_THEME`'s folder is missing, the doctor says the site is on the default theme.
+7. With workspaces on, a broken `RENDER_THEME` theme that no workspace uses is a warning; one that a workspace uses is a failure. Provision is unchanged.
+8. The stylesheet build logs a stylesheet it cannot read, and never keeps the result as if it were good. A page that renders today still renders.
+
 **Checkpoint 1.** Full gates (phpcs, Unit, shards A–I in sequence), then an independent review of the whole part. Stop and report for the beta decision.
 
 ---
@@ -408,6 +422,8 @@ Links are entries whose external attributes carry Unix mode `0120000`. Bytes are
 - [ ] **Step 5: Commit** `feat(themes): read a theme zip, and refuse what does not belong in one`
 
 ### Task 9: Uploads, and reviews that never change
+
+**Before anything else, stop refusing harmless CSS** (owner's decision, 2026-12-12). `@import`, `@charset` or `@namespace` inside a comment or a quoted string, and selectors that do not select a block, such as `.card:not(.thallo-block)` and `.thallo-blockade`, are accepted by the site, the check and uploads alike. Nothing accepted today may become refused: prove it by comparing the old and new rules on the repo's stylesheets and on generated ones. Regression tests for comments and quoted strings: each at-rule in a comment, in single and in double quotes, with escapes and line breaks, and a real `@import` straight after each, which is still refused. Its own commit: `fix(render): accept CSS that only mentions a forbidden rule`.
 
 **First, bound what a template may be** (found in Part 1's whole review). 2 MB of `{{ a }}` exhausts 512 MB in the linter, and 6,000 nested `{% if %}` (126 KB) end the PHP process, which no code can catch. Before parsing, refuse a template over 512 KB, or nested over 500 tags deep, counted while tokenising, in `ThemeCheck` and in the Theme editor's save. An upload whose templates total over 5 MB is refused too, because checking costs about 2 s and 160 MB for each MB of dense templates. A hand-copied theme over any of these limits keeps its card: only the check and an upload refuse it. Also before uploads: a circle that can only be reached through templates that replace its block is a notice (`layout` > `part` > `layout`, where `page` replaces the block), and a template whose name starts with `@` is walked like any other. Tests: both hostile shapes are refused in a child process that survives, and through the Theme editor's save; a 400 KB ordinary template passes; the circle renders from `page` and gives a notice. Its own commit: `fix(render): refuse a template too large or too deep to read`.
 
