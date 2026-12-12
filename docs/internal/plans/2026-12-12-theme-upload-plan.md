@@ -25,7 +25,7 @@
 - **A review is never changed once written.** Every confirmation takes one review's token, and no operation takes a `name` or `action` of its own.
 - **No preview, no URL, no execution** of anything in `.incoming/`.
 - **Copy:** use the spec's wording for the warning ("A theme can run code in your visitors' browsers."), the tick box ("I trust where this theme came from."), "Make it live on: {workspaces}" and "Replace live theme".
-- **Tests:** new integration tests go in `tests/Integration/Themes/`, assigned to `INTEGRATION_SHARD_G` in `.github/workflows/ci.yml` (Task 3; the coverage guard fails otherwise). Time shard G after each part and keep it under three minutes.
+- **Tests:** new integration tests go in `tests/Integration/Themes/`, in their own `INTEGRATION_SHARD_J` since Task 9 (`INTEGRATION_SHARD_G` before) in `.github/workflows/ci.yml` (Task 3; the coverage guard fails otherwise). Time shard J after each part and keep it under three minutes.
 - **Repo rules:** MAMP PHP first on PATH (`export PATH=/Applications/MAMP/bin/php/php8.4.17/bin:$PATH`). Never run gates concurrently; judge by exit code, phpcs included. `composer test:reset-db && composer test:migrate` after DB use. Admin: `pnpm type-check`, `npx oxfmt` on touched files only. `vendor/bin/phpunit tests/Unit/Docs` after doc edits. No repo-file links in CHANGELOG. No commit trailers. Never push.
 
 ## Review Focus
@@ -592,7 +592,7 @@ testTheShippedDefaultThemeSurvivesTheRoundTrip();
 - [ ] **Step 2:** Run `vendor/bin/phpunit tests/Unit/Docs`. Expected: PASS.
 - [ ] **Step 3: Commit** `docs(themes): uploading, installing and downloading a theme`
 
-**Checkpoint 2.** Full gates, admin gates, admin e2e, shard G timed, then an independent review of the whole part. Report, then go on.
+**Checkpoint 2.** Full gates, admin gates, admin e2e, shard J timed, then an independent review of the whole part. Report, then go on.
 
 ---
 
@@ -687,4 +687,4 @@ testAFolderThatComesBackIsAnOrdinaryTheme(); testChoosingItWhileItIsDeletedEndsW
 - [ ] **Step 2:** Run. Expected: FAIL. **Step 3:** Implement. **Step 4:** Run all of Task 12's and 13's checks and the docs tests. Expected: PASS.
 - [ ] **Step 5: Commit** `feat(themes): replace, restore and delete from the admin and the terminal`
 
-**Checkpoint 3.** Full gates, admin gates, e2e, shard G timed, then one whole-change review by a fresh reviewer, given the spec, this plan and Review Focus. Stop and report.
+**Checkpoint 3.** Full gates, admin gates, e2e, shard J timed, then one whole-change review by a fresh reviewer, given the spec, this plan and Review Focus. Stop and report.
