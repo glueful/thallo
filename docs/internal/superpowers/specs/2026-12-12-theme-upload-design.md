@@ -244,8 +244,9 @@ below.
 
 One class holds the archive rules, and both upload and download use it:
 
-- A theme folder's contents, at the root or inside one wrapping folder. The wrapper, `__MACOSX` and
-  hidden files are passed over.
+- A theme folder's contents, at the root or inside one wrapping folder. The wrapper, `__MACOSX`,
+  hidden files, and what Windows and macOS add by themselves (`Thumbs.db`, `desktop.ini`, `Icon`) are
+  passed over.
 - **Allowed:** `theme.json`; `templates/**/*.twig`; a root screenshot; under `assets/`, the types the
   site already serves (CSS, JS, JSON, images, fonts, maps, text); and documentation at the root or
   under `assets/`: `.md`, `.txt`, and files named `LICENSE`, `LICENCE`, `COPYING`, `NOTICE` or
@@ -254,7 +255,8 @@ One class holds the archive rules, and both upload and download use it:
   two names that differ only by case, and a path segment outside `[A-Za-z0-9._-]`.
 - **Left out of a download, and listed:** symlinks, which are never followed, and any file an upload
   would refuse.
-- **Limits:** 20 MB zipped, 50 MB unpacked (counted as read), 2,000 files. They live in
+- **Limits:** 20 MB zipped, 50 MB unpacked (counted as read), 2,000 files, 200 characters and 12
+  folders for a path, and 20,000 entries of any kind, counted before the zip is opened. They live in
   `config/render.php`. The dialog shows the real upload limit, which PHP may set lower.
 
 **The two disk-only templates** (`blocks/html.twig`, `blocks/shortcode.twig`) can never pass the
