@@ -6,9 +6,11 @@ namespace Thallo\Core\Tests\Integration\Themes;
 
 use Glueful\Application;
 use Glueful\Cache\CacheStore;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\AbstractLogger;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\Request;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Contracts\Settings\ThemeSettingProvider;
 use Thallo\Contracts\Style\StyleArtifactCompiler;
@@ -20,6 +22,7 @@ use Thallo\Core\Tests\Integration\Seo\Concerns\SeedsPublishedContent;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Render\ActiveThemeSource;
 use Thallo\Render\Console\ThemeCheckCommand;
+use Thallo\Render\Http\Controllers\TemplatesAdminController;
 use Thallo\Render\Templates\TemplateCatalog;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\Templates\ThemeCloner;
@@ -122,6 +125,32 @@ final class ResolverAdoptionTest extends AppTestCase
         self::assertStringEqualsFile($this->themeDir($copy) . '/templates/only-here.twig', 'mine');
         $said = json_decode((string) file_get_contents($this->themeDir($copy) . '/theme.json'), true);
         self::assertSame("A copy of the {$theme->name} theme.", $said['description']);
+    }
+
+    /** The site is set to a theme it does not have, and the owner makes it: the answer lists it. */
+    #[DataProvider('waysToChooseATheme')]
+    public function testAThemeMadeUnderTheMissingNameTheSiteIsSetToIsListedAtOnce(bool $isStored): void
+    {
+        $name = 'made' . bin2hex(random_bytes(4));
+        $this->themeDirs[] = $this->themeDir($name);
+        if ($isStored) {
+            $this->container()->get(SettingsStore::class)->putMany(['theme' => $name]);
+        }
+        $container = self::bootAppWithConfigOverride('render', ['theme' => $isStored ? 'default' : $name])
+            ->getContainer();
+        self::assertSame('default', $container->get(ThemeLocator::class)->activePaths()['name']);
+
+        $answer = $container->get(TemplatesAdminController::class)
+            ->createTheme(Request::create('/x', 'POST', content: (string) json_encode(['name' => $name])));
+        $data = json_decode((string) $answer->getContent(), true)['data'];
+        self::assertSame($name, $data['theme']);
+        self::assertContains($name, $data['themes']);
+    }
+
+    /** @return array<string,array{bool}> */
+    public static function waysToChooseATheme(): array
+    {
+        return ['RENDER_THEME' => [false], 'the stored choice' => [true]];
     }
 
     /** The folder would be hidden by the record, whatever the record says. */
