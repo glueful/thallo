@@ -256,8 +256,8 @@ One class holds the archive rules, and both upload and download use it:
 - **Left out of a download, and listed:** symlinks, which are never followed, and any file an upload
   would refuse.
 - **Limits:** 20 MB zipped, 50 MB unpacked (counted as read), 2,000 files, 200 characters and 12
-  folders for a path, and 20,000 entries of any kind, counted before the zip is opened. They live in
-  `config/render.php`. The dialog shows the real upload limit, which PHP may set lower.
+  folders for a path, and 20,000 entries of any kind, counted before the zip is opened. The first
+  three live in `config/render.php`, and the entries are ten times the files. The dialog shows the real upload limit, which PHP may set lower.
 
 **The two disk-only templates** (`blocks/html.twig`, `blocks/shortcode.twig`) can never pass the
 linter by design. Both directions leave them out and say so, and the default theme's copies render
