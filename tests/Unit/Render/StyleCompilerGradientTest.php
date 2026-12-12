@@ -110,7 +110,7 @@ final class StyleCompilerGradientTest extends TestCase
         }
     }
 
-    public function testVersionIs40(): void
+    public function testVersionIs41(): void
     {
         self::assertSame(41, StyleCompiler::VERSION);
     }

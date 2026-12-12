@@ -70,7 +70,8 @@ as the next release, never a mutated tag.
   with Ken Burns on stood still, as a Container's background or a Hero's image. It now drifts,
   and Play shows it for a Container in the editor. **Some pictures that are still today will start to
   move:** only those you turned Ken Burns on for, and never for a visitor who asks for less motion.
-  To keep one still, set its Ken Burns to None.
+  To keep one still, set its Ken Burns to None. In your own theme, the drift is now on the `<img>`
+  inside a `<picture>`, so do not place that `<img>` with a `transform`.
 
 ## [1.0.0-beta.121] - 2026-12-11 — Developer Preview
 
