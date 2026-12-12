@@ -1,0 +1,139 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Render\Themes\Check;
+
+use Thallo\Render\Templates\TemplateLinter;
+use Thallo\Render\Templates\TemplatePolicy;
+
+/**
+ * Everything wrong with a theme folder, found with the code the site runs: what would stop it
+ * loading, what the template rules refuse, and templates that need each other in a way that cannot
+ * work. Also what in it runs in a visitor's browser.
+ *
+ * Nothing the theme validator is built from may need this one (RenderServiceProvider).
+ */
+final class ThemeCheck
+{
+    private const TEMPLATES = 'templates/';
+    private const FONTS = ['woff2', 'woff', 'ttf', 'otf'];
+
+    /**
+     * @param list<string> $contributedTemplateDirs the active packs' templates folders, in order
+     * @param string $defaultThemeDir the shipped default theme's folder
+     */
+    public function __construct(
+        private readonly ThemeLoadCheck $load,
+        private readonly TemplateLinter $linter,
+        private readonly TemplateGraph $graph,
+        private readonly array $contributedTemplateDirs,
+        private readonly string $defaultThemeDir,
+    ) {
+    }
+
+    /** @param string $dir the theme's folder, the one that holds theme.json */
+    public function check(string $dir): ThemeCheckResult
+    {
+        $dir = rtrim($dir, '/');
+        $files = [...self::files($dir, 'assets'), ...self::files($dir, 'templates')];
+        $diskOnly = [];
+        $templates = [];
+        foreach ($files as $file) {
+            if (str_starts_with($file, self::TEMPLATES) && str_ends_with($file, '.twig')) {
+                $templates[] = $file;
+            }
+        }
+        // By place and message: the linter and the graph both report a target that is not constant.
+        $found = [];
+        foreach ($templates as $file) {
+            $name = substr($file, strlen(self::TEMPLATES));
+            if (isset(TemplatePolicy::DISK_ONLY_TEMPLATES[$name])) {
+                $diskOnly[] = $file;
+                continue;
+            }
+            $violations = is_readable($dir . '/' . $file)
+                ? $this->linter->lint((string) file_get_contents($dir . '/' . $file), $name)
+                : [['line' => 1, 'message' => 'cannot be read.']];
+            foreach ($violations as ['line' => $line, 'message' => $message]) {
+                $found["{$file}:{$line}:{$message}"] = new ThemeProblem($file, $line, $message);
+            }
+        }
+        foreach ($this->dependencies($dir) as $problem) {
+            $found["{$problem->file}:{$problem->line}:{$problem->message}"] ??= $problem;
+        }
+        $found = array_values($found);
+        usort($found, static fn (ThemeProblem $a, ThemeProblem $b): int
+            => [$a->file, $a->line] <=> [$b->file, $b->line]);
+
+        $extensions = array_count_values(array_map(self::extension(...), $files));
+        return new ThemeCheckResult(
+            [
+                ...$this->load->problems($dir),
+                ...array_values(array_filter($found, static fn (ThemeProblem $p): bool => $p->refuses)),
+            ],
+            array_values(array_filter($found, static fn (ThemeProblem $p): bool => !$p->refuses)),
+            ThemeScripts::in($dir, $files),
+            $diskOnly,
+            [
+                'templates' => count($templates),
+                'stylesheets' => $extensions['css'] ?? 0,
+                'fonts' => array_sum(array_intersect_key($extensions, array_flip(self::FONTS))),
+            ],
+        );
+    }
+
+    /** @return list<ThemeProblem> over the theme, the packs and the default theme, as the site looks */
+    private function dependencies(string $dir): array
+    {
+        $isDefault = realpath($dir) === realpath($this->defaultThemeDir);
+        $layers = new TemplateLayers(
+            $isDefault ? null : $dir . '/templates',
+            $this->contributedTemplateDirs,
+            $this->defaultThemeDir . '/templates',
+        );
+        $problems = [];
+        foreach ($this->graph->problems($layers) as $problem) {
+            // The walk reads the files under the theme too, and the theme can break one of them.
+            $whose = match ($layers->get($problem->file)['layer'] ?? null) {
+                'package' => " (a pack's file)",
+                'default' => $isDefault ? '' : " (the default theme's file)",
+                default => '',
+            };
+            $problems[] = new ThemeProblem(
+                $problem->file === '.' ? 'templates' : self::TEMPLATES . $problem->file,
+                $problem->line,
+                $problem->message . $whose,
+                $problem->refuses,
+            );
+        }
+        return $problems;
+    }
+
+    /** @return list<string> every file below one of the theme's folders, as `{folder}/…`, sorted */
+    private static function files(string $dir, string $folder): array
+    {
+        $root = $dir . '/' . $folder;
+        if (!is_dir($root) || !is_readable($root)) {
+            return [];
+        }
+        $files = [];
+        $entries = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($root, \FilesystemIterator::SKIP_DOTS),
+            \RecursiveIteratorIterator::LEAVES_ONLY,
+            \RecursiveIteratorIterator::CATCH_GET_CHILD,
+        );
+        foreach ($entries as $entry) {
+            if ($entry->isFile()) {
+                $files[] = str_replace('\\', '/', substr($entry->getPathname(), strlen($dir) + 1));
+            }
+        }
+        sort($files, SORT_STRING);
+        return $files;
+    }
+
+    private static function extension(string $file): string
+    {
+        return strtolower(pathinfo($file, PATHINFO_EXTENSION));
+    }
+}

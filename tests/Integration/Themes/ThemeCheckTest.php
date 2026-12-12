@@ -1,0 +1,327 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Core\Tests\Integration\Themes;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Render\Themes\Check\ThemeCheck;
+use Thallo\Render\Themes\Check\ThemeCheckResult;
+use Thallo\Render\Themes\Check\ThemeProblem;
+use Thallo\Render\Themes\Check\ThemeScripts;
+
+/** Everything wrong with a theme folder, found with the code the site runs. */
+final class ThemeCheckTest extends AppTestCase
+{
+    use ThemeFolders;
+
+    protected function tearDown(): void
+    {
+        $this->removeThemes();
+        parent::tearDown();
+    }
+
+    public function testTheShippedDefaultThemePasses(): void
+    {
+        $result = $this->container()->get(ThemeCheck::class)
+            ->check(dirname(__DIR__, 3) . '/packages/thallo-render/themes/default');
+
+        self::assertSame([], self::lines($result->problems));
+        self::assertTrue($result->passes());
+        self::assertSame(
+            ['templates/blocks/html.twig', 'templates/blocks/shortcode.twig'],
+            $result->diskOnly,
+        );
+        self::assertGreaterThan(80, $result->counts['templates']);
+        self::assertSame(5, $result->counts['stylesheets']);
+        self::assertGreaterThan(0, $result->counts['fonts']);
+        self::assertSame([], $result->scripts);
+    }
+
+    public function testAThemeWithNothingWrongPasses(): void
+    {
+        $result = $this->check($this->theme(['templates/index.twig' => '<p>{{ site_name }}</p>']));
+
+        self::assertSame([], self::lines($result->problems));
+        self::assertSame([], $result->notices);
+        self::assertSame(['templates' => 1, 'stylesheets' => 1, 'fonts' => 0], $result->counts);
+    }
+
+    public function testAnUnknownSettingIsAProblemInThemeJson(): void
+    {
+        $theme = $this->theme(json: ['settings' => ['sidebar' => true]]);
+
+        self::assertSame(
+            ["theme.json:1 Theme \"{$theme}\": unknown setting `settings.sidebar`."],
+            self::lines($this->check($theme)->problems),
+        );
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function unreadableManifests(): iterable
+    {
+        yield 'not JSON' => ['{nope', 'is not valid JSON'];
+        yield 'a word' => ['"aurora"', 'must be a JSON object.'];
+        yield 'nothing' => ['', 'is not valid JSON'];
+        yield 'an empty object' => ['{}', '`name` must be a non-empty string.'];
+        yield 'a list' => ['[1]', 'must be a JSON object.'];
+        yield 'odd values' => [
+            '{"name":[],"vocabulary":["x"],"stylesheets":[[],"../x.css","\u0000"],"settings":7}',
+            '`name` must be a non-empty string.',
+        ];
+    }
+
+    #[DataProvider('unreadableManifests')]
+    public function testAnUnusableThemeJsonIsAProblem(string $json, string $message): void
+    {
+        $theme = $this->theme();
+        $this->put($theme, 'theme.json', $json);
+
+        $problems = $this->check($theme)->problems;
+
+        self::assertSame('theme.json', $problems[0]->file);
+        self::assertStringContainsString($message, $problems[0]->message);
+    }
+
+    public function testAFolderWithNoThemeInItSaysWhatIsMissing(): void
+    {
+        $theme = $this->theme();
+        exec('rm -rf ' . escapeshellarg($this->themeDir($theme)) . '/*');
+
+        self::assertSame(
+            ['templates:1 is missing.', 'theme.json:1 is missing.'],
+            self::lines($this->check($theme)->problems),
+        );
+    }
+
+    public function testFilesThatCannotBeReadAreProblems(): void
+    {
+        $theme = $this->theme(['templates/index.twig' => 'x', 'templates/sub/a.twig' => 'x']);
+        $paths = ['assets/site.css', 'templates/index.twig', 'templates/sub'];
+        foreach ($paths as $path) {
+            chmod($this->themeDir($theme) . '/' . $path, 0);
+        }
+        if (is_readable($this->themeDir($theme) . '/assets/site.css')) {
+            self::markTestSkipped('This user can read everything.');
+        }
+        try {
+            $lines = self::lines($this->check($theme)->problems);
+            chmod($this->themeDir($theme) . '/theme.json', 0);
+            $manifest = self::lines($this->check($theme)->problems);
+        } finally {
+            chmod($this->themeDir($theme) . '/templates/sub', 0755);
+        }
+
+        self::assertSame(array_map(static fn (string $p): string => "{$p}:1 cannot be read.", $paths), $lines);
+        self::assertContains('theme.json:1 cannot be read.', $manifest);
+    }
+
+    public function testImportantOnAManagedPropertyNamesStylesheetAndLine(): void
+    {
+        $theme = $this->theme([
+            'assets/css/site.css' => "/* two\nlines */\n.site { color: red; }\n\n"
+                . ".thallo-block-hero {\n  z-index: 1;\n  padding: 0 !important;\n}\n@import 'x.css';\n",
+        ], ['stylesheets' => ['assets/css/site.css']]);
+
+        $lines = self::lines($this->check($theme)->problems);
+
+        self::assertCount(2, $lines);
+        self::assertStringStartsWith(
+            'assets/css/site.css:7 !important on managed property padding',
+            $lines[0],
+        );
+        self::assertStringStartsWith('assets/css/site.css:9 @import cannot be delivered', $lines[1]);
+    }
+
+    public function testALinterViolationNamesTemplateAndLine(): void
+    {
+        $theme = $this->theme(['templates/blocks/promo.twig' => "<p>\n{{ names|shuffle }}\n</p>"]);
+
+        self::assertSame(
+            ['templates/blocks/promo.twig:2 Filter "shuffle" is not allowed.'],
+            self::lines($this->check($theme)->problems),
+        );
+    }
+
+    public function testAMissingPartialIsReported(): void
+    {
+        $theme = $this->theme(['templates/index.twig' => "\n{% include 'partials/nope.twig' %}"]);
+
+        self::assertSame(
+            ['templates/index.twig:2 include target "partials/nope.twig" does not exist.'],
+            self::lines($this->check($theme)->problems),
+        );
+    }
+
+    public function testATargetThatIsNotConstantIsReportedOnce(): void
+    {
+        $theme = $this->theme(['templates/index.twig' => '{% include name %}']);
+
+        self::assertSame(
+            ['templates/index.twig:1 include target must be a constant string.'],
+            self::lines($this->check($theme)->problems),
+        );
+    }
+
+    /** The default theme's entry.twig extends layout.twig, which this theme replaces. */
+    public function testAProblemInAFileTheThemeBreaksSaysWhoseFileItIs(): void
+    {
+        $theme = $this->theme(['templates/layout.twig' => "{% extends 'entry.twig' %}"]);
+
+        $lines = self::lines($this->check($theme)->problems);
+
+        self::assertStringStartsWith('templates/entry.twig:', $lines[0]);
+        self::assertStringContainsString('never ends: ', $lines[0]);
+        self::assertStringEndsWith('(the default theme\'s file)', $lines[0]);
+    }
+
+    public function testATemplateThatDrawsItselfAgainIsANotice(): void
+    {
+        $theme = $this->theme(['templates/_tree.twig' => "{% if deep %}{% include '_tree.twig' %}{% endif %}"]);
+
+        $result = $this->check($theme);
+
+        self::assertTrue($result->passes());
+        self::assertCount(1, $result->notices);
+        self::assertSame('templates/_tree.twig', $result->notices[0]->file);
+    }
+
+    public function testEveryProblemIsListedNotOnlyTheFirst(): void
+    {
+        $theme = $this->theme(
+            [
+                'assets/a.css' => "@import 'x.css';\n@charset 'utf-8';",
+                'templates/index.twig' => "{{ a|raw }}\n{{ b|raw }}\n{% include 'nope.twig' %}",
+                'templates/list.twig' => '{% if %}',
+            ],
+            ['settings' => ['nope' => 1], 'vocabulary' => [], 'stylesheets' => ['assets/a.css']],
+        );
+
+        $result = $this->check($theme);
+        $places = array_map(static fn (ThemeProblem $p): string => "{$p->file}:{$p->line}", $result->problems);
+
+        self::assertFalse($result->passes());
+        self::assertSame([
+            'theme.json:1', 'theme.json:1',
+            'assets/a.css:1', 'assets/a.css:2',
+            'templates/index.twig:1', 'templates/index.twig:2', 'templates/index.twig:3',
+            'templates/list.twig:1',
+        ], $places);
+        self::assertCount(8, $result->toArray()['problems']);
+    }
+
+    public function testScriptsAreListed(): void
+    {
+        $theme = $this->theme([
+            'assets/menu.js' => '',
+            'assets/lib/x.MJS' => '',
+            'templates/index.twig' => implode("\n", [
+                '<script>if (a<b) { b.onclick = 1 }</script>',
+                '<button {% if x %}class="a > b"{% endif %}',
+                "  onclick='go()'>Go</button>",
+                '<a href=" java&#115;cript:go()">x</a>',
+                "{% set link = 'javascript:go()' %}",
+                '{% verbatim %}<script>{{ x }}</script>{% endverbatim %}',
+                '<{{ tag }}{{ attrs }} onload="x">',
+                '<script src="{{ runtime_script() }}.js"></script>',
+            ]),
+        ]);
+
+        self::assertSame([
+            'assets/lib/x.MJS:1 script file',
+            'assets/menu.js:1 script file',
+            'templates/index.twig:1 <script> tag',
+            'templates/index.twig:3 onclick handler',
+            'templates/index.twig:4 javascript: link',
+            'templates/index.twig:5 javascript: link',
+            'templates/index.twig:6 <script> tag',
+            'templates/index.twig:7 onload handler',
+            'templates/index.twig:8 <script> tag',
+        ], $this->scripts($theme));
+    }
+
+    public function testTheRuntimeScriptIsNotListed(): void
+    {
+        $theme = $this->theme([
+            'templates/layout.twig' => "<script defer src=\"{{ runtime_script() }}\"></script>\n"
+                . "<script src='{{- runtime_script( ) -}}'></script>\n{{ color_mode_script() }}",
+        ]);
+
+        self::assertSame([], $this->scripts($theme));
+    }
+
+    public function testWhatOnlyLooksLikeAScriptIsNotListed(): void
+    {
+        $theme = $this->theme([
+            'templates/index.twig' => implode("\n", [
+                '{# <script> onclick="x" #}',
+                '<!-- <script>x</script> -->',
+                '<p title="onclick=go() <script>" data-on="1">turn on="now", onclick=x</p>',
+                '{{ "<b onclick=x>" }}{% set on = { onclick: "a}}b", c: { d: 1 }} %}',
+                "<a{{ style_element('root', 'a', also=['onload=b']) }} href=\"/javascript:x\" once=\"1\">x</a>",
+                '<style>a { content: "<b onclick=x>" }</style>',
+            ]),
+        ]);
+
+        self::assertSame([], $this->scripts($theme));
+    }
+
+    public function testAnSvgWithAScriptIsListed(): void
+    {
+        $theme = $this->theme([
+            'assets/a.svg' => "<svg xmlns='http://www.w3.org/2000/svg'>\n<script>alert(1)</script></svg>",
+            'assets/b.svg' => '<svg onload="alert(1)"><a xlink:href="javascript:x"/></svg>',
+            'assets/c.svg' => '<svg><path d="M0 0"/></svg>',
+        ]);
+
+        self::assertSame([
+            'assets/a.svg:2 <script> tag',
+            'assets/b.svg:1 javascript: link',
+            'assets/b.svg:1 onload handler',
+        ], $this->scripts($theme));
+    }
+
+    /** Nobody has vetted an uploaded theme: what never closes must not cost more than one pass. */
+    public function testTagsThatNeverCloseAreReadInOnePass(): void
+    {
+        $dir = sys_get_temp_dir() . '/thallo-scripts-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        $files = [];
+        foreach (['<script ', '<script>', '{{a ', '{#', "{{'", '<a b="', '<!--', '<style>'] as $i => $open) {
+            file_put_contents("{$dir}/{$i}.twig", str_repeat($open, 200_000) . "\n<b onclick=x>");
+            $files[] = "{$i}.twig";
+        }
+        $start = hrtime(true);
+        try {
+            ThemeScripts::in($dir, $files);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($dir));
+        }
+
+        self::assertLessThan(5.0, (hrtime(true) - $start) / 1e9);
+    }
+
+    private function check(string $theme): ThemeCheckResult
+    {
+        return $this->container()->get(ThemeCheck::class)->check($this->themeDir($theme));
+    }
+
+    /** @return list<string> */
+    private function scripts(string $theme): array
+    {
+        return array_map(
+            static fn (array $s): string => "{$s['file']}:{$s['line']} {$s['what']}",
+            $this->check($theme)->scripts,
+        );
+    }
+
+    /**
+     * @param list<ThemeProblem> $problems
+     * @return list<string>
+     */
+    private static function lines(array $problems): array
+    {
+        return array_map(static fn (ThemeProblem $p): string => "{$p->file}:{$p->line} {$p->message}", $problems);
+    }
+}

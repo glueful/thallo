@@ -880,6 +880,23 @@ $ php glueful render:theme:clone my-theme
 
 [Make a theme](../guides/13-make-a-theme.md) starts here.
 
+### render:theme:check
+
+Check a theme on disk and list every problem in it, as file, line and message: what stops it
+loading, what the template policy refuses, and templates that name a missing one or never end. Also
+lists what it finds that runs in a visitor's browser. Exits 1 when there is a problem. **Reads
+only.**
+
+| Argument | What it is |
+|---|---|
+| `name` | The theme: a folder in `themes/`, or `default` |
+
+```bash
+$ php glueful render:theme:check my-theme
+```
+
+[Check the theme](../guides/13-make-a-theme.md#check-the-theme) explains what it looks for.
+
 ### thallo:forms:prune
 
 Delete form submissions older than `FORMS_RETENTION_DAYS`. **Writes.** With no retention set it

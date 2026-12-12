@@ -54,9 +54,11 @@ The `themes/` directory has to be writable by whoever runs the command.
    cards switches to it.
 3. Press **Save**. The next page view uses it.
 
-A folder is only offered as a card when it holds `templates/` and a `theme.json` whose vocabulary
-is complete and whose stylesheets all exist, so a half-finished theme cannot reach the site by
-accident.
+A folder is only offered as a card when the site can load it: it holds `templates/` and a
+`theme.json` with a complete vocabulary and a valid `settings` block, and its stylesheets all exist
+and pass [the rules the build enforces](#ship-your-own-css). So a half-finished theme cannot reach
+the site by accident. If the theme you chose stops loading, the site serves the `RENDER_THEME` one
+until you fix it. [Check the theme](#check-the-theme) says what is wrong.
 
 `RENDER_THEME` in `.env` names the theme to use when nothing has been chosen in the admin. The
 saved choice wins over it, and a change to it takes effect when the app restarts.
@@ -79,7 +81,10 @@ Templates live in `themes/my-theme/templates/`, named as the
    cache stays out of the way.
 
 **Fallback is per template file.** Delete a template you have not changed and the default theme's
-copy renders in its place, so a theme can be a handful of files. **Stylesheets do not fall back**:
+copy renders in its place, so a theme can be a handful of files. **Templates nest up to 128 deep**,
+blocks and macros included. A page that goes deeper, usually a template that includes itself without
+end, is stopped: the visitor gets your theme's error page, and the log names the templates going
+round. **Stylesheets do not fall back**:
 the CSS a page loads is exactly the files your `theme.json` lists, and nothing of the default
 theme's.
 
@@ -89,7 +94,8 @@ The theme's stylesheets are concatenated in manifest order into one artifact, se
 hash. Add a file by putting it in `assets/` and adding it to `stylesheets` in `theme.json`; never
 link it from a template.
 
-The build refuses two things, fails the page, and names the file and line:
+The build refuses two things, and names the file and line. A theme that has either is not offered
+as a card:
 
 - `@import`, `@charset` and `@namespace`. The artifact is delivered inside `@layer theme` and
   cannot carry them; declare the stylesheet in `theme.json` instead.
@@ -106,7 +112,7 @@ every custom property your CSS reads.
 Three keys are required. `name` is the theme's own name. `vocabulary` maps every name of the
 style vocabulary to a CSS value, and `stylesheets` lists the theme's CSS files in load order.
 Miss a vocabulary name, or list a stylesheet that is not there, and the theme cannot load, cannot
-be switched to, and is reported by `php glueful thallo:doctor` — which checks the theme chosen on
+be switched to, and is reported by `php glueful render:theme:check` and by `php glueful thallo:doctor` — which checks the theme chosen on
 the Appearance page, or the one `RENDER_THEME` names when none is chosen.
 
 These are the names, written `domain.name` — `spacing.lg`, `typography.size.2xl`:
@@ -223,7 +229,29 @@ cascade. `theme.json`, the theme's `assets/`, `blocks/html.twig` and `blocks/sho
 read-only.
 
 A saved template is checked against the template policy, and a refusal is reported line by line —
-which is the one difference from editing on disk, where nothing checks your work.
+which is the one difference from editing on disk, where nothing checks your work until you
+[check the theme](#check-the-theme).
+
+## Check the theme
+
+```bash
+$ php glueful render:theme:check my-theme
+```
+
+It lists every problem as file, line and message, and exits 1 when there is one:
+
+- **What stops the theme loading**: its `theme.json` and its stylesheets. Such a theme has no card.
+- **What the template policy refuses**, by the same rules as a template saved in the admin.
+- **Templates that need one another in a way that cannot work**: one that names a template that is
+  not there, and a circle that never ends. A template that includes itself inside an `if` or a `for`
+  is an ordinary way to draw a tree, so it is only mentioned.
+
+The last two do not take a theme you copied to the server off the Appearance page: you can serve it
+as it is. The command also lists what it finds that runs in your visitors' browsers: script files,
+`<script>` tags other than `runtime_script()`, inline event handlers and `javascript:` links, in
+templates and in SVG files. That list is a help when you are handed somebody else's theme, not a
+guarantee. `blocks/html.twig` and `blocks/shortcode.twig` are never checked, because the policy does
+not allow what they do.
 
 ## Check it worked
 
