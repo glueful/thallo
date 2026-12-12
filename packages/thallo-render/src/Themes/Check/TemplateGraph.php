@@ -12,6 +12,10 @@ use Thallo\Render\Twig\RenderDepthExtension;
  * has, one whose target cannot be known, and a circle. A pack's and the default's templates are
  * read too, because a theme's file can break one of them.
  *
+ * Two of these are notices. A template that a switched-off pack would supply is not missing: the pages
+ * that need it are not drawn until the pack is on. And `block(name, other)` may have any target: the
+ * site takes it.
+ *
  * A circle refuses when it is certain never to end: every step always runs, and none is in a block
  * that another step, an `extends`, an `embed` or a `use`, may replace. Any other circle is a notice.
  * Templates that all lead to each other get one circle, a certain one if they have it.
@@ -34,9 +38,10 @@ final class TemplateGraph
             int $line,
             string $message,
             ?string $missing = null,
+            bool $refuses = true,
         ) use (&$problems): void {
             $problems["{$name}:{$line}:{$message}"]
-                = new ThemeProblem(self::file($name), $line, $message, missing: $missing);
+                = new ThemeProblem(self::file($name), $line, $message, $refuses, $missing);
         };
         foreach ($layers->unreadableFolders() as $folder) {
             $report($folder, 1, 'cannot be read.');
@@ -66,13 +71,28 @@ final class TemplateGraph
                 ['kind' => $kind, 'target' => $target, 'line' => $line] = $needs;
                 $says = $kind === 'has block' ? 'block' : $kind;
                 if ($target === null) {
-                    if (in_array($template['layer'], ['theme', 'override'], true)) {
-                        $report($name, $line, "{$says} target must be a constant string.");
+                    if (!in_array($template['layer'], ['theme', 'override'], true)) {
+                        continue;
                     }
+                    $says === 'block'
+                        ? $report(
+                            $name,
+                            $line,
+                            'the template of block() is not a constant string, so it is not checked.',
+                            refuses: false,
+                        )
+                        : $report($name, $line, "{$says} target must be a constant string.");
                     continue;
                 }
                 if (!$layers->exists($target)) {
-                    if (!$needs['optional']) {
+                    if ($needs['optional']) {
+                        continue;
+                    }
+                    $pack = $layers->switchedOffPackWith($target);
+                    if ($pack !== null) {
+                        $message = "needs \"{$target}\" from {$pack}, which is switched off.";
+                        $report($name, $line, $message, $target, false);
+                    } else {
                         $report($name, $line, "{$says} target \"{$target}\" does not exist.", $target);
                     }
                     continue;

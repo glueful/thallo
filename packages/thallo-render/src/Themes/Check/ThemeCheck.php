@@ -23,6 +23,7 @@ final class ThemeCheck
      * @param list<string> $contributedTemplateDirs the active packs' templates folders, in order
      * @param string $defaultThemeDir the shipped default theme's folder
      * @param bool $pageCache whether the site's page cache is on, and with it needs the theme's styles
+     * @param array<string,string> $switchedOff templates folder => the installed pack that is off
      */
     public function __construct(
         private readonly ThemeLoadCheck $load,
@@ -31,6 +32,7 @@ final class ThemeCheck
         private readonly array $contributedTemplateDirs,
         private readonly string $defaultThemeDir,
         private readonly bool $pageCache = true,
+        private readonly array $switchedOff = [],
     ) {
     }
 
@@ -123,6 +125,7 @@ final class ThemeCheck
             $isDefault ? null : $dir . '/templates',
             $this->contributedTemplateDirs,
             $this->defaultThemeDir . '/templates',
+            switchedOff: $this->switchedOff,
         );
         $problems = [];
         foreach ($this->graph->problems($layers) as $problem) {

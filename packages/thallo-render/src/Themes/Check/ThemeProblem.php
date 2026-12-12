@@ -7,7 +7,7 @@ namespace Thallo\Render\Themes\Check;
 /** One thing found in a theme, and where. A problem refuses the theme; a notice does not. */
 final class ThemeProblem
 {
-    /** @param ?string $missing the template that is needed and not there, where that is the problem */
+    /** @param ?string $missing the template that is needed and not there, where that is what was found */
     public function __construct(
         public readonly string $file,
         public readonly int $line,

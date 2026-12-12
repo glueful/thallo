@@ -78,11 +78,77 @@ final class TemplateGraphTest extends TestCase
         self::assertSame(['page.twig:2 block target "gone.twig" does not exist.'], $this->lines());
     }
 
-    public function testAVariableBlockTemplateInAThemeIsAProblem(): void
+    /** The site takes it, when it is saved and when it is drawn. */
+    #[DataProvider('variableBlockTemplates')]
+    public function testAVariableBlockTemplateIsANotice(string $source): void
     {
-        $this->write('theme', ['page.twig' => "{{ block('title', data.template) }}"]);
+        $expected = [['page.twig:1 the template of block() is not a constant string, so it is not checked.', false]];
+        $seen = static fn (array $problems): array => array_map(
+            static fn (ThemeProblem $p): array => [self::format([$p])[0], $p->refuses],
+            $problems,
+        );
 
-        self::assertSame(['page.twig:1 block target must be a constant string.'], $this->lines());
+        self::assertSame($expected, $seen($this->problems(['page.twig' => $source])));
+        $this->write('theme', ['page.twig' => $source]);
+        self::assertSame($expected, $seen($this->problems()));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function variableBlockTemplates(): iterable
+    {
+        yield 'drawn' => ["{{ block('title', data.template) }}"];
+        yield 'asked for' => ["{% if block('title', data.template) is defined %}x{% endif %}"];
+    }
+
+    /** Its pages are not drawn while it is off, and come back with it. */
+    public function testWhatASwitchedOffPackWouldSupplyIsANotice(): void
+    {
+        mkdir($this->tmp . '/off');
+        $this->write('off', ['shop/_buy.twig' => "{% include 'nowhere.twig' %}"]);
+        $source = "{% include './shop/_buy.twig' %}\n{% include 'shop/_gone.twig' %}";
+        $this->write('theme', ['shop/product.twig' => $source]);
+        $layers = new TemplateLayers(
+            $this->tmp . '/theme',
+            [$this->tmp . '/pack'],
+            $this->tmp . '/default',
+            switchedOff: [$this->tmp . '/off' => 'Commerce'],
+        );
+        $expected = [
+            [
+                'file' => 'shop/product.twig',
+                'line' => 1,
+                'message' => 'needs "./shop/_buy.twig" from Commerce, which is switched off.',
+                'refuses' => false,
+            ],
+            [
+                'file' => 'shop/product.twig',
+                'line' => 2,
+                'message' => 'include target "shop/_gone.twig" does not exist.',
+                'refuses' => true,
+            ],
+        ];
+
+        foreach ([$layers, $layers->withOverrides(['shop/product.twig' => $source])] as $case) {
+            self::assertSame($expected, array_map(
+                static fn (ThemeProblem $p): array => $p->toArray(),
+                $this->graph()->problems($case),
+            ));
+            self::assertNotContains('shop/_buy.twig', $case->names());
+            self::assertNull($case->get('shop/_buy.twig'));
+        }
+    }
+
+    public function testAFileThatIsThereIsNotASwitchedOffPacks(): void
+    {
+        $this->write('off', ['shop/_buy.twig' => 'x']);
+        $this->write('theme', ['page.twig' => "{% include 'shop/_buy.twig' %}", 'shop/_buy.twig' => 'x']);
+
+        self::assertSame([], $this->graph()->problems(new TemplateLayers(
+            $this->tmp . '/theme',
+            [],
+            $this->tmp . '/default',
+            switchedOff: [$this->tmp . '/off' => 'Commerce'],
+        )));
     }
 
     /** A block of the template itself needs no other file, and neither do its own macros. */

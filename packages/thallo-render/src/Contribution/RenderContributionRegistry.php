@@ -36,6 +36,9 @@ final class RenderContributionRegistry
     /** @var array<string, string>|null */
     private ?array $frozenBlockScriptSnapshot = null;
 
+    /** @var array<string, string> templates folder => the pack's name */
+    private array $switchedOffTemplates = [];
+
     private bool $frozen = false;
 
     /** @var array{prefixes: list<string>, exacts: list<string>}|null */
@@ -62,6 +65,27 @@ final class RenderContributionRegistry
             throw new \LogicException("Duplicate template-path contributor id '{$id}'.");
         }
         $this->templates[$id] = $contributor;
+    }
+
+    /**
+     * The templates of a pack that is installed and switched off, in place of
+     * {@see registerTemplatePaths()}. The site never loads from them. They are for telling a template
+     * that belongs to such a pack from one that is missing, when a theme is checked. They are in no
+     * snapshot, so when they are registered does not matter.
+     *
+     * @param string $pack its name as the owner knows it
+     */
+    public function registerSwitchedOffTemplatePaths(TemplatePathContributor $contributor, string $pack): void
+    {
+        foreach ($contributor->templatePaths() as $dir) {
+            $this->switchedOffTemplates[$dir] = $pack;
+        }
+    }
+
+    /** @return array<string, string> templates folder => the name of the pack that is switched off */
+    public function switchedOffTemplatePaths(): array
+    {
+        return $this->switchedOffTemplates;
     }
 
     /** @return array{prefixes: list<string>, exacts: list<string>} */
