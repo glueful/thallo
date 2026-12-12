@@ -1,0 +1,147 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Render\Themes\Store;
+
+use Thallo\Render\ThemeConfigError;
+
+/**
+ * The records on disk, themes/.installed/{name}.json. Each is replaced by one rename, so a reader
+ * sees the old record or the new one. A record that is there and cannot be used is an error, never
+ * "no record": that would serve a hand-copied folder the record had hidden.
+ */
+final class ThemeRecords
+{
+    private readonly string $dir;
+
+    public function __construct(string $themesDir)
+    {
+        $this->dir = rtrim($themesDir, '/') . '/.installed';
+    }
+
+    /**
+     * @param string $name in any case
+     * @return ?ThemeRecord null when the theme has none
+     * @throws ThemeConfigError when it has one that cannot be read or is not a record
+     */
+    public function read(string $name): ?ThemeRecord
+    {
+        $name = strtolower($name);
+        if (!ThemeRecord::isName($name)) {
+            return null;
+        }
+        $file = $this->file($name);
+        $json = $this->contents($file);
+        if ($json === null) {
+            return null;
+        }
+        try {
+            $record = ThemeRecord::fromArray(json_decode($json, true, 8, JSON_THROW_ON_ERROR));
+        } catch (\JsonException | \InvalidArgumentException $e) {
+            throw new ThemeConfigError("The theme record {$file} is broken: {$e->getMessage()}.", 0, $e);
+        }
+        if ($record->name !== $name) {
+            throw new ThemeConfigError("The theme record {$file} is broken: it is the record of '{$record->name}'.");
+        }
+        return $record;
+    }
+
+    /** Puts the record in place of the old one, whole or not at all. */
+    public function write(ThemeRecord $r): void
+    {
+        $file = $this->file($r->name);
+        if (!is_dir($this->dir)) {
+            if (@mkdir($this->dir, 0755, true)) {
+                @chmod($this->dir, 0755); // whatever the umask: the web user opens it on every request
+            } elseif (!is_dir($this->dir)) {
+                throw new \RuntimeException("Cannot write {$file}: its folder cannot be created.");
+            }
+        }
+        $flags = JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR;
+        $json = json_encode($r->toArray(), $flags) . "\n";
+        // Beside the record, since a rename is only one step within a filesystem. The leading dot
+        // keeps one left by a killed process from being taken for a record.
+        $tmp = "{$this->dir}/.{$r->name}.json.tmp-" . getmypid() . '-' . bin2hex(random_bytes(3));
+        $handle = @fopen($tmp, 'x');
+        if ($handle === false) {
+            throw new \RuntimeException("Cannot write {$file}: its folder is not writable.");
+        }
+        $written = @fwrite($handle, $json) === strlen($json) && fflush($handle) && @fsync($handle);
+        // Closed whatever happened before it, and 0644 under any umask: the web user and the
+        // terminal user both read it.
+        $written = fclose($handle) && $written && @chmod($tmp, 0644);
+        if (!$written || !@rename($tmp, $file)) {
+            @unlink($tmp);
+            throw new \RuntimeException("Cannot write {$file}.");
+        }
+    }
+
+    public function remove(string $name): void
+    {
+        $name = strtolower($name);
+        if (!ThemeRecord::isName($name)) {
+            throw new \InvalidArgumentException("'{$name}' is not the name of a theme record.");
+        }
+        $file = $this->file($name);
+        if (!@unlink($file) && $this->isThere($file)) {
+            throw new \RuntimeException("Cannot remove {$file}.");
+        }
+    }
+
+    /** @return list<string> every theme with a record, a deleted or broken one included */
+    public function names(): array
+    {
+        clearstatcache(true, $this->dir);
+        if (!is_dir($this->dir)) {
+            return [];
+        }
+        $entries = @scandir($this->dir);
+        if ($entries === false) {
+            throw new ThemeConfigError("The theme records in {$this->dir} cannot be read.");
+        }
+        $names = [];
+        foreach ($entries as $entry) {
+            $name = basename($entry, '.json');
+            if ($name !== $entry && ThemeRecord::isName($name)) {
+                $names[] = $name;
+            }
+        }
+        return $names;
+    }
+
+    private function file(string $name): string
+    {
+        return "{$this->dir}/{$name}.json";
+    }
+
+    /** Null when there is no such file. */
+    private function contents(string $file): ?string
+    {
+        // Again when it could not be read: it may have been removed, and put back, since it was seen.
+        for ($try = 0; $try < 3; $try++) {
+            if (!$this->isThere($file)) {
+                return null;
+            }
+            $contents = @file_get_contents($file);
+            if ($contents !== false) {
+                return $contents;
+            }
+        }
+        throw new ThemeConfigError("The theme record {$file} cannot be read.");
+    }
+
+    private function isThere(string $file): bool
+    {
+        clearstatcache(true, $file);
+        clearstatcache(true, $this->dir);
+        if (file_exists($file) || is_link($file)) {
+            return true;
+        }
+        // Inside a folder that cannot be entered, every file looks absent.
+        if (is_dir($this->dir) && !is_executable($this->dir)) {
+            throw new ThemeConfigError("The theme record {$file} cannot be read: its folder cannot be opened.");
+        }
+        return false;
+    }
+}
