@@ -13,6 +13,7 @@ use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Render\Http\TemplateSaveBody;
 use Thallo\Render\Templates\TemplateCatalog;
+use Thallo\Render\Templates\TemplateLimits;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplatePolicy;
 use Thallo\Render\Templates\TemplateRepository;
@@ -301,7 +302,7 @@ final class TemplatesAdminController
                 return Response::error($cssError, 422);
             }
         } else {
-            $violations = $this->linter->lint($source, $path);
+            $violations = $this->violations($source, $path);
             if ($violations !== []) {
                 return new Response([
                     'success' => false,
@@ -426,7 +427,7 @@ final class TemplatesAdminController
                 return Response::error($cssError, 422);
             }
         } else {
-            $violations = $this->linter->lint($version['source'], $path);
+            $violations = $this->violations($version['source'], $path);
             if ($violations !== []) {
                 return new Response([
                     'success' => false,
@@ -442,6 +443,16 @@ final class TemplatesAdminController
             'theme' => $theme,
             'version_uuid' => $ids['version_uuid'],
         ], 'Version restored.');
+    }
+
+    /**
+     * The limits come first: a template over one of them could end PHP in the linter.
+     *
+     * @return list<array{line:int,message:string}>
+     */
+    private function violations(string $source, string $path): array
+    {
+        return TemplateLimits::problems($source) ?: $this->linter->lint($source, $path);
     }
 
     /**

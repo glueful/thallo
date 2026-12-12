@@ -19,6 +19,9 @@ use Thallo\Render\Twig\RenderDepthExtension;
  * A circle refuses when it is certain never to end: every step always runs, and none is in a block
  * that another step, an `extends`, an `embed` or a `use`, may replace. Any other circle is a notice.
  * Templates that all lead to each other get one circle, a certain one if they have it.
+ *
+ * One more may end: a circle of includes that nothing draws, because every template that leads to it
+ * replaces the blocks its includes are in ({@see isOnlyReplaced()}).
  */
 final class TemplateGraph
 {
@@ -53,6 +56,9 @@ final class TemplateGraph
         $steps = [];
         $outsideBlocks = [];
         $replacingNothing = [];
+        // The same steps the other way round, with the block each is in and what it replaces.
+        $into = [];
+        $blocksOf = [];
         $queue = $layers->names();
         for ($i = 0; $i < count($queue); $i++) {
             $name = $queue[$i];
@@ -69,6 +75,7 @@ final class TemplateGraph
             if (isset(TemplatePolicy::DISK_ONLY_TEMPLATES[$name])) {
                 continue;
             }
+            $module = null; // the last one can be large, and two may be more than PHP has
             $module = $this->dependencies->parse($template['source'], $name);
             if ($module === null) {
                 continue;
@@ -112,6 +119,8 @@ final class TemplateGraph
                     continue;
                 }
                 $steps[$name][$target] ??= $line;
+                $into[$target][] = [$name, $kind, $needs['replaces']];
+                $blocksOf[$name][$target][] = $needs['block'];
                 if ($needs['conditional']) {
                     continue;
                 }
@@ -137,10 +146,23 @@ final class TemplateGraph
         }
         // The certain ones first, each set on its own, so that none is hidden by one that may end.
         $named = [];
-        foreach ([[$outsideBlocks, true], [$replacingNothing, true], [$steps, false]] as [$set, $refuses]) {
+        $mayEnd = [];
+        foreach (TemplateCircles::groups($replacingNothing) as $group) {
+            if (self::isOnlyReplaced($group, $into, $blocksOf)) {
+                $mayEnd += array_fill_keys($group, true);
+            }
+        }
+        $sets = [
+            [$outsideBlocks, true, false],
+            [array_diff_key($replacingNothing, $mayEnd), true, false],
+            [array_intersect_key($replacingNothing, $mayEnd), false, true],
+            [$steps, false, false],
+        ];
+        foreach ($sets as [$set, $refuses, $notDrawn]) {
             foreach (TemplateCircles::in($set, $named) as $circle) {
                 $named += array_fill_keys($circle, true);
-                $problems[] = self::circle($circle, $set[$circle[0]][$circle[1] ?? $circle[0]], $refuses);
+                $line = $set[$circle[0]][$circle[1] ?? $circle[0]];
+                $problems[] = self::circle($circle, $line, $refuses, $notDrawn);
             }
         }
         $problems = array_values($problems);
@@ -149,21 +171,82 @@ final class TemplateGraph
         return $problems;
     }
 
+    /**
+     * Whether some template leads to a group that all lead to each other, and each that does replaces
+     * every block that leads on inside the group. One that leaves such a block counts only for the
+     * templates that replace it in turn, if nothing else draws it. A group with a page that the site
+     * draws by itself is never one.
+     *
+     * @param non-empty-list<string> $group
+     * @param array<string, list<array{string, string, list<string>}>> $into target => from, kind, replaces
+     * @param array<string, array<string, list<?string>>> $blocksOf from => target => the block of each step
+     */
+    private static function isOnlyReplaced(array $group, array $into, array $blocksOf): bool
+    {
+        $members = array_fill_keys($group, true);
+        $pages = array_fill_keys(DrawnTemplates::PAGES, true);
+        $reached = false;
+        foreach ($group as $member) {
+            if (isset($pages[$member])) {
+                return false;
+            }
+            $blocks = array_merge(...array_values(array_intersect_key($blocksOf[$member] ?? [], $members)));
+            $seen = [$member => true];
+            $queue = [$member];
+            for ($i = 0; $i < count($queue); $i++) {
+                $leads = 0;
+                foreach ($into[$queue[$i]] ?? [] as [$from, $kind, $replaces]) {
+                    if (isset($members[$from])) {
+                        continue;
+                    }
+                    $leads++;
+                    $reached = true;
+                    if (!in_array($kind, ['extends', 'embed', 'use'], true)) {
+                        return false;
+                    }
+                    if (array_diff(array_map(self::orNone(...), $blocks), $replaces) === []) {
+                        continue;
+                    }
+                    // Only a template can be replaced in turn, not what it embeds.
+                    if ($kind !== 'extends' || isset($pages[$from])) {
+                        return false;
+                    }
+                    if (!isset($seen[$from])) {
+                        $seen[$from] = true;
+                        $queue[] = $from;
+                    }
+                }
+                if ($i > 0 && $leads === 0) {
+                    return false;
+                }
+            }
+        }
+        return $reached;
+    }
+
+    /** No block has this name. */
+    private static function orNone(?string $block): string
+    {
+        return $block ?? '';
+    }
+
     /** @param non-empty-list<string> $circle */
-    private static function circle(array $circle, int $line, bool $refuses): ThemeProblem
+    private static function circle(array $circle, int $line, bool $refuses, bool $notDrawn): ThemeProblem
     {
         $names = array_map(self::file(...), [...$circle, $circle[0]]);
         if (count($names) > self::NAMED) {
             $names = [...array_slice($names, 0, 4), '...', ...array_slice($names, -3)];
         }
         $round = implode(' > ', $names);
+        $never = "never ends: {$round}.";
         return new ThemeProblem(
             $names[0],
             $line,
             $refuses
-                ? "never ends: {$round}."
+                ? $never
                 : 'draws itself again; the renderer stops it at ' . RenderDepthExtension::LIMIT . " levels: {$round}.",
             $refuses,
+            ifDrawn: $notDrawn ? $never : null,
         );
     }
 

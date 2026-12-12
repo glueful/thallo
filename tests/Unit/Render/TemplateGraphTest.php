@@ -921,6 +921,171 @@ final class TemplateGraphTest extends TestCase
         ];
     }
 
+    /**
+     * `layout` draws `part`, which draws `layout`: it never ends, and nothing draws `layout` itself.
+     *
+     * @param array<string,string> $templates
+     */
+    #[DataProvider('circlesNothingReaches')]
+    public function testACircleReachedOnlyThroughTemplatesThatReplaceItsBlockIsANotice(
+        array $templates,
+        string $page = 'page.twig',
+    ): void {
+        $this->write('theme', $templates);
+
+        $problems = $this->problems();
+        self::assertSame(
+            ['layout.twig:1 draws itself again; the renderer stops it at 128 levels: '
+                . 'layout.twig > part.twig > layout.twig.'],
+            self::format($problems),
+        );
+        self::assertFalse($problems[0]->refuses);
+        self::assertSame('x', self::render($templates, $page));
+        $this->assertNeverEnds($templates, 'layout.twig');
+    }
+
+    /** @return iterable<string, array{0: array<string,string>, 1?: string}> */
+    public static function circlesNothingReaches(): iterable
+    {
+        $circle = [
+            'layout.twig' => "{% block h %}{% include 'part.twig' %}{% endblock %}",
+            'part.twig' => "{% include 'layout.twig' %}",
+        ];
+        $page = "{% extends 'layout.twig' %}{% block h %}x{% endblock %}";
+        yield 'extends' => [$circle + ['page.twig' => $page]];
+        yield 'two pages' => [$circle + ['page.twig' => $page, 'index.twig' => $page]];
+        yield 'an embed' => [
+            $circle + [
+                'page.twig' => "{% embed 'layout.twig' %}{% block h %}x{% endblock %}{% endembed %}",
+            ],
+        ];
+        yield 'a layout between them' => [
+            $circle + [
+                'middle.twig' => "{% extends 'layout.twig' %}{% block other %}{% endblock %}",
+                'page.twig' => "{% extends 'middle.twig' %}{% block h %}x{% endblock %}",
+            ],
+        ];
+        yield 'a layout between them that replaces it' => [
+            $circle + [
+                'middle.twig' => $page,
+                'page.twig' => "{% extends 'middle.twig' %}",
+            ],
+        ];
+        yield 'what only asks about it' => [
+            $circle + [
+                'page.twig' => $page,
+                'ask.twig' => "{{ block('h', 'layout.twig') is defined ? 'x' }}",
+            ],
+            'ask.twig',
+        ];
+    }
+
+    /** @param array<string,string> $templates */
+    #[DataProvider('circlesAPageReaches')]
+    public function testACircleThatAPageCanReachStillRefuses(array $templates, string $page = 'other.twig'): void
+    {
+        $templates += [
+            'page.twig' => "{% extends 'layout.twig' %}{% block h %}x{% endblock %}",
+            'layout.twig' => "{% block h %}{% include 'part.twig' %}{% endblock %}",
+            'part.twig' => "{% include 'layout.twig' %}",
+        ];
+        $this->write('theme', $templates);
+
+        $problems = $this->problems();
+        self::assertCount(1, $problems);
+        self::assertStringContainsString('never ends: ', $problems[0]->message);
+        self::assertTrue($problems[0]->refuses);
+        $this->assertNeverEnds($templates, $page);
+    }
+
+    /** @return iterable<string, array{0: array<string,string>, 1?: string}> */
+    public static function circlesAPageReaches(): iterable
+    {
+        yield 'a page that leaves the block' => [['other.twig' => "{% extends 'layout.twig' %}"]];
+        yield 'a page that replaces another block' => [
+            ['other.twig' => "{% extends 'layout.twig' %}{% block x %}x{% endblock %}"],
+        ];
+        yield 'a page that keeps the block as well' => [
+            ['other.twig' => "{% extends 'layout.twig' %}{% block h %}{{ parent() }}{% endblock %}"],
+        ];
+        yield 'a page that may keep it' => [
+            [
+                'other.twig' => "{% extends 'layout.twig' %}"
+                    . '{% block h %}{% if 1 %}{{ parent() }}{% endif %}{% endblock %}',
+            ],
+        ];
+        yield 'a page that includes it' => [['other.twig' => "{% include 'layout.twig' %}"]];
+        yield 'a page that includes the part' => [['other.twig' => "{% include 'part.twig' %}"]];
+        yield 'a page that draws the block' => [['other.twig' => "{{ block('h', 'layout.twig') }}"]];
+        yield 'a page through a layout between them' => [
+            [
+                'middle.twig' => "{% extends 'layout.twig' %}",
+                'other.twig' => "{% extends 'middle.twig' %}",
+                'ends.twig' => "{% extends 'middle.twig' %}{% block h %}x{% endblock %}",
+            ],
+        ];
+        yield 'a page that includes the layout between them' => [
+            [
+                'middle.twig' => "{% extends 'layout.twig' %}",
+                'other.twig' => "{% include 'middle.twig' %}",
+                'ends.twig' => "{% extends 'middle.twig' %}{% block h %}x{% endblock %}",
+            ],
+        ];
+        yield 'an embed in the layout that has a block of that name' => [
+            [
+                'layout.twig' => "{% block h %}{% include 'part.twig' %}{% endblock %}{% embed 'box.twig' %}"
+                    . "{% block h %}{% include 'part.twig' %}{% endblock %}{% endembed %}",
+                'box.twig' => '{% block h %}{% endblock %}',
+            ],
+            'page.twig',
+        ];
+        yield 'the circle holds a page of the site' => [
+            [
+                'index.twig' => "{% block h %}{% include 'part.twig' %}{% endblock %}",
+                'part.twig' => "{% include 'index.twig' %}",
+                'layout.twig' => 'x',
+                'page.twig' => "{% extends 'index.twig' %}{% block h %}x{% endblock %}",
+            ],
+            'index.twig',
+        ];
+        yield 'a second part of the layout outside the block' => [
+            [
+                'layout.twig' => "{% block h %}{% include 'part.twig' %}{% endblock %}{% include 'part.twig' %}",
+            ],
+            'page.twig',
+        ];
+    }
+
+    /** Twig takes `@` at the start of a name for something else, so the site reaches these by `./@…`. */
+    public function testATemplateWhoseNameStartsWithAnAtSignIsWalkedLikeAnyOther(): void
+    {
+        $this->write('theme', [
+            '@card.twig' => "{% include 'gone.twig' %}",
+            '@parts/list.twig' => "\n{% include 'lost.twig' %}",
+            '@round.twig' => "{% include './@round.twig' %}",
+            'page.twig' => "{% include './@card.twig' %}{% include '@card.twig' %}",
+        ]);
+
+        self::assertSame([
+            '@card.twig:1 include target "gone.twig" does not exist.',
+            '@parts/list.twig:2 include target "lost.twig" does not exist.',
+            '@round.twig:1 never ends: @round.twig > @round.twig.',
+            'page.twig:1 include target "@card.twig" does not exist.',
+        ], $this->lines());
+    }
+
+    /** The check refuses it; here it counts as one that does not parse, so a site that has it goes on. */
+    public function testATemplateOverALimitListsNothing(): void
+    {
+        $this->write('theme', [
+            'page.twig' => "{% include 'gone.twig' %}" . str_repeat('x', 512 * 1024),
+            'other.twig' => "{% include 'page.twig' %}",
+        ]);
+
+        self::assertSame([], $this->lines());
+        self::assertSame([], $this->lines(['page.twig' => str_repeat('{% if a %}', 600)]));
+    }
+
     /** However it is written, a name that means one file is one template. */
     public function testOtherSpellingsOfANameAreTheSameTemplate(): void
     {

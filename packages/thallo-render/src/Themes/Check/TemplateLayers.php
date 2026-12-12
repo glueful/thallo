@@ -59,7 +59,7 @@ final class TemplateLayers
         $names = array_map('strval', array_keys($this->overrides));
         foreach ($this->entries() as $name => $entry) {
             if ($entry->isFile() && str_ends_with($name, '.twig')) {
-                $names[] = $name;
+                $names[] = self::asFound($name);
             }
         }
         return self::sorted($names);
@@ -102,7 +102,7 @@ final class TemplateLayers
     /**
      * The one name a template goes by, so `./a.twig` and `sub/../a.twig` are `a.twig`. An override
      * is found only by its exact name, so any other spelling of it means the file below, which
-     * goes by `./a.twig`.
+     * goes by `./a.twig`. So does a file whose name starts with `@` ({@see asFound()}).
      */
     public function canonical(string $name): string
     {
@@ -110,7 +110,13 @@ final class TemplateLayers
             return $name;
         }
         $path = self::path($name);
-        return isset($this->overrides[$path]) ? './' . $path : $path;
+        return isset($this->overrides[$path]) ? './' . $path : self::asFound($path);
+    }
+
+    /** The name the loader finds a file by: it takes `@` at the start of one for a namespace. */
+    private static function asFound(string $path): string
+    {
+        return str_starts_with($path, '@') ? './' . $path : $path;
     }
 
     /**

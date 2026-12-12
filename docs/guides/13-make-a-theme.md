@@ -281,6 +281,10 @@ A template that includes itself inside an `if` or a `for` is an ordinary way to 
 only mentioned. So is a template that is a link to a file elsewhere on the server: it works, and an
 upload refuses links. A linked folder works too, but what is in it is not checked.
 
+A template may have at most 512 KB, and at most 500 tags inside each other or steps in one expression,
+and all of a theme's templates together at most 5 MB. A template over a limit is listed and not read
+further, and the Theme editor does not save one. A theme you copied to the server goes on being drawn.
+
 A templates folder the command cannot open is a problem, because nothing in it was checked. The site
 keeps running and draws the default theme's templates in place of those it cannot open.
 

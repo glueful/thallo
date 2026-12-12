@@ -44,7 +44,7 @@ final class TemplateCircles
      * @param Steps $steps
      * @return list<non-empty-list<string>>
      */
-    private static function groups(array $steps): array
+    public static function groups(array $steps): array
     {
         $to = [];
         $from = [];

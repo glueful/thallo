@@ -458,6 +458,48 @@ final class TemplatesAdminApiTest extends AppTestCase
         self::assertCount(2, $repo->versions('default', 'entry.twig'));                        // no append
     }
 
+    /** Either would end PHP if the policy linter read it. */
+    public function testASaveThatIsTooLargeOrTooDeepIsRefusedInPlainWords(): void
+    {
+        $tooDeep = str_repeat('{% if a %}', 6000) . str_repeat('{% endif %}', 6000);
+        $refused = [
+            'The template has 2,051 KB, and may have at most 512 KB.' => str_repeat('{{ a }}', 300_000),
+            'The template has more than 500 tags inside each other.' => $tooDeep,
+        ];
+        foreach ($refused as $message => $source) {
+            $res = $this->api()->save($this->putReq($source), 'entry.twig');
+            self::assertSame(422, $res->getStatusCode());
+            self::assertSame([
+                'success' => false,
+                'message' => 'Template policy violations.',
+                'errors' => [['line' => 1, 'message' => $message]],
+            ], $this->json($res));
+        }
+        $repo = new TemplateRepository($this->connection());
+        self::assertNull($repo->findCurrentSource('default', 'entry.twig'));
+
+        // Saved before there was a limit: it stays what the site draws, and is not saved again.
+        $this->api()->save($this->putReq('one'), 'entry.twig');
+        $this->api()->save($this->putReq('two'), 'entry.twig');
+        $old = $repo->versions('default', 'entry.twig')[1]['uuid'];
+        $this->connection()->table('render_template_versions')
+            ->where('uuid', '=', $old)
+            ->update(['source' => $tooDeep]);
+        $res = $this->api()->restore($this->putReq(''), 'entry.twig', $old);
+        self::assertSame(422, $res->getStatusCode());
+        self::assertSame(array_key_last($refused), $this->json($res)['errors'][0]['message']);
+        self::assertSame('two', $repo->findCurrentSource('default', 'entry.twig')['source']);
+    }
+
+    public function testALargeOrdinaryTemplateIsSaved(): void
+    {
+        $row = "{% if a %}<p class=\"lead\">{{ a.title|upper }}, and some words that say something.</p>{% endif %}\n";
+        $source = str_repeat($row, 4500);
+        self::assertGreaterThan(400 * 1024, strlen($source));
+
+        self::assertSame(200, $this->api()->save($this->putReq($source), 'entry.twig')->getStatusCode());
+    }
+
     public function testRouteGrammarAndPermissions(): void
     {
         // Triple gate: every route carries the permission middleware.
