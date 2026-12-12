@@ -498,6 +498,10 @@ Before the lock, Install copies the upload into a fresh folder in `.incoming/` a
 
 A name that is only reserved by a suspended workspace also needs `$live`: it would come back on it.
 
+**Duplicate refuses a name a link already points at** (`taken`, naming the link; found in Task 6). A dangling `themes/current -> foo` would start working the moment `themes/foo/` exists, and a site set to `current` would go live on the copy without a warning. Checked in the review and again under the lock. Install writes no such folder, so it is not affected.
+
+**`ThemeChangeLock::assertHeld()` is called immediately before the step that commits**: the record's rename, or Duplicate's. `ThemeChangeLockLost` means nothing was written. The same goes for Tasks 15 and 16.
+
 - [ ] **Step 1: Write the failing tests**
 
 ```php
@@ -505,7 +509,7 @@ testAnInstalledThemeHasACardAndIsNotLive(); testTheRewrittenManifestIsWhatWasChe
 testANameAWorkspaceChoseIsRefusedAndPagesDoNotChange(); testARenderThemeNameIsRefused(); testLiveMakesItLiveAndSaysWhere();
 testTwoTabsReviewingOneUploadEachInstallWhatTheyShowed(); testAnInstallTokenDoesNotDuplicate();
 testOldOverridesOnAFreeNameAreListedAndChecked(); testGoingLiveOverAConflictIsRefused();
-testDuplicateFollowsTheSameRules(); testAWorkspaceChoosingTheNameAfterDuplicatesWarningRefusesIt(); testADuplicateKilledWhileCopyingLeavesNoFolderAndNoCard();
+testDuplicateFollowsTheSameRules(); testDuplicateRefusesANameADanglingLinkPointsAt(); testALostLockWritesNothing(); testAWorkspaceChoosingTheNameAfterDuplicatesWarningRefusesIt(); testADuplicateKilledWhileCopyingLeavesNoFolderAndNoCard();
 // ThemeChangeRaceTest, real processes: the child resolves the name, pauses before the lock; the parent installs that name; the child
 // answers "changed" and the parent's theme is untouched
 testAConfirmationPausedBeforeTheLockAsksForAFreshReview(); testChoosingAThemeAndInstallingItsNameDoNotCross();
@@ -637,12 +641,15 @@ testTheNextOperationCleansUp(); testRequestsDuringRepeatedReplacementsSeeOneVers
 
 **Interfaces — Produces:** `ThemeReviews::delete(string $name, string $userUuid): ThemeReview` and `ThemeChanges::delete(string $token, string $userUuid): void`.
 
-Order under the lock: binding → refused while an active workspace chose it or `RENDER_THEME` names it → write the record marked deleted → deactivate its overrides in every workspace (SQL under `runAsSystem`, versions kept) → remove the hand-copied folder and every version nobody is reading → remove the record. **The record always goes, even when a version is still leased or cannot be removed.** That version is then a folder no record names, which cleanup takes once its lease is free. So no deleted record is left to hide, or to remove, a later theme of the same name. Only a killed Delete leaves a record marked deleted, and every operation's cleanup finishes that before it looks at whether the name is free; if the hand-copied folder cannot be removed, the name stays taken. Cleanup finishes any record still marked deleted, from the deactivation on; each step can be repeated.
+Order under the lock: binding → refused while an active workspace chose it **or is live on it**, `RENDER_THEME` names it, or another theme links into its folder → `assertHeld()` → write the record marked deleted → deactivate its overrides in every workspace (SQL under `runAsSystem`, versions kept) → remove the hand-copied folder and every version nobody is reading → remove the record. **Links** (found in Task 6): a workspace that chose `current`, a link to this theme, has `chose` false and `live` true, so both are asked. Another theme that links a part of itself, such as `templates/`, into this folder would break too: the refusal names that theme and the link. Deleting a theme that is itself a link removes the link, never what it leads to.
+
+**The record always goes, even when a version is still leased or cannot be removed.** That version is then a folder no record names, which cleanup takes once its lease is free. So no deleted record is left to hide, or to remove, a later theme of the same name. Only a killed Delete leaves a record marked deleted, and every operation's cleanup finishes that before it looks at whether the name is free; if the hand-copied folder cannot be removed, the name stays taken. Cleanup finishes any record still marked deleted, from the deactivation on; each step can be repeated.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```php
 testAnUnusedThemeIsGoneWithItsCardAndFolder(); testAThemeInUseIsRefusedAndNamesTheWorkspace(); testRenderThemesThemeIsRefused();
+testAThemeLiveThroughALinkIsRefused(); testAThemeAnotherThemeLinksIntoIsRefused(); testDeletingALinkLeavesWhatItLeadsTo();
 testDefaultCannotBeDeleted(); testItsOverridesAreSwitchedOffAndKeepTheirHistory();
 testKilledBeforeTheMarkLeavesItIntact(); testKilledAfterTheMarkItIsGoneAndTheNextOperationFinishes();
 testAVersionAJobIsReadingOutlivesTheDeleteAndTheNameIsFree();
