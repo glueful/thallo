@@ -13,12 +13,13 @@ use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Render\Themes\Store\ThemeResolver;
 
 /**
- * The lock on theme changes: a PostgreSQL advisory lock held by a database session, so that a process
- * that dies lets go of it (docs/internal/palette-lock-order.md).
+ * The lock on theme changes: a PostgreSQL advisory lock held by a transaction that does nothing else,
+ * so that a process that dies lets go of it (docs/internal/palette-lock-order.md).
  *
- * The session is opened for the lock alone and closed with it. The site's own connection may be
- * pooled, shared, or replaced by a new one in the middle of the work, and the lock would go with it
- * unnoticed.
+ * The transaction has a connection of its own, opened for the lock and closed with it. The work runs
+ * transactions on the site's connection, which may also be replaced by a new one in the middle of it.
+ * A lock of the session, not of a transaction, would stay behind where a pooler such as PgBouncer
+ * gives each transaction another session.
  */
 final class ThemeLock implements ThemeChangeLock
 {
@@ -27,7 +28,7 @@ final class ThemeLock implements ThemeChangeLock
     /** @var 'exclusive'|'shared'|null how this process holds it now */
     private ?string $held = null;
 
-    /** The session that holds it; null while none does. */
+    /** The connection whose transaction holds it; null while none does. */
     private ?\PDO $session = null;
 
     public function __construct(
@@ -69,12 +70,7 @@ final class ThemeLock implements ThemeChangeLock
             throw new \LogicException('The lock on theme changes is not held exclusively here.');
         }
         try {
-            $isHeld = $this->session->query(
-                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory'"
-                    . ' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())'
-                    . ' AND classid = 0 AND objid = ' . self::key() . ' AND objsubid = 1'
-                    . " AND mode = 'ExclusiveLock' AND granted)",
-            )->fetchColumn() === true;
+            $isHeld = self::isHeldOn($this->session, 'exclusive');
         } catch (\PDOException $e) {
             throw new ThemeChangeLockLost($e);
         }
@@ -101,26 +97,38 @@ final class ThemeLock implements ThemeChangeLock
         }
     }
 
+    /** @return \PDO a connection with an open transaction, which holds it until that ends */
     private function acquire(string $mode): \PDO
     {
         $deadline = hrtime(true) + (int) ($this->waitSeconds * 1e9); // whatever is done to the clock
         $isTaken = false;
         try {
             $session = $this->db->newPdo();
-            $try = 'SELECT pg_try_advisory_lock' . self::suffix($mode) . '(' . self::key() . ')';
+            // A statement prepared on the server would stay behind a pooler too.
+            $session->setAttribute(\PDO::ATTR_EMULATE_PREPARES, true);
+            $session->beginTransaction();
+            // Whatever the host's default: so each statement's snapshot ends with it, and the open
+            // transaction keeps no old rows from being cleared out.
+            $session->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+            // It stands idle for as long as the work takes, which is the purpose. These would end it, and
+            // let another change in. The second is new in PostgreSQL 17.
+            $session->exec("SELECT set_config(name, '0', true) FROM pg_settings"
+                . " WHERE name IN ('idle_in_transaction_session_timeout', 'transaction_timeout')");
+            $try = 'SELECT pg_try_advisory_xact_lock' . self::suffix($mode) . '(' . self::key() . ')';
             while ($session->query($try)->fetchColumn() !== true) {
                 $isTaken = true;
                 $left = $deadline - hrtime(true);
                 if ($left <= 0) {
+                    $session->rollBack();
                     throw new ThemeChangeBusy();
                 }
                 usleep((int) min(self::POLL_MS * 1000, ceil($left / 1000)));
             }
         } catch (\PDOException $e) {
-            // The host's limit on connections, say. Some of the callers can do without the lock, but not
-            // once another is known to hold it.
+            // The host's limit on connections, say, or a pooler that refuses one of these statements.
+            // Some of the callers can do without the lock, but not once another is known to hold it.
             $this->logger?->warning(
-                '[Thallo] The database gave no connection for the lock on theme changes: ' . $e->getMessage(),
+                '[Thallo] The database did not answer for the lock on theme changes: ' . $e->getMessage(),
             );
             throw $isTaken ? new ThemeChangeBusy() : new ThemeChangeLockUnavailable($e);
         }
@@ -130,11 +138,12 @@ final class ThemeLock implements ThemeChangeLock
     /** Whatever is wrong here, the work is done: its answer, or its own exception, is what counts. */
     private function release(\PDO $session, string $mode): void
     {
+        $wasHeld = false;
         try {
-            $unlock = 'SELECT pg_advisory_unlock' . self::suffix($mode) . '(' . self::key() . ')';
-            $wasHeld = $session->query($unlock)->fetchColumn() === true;
+            $wasHeld = self::isHeldOn($session, $mode);
+            $session->commit(); // lets go of it
         } catch (\PDOException) {
-            $wasHeld = false;
+            // The connection is gone, and the lock with it.
         }
         if (!$wasHeld) {
             $this->logger?->error(
@@ -142,6 +151,17 @@ final class ThemeLock implements ThemeChangeLock
                     . ' at the same time. Check the themes on the Appearance page.',
             );
         }
+    }
+
+    /** @param 'exclusive'|'shared' $mode */
+    private static function isHeldOn(\PDO $session, string $mode): bool
+    {
+        return $session->query(
+            "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = pg_backend_pid() AND locktype = 'advisory'"
+                . ' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())'
+                . ' AND classid = 0 AND objid = ' . self::key() . ' AND objsubid = 1'
+                . " AND mode = '" . ($mode === 'shared' ? 'ShareLock' : 'ExclusiveLock') . "' AND granted)",
+        )->fetchColumn() === true;
     }
 
     private static function suffix(string $mode): string

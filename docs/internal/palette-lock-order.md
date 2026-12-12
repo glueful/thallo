@@ -5,10 +5,12 @@ transaction. The lock on theme changes is taken before the transaction starts.
 
 ## Lock order
 
-0. Theme changes: `pg_try_advisory_lock(crc32('thallo:themes') & 0x7FFFFFFF)`, or its `_shared` form
-   (ThemeLock). Held by a database session of its own, not by a transaction: the work inside it may run
-   several transactions, and each takes the locks below as usual. It is never taken inside a
-   transaction (`LogicException`), so it can never come after one of them. It waits ten seconds at
+0. Theme changes: `pg_try_advisory_xact_lock(crc32('thallo:themes') & 0x7FFFFFFF)`, or its `_shared` form
+   (ThemeLock). Held by a transaction that does nothing else, on a database connection of its own, and
+   let go of by its commit. A lock of the session would stay behind a pooler in transaction mode. The
+   work inside it runs its own transactions on the site's connection, and each takes the locks below as
+   usual. It is never taken while the site's connection has a transaction open (`LogicException`), so it
+   can never come after one of them. It waits ten seconds at
    most. Inside its own work it is not taken again, and shared work cannot ask for it exclusively.
 1. `palette_state` row: `UPDATE palette_state SET generation = generation` (PaletteState::lock()), or
    `generation = generation + 1` for a palette mutation (PaletteState::bump()).
