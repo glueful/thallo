@@ -121,6 +121,28 @@ final class ThemeResolver
             : strtolower($given) === $name;
     }
 
+    /**
+     * Whether what is served under a name now comes out of the hand-copied folder of another, by a link:
+     * the folder itself, which such a link goes on serving when a record hides it from its own theme.
+     * Without the folder the link leads nowhere. Where the folder is itself a link, this is about that
+     * link: what it leads to is there without it.
+     */
+    public function isServedThrough(string $given, string $name): bool
+    {
+        $folder = $name === 'default' ? null : $this->folderInAnyCase(strtolower($name));
+        if ($folder === null) {
+            return false;
+        }
+        try {
+            $served = $this->resolve($given);
+        } catch (ThemeConfigError) {
+            return false;
+        }
+        $entry = self::identity($folder, false);
+        return $served?->source === 'folder'
+            && $this->passes($served->dir, static fn (string $step): bool => self::identity($step, false) === $entry);
+    }
+
     /** Drops what it remembers and its leases, and starts a new unit of work. */
     public function forget(): void
     {
@@ -192,10 +214,13 @@ final class ThemeResolver
         return $a !== null && $a === self::identity($b);
     }
 
-    /** @return ?array{int, int} what a path is on the disk, links followed; null when nothing is there */
-    private static function identity(string $path): ?array
+    /**
+     * @param bool $follow false = of a link, the link itself
+     * @return ?array{int, int} what a path is on the disk; null when nothing is there
+     */
+    private static function identity(string $path, bool $follow = true): ?array
     {
-        $stat = @stat($path);
+        $stat = $follow ? @stat($path) : @lstat($path);
         return $stat === false ? null : [$stat['dev'], $stat['ino']];
     }
 
@@ -266,8 +291,7 @@ final class ThemeResolver
 
     /**
      * Whether the way to a folder leads through .installed or .incoming, also when it leads out again.
-     * Only a record opens a version, and nothing opens an upload. Each step is followed as the system
-     * does, links included, and compared by what it is on the disk, not by its spelling.
+     * Only a record opens a version, and nothing opens an upload.
      */
     private function passesTheStore(string $dir): bool
     {
@@ -275,9 +299,18 @@ final class ThemeResolver
             fn (string $name): ?array => self::identity($this->themesDir . '/' . $name),
             ['.installed', '.incoming'],
         ));
-        if ($closed === []) {
-            return false;
-        }
+        return $closed !== []
+            && $this->passes($dir, static fn (string $step): bool => in_array(self::identity($step), $closed, true));
+    }
+
+    /**
+     * Whether the way to a folder has a step that is the one looked for. Each step is followed as the
+     * system does, links included, so it can be compared by what it is on the disk, not by its spelling.
+     *
+     * @param \Closure(string): bool $isIt
+     */
+    private function passes(string $dir, \Closure $isIt): bool
+    {
         $at = '';
         $links = 0;
         $steps = explode('/', str_starts_with($dir, '/') ? $dir : getcwd() . '/' . $dir);
@@ -291,7 +324,7 @@ final class ThemeResolver
                 continue;
             }
             $next = $at . '/' . $step;
-            if (in_array(self::identity($next), $closed, true)) {
+            if ($isIt($next)) {
                 return true;
             }
             $target = is_link($next) ? (string) readlink($next) : null;

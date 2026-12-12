@@ -141,6 +141,31 @@ final class ThemeUsageTenancyTest extends RetrofittedTenantTestCase
         self::assertTrue($authority->allows($this->requestAs($without)), 'nothing is shared');
     }
 
+    /** Until they are off, the workspaces share the themes, also when switching them off has failed. */
+    public function testAccessAnyDecidesWhileWorkspacesAreBeingSwitchedOff(): void
+    {
+        $with = $this->userWith('theme-changer', ['templates.manage', 'tenancy.access_any']);
+        $without = $this->userWith('theme-editor', ['templates.manage']);
+        $authority = $this->container()->get(ThemeChangeAuthority::class);
+        $flags = $this->container()->get(SystemFlags::class);
+        $flags->put('tenancy.enable_step', 'disabling');
+        $flags->put('tenancy.retrofit_active', '1');
+        try {
+            self::assertFalse($flags->enforcementActive());
+            self::assertTrue($authority->allows($this->requestAs($with)));
+            self::assertFalse($authority->allows($this->requestAs($without)));
+
+            // Another process ends it, past what this one remembers.
+            self::assertTrue($flags->tenancyEnabled());
+            $this->connection()->getPDO()->exec(
+                "UPDATE thallo_system_flags SET value = '0' WHERE key = 'tenancy.enabled'",
+            );
+            self::assertTrue($authority->allows($this->requestAs($without)));
+        } finally {
+            $flags->forget('tenancy.retrofit_active');
+        }
+    }
+
     /** @param list<WorkspaceUse> $uses @return list<array{?string, ?string, bool, bool, bool}> */
     private static function facts(array $uses): array
     {

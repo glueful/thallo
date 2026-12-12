@@ -34,4 +34,13 @@ interface ThemeChangeLock
      * @throws \LogicException inside a transaction
      */
     public function shared(callable $work): mixed;
+
+    /**
+     * For exclusive work, immediately before the write that commits it: the lock can be lost while the
+     * work runs, and another change may then be running too. The database is asked at every call.
+     *
+     * @throws ThemeChangeLockLost when it was lost
+     * @throws \LogicException outside exclusive() work
+     */
+    public function assertHeld(): void;
 }

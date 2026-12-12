@@ -398,6 +398,38 @@ final class ThemeResolverTest extends TestCase
         }
     }
 
+    /** The way there counts, not where it ends: without the folder a link by way of it leads nowhere. */
+    public function testItTellsWhoseFolderALinkLeadsThrough(): void
+    {
+        $this->file('themes/aurora/theme.json');
+        $this->file('themes/aurora/inner/theme.json');
+        $this->file('themes/birch/theme.json');
+        $this->file('shared/theme.json');
+        symlink('aurora', $this->themes . '/one');
+        symlink('../themes/./one/', $this->themes . '/two');
+        symlink('aurora/../birch', $this->themes . '/round');
+        symlink($this->base . '/shared', $this->themes . '/maple');
+        symlink('maple', $this->themes . '/by-maple');
+        symlink('oak', $this->themes . '/dangling');
+        symlink('loop', $this->themes . '/loop');
+        $resolver = new ThemeResolver($this->themes, $this->base . '/pack');
+
+        foreach (['one', 'one/', '../themes/one/', 'two', './two', 'aurora/inner', 'round'] as $given) {
+            self::assertTrue($resolver->isServedThrough($given, 'aurora'), $given);
+            self::assertTrue($resolver->isServedThrough($given, 'Aurora'), $given);
+        }
+        self::assertTrue($resolver->isServedThrough('two', 'one'));
+        self::assertTrue($resolver->isServedThrough('round', 'birch'));
+        self::assertTrue($resolver->isServedThrough('by-maple', 'maple'));
+        $not = [
+            ['one', 'two'], ['one', 'birch'], ['../shared', 'maple'], ['by-maple', 'aurora'], ['dangling', 'oak'],
+            ['loop', 'aurora'], ['gone', 'aurora'], ['default', 'aurora'], ['one', 'default'], ['one', ''],
+        ];
+        foreach ($not as [$given, $name]) {
+            self::assertFalse($resolver->isServedThrough($given, $name), "{$given} is not by way of {$name}");
+        }
+    }
+
     public function testARevisionIsServedFromTheVersionItNamed(): void
     {
         $a = $this->version('aurora', self::A);

@@ -4,8 +4,9 @@
  * A second process for the theme lock's tests.
  *
  *   hold  <exclusive|shared>    takes the lock and keeps it until it is told to go on, or killed
- *   turns <file> <how many>     takes it that many times, and prints how often the file, which each
- *                               holder makes and removes, was already there
+ *   turns <file> <how many>     says it is ready and waits to be told to go; then takes it that many
+ *                               times, and prints how often the file, which each holder makes and
+ *                               removes, was already there
  */
 
 declare(strict_types=1);
@@ -33,6 +34,8 @@ if ($mode === 'hold') {
     exit;
 }
 
+echo "ready\n";
+fgets(STDIN);
 $crossed = 0;
 for ($turn = 0; $turn < (int) $argv[3]; $turn++) {
     $lock->exclusive(static function () use ($argument, &$crossed): void {
