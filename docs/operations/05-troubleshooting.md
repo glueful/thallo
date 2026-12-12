@@ -55,6 +55,10 @@ then a WARN; a theme with no usable vocabulary or stylesheet list still FAILs.
 chosen theme that no longer loads does not take the site down: the site serves the `RENDER_THEME`
 theme until you fix it or choose another, and the row says so.
 
+With Commerce on, a broken `theme.json` in the `RENDER_THEME` theme can stop every `php glueful`
+command, the check included. Name the default theme for that one command, and it lists what is wrong:
+`RENDER_THEME=default php glueful render:theme:check my-theme`.
+
 ## Read the Health page
 
 **Utilities › Health** reports on the application as it runs. It needs the `system.access`

@@ -882,10 +882,10 @@ $ php glueful render:theme:clone my-theme
 
 ### render:theme:check
 
-Check a theme on disk and list every problem in it, as file, line and message: what stops it
-loading, what the template policy refuses, and templates that name a missing one or never end. Also
-lists what it finds that runs in a visitor's browser. Exits 1 when there is a problem. **Reads
-only.**
+Check a theme on disk and list every problem in it, as file, line and message. What stops the site
+using the theme is listed apart from the template rules: what the template policy refuses, and
+templates that name a missing one or never end. Also lists what it finds that runs in a visitor's
+browser. Exits 1 when there is a problem. **Reads only.**
 
 | Argument | What it is |
 |---|---|
