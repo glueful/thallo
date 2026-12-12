@@ -54,7 +54,12 @@ final class PackManifestsTest extends TestCase
                 "{$pack}: the alias machinery is gone — receipts are canonical from provision"
             );
             self::assertSame($verifier, $migrations[0]['verifier'], $pack);
-            self::assertSame('>=1.79.0', $this->glueful($pack)['requires']['glueful'], $pack);
+            self::assertSame(
+                // The render pack builds the queue worker and listens to the scheduler's outcome events.
+                $pack === 'thallo-render' ? '>=1.107.0' : '>=1.79.0',
+                $this->glueful($pack)['requires']['glueful'],
+                $pack,
+            );
             self::assertSame([], $this->glueful($pack)['requires']['extensions'], $pack);
         }
     }
