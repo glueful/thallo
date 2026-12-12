@@ -336,6 +336,42 @@ final class ThemeLockTest extends AppTestCase
         }
     }
 
+    /** One that kept its transaction open would keep a pooler's connection from everybody else. */
+    public function testAWaiterHoldsNoTransactionWhileItSleeps(): void
+    {
+        $answer = function (bool $isFree): \PDOStatement {
+            $statement = $this->createStub(\PDOStatement::class);
+            $statement->method('fetchColumn')->willReturn($isFree);
+            return $statement;
+        };
+        $session = $this->createStub(\PDO::class);
+        $did = [];
+        $note = static function (string $what) use (&$did): \Closure {
+            return static function (string $sql = '') use (&$did, $what): bool {
+                $did[] = $what . (str_contains($sql, 'ISOLATION') ? ' isolation' : '')
+                    . (str_contains($sql, 'set_config') ? ' timeouts' : '');
+                return true;
+            };
+        };
+        $session->method('beginTransaction')->willReturnCallback($note('begin'));
+        $session->method('rollBack')->willReturnCallback($note('roll back'));
+        $session->method('commit')->willReturnCallback($note('commit'));
+        $session->method('exec')->willReturnCallback(static function (string $sql) use ($note): int {
+            $note('set')($sql);
+            return 0;
+        });
+        $answers = [false, false, true, true];
+        $session->method('query')->willReturnCallback(static function () use (&$did, &$answers, $answer) {
+            $did[] = 'ask';
+            return $answer(array_shift($answers));
+        });
+
+        $this->lockOver(static fn (): \PDO => $session, $this->log())->shared(static fn (): string => 'done');
+
+        $try = ['begin', 'set isolation', 'set timeouts', 'ask'];
+        self::assertSame([...$try, 'roll back', ...$try, 'roll back', ...$try, 'ask', 'commit'], $did);
+    }
+
     public function testGivingUpEndsTheTransactionItWaitedIn(): void
     {
         $this->holder('exclusive');
@@ -357,16 +393,16 @@ final class ThemeLockTest extends AppTestCase
             "SELECT name FROM pg_settings WHERE name IN ('idle_in_transaction_session_timeout', 'transaction_timeout')",
         )->fetchAll(\PDO::FETCH_COLUMN);
         foreach ($limits as $limit) {
-            $session->exec("SET {$limit} = 200");
+            $session->exec("SET {$limit} = 1000");
         }
         $lock = $this->lockOver(static fn (): \PDO => $session, $this->log());
 
         $lock->exclusive(static function () use ($lock): void {
-            usleep(500_000);
+            usleep(1_500_000);
             $lock->assertHeld();
         });
         foreach ($limits as $limit) {
-            self::assertSame('200ms', $session->query("SHOW {$limit}")->fetchColumn(), 'for this transaction only');
+            self::assertSame('1s', $session->query("SHOW {$limit}")->fetchColumn(), 'for this transaction only');
         }
     }
 
