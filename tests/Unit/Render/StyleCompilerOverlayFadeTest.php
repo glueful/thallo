@@ -217,7 +217,7 @@ final class StyleCompilerOverlayFadeTest extends TestCase
         );
     }
 
-    public function testCompilerVersionIs40(): void
+    public function testCompilerVersionIs41(): void
     {
         self::assertSame(41, StyleCompiler::VERSION);
     }
