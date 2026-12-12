@@ -11,7 +11,9 @@ as the next release, never a mutated tag.
 - **Check a theme before you use it.** `php glueful render:theme:check <name>` lists every problem in
   a theme on disk, with the file and line. What stops the site using the theme comes first, apart
   from what the template rules refuse and templates that name a missing one or go round for ever. It
-  also lists the scripts it finds in the theme.
+  also lists the scripts it finds in the theme, and warns about CSS that overrides what you set on a
+  block's Style tab where the site does not refuse it, such as `! important` with a space. A warning
+  does not stop the site using the theme.
 
 ### Fixed
 - **A theme that would break the site is no longer offered.** A theme with a wrong `settings` entry

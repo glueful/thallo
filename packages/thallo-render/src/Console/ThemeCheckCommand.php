@@ -62,6 +62,10 @@ final class ThemeCheckCommand extends BaseCommand
             'Template rules (these do not take a copied theme off the site):',
             array_map($place, $result->templateProblems()),
         );
+        $this->section(
+            'CSS to look at (these do not stop the site using the theme):',
+            array_map($place, $result->warnings),
+        );
         $this->section('Worth knowing:', array_map($place, $result->notices));
         $this->section("Runs in your visitors' browsers (what could be found):", array_map(
             static fn (array $s): string => "{$s['file']}:{$s['line']} {$s['what']}",

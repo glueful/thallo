@@ -66,6 +66,14 @@ final class ThemeLoadCheck
         return [...$templates, ...$this->remembered($dir, $source, $json, $styles, $name)];
     }
 
+    /** @return list<string> the stylesheets theme.json lists, inside the theme; none when it cannot be read */
+    public static function stylesheetsOf(string $dir): array
+    {
+        $file = $dir . '/theme.json';
+        $json = is_file($file) && is_readable($file) ? json_decode((string) file_get_contents($file), true) : null;
+        return is_array($json) ? self::stylesheets($json) : [];
+    }
+
     /**
      * @param array<string,mixed> $json
      * @return list<ThemeProblem>
