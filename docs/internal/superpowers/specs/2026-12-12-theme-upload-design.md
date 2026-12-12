@@ -1,7 +1,7 @@
 # Theme upload and download — design
 
-Status: amended after review, for approval (2026-12-12). The three product decisions were approved
-on 2026-12-12; the review's six points are folded in, and *What the review changed* lists them.
+Status: approved (2026-12-12). The architecture, the delivery order and every choice listed at the
+end were approved after two reviews; *What the reviews changed* lists what they added.
 
 ## Why
 
@@ -80,14 +80,17 @@ themes/
 - **One resolver turns a name into a folder**, and everything that builds a `themes/{name}` path
   today uses it: the locator, validator, gallery, cloner, template catalog, style compiler, both
   preview paths and the doctor. A record wins over a hand-copied folder of the same name.
-- **A unit of work resolves a theme once** and uses that folder and revision to its end. The
-  resolver is one shared service that remembers name, folder and revision for one HTTP request or
-  one queue job, so validating, locating, compiling and previewing all agree. It forgets at the end
-  of the unit, on a change of workspace, and after a theme operation commits in the same process.
-  A console command that runs on resolves afresh for each piece of work.
+- **A request resolves a theme once** and uses that folder and revision to its end. The resolver is
+  one shared service that remembers name, folder and revision, so validating, locating, compiling and
+  previewing all agree. Which folder a name means is the same in every workspace, so a change of
+  workspace needs nothing. It forgets when a theme operation takes the lock and when it commits.
+  In a process that lives on (a queue worker, a long command) it remembers for at most ten minutes,
+  well inside the hour a retired version is kept, and code there builds its locator per call.
 - The version a request started with stays on disk, so it sees one complete theme throughout.
 - A retired version is deleted an hour or more after it was retired, by a later theme operation,
-  never by the operation that retired it.
+  never by the operation that retired it. **Cleanup re-reads the record under the lock and never
+  removes a version it names as current or previous**, whatever its retired list says. Restoring a
+  version takes it off that list, so going back and forth any number of times is safe.
 - The site updater does not touch this folder: it replaces `vendor/` and what provision generates.
 
 ### A hand-copied folder once a record names it
@@ -121,11 +124,18 @@ One PostgreSQL advisory lock covers theme changes, from the admin and the termin
 
 - **Install, Duplicate, Replace, Restore and Delete** take it exclusively for the final checks and
   the commit. Unpacking and the first check happen before it.
-- **Saving a theme choice** takes it and validates the theme again before writing, so a theme cannot
-  be deleted or replaced between the check and the save. **Saving an override** takes it shared, so
-  the override check below sees a settled set.
-- It is never taken while the palette, region or layout locks are held, and joins the documented
-  lock order. The theme choice is already written after the palette transaction closes.
+- **Saving a theme choice** takes it around the whole settings save and checks the theme again
+  inside, so a theme cannot be deleted or replaced between the check and the save, and a refusal
+  leaves nothing half saved. **Saving an override** takes it shared, so the override check below sees
+  a settled set.
+- It is a session lock, not a transaction's: the settings save runs several transactions inside it,
+  and the palette fence refuses to start inside someone else's. It is the outermost lock, taken
+  before the palette, region and layout locks and never inside a transaction, and it joins the
+  documented lock order. It waits at most ten seconds, then answers that another change is running.
+
+**Everything decided under the lock is read again under the lock.** Taking it clears the resolver's
+memory and PHP's file cache. The record, the destination's files, the workspaces using the theme and
+their overrides are then read from disk and database, never from what the request learned before.
 
 What a crash leaves behind:
 
@@ -262,6 +272,22 @@ workspace's active overrides for that name on top, because an override may inclu
 files do not have. A problem in a workspace where the theme is live, or is about to be, refuses the
 operation and names the workspace and file. In any other workspace it is a warning.
 
+**Activation checks them again.** Choosing a theme runs the same override check for that workspace,
+and refuses the save until the problem is fixed, naming the files. That is where an earlier warning
+is settled. It covers every way to change what a workspace serves through Thallo: the Appearance
+page, the settings API behind it, and clearing the choice, which activates `RENDER_THEME`. It runs
+only when the theme in effect would change, so a site with an old problem can still save its other
+settings. Changing `RENDER_THEME` on the server is not checked, as today.
+
+### A limit on nesting
+
+An `if` or a `for` does not prove that recursion ends, so the renderer also enforces a limit. A
+render that nests more than 128 templates, blocks and macros deep is stopped, and the log says which
+templates were going round, for example `_tree.twig > _tree.twig > _tree.twig`. It fails the way any
+template error does, instead of running the server out of memory. The limit applies to every
+template, from a theme, a pack or the Theme editor. A prototype caught includes, branching includes,
+macros, `block()` and `extends` circles, and drew a 40-level menu at a depth of 44.
+
 `RenderThemeValidator` gains steps 1 and 2, which closes the first problem for hand-copied themes
 too, cached against the files' modification times. A theme that is live today and fails them already
 errors on every page. If a workspace chose it, the site now falls back to `RENDER_THEME`, as for any
@@ -280,6 +306,8 @@ all of this is still true, checked under the lock:
 - the destination is as it was: still absent, or still at the same revision, and for a hand-copied
   folder still the same files;
 - the same workspaces use the theme, and have the same active overrides for it.
+
+Each is read afresh after the lock is taken, not remembered from earlier in the request.
 
 Otherwise nothing changes and the dialog shows a fresh review with what is different, such as
 "Aurora was replaced by someone else two minutes ago". Changing the folder name in the dialog asks
@@ -350,11 +378,12 @@ required, and an operation that changes a live site also needs `--live`.
 
 Each part has its own commits, tests, docs and changelog entry, and can ship alone.
 
-1. **The check.** `ThemeCheck` with dependencies, the stricter validator, and `render:theme:check`.
+1. **The check.** `ThemeCheck` with dependencies, the nesting limit, the stricter validator, and
+   `render:theme:check` for a theme on disk.
 2. **Upload, install and download**, in the admin and the terminal, with the resolver, version
-   folders, revision, lock, reserved names and bound confirmation. Duplicate moves to the new
-   permission, lock and reserved names here.
-3. **Replace, restore and delete**, with the override check.
+   folders, revision, lock, reserved names, bound confirmation, and the **override check for Install,
+   Duplicate and activation**. Duplicate moves to the new permission, lock and reserved names here.
+3. **Replace, restore and delete**, reusing the override check.
 
 ### Tests that must exist
 
@@ -363,6 +392,8 @@ Each part has its own commits, tests, docs and changelog entry, and can ship alo
 - A missing include, a missing parent, a missing `block()` template, an `extends` circle and one that
   passes through a pack's template are each refused. A conditional self-include passes, and so does
   the shipped default theme, shortcode block included.
+- A finite nested menu renders. A conditional self-include that never ends is stopped, for the theme
+  file and for a Theme editor template alike, and the log names the template.
 
 **Part 2**
 - A hostile zip of each refused kind writes nothing outside the holding folder, and leaves nothing.
@@ -373,7 +404,11 @@ Each part has its own commits, tests, docs and changelog entry, and can ship alo
   the pages are unchanged. With the confirmation it goes live. Duplicate behaves the same. A name
   chosen only by a suspended workspace, or in another case, is reserved too.
 - Installing over an old override that needs a partial the theme lacks is refused where the theme
-  would go live, and a warning elsewhere.
+  would go live, and a warning elsewhere. Choosing that theme later is refused, through the
+  Appearance page's request and by clearing the choice, saves none of the other settings sent with
+  it, and succeeds once the override is fixed.
+- A confirmation paused before it takes the lock, while another install takes the same name, asks
+  for a fresh review.
 - A Duplicate killed while copying leaves no card and no folder in `themes/`.
 - One request that validates, renders and links assets while a theme is installed uses one folder
   and one revision for all of it.
@@ -393,7 +428,10 @@ Each part has its own commits, tests, docs and changelog entry, and can ship alo
   gone after it, with the next operation finishing the job.
 - Two replacements of a hand-copied theme, and a wait past the hour, leave its folder on disk.
 - Requests made throughout repeated replacements only ever see one complete version.
-- A second admin's replacement makes the first admin's confirmation ask for a fresh review.
+- A second admin's replacement makes the first admin's confirmation ask for a fresh review, also when
+  the first request had already resolved the theme and was waiting for the lock.
+- After repeated Restores, and with every retired version past its hour, cleanup leaves the current
+  and previous versions on disk.
 - Choosing a theme while it is being deleted ends with one refused, whichever comes first.
 - A replacement that drops a partial used by a live workspace's override is refused and named.
 
@@ -403,7 +441,7 @@ Each part has its own commits, tests, docs and changelog entry, and can ship alo
 2. With workspaces on, shared theme changes need `templates.manage` and `tenancy.access_any`.
 3. Overrides survive Replace and Restore, and the review shows them by workspace.
 
-## What the review changed
+## What the reviews changed
 
 1. Names already chosen somewhere are reserved, even with no folder.
 2. Version folders and one record replace the two renames.
@@ -411,8 +449,12 @@ Each part has its own commits, tests, docs and changelog entry, and can ship alo
 4. The check follows template dependencies and, for a live theme, overrides.
 5. Documentation and licences are allowed, and one set of archive rules serves both directions.
 6. A confirmation is tied to what was reviewed, and install and replace are separate actions.
+7. Activation runs the override check too, so a warning cannot become a broken site later.
+8. A confirmation reads everything again after taking the lock.
+9. A nesting limit stops a template that never ends.
+10. Cleanup never removes a version the record still names.
 
-Calls made while amending, open to correction: a conditional self-include is allowed; an override
+Approved calls: a conditional self-include is allowed; an override
 problem in a workspace not using the theme warns instead of refusing; a hand-copied theme stays in
 place, hidden, until it is deleted; a suspended workspace reserves a name but does not refuse a
 Delete; and a broken `RENDER_THEME` stays a loud error.
