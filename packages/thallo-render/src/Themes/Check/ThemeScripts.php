@@ -6,8 +6,9 @@ namespace Thallo\Render\Themes\Check;
 
 /**
  * What in a theme runs in a visitor's browser: script files, and in its templates and SVGs the
- * `<script>` tags, the inline event handlers and the `javascript:` links. It reads them as text,
- * so it is a help to whoever decides to trust a theme, not a guarantee.
+ * `<script>` tags, the inline event handlers, the `javascript:` links and any of these in a frame's
+ * `srcdoc`. It reads them as text, so it is a help to whoever decides to trust a theme, not a
+ * guarantee.
  */
 final class ThemeScripts
 {
@@ -43,7 +44,12 @@ final class ThemeScripts
             if ($type === 'js' || $type === 'mjs') {
                 $scripts[] = ['file' => $file, 'line' => 1, 'what' => 'script file'];
             } elseif (($type === 'twig' || $type === 'svg') && is_readable($dir . '/' . $file)) {
-                $source = (string) file_get_contents($dir . '/' . $file);
+                // The two markers are this class's own: nothing in a file may pass for one.
+                $source = str_replace(
+                    [self::RUNTIME, self::PRINTED],
+                    '',
+                    (string) file_get_contents($dir . '/' . $file),
+                );
                 foreach ($type === 'twig' ? self::template($source) : self::markup($source) as $line => $found) {
                     foreach (array_keys($found) as $what) {
                         $scripts[] = ['file' => $file, 'line' => $line, 'what' => $what];
@@ -57,7 +63,6 @@ final class ThemeScripts
     /** @return array<int, array<string, true>> line => what is there */
     private static function template(string $source): array
     {
-        $source = str_replace([self::RUNTIME, self::PRINTED], '', $source);
         $links = [];
         // Twig's own code goes, line breaks stay: what is left is what reaches the page.
         $markup = preg_replace_callback(
@@ -96,8 +101,11 @@ final class ThemeScripts
         return self::sorted($found);
     }
 
-    /** @return array<int, array<string, true>> line => what is there */
-    private static function markup(string $source): array
+    /**
+     * @param bool $framed whether this is itself a srcdoc: a frame in a frame is listed unread
+     * @return array<int, array<string, true>> line => what is there
+     */
+    private static function markup(string $source, bool $framed = false): array
     {
         $found = [];
         $at = 0;
@@ -120,27 +128,35 @@ final class ThemeScripts
                 continue;
             }
             $name = self::localName($tag[1][0]);
-            $runtime = false;
+            // Exempt only when nothing but the runtime can be what it loads: every src, and no
+            // href, which is what a script in an SVG runs.
+            $sources = [];
             $inTag = [];
             while (preg_match($attribute, $source, $m, PREG_OFFSET_CAPTURE, $at) === 1) {
                 $at = $m[0][1] + strlen($m[0][0]);
                 if (!isset($m[1])) {
                     break;
                 }
+                $value = trim($m[2][0] ?? '', "\"' \t\r\n");
+                $key = strtolower($m[1][0]);
+                if ($name === 'script' && in_array(self::localName($key), ['src', 'href'], true)) {
+                    $sources[$key . $value] = true;
+                }
                 if (!isset($m[2])) {
                     continue;
                 }
-                $value = trim($m[2][0], "\"' \t\r\n");
-                $key = strtolower($m[1][0]);
-                if ($name === 'script' && $key === 'src' && $value === self::RUNTIME) {
-                    $runtime = true;
+                if ($key === 'srcdoc') {
+                    $frame = html_entity_decode($value, ENT_QUOTES | ENT_HTML5);
+                    if ($framed || self::markup($frame, true) !== []) {
+                        $inTag[] = [$m[1][1], 'srcdoc with a script'];
+                    }
                 } elseif (preg_match('~\Aon(?:[a-z]{3,}+|[a-z]*+\x02.*)\z~s', $key) === 1) {
                     $inTag[] = [$m[1][1], str_replace(self::PRINTED, '…', $key) . ' handler'];
                 } elseif (in_array(self::localName($key), self::ADDRESSES, true) && self::runs($value)) {
                     $inTag[] = [$m[1][1], 'javascript: link'];
                 }
             }
-            if ($name === 'script' && !$runtime) {
+            if ($name === 'script' && array_keys($sources) !== ['src' . self::RUNTIME]) {
                 $report($start, '<script> tag');
             }
             foreach ($inTag as [$offset, $what]) {

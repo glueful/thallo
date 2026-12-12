@@ -251,6 +251,44 @@ final class ThemeCheckTest extends AppTestCase
         self::assertSame([], $this->scripts($theme));
     }
 
+    /** A browser takes the first src, and an SVG script runs its href. */
+    public function testAScriptThatOnlyMentionsTheRuntimeScriptIsListed(): void
+    {
+        $theme = $this->theme([
+            'assets/a.svg' => "<svg><script src='\x01'/></svg>",
+            'templates/index.twig' => implode("\n", [
+                '<script src="x.js" src="{{ runtime_script() }}"></script>',
+                '<script src src="{{ runtime_script() }}"></script>',
+                '<script {% if a %}src="{{ runtime_script() }}"{% else %}src="x.js"{% endif %}></script>',
+                '<svg><script href="x.js" src="{{ runtime_script() }}"></script></svg>',
+                '<svg><script src="{{ runtime_script() }}" xlink:href="x.js"></script></svg>',
+            ]),
+        ]);
+
+        self::assertSame([
+            'assets/a.svg:1 <script> tag',
+            ...array_map(static fn (int $line): string => "templates/index.twig:{$line} <script> tag", range(1, 5)),
+        ], $this->scripts($theme));
+    }
+
+    public function testAFrameWrittenInPlaceThatHoldsAScriptIsListed(): void
+    {
+        $theme = $this->theme([
+            'templates/index.twig' => implode("\n", [
+                '<iframe srcdoc="<p>plain</p>"></iframe>',
+                '<iframe srcdoc="&lt;script&gt;x&lt;/script&gt;"></iframe>',
+                "<iframe srcdoc='<b onclick=\"x()\">'></iframe>",
+                '<iframe srcdoc="<script src=\'&#1;\'></script>"></iframe>',
+            ]),
+        ]);
+
+        self::assertSame([
+            'templates/index.twig:2 srcdoc with a script',
+            'templates/index.twig:3 srcdoc with a script',
+            'templates/index.twig:4 srcdoc with a script',
+        ], $this->scripts($theme));
+    }
+
     public function testWhatOnlyLooksLikeAScriptIsNotListed(): void
     {
         $theme = $this->theme([
@@ -288,7 +326,8 @@ final class ThemeCheckTest extends AppTestCase
         $dir = sys_get_temp_dir() . '/thallo-scripts-' . bin2hex(random_bytes(4));
         mkdir($dir);
         $files = [];
-        foreach (['<script ', '<script>', '{{a ', '{#', "{{'", '<a b="', '<!--', '<style>'] as $i => $open) {
+        $opened = ['<script ', '<script>', '{{a ', '{#', "{{'", '<a b="', '<!--', '<style>', '<a/srcdoc='];
+        foreach ($opened as $i => $open) {
             file_put_contents("{$dir}/{$i}.twig", str_repeat($open, 200_000) . "\n<b onclick=x>");
             $files[] = "{$i}.twig";
         }

@@ -135,8 +135,8 @@ and the site serves its light tokens to everyone.
 `themes/` that loads. Pick one and press **Save**; the next page view uses it.
 
 A folder becomes a card only when it holds `templates/` and a `theme.json` whose vocabulary is
-complete and whose `settings` are valid, and its stylesheets exist and hold nothing the build
-refuses. A folder that fails any of that is not offered, which is how a half-finished theme stays
+complete and whose `settings` are valid, and its stylesheets exist and, while the page cache is on,
+hold nothing the build refuses. A folder that fails any of that is not offered, which is how a half-finished theme stays
 off the live site; `php glueful render:theme:check <name>` says what is wrong with it.
 
 `RENDER_THEME` in `.env` names the theme to use when nothing has been chosen in the admin. The

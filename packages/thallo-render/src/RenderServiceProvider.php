@@ -428,6 +428,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         return new RenderThemeValidator(
             $context->getBasePath() . '/themes',
             $container->get(ThemeLoadCheck::class),
+            (bool) config($context, 'render.cache_enabled', true),
         );
     }
 

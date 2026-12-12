@@ -42,7 +42,8 @@ final class ActiveThemeSource
                 return $this->memo = $override;
             }
             $this->logger?->warning(
-                "[Thallo] Stored theme '{$override}' is no longer valid; falling back to '{$this->envTheme}'.",
+                "[Thallo] Stored theme '{$override}' is no longer valid; falling back to '{$this->envTheme}'."
+                    . " To see why: php glueful render:theme:check {$override}",
             );
         }
         return $this->memo = $this->envTheme;

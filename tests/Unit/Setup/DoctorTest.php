@@ -6,6 +6,7 @@ namespace Thallo\Core\Tests\Unit\Setup;
 
 use Thallo\Core\Setup\Doctor\Check;
 use Thallo\Core\Setup\Doctor\Doctor;
+use Thallo\Core\Tests\Support\ThemeFixture;
 use Glueful\Installer\ConnectionTester;
 use Glueful\Installer\DatabaseConfig;
 use PHPUnit\Framework\TestCase;
@@ -342,6 +343,58 @@ final class DoctorTest extends TestCase
         self::assertSame(Check::FAIL, $checks['theme-vocabulary']->status);
         self::assertStringContainsString('vocabulary is missing', $checks['theme-vocabulary']->message);
         self::assertStringContainsString('RENDER_THEME', $checks['theme-vocabulary']->message);
+    }
+
+    /** Both break the site as RENDER_THEME, and lose a chosen theme its place. */
+    public function testAThemeTheSiteCannotServeFailsAndNamesTheProblem(): void
+    {
+        $bad = [
+            'unknown setting `settings.sidebar`' => [['settings' => ['sidebar' => true]], ''],
+            'assets/site.css:2 @import' => [[], "\n@import 'x.css';"],
+        ];
+        foreach ($bad as $problem => [$json, $css]) {
+            $dir = $this->tempProjectWithEnv("APP_ENV=production\nRENDER_THEME=custom\n");
+            $this->writeTheme($dir, $json, $css);
+            foreach ([null, 'custom'] as $chosen) {
+                $checks = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, $chosen))->preflight());
+
+                self::assertSame(Check::FAIL, $checks['theme-vocabulary']->status);
+                self::assertStringContainsString($problem, $checks['theme-vocabulary']->message);
+                self::assertStringContainsString(
+                    'php glueful render:theme:check custom',
+                    $checks['theme-vocabulary']->message,
+                );
+                self::assertArrayNotHasKey('style-artifact', $checks);
+            }
+        }
+    }
+
+    public function testACssProblemIsAWarningWhileThePageCacheIsOff(): void
+    {
+        foreach (['false' => Check::WARN, '0' => Check::WARN, '' => Check::WARN, 'true' => Check::FAIL] as $on => $is) {
+            $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\nRENDER_CACHE_ENABLED={$on}\n");
+            $this->writeTheme($dir, [], "@import 'x.css';");
+            foreach ([null, 'custom'] as $chosen) {
+                $check = $this->byName(
+                    (new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, $chosen))->preflight(),
+                )['theme-vocabulary'];
+
+                self::assertSame($is, $check->status, "RENDER_CACHE_ENABLED={$on}");
+                self::assertStringContainsString('assets/site.css:1 @import', $check->message);
+            }
+        }
+        $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\nRENDER_CACHE_ENABLED=false\n");
+        $this->writeTheme($dir, ['settings' => ['sidebar' => true]], "@import 'x.css';");
+        $check = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql']))->preflight())['theme-vocabulary'];
+        self::assertSame(Check::FAIL, $check->status);
+        self::assertStringContainsString('unknown setting', $check->message);
+    }
+
+    /** @param array<string,mixed> $json */
+    private function writeTheme(string $dir, array $json, string $css): void
+    {
+        ThemeFixture::write($dir . '/themes/custom', 'custom', $json);
+        file_put_contents($dir . '/themes/custom/assets/site.css', $css);
     }
 
     public function testAMissingAppThemeDirectoryFails(): void
