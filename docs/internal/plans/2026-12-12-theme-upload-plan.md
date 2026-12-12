@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- **Order:** Part 1 → Part 2 → Part 3. Each part has its own commits, tests, docs and changelog bullets under `[Unreleased]` (same commit as the change), and ships alone. **Stop and report at each checkpoint.** Cutting a beta, the split, tags, pushes and publishing are the user's.
+- **Order:** Part 1 → Part 2 → Part 3. Each part has its own commits, tests, docs and changelog bullets under `[Unreleased]` (same commit as the change), and ships alone. **One beta, after Part 3** (owner's decision, 2026-12-12): checkpoints 1 and 2 run their gates and review, report, and go on; stop at checkpoint 3. Cutting a beta, the split, tags, pushes and publishing are the user's.
 - **Limits** (`config/render.php`, key `themes`): `max_zip_bytes` 20971520, `max_unpacked_bytes` 52428800, `max_files` 2000. Constants: upload lifetime 3600 s; retired version kept 3600 s and while leased; lock wait 10 s; nesting limit 128.
 - **Names:** `/\A[a-z0-9][a-z0-9_-]*\z/`, never `default`. Reserved-name, folder and record lookups compare lower-cased.
 - **Nothing decided under the lock uses a value read before it.** Every operation starts its locked section with `ThemeResolver::forget()` and `clearstatcache(true)`.
@@ -218,7 +218,7 @@ testEveryThemeServiceResolvesWithANonDefaultThemeChosen(); testTheHomePageRender
 7. With workspaces on, a broken `RENDER_THEME` theme that no workspace uses is a warning; one that a workspace uses is a failure. Provision is unchanged.
 8. The stylesheet build logs a stylesheet it cannot read, and never keeps the result as if it were good. A page that renders today still renders.
 
-**Checkpoint 1.** Full gates (phpcs, Unit, shards A–I in sequence), then an independent review of the whole part. Stop and report for the beta decision.
+**Checkpoint 1.** Full gates (phpcs, Unit, shards A–I in sequence), then an independent review of the whole part. Report, then go on.
 
 ---
 
@@ -572,7 +572,7 @@ testTheShippedDefaultThemeSurvivesTheRoundTrip();
 - [ ] **Step 2:** Run `vendor/bin/phpunit tests/Unit/Docs`. Expected: PASS.
 - [ ] **Step 3: Commit** `docs(themes): uploading, installing and downloading a theme`
 
-**Checkpoint 2.** Full gates, admin gates, admin e2e, shard G timed, then an independent review of the whole part. Stop and report for the beta decision.
+**Checkpoint 2.** Full gates, admin gates, admin e2e, shard G timed, then an independent review of the whole part. Report, then go on.
 
 ---
 
