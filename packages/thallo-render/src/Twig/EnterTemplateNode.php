@@ -12,18 +12,19 @@ use Twig\Node\Node;
 #[YieldReady]
 final class EnterTemplateNode extends Node
 {
-    public function __construct(string $what)
+    /** @param string $env the PHP that reaches the Twig environment where this is written */
+    public function __construct(string $what, string $env = '$this->env')
     {
-        parent::__construct([], ['what' => $what]);
+        parent::__construct([], ['what' => $what, 'env' => $env]);
     }
 
     public function compile(Compiler $compiler): void
     {
         // Before the try: an entry that is refused must not be counted out.
         $compiler
-            ->write('$this->extensions[')
+            ->write($this->getAttribute('env') . '->getExtension(')
             ->repr(RenderDepthExtension::class)
-            ->raw(']->enter(')
+            ->raw(')->enter(')
             ->repr($this->getAttribute('what'))
             ->raw(");\n")
             ->write("try {\n")

@@ -89,6 +89,62 @@ final class RenderDepthTest extends TestCase
             ['page.twig' => "{% extends 'base.twig' %}", 'base.twig' => "{% extends 'page.twig' %}"],
             'page.twig > base.twig > page.twig',
         ];
+        yield 'a template that embeds itself' => [
+            ['page.twig' => "{% embed 'page.twig' %}{% endembed %}"],
+            'page.twig > page.twig',
+        ];
+        // Twig looks for a block or a macro from parent to parent without drawing any of them.
+        $circle = ['base.twig' => "{% extends 'page.twig' %}"];
+        $around = 'page.twig > base.twig > page.twig';
+        yield 'a missing block, looked for round a circle' => [
+            $circle + ['page.twig' => "{% extends 'base.twig' %}{% set x = block('nope') %}"],
+            $around,
+        ];
+        yield 'a missing block, asked about round a circle' => [
+            $circle + ['page.twig' => "{% extends 'base.twig' %}{% set x = block('nope') is defined %}"],
+            $around,
+        ];
+        yield 'a parent block, looked for round a circle above' => [
+            [
+                'page.twig' => "{% extends 'a.twig' %}{% set x = block('c') %}"
+                    . '{% block c %}{{ parent() }}{% endblock %}',
+                'a.twig' => "{% extends 'b.twig' %}",
+                'b.twig' => "{% extends 'a.twig' %}",
+            ],
+            'a.twig > b.twig > a.twig',
+        ];
+        yield 'a missing macro, looked for round a circle' => [
+            $circle + ['page.twig' => "{% extends 'base.twig' %}{% import _self as m %}{% set x = m.nope() %}"],
+            $around,
+        ];
+        yield 'a missing macro, asked about round a circle' => [
+            $circle + [
+                'page.twig' => "{% extends 'base.twig' %}{% import _self as m %}{% set x = m.nope is defined %}",
+            ],
+            $around,
+        ];
+        yield 'a circle of parents chosen as the page renders' => [
+            [
+                'page.twig' => "{% extends n ? 'ok.twig' : 'base.twig' %}{% import _self as m %}{% set x = m.nope() %}",
+                'base.twig' => "{% extends n ? 'ok.twig' : 'page.twig' %}",
+            ],
+            $around,
+        ];
+        yield 'a parent named by a block of its own' => [
+            ['page.twig' => "{% extends block('nope', 'page.twig') %}"],
+            'page.twig > page.twig',
+        ];
+        yield 'a template that uses itself' => [
+            ['page.twig' => "{% use 'page.twig' %}{% block a %}x{% endblock %}"],
+            'page.twig > page.twig',
+        ];
+        yield 'two templates that use each other' => [
+            [
+                'page.twig' => "{% use 'base.twig' %}{% block a %}x{% endblock %}",
+                'base.twig' => "{% use 'page.twig' %}{% block b %}x{% endblock %}",
+            ],
+            $around,
+        ];
     }
 
     /** @param array<string,string> $templates */
@@ -119,8 +175,36 @@ final class RenderDepthTest extends TestCase
             self::fail('the render was not stopped');
         } catch (RuntimeError $e) {
             // Twig adds its own ' in "_tree.twig" at line 1' to the full message.
+            self::assertStringContainsString('deep: ... > _tree.twig', $e->getRawMessage());
             self::assertStringEndsWith('_tree.twig > _tree.twig > _tree.twig', $e->getRawMessage());
         }
+    }
+
+    /** Asking a parent again and again is not a long chain of parents. */
+    public function testInheritedBlocksAndMacrosAreFoundAnyNumberOfTimes(): void
+    {
+        $depth = new RenderDepthExtension();
+        $html = $this->env([
+            'page.twig' => "{% extends 'mid.twig' %}{% block body %}{% import _self as m %}"
+                . "{% for i in 1..200 %}{{ block('b') }}{{ m.y() }}{{ block('nope') is defined ? '!' }}"
+                . "{{ m.nope is defined ? '!' }}{% endfor %}{% endblock %}",
+            'mid.twig' => "{% extends 'base.twig' %}{% block b %}{{ parent() }}{% endblock %}",
+            'base.twig' => '{% macro y() %}y{% endmacro %}{% block b %}x{% endblock %}{% block body %}{% endblock %}',
+        ], $depth)->render('page.twig');
+
+        self::assertSame('x' . str_repeat('xy', 200), $html);
+        self::assertSame(0, $depth->depth());
+    }
+
+    public function testTemplatesThatImportEachOtherRender(): void
+    {
+        $html = $this->env([
+            'a.twig' => "{% import 'b.twig' as b %}{% macro m() %}a{% endmacro %}{{ b.m() }}",
+            'b.twig' => "{% import 'a.twig' as a %}{% macro m() %}"
+                . "{% import 'a.twig' as a %}b{{ a.m() }}{% endmacro %}{{ a.m() }}",
+        ], new RenderDepthExtension())->render('a.twig');
+
+        self::assertSame('ba', $html);
     }
 
     public function testExactlyTheLimitIsAllowed(): void

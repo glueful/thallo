@@ -35,6 +35,21 @@ final class RenderDepthNodeVisitor implements NodeVisitorInterface
                 $node->getNode('display_start'),
             ]));
             $node->setNode('display_end', new Nodes([$node->getNode('display_end'), new LeaveTemplateNode()]));
+            if ($node->hasNode('parent')) {
+                $node->setNode('class_end', new Nodes([$node->getNode('class_end'), new GuardedParentNode()]));
+            }
+            // `use` loads its templates as this one is constructed, before anything is displayed
+            // and before the template has its own $this->env.
+            if (count($node->getNode('traits')) > 0) {
+                $node->setNode('constructor_start', new Nodes([
+                    new EnterTemplateNode($this->template, '$env'),
+                    $node->getNode('constructor_start'),
+                ]));
+                $node->setNode('constructor_end', new Nodes([
+                    $node->getNode('constructor_end'),
+                    new LeaveTemplateNode('$env'),
+                ]));
+            }
         } elseif ($node instanceof BlockNode || $node instanceof MacroNode) {
             $node->setNode('body', new BodyNode([
                 new EnterTemplateNode($this->template . '#' . $node->getAttribute('name')),

@@ -11,6 +11,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\ThemeFixture;
+use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplateRepository;
 
 /**
@@ -56,7 +57,23 @@ final class RenderDepthServedTest extends AppTestCase
         $this->assertHomePageIsStopped();
     }
 
-    private function assertHomePageIsStopped(): void
+    /** The Theme editor's own check passes both: neither template is wrong by itself. */
+    public function testAnOverrideThatLooksForABlockRoundACircleIsStopped(): void
+    {
+        $sources = [
+            'index.twig' => "{% extends 'loop.twig' %}{% set x = block('nope') %}",
+            'loop.twig' => "{% extends 'index.twig' %}",
+        ];
+        $templates = new TemplateRepository($this->connection());
+        foreach ($sources as $path => $source) {
+            self::assertSame([], $this->container()->get(TemplateLinter::class)->lint($source, $path));
+            $templates->save($this->theme, $path, $source, null);
+        }
+
+        $this->assertHomePageIsStopped('index.twig > loop.twig > index.twig');
+    }
+
+    private function assertHomePageIsStopped(string $round = 'index.twig > index.twig'): void
     {
         $logger = new class extends AbstractLogger {
             /** @var list<string> */
@@ -78,7 +95,7 @@ final class RenderDepthServedTest extends AppTestCase
         self::assertStringContainsString('text/html', (string) $response->headers->get('Content-Type'));
         self::assertStringContainsString('Something went wrong', (string) $response->getContent());
         self::assertCount(1, $logger->errors, 'the error page itself rendered');
-        self::assertStringContainsString('index.twig > index.twig', $logger->errors[0]);
+        self::assertStringContainsString($round, $logger->errors[0]);
     }
 
     private function writeIndex(string $source): void
