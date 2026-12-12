@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes\Check;
 
 use Glueful\Cache\CacheStore;
+use Thallo\Contracts\Style\FontStacks;
+use Thallo\Contracts\Style\StyleSchema;
 use Thallo\Contracts\Style\Vocabulary;
 use Thallo\Render\Style\StyleCompiler;
 use Thallo\Render\Style\ThemeCssLint;
@@ -18,7 +20,11 @@ use Thallo\Render\Themes\ThemeSettingsBlock;
  * and the style settings compiled from it. A pack's stylesheets are not the theme's fault and are
  * left out.
  *
- * The answer is remembered until a file changes, because the live theme is asked about on every
+ * The site always needs the first. It needs the other two only when it builds the theme's styles:
+ * on every page with the page cache on, whose key they are part of, and otherwise only where a
+ * template asks for them.
+ *
+ * The answer is remembered by what the files say, because the live theme is asked about on every
  * request. A cache that fails only costs the memory.
  */
 final class ThemeLoadCheck
@@ -32,8 +38,11 @@ final class ThemeLoadCheck
     {
     }
 
-    /** @return list<ThemeProblem> every one refuses the theme; files are relative to its folder */
-    public function problems(string $dir): array
+    /**
+     * @param bool $styles false = leave out what is wrong in the stylesheets and the compiled styles
+     * @return list<ThemeProblem> every one refuses the theme; files are relative to its folder
+     */
+    public function problems(string $dir, bool $styles = true): array
     {
         $dir = rtrim($dir, '/');
         $templates = is_dir($dir . '/templates') ? [] : [new ThemeProblem('templates', 1, 'is missing.')];
@@ -52,25 +61,29 @@ final class ThemeLoadCheck
         if (!is_array($json) || ($json !== [] && array_is_list($json))) {
             return [...$templates, self::manifest('must be a JSON object.')];
         }
-        return [...$templates, ...$this->remembered($dir, $json)];
+        return [...$templates, ...$this->remembered($dir, $source, $json, $styles)];
     }
 
     /**
      * @param array<string,mixed> $json
      * @return list<ThemeProblem>
      */
-    private function remembered(string $dir, array $json): array
+    private function remembered(string $dir, string $source, array $json, bool $styles): array
     {
         if ($this->cache === null) {
-            return self::examine($dir, $json);
+            return self::examine($dir, $json, $styles);
         }
-        $stamp = [self::codeVersion(), $dir];
-        foreach (['theme.json', ...self::stylesheets($json)] as $file) {
-            $path = $dir . '/' . $file;
-            clearstatcache(true, $path);
-            $stamp[] = $file . ':' . (is_file($path) && is_readable($path)
-                ? filemtime($path) . ':' . filesize($path)
-                : 'none');
+        $stamp = [self::codeVersion(), $styles ? 'styles' : 'manifest', $dir, hash('sha256', $source)];
+        foreach (self::stylesheets($json) as $sheet) {
+            // Their contents, not their times: two edits can share a second, and a deploy can set
+            // every time alike.
+            $path = $dir . '/' . $sheet;
+            $readable = is_file($path) && is_readable($path);
+            $stamp[] = match (true) {
+                $readable => ($styles ? (string) hash_file('xxh128', $path) : 'there'),
+                is_file($path) => 'unreadable',
+                default => 'missing',
+            };
         }
         $key = 'theme:loads:' . hash('sha256', implode("\0", $stamp));
         try {
@@ -82,9 +95,9 @@ final class ThemeLoadCheck
                 ));
             }
         } catch (\Throwable) {
-            return self::examine($dir, $json);
+            return self::examine($dir, $json, $styles);
         }
-        $problems = self::examine($dir, $json);
+        $problems = self::examine($dir, $json, $styles);
         try {
             $this->cache->set($key, array_map(
                 static fn (ThemeProblem $p): array => $p->toArray(),
@@ -103,7 +116,7 @@ final class ThemeLoadCheck
      * @param array<string,mixed> $json
      * @return list<ThemeProblem>
      */
-    private static function examine(string $dir, array $json): array
+    private static function examine(string $dir, array $json, bool $styles): array
     {
         $problems = [];
         if (!is_string($json['name'] ?? null) || $json['name'] === '') {
@@ -114,34 +127,52 @@ final class ThemeLoadCheck
         } catch (ThemeConfigError $e) {
             $problems[] = self::manifest($e->getMessage());
         }
-        $styles = [];
-        $sheets = array_filter(
-            self::stylesheets($json),
-            static fn (string $sheet): bool => is_file($dir . '/' . $sheet),
-        );
-        foreach ($sheets as $sheet) {
-            if (!is_readable($dir . '/' . $sheet)) {
-                $styles[] = new ThemeProblem($sheet, 1, 'cannot be read.');
-                continue;
-            }
-            foreach (ThemeCssLint::problems((string) file_get_contents($dir . '/' . $sheet)) as $found) {
-                $styles[] = new ThemeProblem($sheet, $found['line'], $found['message']);
-            }
-        }
+        $vocabulary = null;
         try {
             $vocabulary = ThemeVocabulary::fromThemeJson($json, $dir);
+        } catch (\Throwable $e) {
+            // Whatever stops this here stops it on the site.
+            $problems[] = self::manifest($e->getMessage());
+        }
+        return $styles ? [...$problems, ...self::styleProblems($dir, $json, $vocabulary)] : $problems;
+    }
+
+    /**
+     * @param array<string,mixed> $json
+     * @param ThemeVocabulary|null $vocabulary null when theme.json has no usable one
+     * @return list<ThemeProblem>
+     */
+    private static function styleProblems(string $dir, array $json, ?ThemeVocabulary $vocabulary): array
+    {
+        $problems = [];
+        foreach (self::stylesheets($json) as $sheet) {
+            $path = $dir . '/' . $sheet;
+            if (!is_file($path)) {
+                continue;
+            }
+            if (!is_readable($path)) {
+                $problems[] = new ThemeProblem($sheet, 1, 'cannot be read.');
+                continue;
+            }
+            foreach (ThemeCssLint::problems((string) file_get_contents($path)) as $found) {
+                $problems[] = new ThemeProblem($sheet, $found['line'], $found['message']);
+            }
+        }
+        if ($vocabulary === null) {
+            return $problems;
+        }
+        try {
             StyleCompiler::compile($vocabulary);
-            if ($styles === []) {
+            if ($problems === []) {
                 ThemeStylesheetArtifact::build(array_map(
                     static fn (string $sheet): string => $dir . '/' . $sheet,
                     $vocabulary->stylesheets(),
                 ));
             }
         } catch (\Throwable $e) {
-            // Whatever stops one of these here stops it on the site.
             $problems[] = self::manifest($e->getMessage());
         }
-        return [...$problems, ...$styles];
+        return $problems;
     }
 
     /**
@@ -174,7 +205,8 @@ final class ThemeLoadCheck
         $stamp = '';
         $rules = [
             self::class, ThemeSettingsBlock::class, ThemeVocabulary::class, Vocabulary::class,
-            ThemeCssLint::class, ThemeStylesheetArtifact::class, StyleCompiler::class,
+            StyleSchema::class, FontStacks::class, ThemeCssLint::class,
+            ThemeStylesheetArtifact::class, StyleCompiler::class,
         ];
         foreach ($rules as $class) {
             $file = (string) (new \ReflectionClass($class))->getFileName();

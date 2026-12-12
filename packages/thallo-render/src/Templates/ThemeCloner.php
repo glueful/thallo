@@ -66,10 +66,17 @@ final class ThemeCloner
         if ($from === 'default') {
             return $this->packThemesDir . '/default';
         }
+        $dir = rtrim($this->appThemesDir, '/') . '/' . $from;
         if (!$this->validator->isValidTheme($from)) {
+            if (preg_match('/\A[a-z0-9][a-z0-9_-]*\z/i', $from) === 1 && is_dir($dir)) {
+                throw new \InvalidArgumentException(
+                    "Theme '{$from}' has problems, so it cannot be copied. "
+                        . "To see them: php glueful render:theme:check {$from}",
+                );
+            }
             throw new \InvalidArgumentException("Unknown source theme '{$from}'.");
         }
-        return rtrim($this->appThemesDir, '/') . '/' . $from;
+        return $dir;
     }
 
     private function copyDir(string $src, string $dest): void

@@ -51,6 +51,21 @@ final class ThemeCheckCommandTest extends AppTestCase
         self::assertStringNotContainsString('passes', $output);
     }
 
+    /** The site may serve such a theme with its page cache off; the command still says. */
+    public function testACssProblemIsReportedWhateverThePageCacheDoes(): void
+    {
+        $theme = $this->theme(['assets/site.css' => "\n@import 'x.css';"]);
+        foreach ([true, false] as $cache) {
+            $app = self::bootAppWithConfigOverride('render', ['theme' => 'default', 'cache_enabled' => $cache]);
+            $tester = new CommandTester($app->getContainer()->get(ThemeCheckCommand::class));
+
+            self::assertSame(1, $tester->execute(['name' => $theme]));
+            self::assertStringContainsString('assets/site.css:2 @import', $tester->getDisplay());
+        }
+        self::resetSharedRepositoryConnection();
+        self::restoreSharedPermissionProvider();
+    }
+
     /** What a theme holds is printed as text: no console styles, no control characters. */
     public function testTheThemesOwnTextIsPrintedAsText(): void
     {

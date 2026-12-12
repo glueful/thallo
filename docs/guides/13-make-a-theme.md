@@ -60,6 +60,9 @@ and pass [the rules the build enforces](#ship-your-own-css). So a half-finished 
 the site by accident. If the theme you chose stops loading, the site serves the `RENDER_THEME` one
 until you fix it. [Check the theme](#check-the-theme) says what is wrong.
 
+With `RENDER_CACHE_ENABLED=false`, a theme whose only problem is a rule in its CSS keeps its card: a
+theme that links its own stylesheets works that way. It stops working when the cache is switched on.
+
 `RENDER_THEME` in `.env` names the theme to use when nothing has been chosen in the admin. The
 saved choice wins over it, and a change to it takes effect when the app restarts.
 
@@ -94,8 +97,8 @@ The theme's stylesheets are concatenated in manifest order into one artifact, se
 hash. Add a file by putting it in `assets/` and adding it to `stylesheets` in `theme.json`; never
 link it from a template.
 
-The build refuses two things, and names the file and line. A theme that has either is not offered
-as a card:
+The build refuses two things, and names the file and line. While the page cache is on, a theme that
+has either is not offered as a card:
 
 - `@import`, `@charset` and `@namespace`. The artifact is delivered inside `@layer theme` and
   cannot carry them; declare the stylesheet in `theme.json` instead.
@@ -240,7 +243,8 @@ $ php glueful render:theme:check my-theme
 
 It lists every problem as file, line and message, and exits 1 when there is one:
 
-- **What stops the theme loading**: its `theme.json` and its stylesheets. Such a theme has no card.
+- **What stops the theme loading**: its `theme.json` and its stylesheets. Such a theme has no card,
+  except that a CSS rule does not cost it the card while the page cache is off.
 - **What the template policy refuses**, by the same rules as a template saved in the admin.
 - **Templates that need one another in a way that cannot work**: one that names a template that is
   not there, and a circle that never ends. A template that includes itself inside an `if` or a `for`

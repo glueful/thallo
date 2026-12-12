@@ -4,16 +4,23 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Themes;
 
+use Glueful\Application;
 use Glueful\Cache\CacheStore;
 use Psr\Container\ContainerInterface;
+use Psr\Log\AbstractLogger;
+use Symfony\Component\HttpFoundation\Request;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\Settings\ThemeSettingProvider;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\ThemeFixture;
+use Thallo\Render\ActiveThemeSource;
 use Thallo\Render\RenderServiceProvider;
 use Thallo\Render\RenderThemeValidator;
+use Thallo\Render\Templates\ThemeCloner;
 use Thallo\Render\ThemeConfigError;
 use Thallo\Render\ThemeLocator;
+use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
 use Thallo\Render\Themes\ThemeCard;
 use Thallo\Render\Themes\ThemeGallery;
@@ -47,17 +54,18 @@ final class StricterThemeValidatorTest extends AppTestCase
         self::assertNotContains($this->theme(['assets/site.css' => self::BAD_CSS]), $this->cards());
     }
 
-    /** One validator and one cache all through: what it remembers goes by the files. */
+    /** One validator and one cache all through: what it remembers goes by what the files say. */
     public function testFixingTheFileRestoresIt(): void
     {
         $theme = $this->theme(['assets/site.css' => self::BAD_CSS]);
         $css = $this->themeDir($theme) . '/assets/site.css';
+        $stamp = (int) filemtime($css);
         $validator = $this->container()->get(PreviewThemeValidator::class);
-        touch($css, time() - 100);
         self::assertFalse($validator->isValidTheme($theme));
 
-        // The same size, so only the time tells them apart.
+        // The same size and the same time, as two edits in one second leave them.
         $this->put($theme, 'assets/site.css', str_replace('!important', '          ', self::BAD_CSS));
+        touch($css, $stamp);
         self::assertTrue($validator->isValidTheme($theme));
 
         ThemeFixture::write($this->themeDir($theme), $theme, ['settings' => ['sidebar' => true]]);
@@ -71,21 +79,29 @@ final class StricterThemeValidatorTest extends AppTestCase
 
     public function testTheAnswerIsRemembered(): void
     {
-        $theme = $this->theme(['assets/site.css' => self::BAD_CSS]);
-        $dir = $this->themeDir($theme);
-        $css = $dir . '/assets/site.css';
-        touch($css, time() - 100);
-        $cache = $this->container()->get(CacheStore::class);
-        $first = (new ThemeLoadCheck($cache))->problems($dir);
-
-        // Other contents that look the same from outside: the answer comes from the cache.
-        $stamp = filemtime($css);
-        file_put_contents($css, str_replace('!important', '          ', self::BAD_CSS));
-        touch($css, (int) $stamp);
+        $dir = $this->themeDir($this->theme(['assets/site.css' => self::BAD_CSS]));
+        $kept = [];
+        $cache = $this->createStub(CacheStore::class);
+        $cache->method('get')->willReturnCallback(static function (string $key) use (&$kept): mixed {
+            return $kept[$key] ?? null;
+        });
+        $cache->method('set')->willReturnCallback(static function (string $key, mixed $value) use (&$kept): bool {
+            $kept[$key] = $value;
+            return true;
+        });
+        $check = new ThemeLoadCheck($cache);
+        $first = $check->problems($dir);
 
         self::assertCount(1, $first);
-        self::assertEquals($first, (new ThemeLoadCheck($cache))->problems($dir));
-        self::assertSame([], (new ThemeLoadCheck())->problems($dir), 'no cache, no memory');
+        self::assertEquals($first, $check->problems($dir));
+        self::assertCount(1, $kept);
+        self::assertStringStartsWith('theme:loads:', (string) array_key_first($kept));
+
+        // An answer that could only have come from the cache.
+        $kept = array_map(static fn (): array => [], $kept);
+        self::assertSame([], $check->problems($dir));
+        self::assertSame([], $check->problems($dir, styles: false));
+        self::assertCount(2, $kept, 'the two questions share no answer');
     }
 
     public function testACacheThatFailsDoesNotStopTheCheck(): void
@@ -150,6 +166,88 @@ final class StricterThemeValidatorTest extends AppTestCase
         self::assertCount(1, $result->problems);
     }
 
+    /**
+     * A theme that links its own CSS, with a rule the stylesheet build refuses. Only the page cache's
+     * key and theme_stylesheet_url() run that build, so with the cache off the site serves it.
+     */
+    public function testWithThePageCacheOffAThemeThatLinksItsOwnCssKeepsItsCard(): void
+    {
+        $theme = $this->selfLinkingTheme();
+        $this->container()->get(SettingsStore::class)->putMany(['theme' => $theme]);
+
+        $off = self::bootAppWithConfigOverride('render', ['theme' => 'default', 'cache_enabled' => false]);
+        self::assertNotNull($off->getContainer()->get(ThemeGallery::class)->card($theme));
+        $response = (new Application($off))->handle(Request::create('/', 'GET'));
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringContainsString('a home of its own', (string) $response->getContent());
+
+        $on = self::bootAppWithConfigOverride('render', ['theme' => 'default', 'cache_enabled' => true]);
+        self::assertNull($on->getContainer()->get(ThemeGallery::class)->card($theme));
+        $response = (new Application($on))->handle(Request::create('/', 'GET'));
+        self::assertSame(200, $response->getStatusCode());
+        self::assertStringNotContainsString('a home of its own', (string) $response->getContent());
+        self::assertFalse($on->getContainer()->get(ThemeCheck::class)->check($this->themeDir($theme))->passes());
+        self::assertFalse($off->getContainer()->get(ThemeCheck::class)->check($this->themeDir($theme))->passes());
+    }
+
+    /** Why the page cache decides it: named by RENDER_THEME, which nothing validates, the page fails. */
+    public function testWithThePageCacheOnTheSameThemeFailsEveryPage(): void
+    {
+        $theme = $this->selfLinkingTheme();
+        foreach ([[true, 500], [false, 200]] as [$cache, $status]) {
+            $app = self::bootAppWithConfigOverride('render', ['theme' => $theme, 'cache_enabled' => $cache]);
+
+            self::assertSame(
+                $status,
+                (new Application($app))->handle(Request::create('/', 'GET'))->getStatusCode(),
+            );
+        }
+    }
+
+    /** What ThemeLocator itself refuses breaks the site whatever the cache does. */
+    public function testThePageCacheDoesNotExcuseThemeJson(): void
+    {
+        $themes = dirname($this->themeDir('x'));
+        foreach (
+            [
+                $this->theme(json: ['settings' => ['sidebar' => true]]),
+                $this->theme(json: ['vocabulary' => []]),
+                $this->theme(json: ['stylesheets' => ['assets/none.css']]),
+            ] as $theme
+        ) {
+            self::assertFalse((new RenderThemeValidator($themes))->isValidTheme($theme));
+            self::assertFalse((new RenderThemeValidator($themes, null, false))->isValidTheme($theme));
+        }
+    }
+
+    public function testTheFallbackAndACopySayHowToFindOutWhy(): void
+    {
+        $theme = $this->theme(['assets/site.css' => self::BAD_CSS]);
+        $logger = new class extends AbstractLogger {
+            public string $last = '';
+
+            public function log($level, \Stringable|string $message, array $context = []): void
+            {
+                $this->last = (string) $message;
+            }
+        };
+        $settings = $this->createStub(ThemeSettingProvider::class);
+        $settings->method('themeOverride')->willReturn($theme);
+        $validator = $this->container()->get(PreviewThemeValidator::class);
+        (new ActiveThemeSource($settings, $validator, 'default', $logger))->name();
+        self::assertStringContainsString("php glueful render:theme:check {$theme}", $logger->last);
+
+        $cloner = $this->container()->get(ThemeCloner::class);
+        foreach ([$theme => "render:theme:check {$theme}", 'no-such' => 'Unknown source theme'] as $from => $says) {
+            try {
+                $cloner->clone('check-never-made', $from);
+                self::fail("{$from} was copied");
+            } catch (\InvalidArgumentException $e) {
+                self::assertStringContainsString($says, $e->getMessage());
+            }
+        }
+    }
+
     /** The template rules are for themes sent in through the admin, never for a hand-copied one. */
     public function testABadTemplateDoesNotLoseTheCard(): void
     {
@@ -157,6 +255,16 @@ final class StricterThemeValidatorTest extends AppTestCase
 
         self::assertContains($theme, $this->cards());
         self::assertTrue((new RenderThemeValidator(dirname($this->themeDir($theme))))->isValidTheme($theme));
+    }
+
+    private function selfLinkingTheme(): string
+    {
+        return $this->theme([
+            'assets/site.css' => "@import 'more.css';\n" . self::BAD_CSS,
+            'templates/layout.twig' => '<link rel="stylesheet" href="{{ asset(\'site.css\') }}">'
+                . '{% block content %}{% endblock %}',
+            'templates/index.twig' => "{% extends 'layout.twig' %}{% block content %}a home of its own{% endblock %}",
+        ]);
     }
 
     /** @return list<string> */

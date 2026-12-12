@@ -16,9 +16,14 @@ as the next release, never a mutated tag.
 ### Fixed
 - **A theme that would break the site is no longer offered.** A theme with a wrong `settings` entry
   in its `theme.json`, or with CSS that Thallo cannot deliver, had a card under Site › Appearance,
-  and choosing it made every page fail. It now has no card until it is fixed. If it is already the
-  chosen theme, the site serves the `RENDER_THEME` theme until then, and the log says so. The line
+  and choosing it made the pages fail. It now has no card until it is fixed. If it is already the
+  chosen theme, the site serves the `RENDER_THEME` theme until then, and the log says so. With the
+  page cache off (`RENDER_CACHE_ENABLED=false`), CSS alone does not cost a theme its card. The line
   given for a stylesheet problem is now the line it is on.
+- **`thallo:doctor` names what is wrong with the live theme.** It said the theme was fine when its
+  `settings` or its CSS kept the site from serving it. It now gives the first problem and the
+  command that lists them all. Duplicating such a theme says the same, where it said the theme was
+  unknown.
 - **A template that never ends no longer takes the server down.** A template that kept including
   itself, from a theme or from the Theme editor, ran until the server was out of memory. Thallo now
   stops a page whose templates, blocks and macros nest more than 128 deep: the visitor gets your

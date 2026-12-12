@@ -17,8 +17,15 @@ final class RenderThemeValidator implements PreviewThemeValidator
 {
     private readonly ThemeLoadCheck $load;
 
-    public function __construct(private readonly string $appThemesDir, ?ThemeLoadCheck $load = null)
-    {
+    /**
+     * @param bool $styles whether a problem in its stylesheets counts too: no when the page cache is
+     *        off, because the site can then serve a theme that links its own CSS
+     */
+    public function __construct(
+        private readonly string $appThemesDir,
+        ?ThemeLoadCheck $load = null,
+        private readonly bool $styles = true,
+    ) {
         $this->load = $load ?? new ThemeLoadCheck();
     }
 
@@ -31,6 +38,6 @@ final class RenderThemeValidator implements PreviewThemeValidator
             return false; // path-safe names only — this value ends up in filesystem paths
         }
         $dir = rtrim($this->appThemesDir, '/') . '/' . $name;
-        return is_dir($dir) && $this->load->problems($dir) === [];
+        return is_dir($dir) && $this->load->problems($dir, $this->styles) === [];
     }
 }
