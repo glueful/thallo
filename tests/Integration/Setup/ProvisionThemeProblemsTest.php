@@ -122,13 +122,13 @@ final class ProvisionThemeProblemsTest extends AppTestCase
         self::assertMatchesRegularExpression('/OK \W*theme-vocabulary/u', $this->doctor('default')[1]);
     }
 
-    /** Each workspace chooses its own theme, so there is no one theme in use. */
+    /** Each workspace chooses its own theme, and with none to ask there is no telling. */
     public function testWithWorkspacesOnTheDoctorCannotTellSoItWarns(): void
     {
         $bad = $this->theme(json: ['settings' => ['sidebar' => true]]);
         $this->container()->get(SystemFlags::class)->put('tenancy.enabled', '1');
         try {
-            [$exit, $said] = $this->doctor($bad);
+            [$exit, $said] = $this->doctor($bad, $this->withWorkspaces([]));
         } finally {
             $this->container()->get(SystemFlags::class)->forget('tenancy.enabled');
         }
