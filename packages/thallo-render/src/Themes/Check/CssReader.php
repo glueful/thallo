@@ -12,6 +12,10 @@ namespace Thallo\Render\Themes\Check;
  * It is read as the site delivers it, inside `@layer theme { }`: the first closing brace too many
  * ends that layer, and any after it spoil the rule they stand before.
  *
+ * A semicolon ends what stands before it only in a rule or `@scope`, where there may be a
+ * declaration. Elsewhere it is part of the next rule's selector and spoils it, and `--x:` starts a
+ * rule too, which a browser drops with its block.
+ *
  * Only the shape is read. Whether a browser knows the property, the value or the selector is for the
  * caller, and what has the shape of neither a rule nor a declaration is passed over.
  *
@@ -31,6 +35,9 @@ namespace Thallo\Render\Themes\Check;
  */
 final class CssReader
 {
+    /** At-rules that hold rules like any other; a declaration straight in one is its rule's. */
+    public const GROUPS = ['media', 'supports', 'layer', 'container', 'scope', 'starting-style'];
+
     private const CLOSES = ['(' => ')', 'function' => ')', '[' => ']', '{' => '}'];
 
     private readonly CssTokens $token;
@@ -38,6 +45,9 @@ final class CssReader
     private int $counted = 0;
     private int $depth = 0;
     private bool $layerEnded = false;
+
+    /** For each open block, `1` where there may be declarations, and `0` where only rules. */
+    private string $holds = '0';
 
     /**
      * The closing brackets still to come, innermost last, and how many. Written in place, because a
@@ -76,11 +86,20 @@ final class CssReader
             if ($type === 'space') {
                 continue;
             }
-            if ($this->level === 0 && $type === '{' && !$this->isCustomProperty()) {
-                yield $this->opening();
-                $this->depth++;
+            $inRule = $this->inRule();
+            if ($this->level === 0 && $type === '{' && !($inRule && $this->isCustomProperty())) {
+                $part = $this->opening();
+                yield $part;
+                $onlyRules = !$inRule && $part['kind'] === 'at-rule' && $part['name'] !== 'scope'
+                    && in_array($part['name'], self::GROUPS, true);
+                $this->holds[++$this->depth] = $onlyRules ? '0' : '1';
                 $this->startOver();
-            } elseif ($this->level === 0 && ($type === ';' || $type === '}') && !$this->isBare()) {
+            } elseif ($type === 'mark' && $this->start < 0 && $this->isBare()) {
+                continue;
+            } elseif (
+                $this->level === 0
+                && (($type === ';' && ($inRule || $this->shape === 'at-rule')) || ($type === '}' && !$this->isBare()))
+            ) {
                 yield from $this->statement();
                 $this->startOver();
                 if ($type === '}' && $this->depth > 0) {
@@ -155,6 +174,7 @@ final class CssReader
         if ($this->shape === 'at-rule') {
             return $this->part('at-rule', $this->start, $this->text, $this->last, true);
         }
+        $this->valid = $this->valid && !$this->isCustomProperty();
         $this->name = '';
         $this->important = false;
         $start = $this->start < 0 ? $this->token->from : $this->start;
@@ -166,7 +186,10 @@ final class CssReader
     {
         if ($this->shape === 'at-rule') {
             yield $this->part('at-rule', $this->start, $this->text, $this->last);
-        } elseif ($this->shape === 'declaration' && $this->valid && ($this->bang < 0 || $this->important)) {
+        } elseif (
+            $this->shape === 'declaration' && $this->inRule()
+            && $this->valid && ($this->bang < 0 || $this->important)
+        ) {
             $part = $this->part('declaration', $this->start, $this->text, $this->bang < 0 ? $this->last : $this->bang);
             if ($part['length'] > 0 || $this->isCustomProperty()) {
                 yield $part;
@@ -174,12 +197,17 @@ final class CssReader
         }
     }
 
+    private function inRule(): bool
+    {
+        return $this->holds[$this->depth] === '1';
+    }
+
     private function isCustomProperty(): bool
     {
         return $this->shape === 'declaration' && str_starts_with($this->name, '--');
     }
 
-    /** Outside every block once the layer has ended, where nothing closes and no `;` ends a rule. */
+    /** Outside every block once the layer has ended, where nothing closes. */
     private function isBare(): bool
     {
         return $this->layerEnded && $this->depth === 0;

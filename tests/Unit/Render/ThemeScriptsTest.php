@@ -73,7 +73,15 @@ final class ThemeScriptsTest extends TestCase
             ['2 <script> tag'],
         ];
         yield 'a handler in a style in an SVG' => ['<svg><style><b onclick=x></style></svg>', ['1 onclick handler']];
-        yield 'a script in a style that may be in an SVG' => ['<style><script>x</script></style>', ['1 <script> tag']];
+        yield 'a script in a style in a second SVG' => [
+            '<svg><svg></svg><style><script>x</script></style></svg>',
+            ['1 <script> tag'],
+        ];
+        yield 'a style that mentions a script' => [
+            "<style>/* no <script> here */ a:after{content:'<script>'}</style><svg><path/></svg>"
+                . '<style>/* <script> */</style>',
+            [],
+        ];
         yield 'a comment in a style hides nothing after it' => [
             '<svg><style><!-- </style></svg><script>x</script>',
             ['1 <script> tag'],
@@ -89,9 +97,8 @@ final class ThemeScriptsTest extends TestCase
         yield 'joined from a list' => ["{{ ['java', 'script:x']|join }}", $unsure];
         yield 'joined in a string' => ['{{ "java#{x}script:x" }}', $unsure];
         yield 'an end to join on' => ["{{ a ~ 'script:x' }}", $unsure];
-        yield 'an end kept for later' => ["{% set b = 'cript:x' %}", $unsure];
+        yield 'an end to join on, after a comment' => ["{{ a ~ # b\n ('script:x') }}", ['2 ' . self::UNSURE]];
         yield 'a start to join on' => ["{{ 'java' ~ a }}", $unsure];
-        yield 'a start kept for later' => ["{% set a = 'javascrip' %}", $unsure];
         yield 'joined in the address' => ['<a href="java{{ x }}script:x">', $link];
         yield 'an end in the address' => ['<a href="{{ x }}script:x">', $unsure];
         yield 'a start in the address' => ['<a href="java{{ x }}">', $unsure];
@@ -104,6 +111,11 @@ final class ThemeScriptsTest extends TestCase
         yield 'other strings' => [
             "{{ 'java' }}{{ lang == 'javascript' ? 'The JavaScript: parts' : 'a: b' }}{{ 'learn javascript: now' }}"
                 . "{{ 'script' ~ x }}{{ 'a' ~ ':' }}{{ ['java', 'php']|join }}{{ 'transcript: x' }}",
+            [],
+        ];
+        yield 'labels' => [
+            "{{ 'Script:' }}{% set label = 'Script:' %}{{ 'JavaScript' ~ v }}{{ \"JavaScript#{v}\" }}"
+                . "{{ v ? 'Script: x' : 'JavaScript' }}{{ 'Script:' ~ v }}{{ v|default('Script:') }}",
             [],
         ];
     }

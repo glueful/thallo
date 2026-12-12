@@ -194,9 +194,13 @@ final class ThemeScripts
         // The strings joined, with a marker between two that only might be, and where each starts.
         $joined = '';
         $starts = [];
+        // What stands before the next one, without the comments.
+        $before = '';
         $at = $end = 0;
         $length = strlen($code);
-        while (($at += strcspn($code, '"\'#', $at)) < $length) {
+        while (($next = $at + strcspn($code, '"\'#', $at)) < $length) {
+            $before .= substr($code, $at, $next - $at);
+            $at = $next;
             if ($code[$at] === '#') {
                 $at += strcspn($code, "\n", $at);
                 continue;
@@ -224,9 +228,13 @@ final class ThemeScripts
             $joined .= $joins || $joined === '' ? '' : self::PRINTED;
             $starts[strlen($joined)] = $quote;
             $joined .= $text;
-            $isPart = self::mayRun(self::PRINTED . $text) || ($followed && self::mayRun($text . self::PRINTED))
-                || self::mayRun($text)
-                || (strlen($text) > 4 && $text !== 'javascript' && str_starts_with('javascript', $text));
+            // `JavaScript` and `Script:` are words people write, so a part needs what is joined to it
+            // to make the rest, and the whole word is no part.
+            $isPart = rtrim($text, self::PRINTED) !== 'javascript' && (
+                self::mayRun($text) || ($followed && self::mayRun($text . self::PRINTED))
+                || (str_ends_with(rtrim($before, " \t\r\n("), '~') && self::mayRun(self::PRINTED . $text))
+            );
+            $before = '';
             $unsure ??= $isPart ? $quote : null;
             $document ??= self::match('~\Adata:(?:text/html|(?:text|application)/(?:xhtml\+)?xml)~', $text)
                 ? $quote
@@ -324,8 +332,7 @@ final class ThemeScripts
         bool $inStyle = false,
     ): array {
         // In an SVG or a formula, a `<style>` holds markup like any other tag.
-        $drawing = $svg || $inStyle;
-        $nextScript = -1;
+        $drawings = 0;
         $found = [];
         $rows = 0;
         $at = 0;
@@ -360,6 +367,10 @@ final class ThemeScripts
                 }
                 continue;
             }
+            if (self::match('~\G/(?:svg|math)[\s/>]~', $lower, at: $at)) {
+                $drawings = max(0, $drawings - 1);
+                continue;
+            }
             // Letters by name: what ctype calls one depends on the server's language.
             if (strspn($lower, 'abcdefghijklmnopqrstuvwxyz' . self::RUNTIME . self::PRINTED, $at, 1) === 0) {
                 continue;
@@ -367,7 +378,7 @@ final class ThemeScripts
             $at += strcspn($source, self::SPACE . '/>', $at);
             $tag = substr($source, $start + 1, $at - $start - 1);
             $name = self::localName($tag);
-            $drawing = $drawing || $name === 'svg' || $name === 'math';
+            $drawings += $name === 'svg' || $name === 'math' ? 1 : 0;
             $isFrame = in_array($name, self::FRAMES, true) || str_contains($tag, self::PRINTED);
             $refresh = null;
             $address = null;
@@ -429,13 +440,7 @@ final class ThemeScripts
                 if ($end === false) {
                     $unclosed[$name] = true;
                 } else {
-                    if ($nextScript < $at) {
-                        $nextScript = strpos($lower, '<script', $at);
-                        $nextScript = $nextScript === false ? $length : $nextScript;
-                    }
-                    // A template may be drawn inside another's SVG, so a script in a style is listed
-                    // wherever it is.
-                    if ($name === 'style' && ($drawing || $nextScript < $end)) {
+                    if ($name === 'style' && ($svg || $inStyle || $drawings > 0)) {
                         $held = substr($source, $at, $end - $at);
                         $line += substr_count($source, "\n", $counted, $at - $counted);
                         $counted = $at;

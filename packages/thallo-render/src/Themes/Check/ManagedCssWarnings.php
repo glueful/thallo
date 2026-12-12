@@ -18,9 +18,6 @@ final class ManagedCssWarnings
     /** The most listed for one stylesheet; a last line then says there are more. */
     public const MAX_WARNINGS = 50;
 
-    /** At-rules that hold rules like any other; a declaration straight in one is its rule's. */
-    private const GROUPS = ['media', 'supports', 'layer', 'container', 'scope', 'starting-style'];
-
     /** What an open block is: a rule that names a Thallo block, one inside such a rule, neither, or dropped. */
     private const NAMES = '2';
     private const INSIDE = '1';
@@ -131,7 +128,7 @@ final class ManagedCssWarnings
                 if ($block === self::DROPPED || !$part['valid']) {
                     $block = self::DROPPED;
                 } elseif ($part['kind'] === 'at-rule') {
-                    $block = in_array($part['name'], self::GROUPS, true) ? $block : self::DROPPED;
+                    $block = in_array($part['name'], CssReader::GROUPS, true) ? $block : self::DROPPED;
                     $selector = end($selectors);
                 } else {
                     $block = self::blockOf(

@@ -65,7 +65,42 @@ final class CssReaderTest extends TestCase
             '1 rule [a]', "1 b=\"\\a\n\"", '2 c=url(\\29 x)', '2 e=f', '2 end',
         ]];
         yield 'what is neither is passed over' => ['a{;b;c d:e;*f:g;:h;1i:j;k:l)}', ['1 rule [a]', '1 end']];
-        yield 'a line of nothing before a rule' => ['x;a{b:c}', ['1 rule [a]', '1 b=c', '1 end']];
+        yield 'a line of nothing before a nested rule' => ['z{x;a{b:c}}', [
+            '1 rule [z]', '1 rule [a]', '1 b=c', '1 end', '1 end',
+        ]];
+        // Only in a rule does a semicolon end what comes before it.
+        yield 'a semicolon before a rule' => ['a{};b{c:d}e{f:g}', [
+            '1 rule [a]', '1 end', '1 rule []', '1 c=d', '1 end', '1 rule [e]', '1 f=g', '1 end',
+        ]];
+        yield 'a semicolon before a rule in an at-rule' => ['@media x{;b{c:d}e{f:g}}', [
+            '1 @media [x] {', '1 rule []', '1 c=d', '1 end', '1 rule [e]', '1 f=g', '1 end', '1 end',
+        ]];
+        yield 'a semicolon in an at-rule in a rule' => ['a{@media x{;b{c:d}}}', [
+            '1 rule [a]', '1 @media [x] {', '1 rule [b]', '1 c=d', '1 end', '1 end', '1 end',
+        ]];
+        yield 'a declaration outside a rule' => ['b:c;d{e:f}g:h', ['1 rule []', '1 e=f', '1 end']];
+        yield 'a custom property outside a rule' => ['--x:a{b:c}d{--y :{e:f}}--x : g;h{i:j}', [
+            '1 rule []', '1 b=c', '1 end', '1 rule [d]', '1 --y={e:f}', '1 end', '1 rule []', '1 i=j', '1 end',
+        ]];
+        yield 'a scope takes declarations' => ['@scope(a){b:c;;d{e:f}}', [
+            '1 @scope [(a)] {', '1 b=c', '1 rule [d]', '1 e=f', '1 end', '1 end',
+        ]];
+        yield 'a custom property in an at-rule' => ['@media x{--x:a{}b{c:d}}a{@media x{--x:a{}b{c:d}}}', [
+            '1 @media [x] {', '1 rule []', '1 end', '1 rule [b]', '1 c=d', '1 end', '1 end',
+            '1 rule [a]', '1 @media [x] {', '1 --x=a{}b{c:d}', '1 end', '1 end',
+        ]];
+        yield 'HTML comment marks in a value' => ['a{b:c <!-- !important;d:e --> !important;f:<!--!important}', [
+            '1 rule [a]', '1 b=c <!-- !', '1 d=e --> !', '1 f=<!-- !', '1 end',
+        ]];
+        // They are left out between the rules of a stylesheet, so only once the layer has ended.
+        yield 'HTML comment marks between rules' => ['<!--a{b:c}}<!-- -->a{b:c}--><!--d<!--{e:f}<!--@media x{}', [
+            '1 rule [<!--a]', '1 b=c', '1 end', '1 rule [a]', '1 b=c', '1 end', '1 rule [d<!--]', '1 e=f', '1 end',
+            '1 @media [x] {', '1 end',
+        ]];
+        yield 'names with their marks in' => ['a-->b{--->c:d;-->e:f;g:h}', ['1 rule [a-->b]', '1 g=h', '1 end']];
+        yield 'an at-rule after the layer has ended' => ['}@import x;a{b:c}@x }y;d{e:f}', [
+            '1 @import [x]', '1 rule [a]', '1 b=c', '1 end', '1 @x [}y]', '1 rule [d]', '1 e=f', '1 end',
+        ]];
         // The site puts the stylesheet in `@layer theme { }`, which the first brace too many ends.
         yield 'a closing brace too many' => ["}a{b:c}\n}a{b:c}", [
             '1 rule [a]', '1 b=c', '1 end', '2 rule []', '2 b=c', '2 end',
