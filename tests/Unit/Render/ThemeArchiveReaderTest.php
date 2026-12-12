@@ -32,119 +32,174 @@ final class ThemeArchiveReaderTest extends TestCase
         exec('chmod -R u+rwX ' . escapeshellarg($this->base) . ' && rm -rf ' . escapeshellarg($this->base));
     }
 
-    /** @return iterable<string, array{list<array<string, mixed>>, string}> entries, and words of the message */
+    /**
+     * @return iterable<string, array{list<array<string, mixed>>, string, string, 3?: ?string}> the entries,
+     *         the name shown, what is said of it, and what is said when all of it is in one more folder,
+     *         where that differs; null: nothing is wrong with it there
+     */
     public static function hostile(): iterable
     {
-        $named = static fn (string $name): array => [['name' => $name]];
-        yield 'climbing' => [$named('../../evil.twig'), '"../../evil.twig" leads out'];
-        yield 'climbing from inside' => [$named('templates/../../evil.twig'), '"templates/../../evil.twig" leads out'];
-        yield 'climbing with a space' => [$named('templates/.. /evil.twig'), '"templates/.. /evil.twig"'];
-        yield 'climbing out of __MACOSX' => [$named('__MACOSX/../../evil.twig'), '"__MACOSX/../../evil.twig" leads'];
-        yield 'climbing as a hidden file' => [$named('../.evil'), '"../.evil" leads out'];
-        yield 'a climbing folder' => [$named('../evil/'), '"../evil/" leads out'];
-        yield 'absolute' => [$named('/tmp/evil.twig'), '"/tmp/evil.twig" leads out'];
-        yield 'drive letter' => [$named('C:/evil.twig'), '"C:/evil.twig" leads out'];
-        yield 'drive letter and no slash' => [$named('c:evil.twig'), '"c:evil.twig" leads out'];
-        yield 'another computer' => [$named('\\\\host\\evil.twig'), '"//host/evil.twig" leads out'];
-        yield 'backslash-climbing' => [$named('templates\\..\\..\\evil.twig'), '"templates/../../evil.twig" leads out'];
-        yield 'an empty part' => [$named('templates//a.twig'), '"templates//a.twig"'];
-        yield 'a dot part' => [$named('templates/./a.twig'), '"templates/./a.twig"'];
-        yield 'no name' => [$named(''), '""'];
+        $case = static fn (string $name, string $says, ?string $shown = null): array
+            => [[['name' => $name]], $shown ?? $name, $says];
+        $out = "leads out of the theme's folder";
+        $empty = 'has an empty part in its path';
+        $character = 'has a character in its name that is not allowed';
+        $damaged = 'is damaged';
 
+        yield 'climbing' => $case('../../evil.twig', $out);
+        yield 'climbing from inside' => $case('templates/../../evil.twig', $out);
+        yield 'climbing with a space' => $case('templates/.. /evil.twig', $empty);
+        yield 'climbing out of __MACOSX' => $case('__MACOSX/../../evil.twig', $out);
+        yield 'climbing as a hidden file' => $case('../.evil', $out);
+        yield 'a climbing folder' => $case('../evil/', $out);
+        yield 'absolute' => [...$case('/tmp/evil.twig', $out), $empty];
+        yield 'drive letter' => $case('C:/evil.twig', $out);
+        yield 'drive letter and no slash' => $case('c:evil.twig', $out);
+        yield 'another computer' => [...$case('\\\\host\\evil.twig', $out, '//host/evil.twig'), $empty];
+        yield 'backslash-climbing' => $case('templates\\..\\..\\evil.twig', $out, 'templates/../../evil.twig');
+        yield 'an empty part' => $case('templates//a.twig', $empty);
+        yield 'a dot part' => $case('templates/./a.twig', $empty);
+        yield 'no name' => [[['name' => '', 'data' => '']], '', $empty, null];
+
+        $one = static fn (array $about, string $says, string $name = 'assets/a.css'): array
+            => [[['name' => $name] + $about], $name, $says];
         $link = ['data' => '/etc/passwd', 'mode' => HandMadeZip::LINK];
-        yield 'symlink' => [[['name' => 'assets/a.css'] + $link], '"assets/a.css" is a link'];
-        yield 'symlink from another system' => [
-            [['name' => 'assets/a.css', 'system' => 0] + $link],
-            '"assets/a.css" is a link',
-        ];
-        yield 'symlink to a folder' => [[['name' => 'assets/a/'] + $link], '"assets/a/" is a link'];
-        yield 'hidden symlink' => [[['name' => 'assets/.a'] + $link], '"assets/.a" is a link'];
+        yield 'symlink' => $one($link, 'is a link');
+        yield 'symlink from another system' => $one(['system' => 0] + $link, 'is a link');
+        yield 'symlink to a folder' => $one($link, 'is a link', 'assets/a/');
+        yield 'hidden symlink' => $one($link, 'is a link', 'assets/.a');
         foreach (['device' => 0020666, 'disk' => 0060666, 'pipe' => 0010644, 'socket' => 0140755] as $kind => $mode) {
-            yield $kind => [[['name' => 'assets/a.css', 'mode' => $mode]], '"assets/a.css" is neither a file'];
+            yield $kind => $one(['mode' => $mode], 'is neither a file nor a folder');
         }
+        yield 'a folder with a file\'s name' => $one(['mode' => 0040755, 'data' => ''], $damaged);
+        yield 'a folder that holds data' => $one([], $damaged, 'assets/a/');
+        yield 'a folder that hides its data' => $one(['size' => 0, 'crc' => 0, 'data' => 'hidden'], $damaged, 'a/');
 
-        yield 'encrypted' => [[['name' => 'assets/a.css', 'flags' => 1]], '"assets/a.css" is protected'];
-        yield 'another compression' => [
-            [['name' => 'assets/a.css', 'method' => 12, 'stored' => 'BZh9']],
-            '"assets/a.css" is compressed',
-        ];
+        yield 'encrypted' => $one(['flags' => 1], 'is protected with a password');
+        yield 'another compression' => $one(['method' => 12, 'stored' => 'BZh9'], 'is compressed in a way');
 
-        $two = static fn (string $a, string $b): array => [['name' => $a], ['name' => $b]];
-        yield 'case twins' => [$two('assets/a.css', 'assets/A.css'), '"assets/a.css" and "assets/A.css"'];
-        yield 'case twins in folders' => [$two('assets/i/a.png', 'assets/I/b.png'), '"assets/i" and "assets/I"'];
-        yield 'one name twice' => [$two('assets/a.css', 'assets/a.css'), '"assets/a.css" is in the zip twice'];
-        yield 'twice, once by backslash' => [$two('templates/a.twig', 'templates\\a.twig'), '"templates/a.twig" is in'];
-        yield 'a file, then a folder' => [$two('assets/a.css', 'assets/a.css/b.css'), '"assets/a.css" is both'];
-        yield 'a folder, then a file' => [$two('assets/a.css/b.css', 'assets/a.css'), '"assets/a.css" is both'];
+        $two = static fn (string $a, string $b, string $says, ?string $shown = null): array
+            => [[['name' => $a], ['name' => $b]], $shown ?? $b, $says];
+        yield 'case twins' => $two('assets/a.css', 'assets/A.css', 'differs only in capitals from "assets/a.css"');
+        yield 'case twins in folders' => $two(
+            'assets/i/a.png',
+            'assets/I/b.png',
+            'is in a folder that differs only in capitals from "assets/i"',
+        );
+        yield 'one name twice' => $two('assets/a.css', 'assets/a.css', 'is there twice');
+        yield 'twice, once by backslash' => $two('assets/a.css', 'assets\\a.css', 'is there twice', 'assets/a.css');
+        yield 'a file, then a folder' => $two(
+            'assets/a.css',
+            'assets/a.css/b.css',
+            'needs a folder where there is a file, "assets/a.css"',
+        );
+        yield 'a folder, then a file' => $two('assets/a.css/b.css', 'assets/a.css', 'is also the name of a folder');
 
-        yield 'a space' => [$named('assets/my photo.png'), '"assets/my photo.png" has a character'];
-        yield 'a space at the end' => [$named('templates/a.twig '), '"templates/a.twig " has a character'];
-        yield 'an accent' => [$named("assets/caf\u{e9}.png"), "\"assets/caf\u{e9}.png\" has a character"];
-        yield 'the same accent in two parts' => [$named("assets/cafe\u{301}.png"), 'has a character'];
-        yield 'not UTF-8' => [$named("assets/caf\xe9.png"), '"assets/caf?.png" has a character'];
-        yield 'NUL' => [$named("assets/a.css\0.php"), 'has a character'];
-        yield 'control and direction characters' => [
-            $named("assets/a\e[31m\n\u{202e}gnp.css"),
-            '"assets/a?[31m??gnp.css" has a character',
-        ];
-        yield 'a long name' => [
-            $named('assets/' . str_repeat('a', 300) . 'end.css'),
-            'aaaend.css" has a path that is too long',
-        ];
-        yield 'a deep path' => [$named('assets/' . str_repeat('a/', 40) . 'a.css'), 'too long or has too many folders'];
+        yield 'a space' => $case('assets/my photo.png', $character);
+        yield 'a space at the end' => $case('templates/a.twig ', $character);
+        yield 'an accent' => $case("assets/caf\u{e9}.png", $character);
+        yield 'the same accent in two parts' => $case("assets/cafe\u{301}.png", $character);
+        yield 'not UTF-8' => $case("assets/caf\xe9.png", $character, 'assets/caf?.png');
+        yield 'NUL' => $case("assets/a.css\0.php", $character, 'assets/a.css .php');
+        yield 'control and direction characters' => $case(
+            "assets/a\e[31m\n\u{202e}gnp.css",
+            $character,
+            'assets/a?[31m??gnp.css',
+        );
+        $long = 'has a path that is too long or has too many folders';
+        yield 'a long name' => $case('assets/' . str_repeat('a', 300) . 'end.css', $long, 'aaaend.css');
+        yield 'a deep path' => $case('assets/' . str_repeat('a/', 40) . 'a.css', $long, 'a/a/a/a.css');
 
         foreach (['x.php', 'x.PHP', 'x.phtml', 'x.phar', 'x.php8', 'x.php.css', 'x.pHp5.txt', 'x.pht'] as $php) {
-            yield $php => [$named("assets/{$php}"), "\"assets/{$php}\" is a PHP file"];
+            yield $php => $case("assets/{$php}", 'is a PHP file');
         }
-        yield 'PHP at the root' => [$named('functions.php'), '"functions.php" is a PHP file'];
-        yield 'PHP among the templates' => [$named('templates/x.php'), '"templates/x.php" is a PHP file'];
-        yield 'PHP named as a template' => [$named('templates/x.php.twig'), '"templates/x.php.twig" is a PHP file'];
-        yield 'PHP named as a licence' => [$named('LICENSE.php'), '"LICENSE.php" is a PHP file'];
+        yield 'PHP at the root' => $case('functions.php', 'is a PHP file');
+        yield 'PHP among the templates' => $case('templates/x.php', 'is a PHP file');
+        yield 'PHP named as a template' => $case('templates/x.php.twig', 'is a PHP file');
+        yield 'PHP named as a licence' => $case('LICENSE.php', 'is a PHP file');
+        yield 'PHP named as a licence, with a suffix' => $case('assets/LICENSE-MIT.php', 'is a PHP file');
 
-        yield 'a program' => [$named('assets/run.sh'), '"assets/run.sh" is not a kind of file'];
-        yield 'no extension' => [$named('assets/run'), '"assets/run" is not a kind of file'];
-        yield 'HTML' => [$named('assets/page.html'), '"assets/page.html" is not a kind of file'];
-        yield 'a template outside its folder' => [$named('page.twig'), '"page.twig" is not part of a theme'];
-        yield 'a folder in capitals' => [$named('Templates/a.twig'), '"Templates/a.twig" is not part of a theme'];
-        yield 'another folder' => [$named('src/site.css'), '"src/site.css" is not part of a theme'];
-        yield 'text in another folder' => [$named('src/notes.txt'), '"src/notes.txt" is not part of a theme'];
-        yield 'a font at the root' => [$named('a.woff2'), '"a.woff2" is not part of a theme'];
+        $kind = 'is not a kind of file a theme may hold';
+        yield 'a program' => $case('assets/run.sh', $kind);
+        yield 'no extension' => $case('assets/run', $kind);
+        yield 'HTML' => $case('assets/page.html', $kind);
+        yield 'a program named as a licence' => $case('assets/LICENSE.sh', $kind);
+        yield 'a program named as a licence, with a suffix' => $case('assets/LICENSE-MIT.sh', $kind);
+        yield 'a name that only starts as a licence' => $case('assets/LICENSES', $kind);
 
-        $lie = ['name' => 'assets/a.css', 'data' => str_repeat('a', 300_000)];
-        yield 'a lying size' => [[$lie + ['size' => 10]], '"assets/a.css"'];
-        yield 'a lying size, stored' => [[$lie + ['size' => 10, 'method' => 0]], '"assets/a.css"'];
-        yield 'too much at once' => [[$lie], 'too large'];
-        yield 'less than it says' => [[['name' => 'assets/a.css', 'size' => 50]], '"assets/a.css" is damaged'];
-        yield 'more than it says' => [
-            [['name' => 'assets/a.css', 'data' => str_repeat('a', 500), 'size' => 50]],
-            '"assets/a.css" is damaged',
-        ];
-        yield 'another checksum' => [[['name' => 'assets/a.css', 'crc' => 7]], '"assets/a.css" is damaged'];
-        yield 'broken compression' => [
-            [['name' => 'assets/a.css', 'data' => 'abc', 'stored' => "\xff\xff\xff"]],
-            '"assets/a.css" is damaged',
-        ];
+        yield 'a template outside its folder' => $case('page.twig', 'is not part of a theme');
+        yield 'a folder in capitals' => $case('Templates/a.twig', 'is not part of a theme');
+        yield 'another folder' => $case('src/site.css', 'is not part of a theme');
+        yield 'text in another folder' => $case('src/notes.txt', 'is not part of a theme');
+        yield 'a font at the root' => $case('a.woff2', 'is not part of a theme');
+
+        $data = str_repeat('a', 300_000);
+        yield 'a lying size' => $one(['data' => $data, 'size' => 10], 'goes past that');
+        yield 'a lying size, stored' => $one(['data' => $data, 'size' => 10, 'method' => 0], 'goes past that');
+        yield 'too much at once' => $one(['data' => $data], 'goes past that');
+        yield 'less than it says' => $one(['size' => 50], $damaged);
+        yield 'more than it says' => $one(['data' => str_repeat('a', 500), 'size' => 50], $damaged);
+        yield 'another checksum' => $one(['crc' => 7], $damaged);
+        yield 'broken compression' => $one(['data' => 'abc', 'stored' => "\xff\xff\xff"], $damaged);
     }
 
     /** @param list<array<string, mixed>> $entries */
     #[DataProvider('hostile')]
-    public function testAHostileZipIsRefusedAndLeavesNothing(array $entries, string $says): void
-    {
+    public function testAHostileZipIsRefusedAndLeavesNothing(
+        array $entries,
+        string $name,
+        string $says,
+        ?string $inFolder = '',
+    ): void {
         // A good file first, so that a refusal while writing has something to take away.
-        $message = $this->refusalOf(HandMadeZip::bytes([
-            ['name' => 'theme.json', 'data' => '{}'],
-            ['name' => 'assets/0.css'],
-            ...$entries,
-        ]));
-        self::assertStringContainsString($says, $message);
+        $good = [['name' => 'theme.json', 'data' => '{}'], ['name' => 'assets/0.css']];
+        $message = $this->refusalOf(HandMadeZip::bytes([...$good, ...$entries]));
+        self::assertStringContainsString("{$name}\" {$says}", $message);
         self::assertSame(1, preg_match('//u', $message));
-        self::assertLessThan(400, strlen($message));
+        self::assertLessThan(500, strlen($message));
 
-        $inFolder = [['name' => 'My theme/theme.json', 'data' => '{}']];
-        foreach ($entries as $entry) {
-            $inFolder[] = ['name' => 'My theme/' . ($entry['name'] === '' ? '/' : $entry['name'])] + $entry;
+        $wrapped = [];
+        foreach ([...$good, ...$entries] as $entry) {
+            $wrapped[] = ['name' => 'My theme/' . $entry['name']] + $entry;
         }
-        self::assertNotSame(self::NOT_A_THEME, $this->refusalOf(HandMadeZip::bytes($inFolder)));
+        if ($inFolder === null) {
+            $this->extract(HandMadeZip::bytes($wrapped));
+            self::assertSame(['assets/0.css', 'theme.json'], $this->written());
+            return;
+        }
+        $message = $this->refusalOf(HandMadeZip::bytes($wrapped));
+        self::assertStringContainsString("{$name}\" " . ($inFolder === '' ? $says : $inFolder), $message);
+        if (strlen($entries[0]['name']) < 90) { // a longer one is shown by its end
+            self::assertStringContainsString('"My theme/', $message);
+        }
+    }
+
+    public function testAZipThatListsTooMuchIsNotOpened(): void
+    {
+        $hidden = static fn (int $count, array $first = []): array => [
+            ['name' => 'theme.json'] + $first,
+            ...array_map(static fn (int $i): array => ['name' => ".git/{$i}", 'data' => ''], range(2, $count)),
+        ];
+        $zip = HandMadeZip::bytes($hidden(200));
+        $this->extract($zip);
+        self::assertSame(['theme.json'], $this->written(), 'ten for each file that is allowed');
+        $this->emptyInto();
+
+        $says = 'lists too many files and folders';
+        $more = HandMadeZip::bytes($hidden(201));
+        self::assertStringContainsString($says, $this->refusalOf($more));
+        // What the end of the zip says of the count is not believed.
+        $end = strlen($more) - 22;
+        $lie = substr_replace($more, "\1\0\1\0", $end + 8, 4);
+        self::assertStringContainsString($says, $this->refusalOf($lie));
+        // The list is read again for every end there is.
+        $twoEnds = $this->refusalOf($zip . substr($zip, -22));
+        self::assertStringContainsString('damaged or incomplete', $twoEnds);
+        // None is missed where one read ends and the next begins.
+        for ($i = 0; $i < 60; $i++) {
+            $data = ['data' => str_repeat('x', 55_000 + $i), 'method' => 0];
+            self::assertStringContainsString($says, $this->refusalOf(HandMadeZip::bytes($hidden(201, $data))));
+        }
     }
 
     public function testEveryNameIsCheckedBeforeAnythingIsWritten(): void
@@ -218,15 +273,33 @@ final class ThemeArchiveReaderTest extends TestCase
             [],
             [['name' => 'templates/a.twig']],
             [['name' => 'aurora/templates/a.twig']],
-            [['name' => 'themes/aurora/theme.json']],
-            [['name' => 'aurora/theme.json'], ['name' => 'boreal/theme.json']],
-            [['name' => 'aurora/theme.json'], ['name' => 'Aurora/templates/a.twig']],
+            [['name' => 'aurora/my-theme.json']],
             [['name' => 'Theme.json']],
             [['name' => '__MACOSX/theme.json']],
             [['name' => 'theme.json/', 'data' => '']],
         ];
         foreach ($zips as $entries) {
             self::assertSame(self::NOT_A_THEME, $this->refusalOf(HandMadeZip::bytes($entries)));
+        }
+    }
+
+    public function testAThemeFurtherDownIsPointedOut(): void
+    {
+        $zips = [
+            'themes/aurora' => [['name' => 'themes/aurora/theme.json'], ['name' => 'themes/aurora/assets/a.css']],
+            'aurora' => [['name' => 'README.txt'], ['name' => 'aurora/theme.json']],
+            'Aurora' => [['name' => 'Aurora/theme.json'], ['name' => 'aurora/templates/a.twig']],
+            // The one nearest the top.
+            'boreal' => [
+                ['name' => 'documentation/a/theme.json'],
+                ['name' => 'boreal/theme.json'],
+                ['name' => 'carina/theme.json'],
+            ],
+        ];
+        foreach ($zips as $folder => $entries) {
+            $message = $this->refusalOf(HandMadeZip::bytes($entries));
+            self::assertStringContainsString("in the folder \"{$folder}\"", $message);
+            self::assertStringNotContainsString('has no theme.json', $message);
         }
     }
 
@@ -287,8 +360,10 @@ final class ThemeArchiveReaderTest extends TestCase
     public function testDocumentationAndLicencesAreAllowedUnderAssets(): void
     {
         $names = [
-            'LICENSE', 'README.md', 'assets/fonts/COPYING', 'assets/fonts/LICENCE', 'assets/fonts/NOTICE',
-            'assets/fonts/OFL', 'assets/fonts/OFL.txt', 'assets/fonts/PROVENANCE.md', 'changes.txt', 'theme.json',
+            'COPYING-3', 'LICENSE', 'License-Apache-2.0', 'README.md',
+            'assets/fonts/COPYING', 'assets/fonts/LICENCE', 'assets/fonts/LICENSE-MIT', 'assets/fonts/NOTICE',
+            'assets/fonts/OFL', 'assets/fonts/OFL.txt', 'assets/fonts/PROVENANCE.md', 'assets/notice',
+            'changes.txt', 'theme.json',
         ];
         $this->extract(HandMadeZip::bytes(array_map(static fn (string $n): array => ['name' => $n], $names)));
         self::assertSame($names, $this->written());
@@ -322,7 +397,10 @@ final class ThemeArchiveReaderTest extends TestCase
 
     public function testHiddenFilesArePassedOver(): void
     {
-        $names = ['.htaccess', 'assets/.user.ini', '.git/config', 'templates/.x.php', 'assets/.a.css'];
+        $names = [
+            'Thumbs.db', 'assets/thumbs.DB', 'templates/Desktop.ini', "Icon\r", "assets/Icon\r",
+            '.htaccess', 'assets/.user.ini', '.git/config', 'templates/.x.php', 'assets/.a.css',
+        ];
         $entries = array_map(static fn (string $n): array => ['name' => $n], ['theme.json', ...$names]);
         self::assertSame([], $this->extract(HandMadeZip::bytes($entries)));
         self::assertSame(['theme.json'], $this->written());
@@ -396,6 +474,33 @@ final class ThemeArchiveReaderTest extends TestCase
             }
         }
         self::assertGreaterThan(80, $count);
+    }
+
+    public function testTheRulesHoldForOnePathOnItsOwn(): void
+    {
+        foreach (['assets/.a.css', '.DS_Store', '__MACOSX/a.txt', 'assets/__MACOSX/a.css', 'Thumbs.db'] as $path) {
+            self::assertStringContainsString('hidden', (string) ThemeArchiveRules::refusal($path), $path);
+        }
+        self::assertStringContainsString('leads out', (string) ThemeArchiveRules::refusal('templates/../.a.twig'));
+        $fonts = (string) ThemeArchiveRules::refusal('assets/a.eot');
+        self::assertStringContainsString('woff2', $fonts);
+        self::assertStringContainsString('md', $fonts);
+    }
+
+    public function testWhatClashesCanBeLeftOutAndTheRestKept(): void
+    {
+        $clashes = ThemeArchiveRules::clashes([
+            'a' => 'assets/i/a.png',
+            'b' => 'assets/I/b.png',
+            'c' => 'assets/I/b.png/c.png', // only beside the one left out is it a clash of another kind
+            'd' => 'assets/i/b.png',
+            'e' => 'assets/i/A.png',
+            'f' => 'assets/10',
+            'g' => 'assets/i/a.png',
+            'h' => 'assets/i',
+        ]);
+        self::assertSame(['b', 'c', 'e', 'g', 'h'], array_keys($clashes));
+        self::assertStringContainsString('"assets/i/a.png"', $clashes['e']);
     }
 
     private function reader(): ThemeArchiveReader
