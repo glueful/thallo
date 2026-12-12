@@ -61,6 +61,41 @@ final class SwitchedOffPackTest extends AppTestCase
         ], $this->conflicts($this->off(), $theme), 'a warning, also where the theme is in use');
     }
 
+    /** The front page fails while Commerce is off, whoever wrote what needs it. */
+    public function testAPageThatIsDrawnAllTheSameRefusesTheTheme(): void
+    {
+        $says = 'needs "shop/_product_buy.twig" from Commerce, which is switched off';
+        $edited = $this->theme();
+        $this->edit($edited, 'index.twig', self::SHOP);
+        $own = $this->theme(['templates/index.twig' => self::SHOP]);
+        $check = $this->off()->get(ThemeCheck::class);
+
+        self::assertSame([], $this->edits($this->on())->problems($edited));
+        self::assertSame(["\"index.twig\" (line 1) {$says}"], $this->edits($this->off())->problems($edited));
+        self::assertSame([['index.twig', "{$says}.", true]], $this->conflicts($this->off(), $edited));
+        self::assertSame(
+            ["{$says}."],
+            array_column($check->check($this->themeDir($own))->problems, 'message'),
+        );
+        self::assertTrue($this->off()->get(PreviewThemeValidator::class)->isValidTheme($own), 'it keeps its card');
+        // The theme has that fault without the edit.
+        $this->edit($own, 'index.twig', 'changed: ' . self::SHOP);
+        self::assertSame([], $this->edits($this->off())->problems($own));
+    }
+
+    /** The theme's partial was harmless until the edit put it on the front page. */
+    public function testAnEditThatPutsANoticeOnAPageRefusesTheTheme(): void
+    {
+        $theme = $this->theme(['templates/partials/buy.twig' => self::SHOP]);
+        self::assertSame([], $this->conflicts($this->off(), $theme));
+        $this->edit($theme, 'index.twig', '{% include "partials/buy.twig" %}');
+
+        self::assertSame(
+            ['"partials/buy.twig" (line 1) needs "shop/_product_buy.twig" from Commerce, which is switched off'],
+            $this->edits($this->off())->problems($theme),
+        );
+    }
+
     public function testAFileThatNoPackHasStillRefusesTheTheme(): void
     {
         $theme = $this->theme();
