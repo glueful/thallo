@@ -52,9 +52,12 @@ final class ThemeRecords
     {
         $file = $this->file($r->name);
         if (!is_dir($this->dir)) {
-            if (@mkdir($this->dir, 0755, true)) {
-                @chmod($this->dir, 0755); // whatever the umask: the web user opens it on every request
-            } elseif (!is_dir($this->dir)) {
+            // 0755 for every folder this makes, from its first moment: the web user opens them on every
+            // request, whatever the umask of the terminal user who writes the first record.
+            $umask = umask(0022);
+            $made = @mkdir($this->dir, 0755, true);
+            umask($umask);
+            if (!$made && !is_dir($this->dir)) {
                 throw new \RuntimeException("Cannot write {$file}: its folder cannot be created.");
             }
         }
@@ -92,13 +95,12 @@ final class ThemeRecords
     /** @return list<string> every theme with a record, a deleted or broken one included */
     public function names(): array
     {
-        clearstatcache(true, $this->dir);
-        if (!is_dir($this->dir)) {
+        if (!$this->hasFolder()) {
             return [];
         }
         $entries = @scandir($this->dir);
         if ($entries === false) {
-            throw new ThemeConfigError("The theme records in {$this->dir} cannot be read.");
+            throw $this->unusable();
         }
         $names = [];
         foreach ($entries as $entry) {
@@ -134,14 +136,29 @@ final class ThemeRecords
     private function isThere(string $file): bool
     {
         clearstatcache(true, $file);
+        return $this->hasFolder() && (file_exists($file) || is_link($file));
+    }
+
+    /**
+     * False only when there is no .installed at all. One that is there and cannot be used, such as a
+     * link to storage that is not mounted, would otherwise read as "no records".
+     */
+    private function hasFolder(): bool
+    {
         clearstatcache(true, $this->dir);
-        if (file_exists($file) || is_link($file)) {
-            return true;
+        if (!file_exists($this->dir) && !is_link($this->dir)) {
+            return false;
         }
-        // Inside a folder that cannot be entered, every file looks absent.
-        if (is_dir($this->dir) && !is_executable($this->dir)) {
-            throw new ThemeConfigError("The theme record {$file} cannot be read: its folder cannot be opened.");
+        if (!is_dir($this->dir) || !is_executable($this->dir) || !is_readable($this->dir)) {
+            throw $this->unusable();
         }
-        return false;
+        return true;
+    }
+
+    private function unusable(): ThemeConfigError
+    {
+        return new ThemeConfigError(
+            "The theme records in {$this->dir} cannot be read: it is not a folder Thallo can open.",
+        );
     }
 }

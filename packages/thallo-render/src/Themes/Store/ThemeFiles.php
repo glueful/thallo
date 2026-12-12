@@ -6,7 +6,8 @@ namespace Thallo\Render\Themes\Store;
 
 /**
  * A theme's folder as a whole. The folder itself may be reached through a link, as a hand-copied
- * theme may be; a link inside it is never followed.
+ * theme may be. A link inside it is refused, unless the caller says the folder is a hand-copied one,
+ * which may hold them.
  */
 final class ThemeFiles
 {
@@ -14,27 +15,22 @@ final class ThemeFiles
      * What the files are: each one's path, size and contents. Not their times or rights, nor a folder
      * with nothing in it.
      *
+     * @param bool $links count each link as its path and target, and a linked file's contents too; a
+     *        linked folder is not entered. False refuses a link.
      * @throws \RuntimeException for a link, or anything that cannot be read
      */
-    public static function fingerprint(string $dir): string
+    public static function fingerprint(string $dir, bool $links = false): string
     {
         $dir = rtrim($dir, '/');
-        $files = self::contents($dir)['files'];
-        sort($files, SORT_STRING);
+        ['files' => $files, 'links' => $linked] = self::contents($dir, $links);
+        $paths = [...$files, ...$linked];
+        sort($paths, SORT_STRING);
+        $linked = array_fill_keys($linked, true);
         $all = hash_init('sha256');
-        foreach ($files as $path) {
-            $handle = @fopen($dir . '/' . $path, 'r');
-            if ($handle === false) {
-                throw new \RuntimeException("Cannot read {$dir}/{$path}.");
-            }
-            $one = hash_init('sha256');
-            $size = @hash_update_stream($one, $handle);
-            $whole = fstat($handle);
-            fclose($handle);
-            if ($whole === false || $whole['size'] !== $size) {
-                throw new \RuntimeException("Cannot read {$dir}/{$path}.");
-            }
-            hash_update($all, "{$path}\0{$size}\0" . hash_final($one) . "\n");
+        foreach ($paths as $path) {
+            $full = $dir . '/' . $path;
+            $entry = isset($linked[$path]) ? self::linkEntry($full) : self::fileEntry($full);
+            hash_update($all, "{$path}\0{$entry}\n");
         }
         return hash_final($all);
     }
@@ -42,13 +38,18 @@ final class ThemeFiles
     /**
      * Copies it to a folder that does not exist yet. One that fails leaves nothing there.
      *
+     * @param bool $links copy a linked file by its contents and a linked folder as an empty one, so the
+     *        copy holds no link; a broken one fails. False refuses a link.
      * @throws \RuntimeException for a link, or anything that cannot be read or written
      */
-    public static function copy(string $from, string $to): void
+    public static function copy(string $from, string $to, bool $links = false): void
     {
         $from = rtrim($from, '/');
         $to = rtrim($to, '/');
-        ['folders' => $folders, 'files' => $files] = self::contents($from);
+        ['folders' => $folders, 'files' => $files, 'links' => $linked] = self::contents($from, $links);
+        foreach ($linked as $path) {
+            is_dir($from . '/' . $path) ? $folders[] = $path : $files[] = $path;
+        }
         if (!@mkdir($to, 0755, true)) {
             throw new \RuntimeException("Cannot create {$to}.");
         }
@@ -59,7 +60,7 @@ final class ThemeFiles
                 }
             }
             foreach ($files as $path) {
-                if (!@copy($from . '/' . $path, $to . '/' . $path)) {
+                if (!is_file($from . '/' . $path) || !@copy($from . '/' . $path, $to . '/' . $path)) {
                     throw new \RuntimeException("Cannot copy {$from}/{$path} to {$to}/{$path}.");
                 }
             }
@@ -104,11 +105,45 @@ final class ThemeFiles
         return @rmdir($path) ? $left : $left ?? $path;
     }
 
-    /** @return array{folders: list<string>, files: list<string>} relative paths, each folder before what is in it */
-    private static function contents(string $dir): array
+    /** Its size and contents. */
+    private static function fileEntry(string $file): string
+    {
+        $handle = @fopen($file, 'r');
+        if ($handle === false) {
+            throw new \RuntimeException("Cannot read {$file}.");
+        }
+        $hash = hash_init('sha256');
+        $size = @hash_update_stream($hash, $handle);
+        $whole = fstat($handle);
+        fclose($handle);
+        if ($whole === false || $whole['size'] !== $size) {
+            throw new \RuntimeException("Cannot read {$file}.");
+        }
+        return "{$size}\0" . hash_final($hash);
+    }
+
+    /**
+     * Where it points, and what is there when that is a file. A file's entry starts with a number, so
+     * the two are never alike; the target is hashed because it may hold a line break.
+     */
+    private static function linkEntry(string $link): string
+    {
+        $target = @readlink($link);
+        if ($target === false) {
+            throw new \RuntimeException("Cannot read {$link}.");
+        }
+        return "link\0" . hash('sha256', $target) . (is_file($link) ? "\0" . self::fileEntry($link) : '');
+    }
+
+    /**
+     * Relative paths, each folder before what is in it.
+     *
+     * @return array{folders: list<string>, files: list<string>, links: list<string>}
+     */
+    private static function contents(string $dir, bool $links): array
     {
         clearstatcache(true);
-        $found = ['folders' => [], 'files' => []];
+        $found = ['folders' => [], 'files' => [], 'links' => []];
         $waiting = [''];
         while ($waiting !== []) {
             $folder = array_shift($waiting);
@@ -123,6 +158,10 @@ final class ThemeFiles
                 $path = $folder . $entry;
                 $full = $dir . '/' . $path;
                 if (is_link($full)) {
+                    if ($links) {
+                        $found['links'][] = $path;
+                        continue;
+                    }
                     throw new \RuntimeException("{$full} is a link, which a theme may not hold.");
                 }
                 if (is_dir($full)) {

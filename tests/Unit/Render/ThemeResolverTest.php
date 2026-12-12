@@ -6,7 +6,10 @@ namespace Thallo\Core\Tests\Unit\Render;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Thallo\Core\Tests\Support\ChildProcesses;
+use Thallo\Core\Tests\Support\ThemeFixture;
 use Thallo\Core\Tests\Support\ThemeStoreFolder;
+use Thallo\Render\RenderThemeValidator;
 use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeLease;
@@ -20,6 +23,7 @@ use Thallo\Render\Themes\Store\ThemeResolver;
  */
 final class ThemeResolverTest extends TestCase
 {
+    use ChildProcesses;
     use ThemeStoreFolder;
 
     private const A = 'aaaaaaaaaaaaaaaa';
@@ -89,25 +93,88 @@ final class ThemeResolverTest extends TestCase
         self::assertSame(['default', 'My Theme.v2', 'clients', 'linked'], $resolver->names());
     }
 
+    /** RENDER_THEME may be any path that is a folder. It has no record, so nothing about it changes. */
+    public function testAPathInRenderThemeGoesOnWorking(): void
+    {
+        $this->file('shared/theme.json');
+        $this->file('themes/.mine/theme.json');
+        $this->file('themes/aurora/theme.json');
+        $this->version('birch', self::A);
+        $resolver = $this->resolver();
+        foreach (['../shared', '.mine', './aurora', 'aurora/', 'aurora/../../shared'] as $name) {
+            self::assertSame(
+                [$name, $this->themes . '/' . $name, null, null, 'folder'],
+                self::facts($resolver->resolve($name)),
+            );
+        }
+        self::assertNull($resolver->resolve('../nowhere'));
+        self::assertNull($resolver->resolve("aurora\0"));
+        self::assertSame(['default', 'aurora'], $resolver->names(), 'and it is not offered');
+    }
+
     /** @return iterable<string, array{string}> */
     public static function hidden(): iterable
     {
-        yield 'nothing' => [''];
         yield 'the installed versions' => ['.installed'];
+        yield 'in other letters, where the disk allows it' => ['.INSTALLED/aurora'];
         yield 'one of them' => ['.installed/aurora/' . self::A];
         yield 'one by a way round' => ['aurora/../.installed/aurora/' . self::A];
-        yield 'the folder above' => ['..'];
-        yield 'a hidden theme by its slash' => ['aurora/'];
-        yield 'and by two' => ['/aurora'];
-        yield 'a null byte' => ["aurora\0"];
+        yield 'by a longer way' => ['../themes/./.installed//aurora/' . self::A . '/'];
+        yield 'through a link' => ['linked'];
+        yield 'what waits to be installed' => ['.incoming/1/theme'];
     }
 
     #[DataProvider('hidden')]
     public function testAFolderNoRecordNamesIsNeverResolved(string $name): void
     {
-        $this->version('aurora', self::A);
+        symlink($this->version('aurora', self::A), $this->themes . '/linked');
         $this->file('themes/aurora/theme.json');
+        $this->file('themes/.incoming/1/theme/theme.json');
         self::assertNull($this->resolver()->resolve($name));
+    }
+
+    /** The folders may themselves be links to storage elsewhere, and are closed by that way too. */
+    public function testInstalledVersionsKeptElsewhereAreNotResolvedThere(): void
+    {
+        $this->file('storage/installed/aurora/' . self::A . '/theme.json');
+        symlink($this->base . '/storage/installed', $this->themes . '/.installed');
+        self::assertNull($this->resolver()->resolve('../storage/installed/aurora/' . self::A));
+        self::assertNotNull($this->resolver()->resolve('../storage'));
+    }
+
+    /** What an owner chooses is held to a plain name, however loadable the theme a path leads to. */
+    public function testAThemeChosenInTheAdminCannotBeAPath(): void
+    {
+        ThemeFixture::write($this->base . '/shared', 'shared');
+        ThemeFixture::write($this->themes . '/aurora', 'aurora');
+        $validator = new RenderThemeValidator($this->themes);
+        self::assertTrue($validator->isValidTheme('aurora'));
+        foreach (['../shared', 'aurora/../../shared', 'aurora/', './aurora', '.installed', "aurora\n"] as $path) {
+            self::assertFalse($validator->isValidTheme($path), $path);
+        }
+    }
+
+    #[DataProvider('unusable')]
+    public function testAnUnusableRecordsFolderNeverServesTheHandCopiedFolder(string $how): void
+    {
+        $this->file('themes/aurora/theme.json');
+        $this->spoilRecordsFolder($how);
+        $resolver = $this->resolver();
+        foreach ([fn () => $resolver->resolve('aurora'), fn () => $resolver->names()] as $ask) {
+            try {
+                $ask();
+                self::fail('it served or listed the folder');
+            } catch (ThemeConfigError $e) {
+                self::assertStringContainsString($this->themes . '/.installed', $e->getMessage());
+            }
+        }
+        self::assertSame('pack', $resolver->resolve('default')?->source, 'the shipped theme needs no record');
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function unusable(): iterable
+    {
+        return ThemeRecordsTest::unusable();
     }
 
     public function testAVersionNoRecordNamesDoesNotHideTheFolderOfThatName(): void
@@ -296,6 +363,73 @@ final class ThemeResolverTest extends TestCase
             proc_terminate($child, 9);
             proc_close($child);
         }
+    }
+
+    /**
+     * Cleanup's whole protocol, with nothing retired for an hour first: alone on the lease, the record
+     * without the version, its folder, its lease file, let go. Readers resolve and read throughout.
+     */
+    public function testNoReaderLosesItsFolderWhileThemesAreChangedAndCleaned(): void
+    {
+        $readers = [];
+        for ($i = 0; $i < 3; $i++) {
+            $readers[] = $this->startChild('theme_store_child.php', ['read', $this->themes, 'aurora']);
+        }
+        $records = new ThemeRecords($this->themes);
+        $removed = 0;
+        try {
+            $waiting = [];
+            $record = $this->write(ThemeRecord::installed('aurora', $this->markedVersion()));
+            foreach ($readers as $reader) {
+                $reader->waitFor('reading');
+            }
+            $until = microtime(true) + 2;
+            for ($round = 1; microtime(true) < $until || $removed < 20; $round++) {
+                self::assertLessThan($until + 30, microtime(true), 'nothing was ever free to remove');
+                if ($round % 10 === 0) {
+                    $record = $this->write($record->markDeleted());
+                    $waiting = [...$waiting, ...array_unique(array_values($record->revisions))];
+                } elseif ($round % 3 === 0 && $record->previous !== null) {
+                    $record = $this->write($record->restored());
+                } else {
+                    $record = $this->write($record->replacedBy($this->markedVersion()));
+                }
+                foreach ([...array_keys($record->retired), ...$waiting] as $version) {
+                    $dir = $this->themes . '/.installed/aurora/' . $version;
+                    $lease = ThemeLease::takeAlone($dir);
+                    if ($lease === null) {
+                        continue;
+                    }
+                    $record = $this->write($record->without((string) $version));
+                    exec('rm -rf ' . escapeshellarg($dir));
+                    unlink($dir . '.lease');
+                    $lease->release();
+                    $waiting = array_diff($waiting, [$version]);
+                    $removed++;
+                }
+                if ($record->deleted) {
+                    $records->remove('aurora');
+                    $record = $this->write(ThemeRecord::installed('aurora', $this->markedVersion()));
+                }
+            }
+        } finally {
+            foreach ($readers as $reader) {
+                $reader->signal('stop');
+            }
+            $said = array_map(static fn ($reader): string => $reader->finish(), $readers);
+        }
+        foreach ($said as $lines) {
+            self::assertMatchesRegularExpression('/\Areading\n[1-9]\d* reads, 0 lost\n\z/', $lines);
+        }
+    }
+
+    /** A version whose one file holds its own id. */
+    private function markedVersion(): string
+    {
+        $version = ThemeRecord::newId();
+        $this->version('aurora', $version);
+        $this->file("themes/.installed/aurora/{$version}/theme.json", $version);
+        return $version;
     }
 
     /** A lost lease file does not take the site down: the version is named and whole. */

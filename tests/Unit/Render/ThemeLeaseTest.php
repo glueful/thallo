@@ -105,4 +105,75 @@ final class ThemeLeaseTest extends TestCase
         $this->forbid($dir . '.lease', 0, is_readable(...));
         self::assertTrue(ThemeLease::heldByAnyone($dir), 'nobody can tell, so nothing is removed');
     }
+
+    public function testOneHolderAloneKeepsEveryoneElseOut(): void
+    {
+        $dir = $this->version('aurora', self::A);
+        $reader = ThemeLease::hold($dir);
+        self::assertNull(ThemeLease::takeAlone($dir), 'it is being read, and it does not wait');
+        $reader?->release();
+        $alone = ThemeLease::takeAlone($dir);
+        self::assertNotNull($alone);
+        self::assertNull(ThemeLease::takeAlone($dir));
+        self::assertTrue(ThemeLease::heldByAnyone($dir));
+        $alone->release();
+        self::assertFalse(ThemeLease::heldByAnyone($dir));
+    }
+
+    public function testTakingItAloneMakesAMissingLeaseFile(): void
+    {
+        $dir = $this->version('aurora', self::A);
+        unlink($dir . '.lease');
+        $umask = umask(0077);
+        try {
+            $alone = ThemeLease::takeAlone($dir);
+        } finally {
+            umask($umask);
+        }
+        self::assertNotNull($alone);
+        self::assertSame(0644, fileperms($dir . '.lease') & 0777, 'a reader under another user can open it');
+        self::assertTrue(ThemeLease::heldByAnyone($dir));
+        $alone->release();
+
+        $this->forbid($dir . '.lease', 0, is_readable(...));
+        self::assertNull(ThemeLease::takeAlone($dir), 'one that cannot be opened is not taken');
+        self::assertNull(ThemeLease::takeAlone($this->themes . '/.installed/nobody/' . self::A));
+    }
+
+    /** It had the file open, and waited for it; cleanup removed the version and the file meanwhile. */
+    public function testAReaderWaitingForAFileThatIsRemovedHoldsNothing(): void
+    {
+        $dir = $this->version('aurora', self::A);
+        $child = $this->startChild('theme_store_child.php', ['remove', $dir, '300']);
+        $child->waitFor('alone');
+        $lease = ThemeLease::hold($dir);
+        $child->finish();
+        self::assertNull($lease);
+    }
+
+    public function testASignalWhileWaitingDoesNotCostTheLease(): void
+    {
+        if (!function_exists('pcntl_signal') || !function_exists('posix_kill')) {
+            self::markTestSkipped('This PHP has no signals.');
+        }
+        $dir = $this->version('aurora', self::A);
+        $signals = 0;
+        $async = pcntl_async_signals(true);
+        $before = pcntl_signal_get_handler(SIGALRM);
+        pcntl_signal(SIGALRM, static function () use (&$signals): void {
+            $signals++;
+        });
+        $child = $this->startChild('theme_store_child.php', ['alone', $dir, '400', (string) getmypid()]);
+        try {
+            $child->waitFor('alone');
+            $lease = ThemeLease::hold($dir);
+        } finally {
+            $child->finish();
+            pcntl_signal(SIGALRM, $before);
+            pcntl_async_signals($async);
+        }
+        self::assertGreaterThan(1, $signals);
+        self::assertNotNull($lease);
+        $lease->release();
+    }
 }

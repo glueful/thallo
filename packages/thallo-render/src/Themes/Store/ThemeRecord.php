@@ -164,6 +164,12 @@ final class ThemeRecord
                 throw new \InvalidArgumentException("its \"{$key}\" is not what Thallo writes there");
             }
         }
+        if ($deleted && ($current !== null || $previous !== null)) {
+            throw new \InvalidArgumentException('it is deleted and still names a version to serve');
+        }
+        if ($previous !== null && ($previous === $current || !in_array($previous, $revisions, true))) {
+            throw new \InvalidArgumentException('its "previous" is its "current", or has no revision');
+        }
         if (!$deleted && ($current === null || ($revisions[$revision] ?? null) !== $current)) {
             throw new \InvalidArgumentException('its "current" and its "revision" do not agree');
         }

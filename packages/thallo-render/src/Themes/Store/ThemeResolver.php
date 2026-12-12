@@ -11,7 +11,7 @@ use Thallo\Render\ThemeConfigError;
  *
  * `default` is the pack's. A theme with a record is what the record names, in any case of its name,
  * and hides a hand-copied folder of that name. Any other is themes/{name}/, as it always was: the
- * name as it was given, a link followed.
+ * name as it was given, a path or a link followed, but never into .installed or .incoming.
  *
  * The answers are remembered until {@see forget()}, so a request or a job uses one version to its
  * end, and a lease on each installed version keeps cleanup away from it for as long.
@@ -180,14 +180,41 @@ final class ThemeResolver
 
     private function fromFolder(string $name): ?ResolvedTheme
     {
-        // Any path RENDER_THEME may hold today, but nothing hidden, and no second way to write a
-        // name that would pass by its record.
-        if (preg_match('#\A[^./\\\\\0][^/\\\\\0]*(?:/[^./\\\\\0][^/\\\\\0]*)*\z#', $name) !== 1) {
-            return null;
-        }
+        // Not held to a naming rule: RENDER_THEME may be any path, such as ../shared. A name chosen in
+        // the admin is, by RenderThemeValidator.
         $dir = $this->themesDir . '/' . $name;
-        clearstatcache(true, $dir);
-        return is_dir($dir) ? new ResolvedTheme($name, $dir, null, null, 'folder') : null;
+        clearstatcache(true);
+        return is_dir($dir) && !$this->isKeptFromView($dir)
+            ? new ResolvedTheme($name, $dir, null, null, 'folder')
+            : null;
+    }
+
+    /**
+     * Whether a folder is, or is in, .installed or .incoming, whichever way the path gets there. Only a
+     * record opens a version, and nothing opens an upload. Folders are compared by what they are on the
+     * disk, not by their spelling: a link and other letters can lead to the same one.
+     */
+    private function isKeptFromView(string $dir): bool
+    {
+        $closed = [];
+        foreach (['.installed', '.incoming'] as $name) {
+            $stat = @stat($this->themesDir . '/' . $name);
+            if ($stat !== false) {
+                $closed[] = [$stat['dev'], $stat['ino']];
+            }
+        }
+        $path = $closed === [] ? '' : realpath($dir);
+        if ($path === false) {
+            return true;
+        }
+        while ($path !== '') {
+            $stat = @stat($path);
+            if ($stat !== false && in_array([$stat['dev'], $stat['ino']], $closed, true)) {
+                return true;
+            }
+            $path = dirname($path) === $path ? '' : dirname($path);
+        }
+        return false;
     }
 
     /** The hand-copied folder a record stands for: its name may have been given in capitals. */
@@ -208,7 +235,8 @@ final class ThemeResolver
         $recorded = $this->records->names();
         $names = [];
         foreach ($this->folderNames() as $folder) {
-            if ($folder !== 'default' && !in_array(strtolower($folder), $recorded, true)) {
+            $isRecorded = in_array(strtolower($folder), $recorded, true);
+            if ($folder !== 'default' && !$isRecorded && $this->fromFolder($folder) !== null) {
                 $names[] = $folder;
             }
         }
