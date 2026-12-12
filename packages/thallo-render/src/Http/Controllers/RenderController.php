@@ -1032,7 +1032,7 @@ final class RenderController
     }
 
     /** Extension→MIME for theme assets (explicit — never content-sniffed). */
-    private const ASSET_MIME = [
+    public const ASSET_MIME = [
         'css' => 'text/css; charset=UTF-8',
         'js' => 'application/javascript; charset=UTF-8',
         'mjs' => 'application/javascript; charset=UTF-8',
