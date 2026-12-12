@@ -256,10 +256,11 @@ final class ThemeResolver { public function __construct(string $themesDir, strin
     public function versionDir(string $name, string $version): string; }
 final class ThemeLease { // flock on .installed/{name}/{version}.lease, opened for reading
     public static function hold(string $versionDir): ?self; public function release(): void;
-    public static function takeAlone(string $versionDir): ?self; // LOCK_EX | LOCK_NB: cleanup removes a version only while it holds this
+    public static function takeAlone(string $versionDir): ?self; // LOCK_EX | LOCK_NB: cleanup removes a version only while it holds this. Makes a missing lease file; null only when held or it cannot be opened
     public static function heldByAnyone(string $versionDir): bool; }
-final class ThemeFiles { public static function fingerprint(string $dir): string; // sha256 over sorted path, size, sha256; links refused
-    public static function copy(string $from, string $to): void; public static function remove(string $dir): void; } // remove never follows a link
+final class ThemeFiles { public static function fingerprint(string $dir, bool $links = false): string; // sha256 over sorted path, size, sha256; links refused unless $links: a hand-copied folder's, each hashed as path, target, and a linked file's contents
+    public static function copy(string $from, string $to, bool $links = false): void; // $links: as Duplicate copies today, a linked file by its contents, a linked folder empty
+    public static function remove(string $dir): void; } // remove never follows a link
 ```
 
 - Revisions and version ids are 16 hex characters from `random_bytes(8)`. Every `with` that changes what is served draws a new revision.
@@ -289,6 +290,8 @@ testAFingerprintChangesWithAByteAPathOrAMissingFile(); testRemoveDoesNotFollowAL
 - [ ] **Step 5: Commit** `feat(themes): version folders, and one record that names the current one`
 
 ### Task 5: Everything reads through the resolver, with the revision
+
+**Names and their case:** overrides, choices and cache keys stay under the name they were saved with. A hand-copied `themes/Birch` goes on finding its overrides once it has a record, here and in Task 15's Replace; test both with a capital letter. A hand-copied folder is fingerprinted and copied with `$links` true, an upload never.
 
 **Files:** Create `Themes/JobBoundaryMonitor.php`. Modify `ActiveThemeSource`, `ThemeLocator`, `RenderThemeValidator`, `TwigFactory`, `RenderPageCache`, `RenderErrorCache`, `Templates/{DatabaseTemplateLoader,CustomCssUrl}`, commerce's `ShopPageCache`, `RenderContextExtension` (`asset()`), `ThemeAppearanceSource`, `Style/{ThemeStylesheetArtifacts,CompiledStyleArtifacts,ThemeStyleArtifactCompiler}`, `Http/Controllers/{RenderController,ThemeScreenshotController}`, `Templates/{TemplateCatalog,ThemeCloner,BlockTemplateTargetChecker}`, `Themes/{ThemeGallery,ThemeCard}`, `RenderServiceProvider`, `core/src/Setup/Doctor/Doctor.php`. Test: `tests/Integration/Themes/{ResolverAdoptionTest,ThemeRevisionTest,ThemePerJobTest}.php`.
 
@@ -458,7 +461,7 @@ final class ThemeCleanup { public function run(?int $now = null): void; }
 - The binding: user, created-at, action, destination, the upload's `ThemeFiles::fingerprint()` (Duplicate: the source's name, revision and fingerprint), the destination's revision or `absent`, its folder's fingerprint when it has one, and for every workspace that names the theme or is in `effects()`: its uuid, its stored choice, the theme in effect before and after, and its override version ids. `changedSince()` rebuilds it from disk and database and compares.
 - **An upload never changes after `stage()`.** Operations work on a copy.
 - The screenshot is re-checked with `getimagesize()` and sent only as PNG, JPEG or WebP. No field holds a path or URL.
-- Cleanup re-reads each record and removes only: uploads, copies and reviews older than an hour; versions retired over an hour ago that are neither current nor previous; version folders no record names; and unfinished deletes. **It removes a version only while holding its lease exclusively (`LOCK_EX | LOCK_NB`)**, and leaves it for next time otherwise. The record is written without the version before its folder goes. With a version go its lease file and the Twig cache folders of its revisions. A failure to remove is logged and skipped.
+- Cleanup re-reads each record and removes only: uploads, copies and reviews older than an hour; versions retired over an hour ago that are neither current nor previous; version folders no record names; and unfinished deletes. **It removes a version only while holding its lease exclusively (`LOCK_EX | LOCK_NB`)**, and leaves it for next time otherwise. The record is written without the version before its folder goes. The exclusive lease is held from before the record is written until the folder and the lease file are gone, with no other work in between, and `heldByAnyone()` never decides a removal. With a version go its lease file and the Twig cache folders of its revisions. Temporary record files older than an hour go too. Test: reader processes against a replace, a restore, a delete and a full cleanup, with no read ever losing its folder. A failure to remove is logged and skipped.
 
 - [ ] **Step 1: Write the failing tests**
 
