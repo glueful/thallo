@@ -1,0 +1,261 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Core\Tests\Integration\Themes;
+
+use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Log\AbstractLogger;
+use Thallo\Contracts\Themes\ThemeChangeBusy;
+use Thallo\Contracts\Themes\ThemeChangeLock;
+use Thallo\Core\Content\Palette\PaletteFence;
+use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Core\Tests\Support\ChildProcess;
+use Thallo\Core\Tests\Support\ChildProcesses;
+use Thallo\Render\Themes\Store\ThemeRecord;
+use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\ThemeLock;
+
+/** One change to the themes at a time, whichever process makes it. */
+final class ThemeLockTest extends AppTestCase
+{
+    use ChildProcesses;
+    use InstalledThemes;
+
+    /** @var list<ChildProcess> */
+    private array $children = [];
+
+    protected function tearDown(): void
+    {
+        foreach ($this->children as $child) {
+            $child->kill();
+        }
+        $this->removeInstalledThemes();
+        parent::tearDown();
+    }
+
+    public function testTwoProcessesNeverHoldItTogether(): void
+    {
+        $file = sys_get_temp_dir() . '/thallo-theme-lock-' . bin2hex(random_bytes(4));
+        $children = [$this->child('turns', $file, '4'), $this->child('turns', $file, '4')];
+        foreach ($children as $child) {
+            self::assertSame("4 turns, 0 crossed\n", $child->finish());
+        }
+    }
+
+    public function testSharedHoldersCoexistAndBlockExclusive(): void
+    {
+        $this->holder('shared');
+
+        self::assertSame('done', $this->lock(0.2)->shared(static fn (): string => 'done'));
+        $this->expectException(ThemeChangeBusy::class);
+        $this->lock(0.2)->exclusive(static fn () => self::fail('it is held'));
+    }
+
+    public function testAnExclusiveHolderBlocksSharedOnes(): void
+    {
+        $this->holder('exclusive');
+
+        $this->expectException(ThemeChangeBusy::class);
+        $this->lock(0.2)->shared(static fn () => self::fail('it is held'));
+    }
+
+    public function testItGivesUpAfterTheWait(): void
+    {
+        $holder = $this->holder('exclusive');
+        $lock = $this->lock(1.0);
+
+        $from = microtime(true);
+        try {
+            $lock->exclusive(static fn () => self::fail('it is held'));
+            self::fail('it did not give up');
+        } catch (ThemeChangeBusy $e) {
+            self::assertSame('Another theme change is running. Try again in a moment.', $e->getMessage());
+        }
+        $waited = microtime(true) - $from;
+        self::assertGreaterThanOrEqual(1.0, $waited);
+        self::assertLessThan(1.9, $waited);
+
+        $holder->signal('go on');
+        $holder->waitFor('released');
+        self::assertSame('done', $lock->exclusive(static fn (): string => 'done'), 'and can be asked again');
+    }
+
+    public function testAKilledHolderReleasesIt(): void
+    {
+        $this->holder('exclusive')->kill();
+
+        self::assertSame('done', $this->lock(2.0)->exclusive(static fn (): string => 'done'));
+    }
+
+    #[DataProvider('modes')]
+    public function testItRefusesInsideATransaction(string $mode): void
+    {
+        $lock = $this->lock(0.2);
+        $db = $this->connection();
+        $refused = 0;
+        $try = static function () use ($lock, $mode, &$refused): void {
+            try {
+                $lock->$mode(static fn () => self::fail('it ran inside a transaction'));
+            } catch (\LogicException) {
+                $refused++;
+            }
+        };
+        $db->transaction($try);
+
+        // TemplateRepository::save() begins its own on the handle itself.
+        $db->getPDO()->beginTransaction();
+        $try();
+        $db->getPDO()->rollBack();
+
+        self::assertSame(2, $refused);
+    }
+
+    /** @return array<string,array{string}> */
+    public static function modes(): array
+    {
+        return ['exclusive' => ['exclusive'], 'shared' => ['shared']];
+    }
+
+    public function testThePaletteFenceRunsInsideIt(): void
+    {
+        $lock = $this->container()->get(ThemeChangeLock::class);
+        $fence = $this->container()->get(PaletteFence::class);
+
+        self::assertSame('saved', $lock->exclusive(
+            static fn (): string => $fence->within(static fn (): string => 'saved'),
+        ));
+        $this->expectException(\LogicException::class);
+        $fence->within(static fn () => $lock->exclusive(static fn () => self::fail('the wrong way round')));
+    }
+
+    public function testItIsReleasedWhenTheWorkFails(): void
+    {
+        try {
+            $this->lock(0.2)->exclusive(static fn () => throw new \DomainException('the work failed'));
+        } catch (\DomainException $e) {
+            self::assertSame('the work failed', $e->getMessage());
+        }
+        // Each lock has a session of its own, so one still held would stand in this one's way.
+        self::assertSame('done', $this->lock(0.2)->exclusive(static fn (): string => 'done'));
+    }
+
+    /** What the request learned before it waited is not what the work decides on. */
+    #[DataProvider('modes')]
+    public function testTheWorkStartsWithNothingRemembered(string $mode): void
+    {
+        $old = $this->installed();
+        $themes = $this->container()->get(ThemeResolver::class);
+        self::assertSame($old->revision, $themes->resolve($old->name)?->revision);
+        $new = $this->replaced($old, []);
+        $link = sys_get_temp_dir() . '/thallo-theme-lock-' . bin2hex(random_bytes(4));
+        symlink($this->versionDir($old), $link);
+        self::assertStringEndsWith((string) $old->current, (string) realpath($link));
+        exec('ln -sfn ' . escapeshellarg($this->versionDir($new)) . ' ' . escapeshellarg($link));
+        self::assertStringEndsWith((string) $old->current, (string) realpath($link), 'PHP remembers where it led');
+
+        [$path, $revision] = $this->container()->get(ThemeChangeLock::class)
+            ->$mode(static fn (): array => [(string) realpath($link), $themes->resolve($old->name)?->revision]);
+        unlink($link);
+        self::assertStringEndsWith((string) $new->current, $path);
+        self::assertSame($new->revision, $revision);
+    }
+
+    public function testWhatTheWorkChangedIsSeenAfterIt(): void
+    {
+        $old = $this->installed();
+        $themes = $this->container()->get(ThemeResolver::class);
+        $new = $this->container()->get(ThemeChangeLock::class)->exclusive(function () use ($old, $themes): ThemeRecord {
+            $themes->resolve($old->name);
+            return $this->replaced($old, []);
+        });
+
+        self::assertSame($new->revision, $themes->resolve($old->name)?->revision);
+    }
+
+    public function testACallInsideItsOwnWorkRunsUnderTheLockAlreadyHeld(): void
+    {
+        $lock = $this->lock(0.2);
+        $inner = static fn (): string => 'inner';
+
+        self::assertSame(['inner', 'inner'], $lock->exclusive(
+            static fn (): array => [$lock->exclusive($inner), $lock->shared($inner)],
+        ));
+        self::assertSame('inner', $lock->shared(static fn (): string => $lock->shared($inner)));
+        $lock->exclusive(function () use ($lock, $inner): void {
+            $lock->exclusive($inner);
+            $this->assertHeld('the inner call let go of it');
+        });
+    }
+
+    /** Two holders that each waited for the other to let go would both wait in vain. */
+    public function testASharedHolderCannotAskForItAlone(): void
+    {
+        $lock = $this->lock(0.2);
+
+        $this->expectException(\LogicException::class);
+        $lock->shared(static fn () => $lock->exclusive(static fn () => self::fail('it is only shared')));
+    }
+
+    public function testItOutlivesAReconnectOfTheWorksOwnConnection(): void
+    {
+        $this->lock(0.2)->exclusive(function (): void {
+            $this->connection()->reconnect();
+            $this->assertHeld('the reconnect let go of it');
+        });
+    }
+
+    /** The work is done by then, so its answer stands; what cannot be known is logged. */
+    public function testALockLostDuringTheWorkIsLogged(): void
+    {
+        $log = new class extends AbstractLogger {
+            /** @var list<string> */
+            public array $lines = [];
+
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                $this->lines[] = "{$level}: {$message}";
+            }
+        };
+        $lock = $this->lock(0.2, $log);
+
+        self::assertSame('done', $lock->exclusive(function (): string {
+            $ended = $this->connection()->getPDO()->prepare(
+                "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objid = ? AND granted"
+            );
+            $ended->execute([crc32('thallo:themes') & 0x7FFFFFFF]);
+            self::assertSame([true], $ended->fetchAll(\PDO::FETCH_COLUMN));
+            return 'done';
+        }));
+        self::assertCount(1, $log->lines);
+        self::assertStringStartsWith('error: [Thallo] The lock on theme changes was lost', $log->lines[0]);
+        self::assertSame('again', $lock->exclusive(static fn (): string => 'again'));
+        self::assertCount(1, $log->lines);
+    }
+
+    private function lock(float $wait, ?AbstractLogger $logger = null): ThemeLock
+    {
+        return new ThemeLock($this->connection(), $this->container()->get(ThemeResolver::class), $logger, $wait);
+    }
+
+    private function assertHeld(string $otherwise): void
+    {
+        try {
+            $this->lock(0.1)->shared(static fn () => self::fail($otherwise));
+        } catch (ThemeChangeBusy) {
+            $this->addToAssertionCount(1);
+        }
+    }
+
+    private function holder(string $mode): ChildProcess
+    {
+        $child = $this->child('hold', $mode);
+        $child->waitFor('held');
+        return $child;
+    }
+
+    private function child(string ...$args): ChildProcess
+    {
+        return $this->children[] = $this->startChild('theme_lock_child.php', array_values($args));
+    }
+}

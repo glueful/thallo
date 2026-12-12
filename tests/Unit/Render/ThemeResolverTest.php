@@ -365,6 +365,39 @@ final class ThemeResolverTest extends TestCase
         self::assertNull($resolver->resolve('birch'));
     }
 
+    /** Whether or not it is there: a name is spoken for before anything is installed under it. */
+    public function testItTellsWhichNameASpellingMeans(): void
+    {
+        $resolver = new ThemeResolver($this->themes, $this->base . '/pack');
+        self::assertTrue($resolver->means('aurora/', 'aurora'), 'no themes folder yet');
+        self::assertTrue($resolver->means('./aurora', 'aurora'), 'no themes folder yet');
+
+        $this->file('themes/birch/theme.json');
+        $this->file('shared/theme.json');
+        $this->file('outside/theme.json');
+        symlink($this->base . '/outside', $this->themes . '/linked');
+        symlink($this->themes . '/birch', $this->base . '/way-in');
+        foreach (['aurora', 'birch'] as $name) {
+            $other = $name === 'aurora' ? 'birch' : 'aurora';
+            foreach ([$name, ucfirst($name), "{$name}/", "./{$name}", "../themes/{$name}/.", "./{$name}//"] as $given) {
+                self::assertTrue($resolver->means($given, $name), $given);
+                self::assertTrue($resolver->means($given, ucfirst($name)), $given);
+                self::assertFalse($resolver->means($given, $other), $given);
+            }
+        }
+        self::assertTrue($resolver->means('../way-in', 'birch'));
+        foreach (['../shared', '../outside', '', '.', '..', 'aurora/inner', 'aurora-2', '../aurora'] as $given) {
+            foreach (['aurora', 'birch', 'shared', 'linked'] as $name) {
+                self::assertFalse($resolver->means($given, $name), "{$given} is not {$name}");
+            }
+        }
+        // The pack's theme goes by one spelling only; Default would be a folder of the site's.
+        self::assertTrue($resolver->means('default', 'default'));
+        foreach (['Default', 'default/', './default'] as $given) {
+            self::assertFalse($resolver->means($given, 'default'), $given);
+        }
+    }
+
     public function testARevisionIsServedFromTheVersionItNamed(): void
     {
         $a = $this->version('aurora', self::A);

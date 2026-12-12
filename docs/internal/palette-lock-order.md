@@ -1,9 +1,15 @@
 # Palette lock order and writer inventory
 
-Custom palette spec §4.3–§4.6. Every path that takes the palette row takes it FIRST.
+Custom palette spec §4.3–§4.6. Every path that takes the palette row takes it FIRST in its
+transaction. The lock on theme changes is taken before the transaction starts.
 
 ## Lock order
 
+0. Theme changes: `pg_try_advisory_lock(crc32('thallo:themes') & 0x7FFFFFFF)`, or its `_shared` form
+   (ThemeLock). Held by a database session of its own, not by a transaction: the work inside it may run
+   several transactions, and each takes the locks below as usual. It is never taken inside a
+   transaction (`LogicException`), so it can never come after one of them. It waits ten seconds at
+   most. Inside its own work it is not taken again, and shared work cannot ask for it exclusively.
 1. `palette_state` row: `UPDATE palette_state SET generation = generation` (PaletteState::lock()), or
    `generation = generation + 1` for a palette mutation (PaletteState::bump()).
 2. Advisory document locks, each path's existing order unchanged:
