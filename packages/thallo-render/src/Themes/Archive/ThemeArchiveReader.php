@@ -17,6 +17,16 @@ use Thallo\Render\Themes\Store\ThemeFiles;
 final class ThemeArchiveReader
 {
     private const CHUNK = 65536;
+    private const DAMAGED = 'The zip is damaged or incomplete. Make it again, or download it again.';
+
+    /** How far from the end of the file the zip's end may start: its longest comment, and its own size. */
+    private const END = 65535 + 22 + 20;
+
+    /** Room for the folders, and for the hidden file that macOS adds for each. */
+    private const MOST_ENTRIES_PER_FILE = 10;
+
+    /** An empty file, compressed, takes a few bytes. */
+    private const NOTHING = 5;
 
     private const KIND = 0170000;
     private const LINK = 0120000;
@@ -66,14 +76,45 @@ final class ThemeArchiveReader
                 'The zip is too large. It may be ' . self::megabytes($this->maxZipBytes) . ' at most.',
             );
         }
-        if (@file_get_contents($zip, length: 2) !== 'PK') {
-            throw new ThemeArchiveRefused('This file is not a zip.');
-        }
+        $this->refuseEndlessList($zip);
         $archive = new \ZipArchive();
         if (@$archive->open($zip, \ZipArchive::RDONLY) !== true) {
-            throw new ThemeArchiveRefused('The zip is damaged or incomplete. Make it again, or download it again.');
+            throw new ThemeArchiveRefused(self::DAMAGED);
         }
         return $archive;
+    }
+
+    /**
+     * Before the zip is opened, because opening it reads the whole list of what is in it, which a small
+     * zip can make take minutes. What the zip says of the count is not believed: each entry of the list
+     * starts with the same four bytes. A file's contents can hold those as well, so this may count too
+     * many, never too few, as long as the list is read once. It is read again for each end that the zip
+     * has, so there may be only one.
+     */
+    private function refuseEndlessList(string $zip): void
+    {
+        $in = @fopen($zip, 'r');
+        $kept = $in === false ? '' : (string) @fread($in, 2);
+        if ($in === false || $kept !== 'PK') {
+            throw new ThemeArchiveRefused('This file is not a zip.');
+        }
+        $entries = 0;
+        while (!feof($in) && ($chunk = @fread($in, self::CHUNK)) !== false) {
+            $chunk = $kept . $chunk;
+            $entries += substr_count($chunk, "PK\1\2");
+            $kept = substr($chunk, -3);
+        }
+        $most = $this->maxFiles * self::MOST_ENTRIES_PER_FILE;
+        if ($entries > $most) {
+            throw new ThemeArchiveRefused(
+                "The zip lists too many files and folders: more than {$most}, with the hidden ones. "
+                . 'Leave out hidden folders such as .git, and make it again.',
+            );
+        }
+        fseek($in, max(0, (int) filesize($zip) - self::END));
+        if (substr_count((string) stream_get_contents($in), "PK\5\6") > 1) {
+            throw new ThemeArchiveRefused(self::DAMAGED);
+        }
     }
 
     /**
@@ -85,16 +126,15 @@ final class ThemeArchiveReader
     {
         $names = [];
         for ($i = 0; $i < $archive->numFiles; $i++) {
-            // As it is written there. Windows puts backslashes between folders.
-            $name = str_replace('\\', '/', (string) $archive->getNameIndex($i, \ZipArchive::FL_ENC_RAW));
+            $name = self::nameOf($archive, $i);
             // Also what is passed over: a zip with such an entry was made to do harm.
             $refusal = ThemeArchiveRules::badPath(preg_replace('~(?<=[^/])/\z~', '', $name))
-                ?? self::badEntry($archive, $i, $folder);
+                ?? self::badEntry($archive, $i, str_ends_with($name, '/'));
             if ($refusal !== null) {
                 throw self::refused($name, $refusal);
             }
             // Folders are made for the files in them, so an entry of their own says nothing.
-            if ($folder || str_ends_with($name, '/') || ThemeArchiveRules::passedOver($name)) {
+            if (str_ends_with($name, '/') || ThemeArchiveRules::passedOver($name)) {
                 continue;
             }
             $names[$i] = $name;
@@ -113,24 +153,32 @@ final class ThemeArchiveReader
                 throw self::refused($name, $refusal);
             }
         }
-        self::refuseTwins($files);
+        foreach (ThemeArchiveRules::clashes($files) as $i => $clash) {
+            throw self::refused($names[$i], $clash);
+        }
         return $files;
     }
 
+    /** As it is written in the zip, but Windows puts backslashes between folders. */
+    private static function nameOf(\ZipArchive $archive, int $i): string
+    {
+        return str_replace('\\', '/', (string) $archive->getNameIndex($i, \ZipArchive::FL_ENC_RAW));
+    }
+
     /**
-     * @param ?bool $folder set to whether the zip says it is a folder
+     * @param bool $folder whether it has a folder's name
      * @return ?string what is wrong with an entry, whatever its name
      */
-    private static function badEntry(\ZipArchive $archive, int $i, ?bool &$folder): ?string
+    private static function badEntry(\ZipArchive $archive, int $i, bool $folder): ?string
     {
+        $damaged = 'is damaged. Make the zip again, or download it again.';
         $about = $archive->statIndex($i);
         $attributes = 0;
         if ($about === false || !$archive->getExternalAttributesIndex($i, $system, $attributes)) {
-            return 'is damaged. Make the zip again, or download it again.';
+            return $damaged;
         }
         // Whatever system made the zip: some write a Unix mode and name another. Windows leaves it 0.
         $kind = ($attributes >> 16) & self::KIND;
-        $folder = $kind === self::FOLDER;
         return match (true) {
             $kind === self::LINK
                 => 'is a link to another file. A theme may not hold links: put the file itself there.',
@@ -140,6 +188,9 @@ final class ThemeArchiveReader
             // The two that every zip tool writes; others depend on how PHP was built.
             !in_array($about['comp_method'], [\ZipArchive::CM_STORE, \ZipArchive::CM_DEFLATE], true)
                 => 'is compressed in a way this site does not read. Make the zip again with the usual settings.',
+            // Either way something in the zip would be dropped without a word.
+            !$folder && $kind === self::FOLDER,
+            $folder && ($about['size'] !== 0 || $about['comp_size'] > self::NOTHING) => $damaged,
             default => null,
         };
     }
@@ -156,40 +207,18 @@ final class ThemeArchiveReader
         }
         $folder = strstr((string) reset($names), '/', true) . '/';
         $outside = array_filter($names, static fn (string $name): bool => !str_starts_with($name, $folder));
-        if ($outside !== [] || !in_array($folder . 'theme.json', $names, true)) {
+        if ($outside === [] && in_array($folder . 'theme.json', $names, true)) {
+            return $folder;
+        }
+        $found = array_filter($names, static fn (string $name): bool => str_ends_with($name, '/theme.json'));
+        if ($found === []) {
             throw new ThemeArchiveRefused('This is not a Thallo theme: it has no theme.json.');
         }
-        return $folder;
-    }
-
-    /**
-     * Two names that some disk would take for one, also as folders on the way to a file.
-     *
-     * @param array<int, string> $files
-     */
-    private static function refuseTwins(array $files): void
-    {
-        $seen = [];
-        foreach ($files as $file) {
-            $path = '';
-            foreach (explode('/', $file) as $part) {
-                $path = $path === '' ? $part : "{$path}/{$part}";
-                $isFile = $path === $file;
-                [$other, $otherIsFile] = $seen[strtolower($path)] ?? [$path, null];
-                $seen[strtolower($path)] ??= [$path, $isFile];
-                if ($other !== $path) {
-                    throw new ThemeArchiveRefused(
-                        "\"{$other}\" and \"{$path}\" differ only in capitals. Rename one of them.",
-                    );
-                }
-                if ($isFile && $otherIsFile) {
-                    throw self::refused($path, 'is in the zip twice.');
-                }
-                if ($otherIsFile !== null && $isFile !== $otherIsFile) {
-                    throw self::refused($path, 'is both a file and a folder in the zip.');
-                }
-            }
-        }
+        usort($found, static fn (string $a, string $b): int => substr_count($a, '/') <=> substr_count($b, '/'));
+        throw new ThemeArchiveRefused(
+            'The theme.json in this zip is in the folder "' . self::shown(dirname($found[0])) . '", with other '
+            . 'things beside or around it. Make a zip of that folder alone, and upload that one.',
+        );
     }
 
     /** @param array<int, string> $files */
@@ -228,7 +257,8 @@ final class ThemeArchiveReader
     /** @return int how many bytes it has */
     private function writeFile(\ZipArchive $archive, int $i, string $file, string $into, int $left): int
     {
-        $damaged = self::refused($file, 'is damaged. Make the zip again, or download it again.');
+        $name = self::nameOf($archive, $i);
+        $damaged = self::refused($name, 'is damaged. Make the zip again, or download it again.');
         $about = $archive->statIndex($i);
         $in = @$archive->getStreamIndex($i);
         if ($about === false || $in === false) {
@@ -249,7 +279,7 @@ final class ThemeArchiveReader
                 if ($bytes > $left) {
                     throw new ThemeArchiveRefused(
                         'The theme is too large. Its files may come to ' . self::megabytes($this->maxUnpackedBytes)
-                        . ' at most, and "' . self::shown($file) . '" goes past that.',
+                        . ' at most, and "' . self::shown($name) . '" goes past that.',
                     );
                 }
                 hash_update($checksum, $chunk);
