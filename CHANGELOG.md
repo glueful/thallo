@@ -55,8 +55,8 @@ as the next release, never a mutated tag.
   background video file may look different, and shorter. If your theme has its own copy of the
   default theme's `blocks.css`, the copy keeps the fault. A little above
   `.thallo-block-container__video` in it, a comment lists names such as `t-bg-*`: put a comma and a
-  space in place of each slash between them. Copy across two rules as well, for the next two fixes:
-  the one on `.thallo-block-container > .thallo-picture`, and the one that ends in
+  space in place of each slash between them. Copy two rules to the end of the file as well, for the
+  next two fixes: the one on `.thallo-block-container > .thallo-picture`, and the one that ends in
   `.thallo-block-container__video-frame) { pointer-events: none; }`.
 - **A Container's background image follows its rounded corners.** Where the server makes WebP copies,
   a JPEG or PNG background kept square corners in a Container with rounded ones. It is now cut to
