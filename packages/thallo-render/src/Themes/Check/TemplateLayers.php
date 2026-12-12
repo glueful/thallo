@@ -20,6 +20,9 @@ final class TemplateLayers
     /** @var array<'theme'|'package'|'default', FilesystemLoader> */
     private readonly array $loaders;
 
+    /** @var list<array{string, FilesystemLoader}> the packs that are switched off */
+    private readonly array $switchedOffLoaders;
+
     /**
      * Every folder is a templates folder, the one names are relative to.
      *
@@ -43,6 +46,11 @@ final class TemplateLayers
             'package' => self::loader($contributedDirs),
             'default' => self::loader([$defaultDir]),
         ];
+        $this->switchedOffLoaders = array_map(
+            static fn (string $dir, string $pack): array => [$pack, self::loader([$dir])],
+            array_keys($switchedOff),
+            $switchedOff,
+        );
     }
 
     /** @return list<string> every template any layer holds, sorted */
@@ -75,11 +83,16 @@ final class TemplateLayers
         return isset($this->overrides[$name]) || $this->layerOf($name) !== null;
     }
 
+    public function hasSwitchedOffPacks(): bool
+    {
+        return $this->switchedOff !== [];
+    }
+
     /** The pack that would supply it if it were on; null when none would. */
     public function switchedOffPackWith(string $name): ?string
     {
-        foreach ($this->switchedOff as $dir => $pack) {
-            if (self::loader([$dir])->exists($name)) {
+        foreach ($this->switchedOffLoaders as [$pack, $loader]) {
+            if ($loader->exists($name)) {
                 return $pack;
             }
         }

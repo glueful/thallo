@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes\Check;
 
-use Thallo\Render\RenderContextExtension;
 use Thallo\Render\Templates\StyleCalls;
 use Twig\Environment;
 use Twig\Error\SyntaxError;
+use Twig\Extension\ExtensionInterface;
 use Twig\Loader\ArrayLoader;
 use Twig\Node\BlockReferenceNode;
 use Twig\Node\EmbedNode;
@@ -69,21 +69,20 @@ final class TemplateDependencies
     /** @var array<string, Dependency> */
     private array $found = [];
 
-    public function __construct(private readonly RenderContextExtension $extension)
+    /** @var \WeakMap<ModuleNode, array<int, ModuleNode>> the templates each has in place, by index */
+    private static \WeakMap $embedded;
+
+    /** @param ExtensionInterface $extension the site's functions (RenderContextExtension) */
+    public function __construct(private readonly ExtensionInterface $extension)
     {
     }
 
     /**
-     * In line order. A source that does not parse lists nothing: TemplateLinter reports it.
-     *
-     * @return list<Dependency>
+     * @param ModuleNode $module what {@see parse()} returns
+     * @return list<Dependency> in line order
      */
-    public function of(string $source, string $name): array
+    public function of(ModuleNode $module): array
     {
-        $module = $this->parse($source, $name);
-        if ($module === null) {
-            return [];
-        }
         $this->found = [];
         $this->module($module, false, false);
         $found = array_values($this->found);
@@ -91,7 +90,7 @@ final class TemplateDependencies
         return $found;
     }
 
-    /** Null for a source that does not parse. */
+    /** Null for a source that does not parse: TemplateLinter reports it. */
     public function parse(string $source, string $name): ?ModuleNode
     {
         $env = new Environment(new ArrayLoader([]), ['autoescape' => 'html']);
@@ -132,10 +131,9 @@ final class TemplateDependencies
     private function walk(Node $node, bool $conditional, bool $inBlock, ModuleNode $module, array &$drawn): void
     {
         if ($node instanceof EmbedNode) {
-            foreach ($module->getAttribute('embedded_templates') as $embedded) {
-                if ($embedded->getAttribute('index') === $node->getAttribute('index')) {
-                    $this->module($embedded, $conditional, $inBlock, $node);
-                }
+            $embedded = self::embedded($module, $node);
+            if ($embedded !== null) {
+                $this->module($embedded, $conditional, $inBlock, $node);
             }
         } elseif ($node instanceof IncludeNode) {
             $optional = $node->getAttribute('ignore_missing') === true;
@@ -198,6 +196,20 @@ final class TemplateDependencies
         }
         $optional = $ignoreMissing instanceof ConstantExpression && $ignoreMissing->getAttribute('value') === true;
         return ['target' => $target ?? $node, 'optional' => $optional];
+    }
+
+    /** The template an embed writes in place. The search is done once for a module, which may have many. */
+    public static function embedded(ModuleNode $module, EmbedNode $embed): ?ModuleNode
+    {
+        self::$embedded ??= new \WeakMap();
+        if (!isset(self::$embedded[$module])) {
+            $byIndex = [];
+            foreach ($module->getAttribute('embedded_templates') as $embedded) {
+                $byIndex[$embedded->getAttribute('index')] = $embedded;
+            }
+            self::$embedded[$module] = $byIndex;
+        }
+        return self::$embedded[$module][$embed->getAttribute('index')] ?? null;
     }
 
     /** The line a target is reported on. */

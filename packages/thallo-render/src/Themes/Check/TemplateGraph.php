@@ -34,6 +34,7 @@ final class TemplateGraph
     {
         $problems = [];
         $ofPacks = [];
+        $outlines = [];
         $report = static function (
             string $name,
             int $line,
@@ -68,7 +69,14 @@ final class TemplateGraph
             if (isset(TemplatePolicy::DISK_ONLY_TEMPLATES[$name])) {
                 continue;
             }
-            foreach ($this->dependencies->of($template['source'], $name) as $needs) {
+            $module = $this->dependencies->parse($template['source'], $name);
+            if ($module === null) {
+                continue;
+            }
+            if ($layers->hasSwitchedOffPacks()) {
+                $outlines[$name] = DrawnTemplates::outline($module, $name);
+            }
+            foreach ($this->dependencies->of($module) as $needs) {
                 ['kind' => $kind, 'target' => $target, 'line' => $line] = $needs;
                 $says = $kind === 'has block' ? 'block' : $kind;
                 if ($target === null) {
@@ -117,7 +125,7 @@ final class TemplateGraph
         }
         $always = $ofPacks === []
             ? []
-            : (new DrawnTemplates($this->dependencies))->needsOfSwitchedOffPacks($layers);
+            : (new DrawnTemplates($layers, $outlines))->needsOfSwitchedOffPacks();
         foreach ($ofPacks as $key => [$name, $line, $target, $pack]) {
             $problems[$key] = new ThemeProblem(
                 self::file($name),

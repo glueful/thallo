@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes\Check;
 
 use Thallo\Render\Templates\StyleCalls;
-use Thallo\Render\Templates\TemplatePolicy;
+use Thallo\Render\Twig\RenderDepthExtension;
 use Twig\Node\BlockReferenceNode;
 use Twig\Node\EmbedNode;
 use Twig\Node\Expression\BlockReferenceExpression;
@@ -21,22 +21,30 @@ use Twig\Node\Node;
  * Where a page that the site draws always needs a template of a pack that is switched off, so that it
  * fails until the pack is on.
  *
- * It starts from the templates the site asks for by name and follows only what always runs: a block as
- * the page has it, not as its layout does where the page replaces it, and nothing in a condition. So a
- * template that no page leads to counts as not drawn: it may be a leftover, and a block of the page
- * builder is drawn only where somebody put it. Nor does it go into a template the pack has too, which
- * is there for the pack's own pages.
+ * It starts from the few templates that every site draws and follows only what always runs: a block as
+ * the page has it, not as its layout does where the page replaces it, and nothing in a condition. Every
+ * other template counts as not drawn. One for a content type may be for a type the site does not have,
+ * a layout for one nobody made, and a block of the page builder is drawn only where somebody put it.
+ * The list is short because a wrong refusal is worse than a missed one: it keeps a theme that works
+ * from being used. Nor does it go into a template the pack has too, which is there for its own pages.
  *
- * @phpstan-type Step array{
- *   kind:'need'|'block'|'parent', name:?string, line:int, optional:bool, draws:bool, with:?Outline
+ * The theme may be an upload nobody has checked, so what a template needs is settled once, whichever
+ * pages lead to it. Only its blocks are gone through for each page, which may replace them, and that
+ * ends at a limit; what is not reached by then counts as not drawn.
+ *
+ * @phpstan-type Need array{name:?string, line:int, optional:bool, draws:bool}
+ * @phpstan-type Section array{needs:list<Need>, embeds:list<Outline>, blocks:array<string, true>, parent:bool}
+ * @phpstan-type Outline array{
+ *   id:string, file:string, parent:?Need, uses:bool, sections:array<string, Section>
  * }
- * @phpstan-type Outline array{id:string, file:string, parent:?Step, sections:array<string, list<Step>>}
  */
 final class DrawnTemplates
 {
-    /** What the site asks for itself (RenderController, SearchPageController). */
-    private const PAGES = '#\A(?:(?:404|archive|entry|error|index|listing|terms)'
-        . '|(?:entry|terms|listing|archive)/[^/]+|layouts/(?:entry|listing|archive)|search/results)\.twig\z#';
+    private const PAGES = ['index.twig', 'entry.twig', '404.twig', 'error.twig'];
+
+    private const MOST_BLOCKS = 1_000_000;
+
+    private int $blocks = 0;
 
     /** @var array<string, true> */
     private array $found = [];
@@ -47,24 +55,28 @@ final class DrawnTemplates
     /** @var array<string, true> by the id of what was ever in the queue */
     private array $seen = [];
 
-    public function __construct(private readonly TemplateDependencies $dependencies)
-    {
+    /** @var array<string, true> the sections whose own needs are settled, which are the same on any page */
+    private array $settled = [];
+
+    /** @param array<string, Outline> $outlines every template that parses, by name ({@see outline()}) */
+    public function __construct(
+        private readonly TemplateLayers $layers,
+        private readonly array $outlines,
+        private readonly int $mostBlocks = self::MOST_BLOCKS,
+    ) {
     }
 
     /** @return array<string, true> by {@see key()} */
-    public function needsOfSwitchedOffPacks(TemplateLayers $layers): array
+    public function needsOfSwitchedOffPacks(): array
     {
-        $this->found = [];
-        $this->queue = [];
-        $this->seen = [];
-        foreach ($layers->names() as $name) {
-            if (preg_match(self::PAGES, $name) === 1) {
-                $this->add($name, $layers);
-            }
+        $this->found = $this->queue = $this->seen = $this->settled = [];
+        $this->blocks = 0;
+        foreach (self::PAGES as $name) {
+            $this->add($name);
         }
         // It grows on the way.
-        for ($i = 0; $i < count($this->queue); $i++) {
-            $this->draw($this->queue[$i], $layers);
+        for ($i = 0; $i < count($this->queue) && $this->blocks < $this->mostBlocks; $i++) {
+            $this->draw($this->queue[$i]);
         }
         return $this->found;
     }
@@ -74,11 +86,11 @@ final class DrawnTemplates
         return "{$file}:{$line}:{$target}";
     }
 
-    private function add(string $name, TemplateLayers $layers): void
+    private function add(string $name): void
     {
         if (!isset($this->seen[$name])) {
             $this->seen[$name] = true;
-            $outline = $this->outlineOf($name, $layers);
+            $outline = $this->outlineOf($name);
             if ($outline !== null) {
                 $this->queue[] = $outline;
             }
@@ -86,66 +98,75 @@ final class DrawnTemplates
     }
 
     /** @return Outline|null null for one that is not looked into */
-    private function outlineOf(string $name, TemplateLayers $layers): ?array
+    private function outlineOf(string $name): ?array
     {
-        if (isset(TemplatePolicy::DISK_ONLY_TEMPLATES[$name]) || $layers->switchedOffPackWith($name) !== null) {
-            return null;
-        }
-        $template = $layers->get($name);
-        $module = $template === null ? null : $this->dependencies->parse($template['source'], $name);
-        return $module === null ? null : self::outline($module, $name, $name);
+        return $this->layers->switchedOffPackWith($name) !== null ? null : $this->outlines[$name] ?? null;
     }
 
     /** @param Outline $page */
-    private function draw(array $page, TemplateLayers $layers): void
+    private function draw(array $page): void
     {
-        $chain = [$page];
-        $ids = [$page['id'] => true];
-        for ($last = $page; $last['parent'] !== null; $last = $next) {
-            $parent = $this->settle($last['file'], $last['parent'], $layers);
-            $next = $parent === null || isset($ids[$parent]) ? null : $this->outlineOf($parent, $layers);
-            if ($next === null) {
-                break;
+        $chain = [];
+        $next = $page;
+        // The renderer stops a page that is deeper.
+        while ($next !== null && count($chain) < RenderDepthExtension::LIMIT) {
+            if ($next['uses']) {
+                return; // `use` brings blocks too, and which ones is not worked out here
             }
-            $ids[$parent] = true;
             $chain[] = $next;
+            $target = $next['parent']['name'] ?? null;
+            $next = $target !== null && $this->layers->exists($target)
+                ? $this->outlineOf($this->layers->canonical($target))
+                : null;
+        }
+        $having = [];
+        foreach ($chain as $i => $outline) {
+            if ($outline['parent'] !== null) {
+                $this->settle($outline['file'], $outline['parent']);
+            }
+            $this->blocks += count($outline['sections']);
+            foreach ($outline['sections'] as $block => $section) {
+                $having[$block][] = $i;
+            }
         }
         $done = [];
         foreach (array_keys($chain) as $i) {
-            $this->section($chain, $i, '', $layers, $done);
+            $this->section($chain, $having, $i, '', $done);
         }
     }
 
     /**
      * @param non-empty-list<Outline> $chain a page, its parent, and so on
+     * @param array<string, list<int>> $having which of them have a block, in that order
      * @param array<string, true> $done
      */
-    private function section(array $chain, int $i, string $section, TemplateLayers $layers, array &$done): void
+    private function section(array $chain, array $having, int $i, string $name, array &$done): void
     {
-        if (isset($done["{$i}:{$section}"])) {
+        if (isset($done["{$i}:{$name}"])) {
             return;
         }
-        $done["{$i}:{$section}"] = true;
-        foreach ($chain[$i]['sections'][$section] ?? [] as $step) {
-            if ($step['with'] !== null) {
-                if (!isset($this->seen[$step['with']['id']])) {
-                    $this->seen[$step['with']['id']] = true;
-                    $this->queue[] = $step['with'];
+        $done["{$i}:{$name}"] = true;
+        ['id' => $id, 'file' => $file, 'sections' => [$name => $section]] = $chain[$i];
+        if (!isset($this->settled["{$id}:{$name}"])) {
+            $this->settled["{$id}:{$name}"] = true;
+            foreach ($section['needs'] as $need) {
+                $target = $this->settle($file, $need);
+                if ($target !== null && $need['draws']) {
+                    $this->add($target);
                 }
-            } elseif ($step['kind'] === 'need') {
-                $target = $this->settle($chain[$i]['file'], $step, $layers);
-                if ($target !== null && $step['draws']) {
-                    $this->add($target, $layers);
-                }
-            } else {
-                // The page's own block counts before its parent's; `parent()` is the next one's.
-                $block = $step['kind'] === 'parent' ? $section : (string) $step['name'];
-                for ($j = $step['kind'] === 'parent' ? $i + 1 : 0; $j < count($chain); $j++) {
-                    if ($block !== '' && isset($chain[$j]['sections'][$block])) {
-                        $this->section($chain, $j, $block, $layers, $done);
-                        break;
-                    }
-                }
+            }
+            array_push($this->queue, ...$section['embeds']);
+        }
+        // The page's own block counts before its parent's; `parent()` is the next one's.
+        foreach ($section['blocks'] as $block => $true) {
+            if ($block !== '' && isset($having[$block])) {
+                $this->section($chain, $having, $having[$block][0], (string) $block, $done);
+            }
+        }
+        if ($section['parent'] && $name !== '') {
+            $next = $having[$name][(int) array_search($i, $having[$name], true) + 1] ?? null;
+            if ($next !== null) {
+                $this->section($chain, $having, $next, $name, $done);
             }
         }
     }
@@ -153,113 +174,108 @@ final class DrawnTemplates
     /**
      * Notes a target that a switched-off pack would supply.
      *
-     * @param Step $need
+     * @param Need $need
      * @return ?string the name of the target; null when it is not there
      */
-    private function settle(string $file, array $need, TemplateLayers $layers): ?string
+    private function settle(string $file, array $need): ?string
     {
         $target = $need['name'];
         if ($target === null) {
             return null;
         }
-        if ($layers->exists($target)) {
-            return $layers->canonical($target);
+        if ($this->layers->exists($target)) {
+            return $this->layers->canonical($target);
         }
-        if (!$need['optional'] && $layers->switchedOffPackWith($target) !== null) {
+        if (!$need['optional'] && $this->layers->switchedOffPackWith($target) !== null) {
             $this->found[self::key($file, $need['line'], $target)] = true;
         }
         return null;
     }
 
-    /** @return Outline what always runs in a template: outside its blocks (''), and in each of them */
-    private static function outline(ModuleNode $module, string $file, string $id, bool $optional = false): array
-    {
-        $sections = ['' => []];
-        foreach ($module->getNode('traits') as $trait) {
-            $sections[''][] = self::need($trait->getNode('template'));
-        }
-        self::walk($module->getNode('body'), $module, $file, $sections['']);
+    /**
+     * What always runs in a template: outside its blocks (''), and in each of them.
+     *
+     * @param ?string $id for a template written in place, which is in the same file
+     * @return Outline
+     */
+    public static function outline(
+        ModuleNode $module,
+        string $file,
+        ?string $id = null,
+        bool $optional = false,
+    ): array {
+        $sections = ['' => self::sectionOf($module->getNode('body'), $module, $file)];
         foreach ($module->getNode('blocks') as $name => $block) {
-            $sections[(string) $name] = [];
-            self::walk($block, $module, $file, $sections[(string) $name]);
+            $sections[(string) $name] = self::sectionOf($block, $module, $file);
         }
         return [
-            'id' => $id,
+            'id' => $id ?? $file,
             'file' => $file,
             'parent' => $module->hasNode('parent') ? self::need($module->getNode('parent'), $optional) : null,
+            'uses' => count($module->getNode('traits')) > 0,
             'sections' => $sections,
         ];
     }
 
-    /** @param list<Step> $steps */
-    private static function walk(Node $node, ModuleNode $module, string $file, array &$steps): void
+    /** @return Section */
+    private static function sectionOf(Node $node, ModuleNode $module, string $file): array
+    {
+        $section = ['needs' => [], 'embeds' => [], 'blocks' => [], 'parent' => false];
+        self::walk($node, $module, $file, $section);
+        return $section;
+    }
+
+    /** @param Section $section */
+    private static function walk(Node $node, ModuleNode $module, string $file, array &$section): void
     {
         if (in_array($node::class, TemplateDependencies::CONDITIONAL, true)) {
             return;
         }
         if ($node instanceof EmbedNode) {
-            foreach ($module->getAttribute('embedded_templates') as $embedded) {
-                $index = $embedded->getAttribute('index');
-                if ($index === $node->getAttribute('index')) {
-                    $with = self::outline(
-                        $embedded,
-                        $file,
-                        "{$file}#{$index}",
-                        $node->getAttribute('ignore_missing') === true,
-                    );
-                    $steps[] = ['with' => $with] + self::step('need');
-                }
+            $embedded = TemplateDependencies::embedded($module, $node);
+            if ($embedded !== null) {
+                $id = "{$file}#{$node->getAttribute('index')}";
+                $optional = $node->getAttribute('ignore_missing') === true;
+                $section['embeds'][] = self::outline($embedded, $file, $id, $optional);
             }
         } elseif ($node instanceof IncludeNode) {
-            $steps[] = self::need($node->getNode('expr'), $node->getAttribute('ignore_missing') === true, true);
+            $optional = $node->getAttribute('ignore_missing') === true;
+            $section['needs'][] = self::need($node->getNode('expr'), $optional, true);
         } elseif ($node instanceof FunctionExpression && $node->getAttribute('name') === 'include') {
             ['target' => $target, 'optional' => $optional] = TemplateDependencies::included($node);
-            $steps[] = self::need($target, $optional, true);
+            $section['needs'][] = self::need($target, $optional, true);
         } elseif ($node instanceof ImportNode) {
             $from = $node->getNode('expr');
             if (!$from instanceof ContextVariable) {
-                $steps[] = self::need($from);
+                $section['needs'][] = self::need($from);
             }
         } elseif ($node instanceof BlockReferenceExpression && !$node->isDefinedTestEnabled()) {
-            $steps[] = $node->hasNode('template')
-                ? self::need($node->getNode('template'))
-                : self::step('block', StyleCalls::constant($node->getNode('name')));
+            if ($node->hasNode('template')) {
+                $section['needs'][] = self::need($node->getNode('template'));
+            } else {
+                $section['blocks'][(string) StyleCalls::constant($node->getNode('name'))] = true;
+            }
         } elseif ($node instanceof BlockReferenceNode) {
-            $steps[] = self::step('block', (string) $node->getAttribute('name'));
+            $section['blocks'][(string) $node->getAttribute('name')] = true;
         } elseif ($node instanceof ParentExpression) {
-            $steps[] = self::step('parent');
+            $section['parent'] = true;
         }
         foreach ($node as $child) {
-            self::walk($child, $module, $file, $steps);
+            self::walk($child, $module, $file, $section);
         }
     }
 
     /**
      * @param bool $draws whether the target is drawn, and not only taken macros or a block from
-     * @return Step
+     * @return Need
      */
     private static function need(Node $target, bool $optional = false, bool $draws = false): array
     {
         return [
+            'name' => StyleCalls::constant($target),
             'line' => TemplateDependencies::lineOf($target),
             'optional' => $optional,
             'draws' => $draws,
-        ] + self::step('need', StyleCalls::constant($target));
-    }
-
-    /**
-     * @param 'need'|'block'|'parent' $kind
-     * @return Step
-     */
-    private static function step(string $kind, ?string $name = null): array
-    {
-        return [
-            'kind' => $kind,
-            'name' => $name,
-            'line' => 1,
-            'optional' => false,
-            'draws' => false,
-            'with' => null,
         ];
     }
 }

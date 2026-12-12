@@ -26,7 +26,8 @@ as the next release, never a mutated tag.
   names the first five and says how many more there are. Nothing else in that save is stored. A
   problem the theme has without your changes, and changes made for the theme the site is already
   using, do not stop a save. While Commerce or Accounts is switched off, a template that needs one of
-  theirs stops it only if it is always part of a page your site still shows, such as the front page.
+  theirs stops it only if it is always part of the front page, the general page for entries or an
+  error page.
 - **A chosen theme that stopped working no longer blocks the Appearance page.** The page sends the
   current theme with every save, so when that theme was broken or gone, no other setting on the page
   could be saved.
