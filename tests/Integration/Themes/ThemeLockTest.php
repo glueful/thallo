@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Themes;
 
+use Glueful\Bootstrap\ApplicationContext;
+use Glueful\Database\Connection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\AbstractLogger;
 use Thallo\Contracts\Themes\ThemeChangeBusy;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockLost;
+use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Core\Content\Palette\PaletteFence;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\ChildProcess;
@@ -215,15 +218,7 @@ final class ThemeLockTest extends AppTestCase
     /** The work is done by then, so its answer stands; what cannot be known is logged. */
     public function testALockLostDuringTheWorkIsLogged(): void
     {
-        $log = new class extends AbstractLogger {
-            /** @var list<string> */
-            public array $lines = [];
-
-            public function log($level, string|\Stringable $message, array $context = []): void
-            {
-                $this->lines[] = "{$level}: {$message}";
-            }
-        };
+        $log = $this->log();
         // The server may take a moment to end the session, and the lock goes only then.
         $lock = $this->lock(2.0, $log);
 
@@ -282,6 +277,60 @@ final class ThemeLockTest extends AppTestCase
         $lock->exclusive(static fn () => $lock->assertHeld());
     }
 
+    /** The host allows no more connections, say. The caller decides whether to go on without it. */
+    public function testWithNoConnectionToHoldItTheWorkHasNotRun(): void
+    {
+        $log = $this->log();
+        $lock = $this->lockOver(
+            static fn (): \PDO => throw new \PDOException('FATAL: sorry, too many clients already'),
+            $log,
+        );
+
+        foreach (['exclusive', 'shared'] as $mode) {
+            try {
+                $lock->$mode(static fn () => self::fail('it ran without the lock'));
+                self::fail('it did not say so');
+            } catch (ThemeChangeLockUnavailable $e) {
+                self::assertInstanceOf(\PDOException::class, $e->getPrevious());
+            }
+        }
+        self::assertCount(2, $log->lines);
+        self::assertStringContainsString('too many clients', $log->lines[0]);
+    }
+
+    /** Another is at work, so nobody may go on without it. */
+    public function testAConnectionLostDuringTheWaitLeavesItBusy(): void
+    {
+        $taken = $this->createStub(\PDOStatement::class);
+        $taken->method('fetchColumn')->willReturn(false);
+        $session = $this->createMock(\PDO::class);
+        $session->expects(self::exactly(2))->method('query')->willReturnOnConsecutiveCalls(
+            $taken,
+            self::throwException(new \PDOException('server closed the connection unexpectedly')),
+        );
+
+        $this->expectException(ThemeChangeBusy::class);
+        $this->lockOver(static fn (): \PDO => $session, $this->log())
+            ->shared(static fn () => self::fail('it ran without the lock'));
+    }
+
+    /** @param \Closure(): \PDO $connect */
+    private function lockOver(\Closure $connect, AbstractLogger $log): ThemeLock
+    {
+        $db = new class ($connect, $this->appContext()) extends Connection {
+            public function __construct(private readonly \Closure $connect, ApplicationContext $context)
+            {
+                parent::__construct([], $context);
+            }
+
+            public function newPdo(): \PDO
+            {
+                return ($this->connect)();
+            }
+        };
+        return new ThemeLock($db, $this->container()->get(ThemeResolver::class), $log, 2.0);
+    }
+
     private function endTheLocksSession(): void
     {
         $ended = $this->connection()->getPDO()->prepare(
@@ -290,6 +339,20 @@ final class ThemeLockTest extends AppTestCase
         );
         $ended->execute([crc32('thallo:themes') & 0x7FFFFFFF]);
         self::assertSame([true], $ended->fetchAll(\PDO::FETCH_COLUMN));
+    }
+
+    /** One that keeps what it is told. */
+    private function log(): AbstractLogger
+    {
+        return new class extends AbstractLogger {
+            /** @var list<string> */
+            public array $lines = [];
+
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                $this->lines[] = "{$level}: {$message}";
+            }
+        };
     }
 
     private function lock(float $wait, ?AbstractLogger $logger = null): ThemeLock

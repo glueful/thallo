@@ -19,6 +19,7 @@ interface ThemeChangeLock
      * @param callable():T $work
      * @return T
      * @throws ThemeChangeBusy when others hold it for too long; the work has not run
+     * @throws ThemeChangeLockUnavailable when the database has no connection for it; the work has not run
      * @throws \LogicException inside a transaction, or inside shared() work
      */
     public function exclusive(callable $work): mixed;
@@ -31,6 +32,7 @@ interface ThemeChangeLock
      * @param callable():T $work
      * @return T
      * @throws ThemeChangeBusy when another holds it for too long; the work has not run
+     * @throws ThemeChangeLockUnavailable when the database has no connection for it; the work has not run
      * @throws \LogicException inside a transaction
      */
     public function shared(callable $work): mixed;

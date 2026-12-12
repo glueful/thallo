@@ -19,6 +19,18 @@ as the next release, never a mutated tag.
   mentioned.
 
 ### Fixed
+- **Choosing a theme checks what you changed for it in the Theme editor.** A template you edited can
+  need a file that the theme no longer has, and choosing that theme made the pages that use the
+  template fail. General settings now refuses the choice and names each template and what it is
+  missing, so you can correct it or remove your change first. Nothing else in that save is stored.
+  A problem the theme has without your changes, and changes made for the theme the site is already
+  using, do not stop a save.
+- **A chosen theme that stopped working no longer blocks the Appearance page.** The page sends the
+  current theme with every save, so when that theme was broken or gone, no other setting on the page
+  could be saved.
+- **Template changes and theme changes no longer run into each other.** Saving, restoring or removing
+  a template in the Theme editor waits while a theme is being changed, and the other way round. If it
+  takes too long you are asked to try again in a moment.
 - **A theme that would break the site is no longer offered.** A theme with a wrong `settings` entry
   in its `theme.json`, or with CSS that Thallo cannot deliver, had a card under Site › Appearance,
   and choosing it made the pages fail. It now has no card until it is fixed. If it is already the
