@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Themes;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Contracts\Themes\ThemeActivationCheck;
 use Thallo\Core\Settings\SettingsStore;
@@ -84,6 +85,44 @@ final class OverrideCheckTest extends AppTestCase
 
         self::assertSame([], $this->check()->problems($theme));
         self::assertSame([], $this->against($theme));
+    }
+
+    /** They are drawn as before, and only a new save is refused. Reading them as templates would end PHP. */
+    public function testEditsOverALimitOfTheThemeEditorDoNotStopTheTheme(): void
+    {
+        $theme = $this->theme(['templates/a.twig' => "{% include 'b.twig' %}", 'templates/b.twig' => 'x']);
+        $this->edit($theme, 'b.twig', str_repeat('{% if a %}', 6000) . str_repeat('{% endif %}', 6000));
+        $this->edit($theme, 'entry/page.twig', str_repeat('{{ a }}', 300_000));
+
+        self::assertSame([], $this->check()->problems($theme));
+        self::assertSame([], $this->against($theme));
+    }
+
+    /**
+     * The files hold a circle that no page reaches, so it is a notice there. An edit of the page that no
+     * longer replaces the block, or cannot be read, does not make the circle its own.
+     */
+    #[DataProvider('editsOfThePageThatReplacesTheBlock')]
+    public function testACircleInTheFilesIsNotTheOverridesWhateverBecomesOfThePage(string $edit): void
+    {
+        $theme = $this->theme([
+            'templates/round.twig' => "{% block h %}{% include 'part.twig' %}{% endblock %}",
+            'templates/part.twig' => "{% include 'round.twig' %}",
+            'templates/page.twig' => "{% extends 'round.twig' %}{% block h %}x{% endblock %}",
+        ]);
+        $this->edit($theme, 'page.twig', $edit);
+
+        self::assertSame([], $this->check()->problems($theme));
+        self::assertSame([], $this->against($theme));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function editsOfThePageThatReplacesTheBlock(): iterable
+    {
+        yield 'it still does' => ["{% extends 'round.twig' %}{% block h %}y{% endblock %}"];
+        yield 'it stands alone' => ['y'];
+        yield 'it does not parse' => ['{% if %}'];
+        yield 'it is over a limit' => [str_repeat('{% if a %}', 600)];
     }
 
     public function testItWarnsWhereTheThemeIsNotLiveAndRefusesWhereItIs(): void

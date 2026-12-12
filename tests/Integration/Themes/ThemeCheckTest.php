@@ -313,6 +313,51 @@ final class ThemeCheckTest extends AppTestCase
         );
     }
 
+    public function testATemplateTooLargeOrTooDeepIsAProblemAndKeepsItsCard(): void
+    {
+        $theme = $this->theme([
+            'templates/deep.twig' => str_repeat('{% if a %}', 600) . str_repeat('{% endif %}', 600),
+            'templates/large.twig' => str_repeat('{{ a }}', 300_000),
+            'templates/other.twig' => "{{ constant('X') }}{% include 'deep.twig' %}",
+        ]);
+
+        $result = $this->check($theme);
+
+        self::assertSame([
+            'templates/deep.twig:1 The template has more than 500 tags inside each other.',
+            'templates/large.twig:1 The template has 2,051 KB, and may have at most 512 KB.',
+        ], array_slice(self::lines($result->problems), 0, 2));
+        self::assertCount(3, $result->problems);
+        self::assertStringStartsWith('templates/other.twig:1 ', self::lines($result->problems)[2]);
+        self::assertTrue((new RenderThemeValidator(dirname($this->themeDir($theme))))->isValidTheme($theme));
+    }
+
+    public function testAnOrdinaryTemplateOfFourHundredKilobytesPasses(): void
+    {
+        $row = "{% if a.b %}<li class=\"row\"><a href=\"{{ a.url }}\">{{ a.title|upper }}</a></li>{% endif %}\n"
+            . str_repeat('<p>Some words that say something.</p>', 5) . "\n";
+
+        $result = $this->check($this->theme([
+            'templates/large.twig' => str_repeat($row, (int) ceil(400 * 1024 / strlen($row))),
+        ]));
+
+        self::assertSame([], self::lines($result->problems));
+    }
+
+    public function testTooMuchInAllTemplatesTogetherIsOneProblem(): void
+    {
+        $theme = $this->theme(['templates/broken.twig' => '{% if %}']);
+        for ($i = 0; $i < 11; $i++) {
+            $this->put($theme, "templates/p{$i}.twig", str_repeat('x', 500 * 1024));
+        }
+
+        self::assertSame(
+            ['templates:1 The theme has 5.4 MB of templates, and may have at most 5 MB.'],
+            self::lines($this->check($theme)->problems),
+        );
+        self::assertTrue((new RenderThemeValidator(dirname($this->themeDir($theme))))->isValidTheme($theme));
+    }
+
     public function testAMissingPartialIsReported(): void
     {
         $theme = $this->theme(['templates/index.twig' => "\n{% include 'partials/nope.twig' %}"]);

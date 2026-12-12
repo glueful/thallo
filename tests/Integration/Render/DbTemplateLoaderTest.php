@@ -98,6 +98,18 @@ final class DbTemplateLoaderTest extends AppTestCase
         );
     }
 
+    /** A new save of it is refused; one that is there already goes on being drawn. */
+    public function testAnOverrideOverTheLimitsOfASaveIsStillDrawn(): void
+    {
+        $this->repo()->save('default', 'large.twig', str_repeat('y', 600 * 1024) . '{{ a }}', null);
+        $deep = str_repeat('{% if a %}', 510) . 'x' . str_repeat('{% endif %}', 510);
+        $this->repo()->save('default', 'deep.twig', $deep, null);
+        $env = $this->env();
+
+        self::assertStringEndsWith('yz', $env->render('large.twig', ['a' => 'z']));
+        self::assertSame('x', $env->render('deep.twig', ['a' => 1]));
+    }
+
     /** Compile-time enforcement: a row written AROUND the API never executes. */
     public function testMaliciousRowInsertedViaSqlFailsAtCompileNotAtSave(): void
     {

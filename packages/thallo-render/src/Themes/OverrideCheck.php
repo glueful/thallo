@@ -140,11 +140,13 @@ final class OverrideCheck implements ThemeActivationCheck
         $with = $this->wrongIn($layers->withOverrides($edits));
         // Reading every template takes a moment, and mostly there is nothing to take away from.
         $without = $with === [] ? [] : $this->wrongIn($layers);
-        // A fault that was only a notice without them is theirs.
+        // A fault that was only a notice without them is theirs, but not a circle that is there anyway,
+        // whatever they do to the templates that keep it from being drawn.
         return array_values(array_filter(
             $with,
             static fn (ThemeProblem $problem, string $key): bool
-                => !isset($without[$key]) || ($problem->refuses && !$without[$key]->refuses),
+                => $problem->ifDrawn === null && (!isset($without[$key])
+                    || ($problem->refuses && !$without[$key]->refuses && $without[$key]->ifDrawn === null)),
             ARRAY_FILTER_USE_BOTH,
         ));
     }
@@ -153,14 +155,14 @@ final class OverrideCheck implements ThemeActivationCheck
      * By file and message, not by line: an edit of a file that has the fault already only moves it.
      *
      * @return array<string,ThemeProblem> those that stop a page, and of the notices only what a
-     *         switched-off pack would supply
+     *         switched-off pack would supply and a circle that nothing draws, by what it would say if drawn
      */
     private function wrongIn(TemplateLayers $layers): array
     {
         $problems = [];
         foreach (($this->graph)()->problems($layers) as $problem) {
-            if ($problem->refuses || $problem->pack !== null) {
-                $key = "{$problem->file}:{$problem->message}";
+            if ($problem->refuses || $problem->pack !== null || $problem->ifDrawn !== null) {
+                $key = "{$problem->file}:" . ($problem->ifDrawn ?? $problem->message);
                 if (!isset($problems[$key]) || ($problem->refuses && !$problems[$key]->refuses)) {
                     $problems[$key] = $problem;
                 }

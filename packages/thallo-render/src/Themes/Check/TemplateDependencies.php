@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes\Check;
 
 use Thallo\Render\Templates\StyleCalls;
+use Thallo\Render\Templates\TemplateLimits;
 use Twig\Environment;
 use Twig\Error\SyntaxError;
 use Twig\Extension\ExtensionInterface;
@@ -19,6 +20,7 @@ use Twig\Node\Expression\Binary\OrBinary;
 use Twig\Node\Expression\BlockReferenceExpression;
 use Twig\Node\Expression\ConstantExpression;
 use Twig\Node\Expression\FunctionExpression;
+use Twig\Node\Expression\ParentExpression;
 use Twig\Node\Expression\Ternary\ConditionalTernary;
 use Twig\Node\Expression\Variable\ContextVariable;
 use Twig\Node\ForNode;
@@ -44,11 +46,15 @@ use Twig\Source;
  * means the template can be drawn without this step: it sits in an `if`, a `for`, a macro, a
  * ternary, an `and`/`or`/`??`/`?:` or an arrow function, it draws only one block, or it sits in a
  * block this template leaves to its parent (or an embed to its target) to draw. `inBlock` means it sits in a
- * `{% block %}`, which a template that extends, embeds or uses this one may replace.
+ * `{% block %}`, which a template that extends, embeds or uses this one may replace, and `block` is
+ * that block's name; null when it is only a block of an embed, which nothing else replaces.
+ * `replaces` are the target's blocks that `extends`, `use` or `embed` draws something else for, if it
+ * has them: those this template, or the embed, has too and does not call `parent()` in.
  *
  * @phpstan-type Dependency array{
  *   kind:'extends'|'include'|'block'|'use'|'embed'|'has block'|'import',
- *   target:?string, line:int, optional:bool, conditional:bool, inBlock:bool
+ *   target:?string, line:int, optional:bool, conditional:bool, inBlock:bool, block:?string,
+ *   replaces:list<string>
  * }
  */
 final class TemplateDependencies
@@ -69,6 +75,9 @@ final class TemplateDependencies
     /** @var array<string, Dependency> */
     private array $found = [];
 
+    /** The template itself, when an embed in it is walked. */
+    private ?ModuleNode $template = null;
+
     /** @var \WeakMap<ModuleNode, array<int, ModuleNode>> the templates each has in place, by index */
     private static \WeakMap $embedded;
 
@@ -84,79 +93,102 @@ final class TemplateDependencies
     public function of(ModuleNode $module): array
     {
         $this->found = [];
-        $this->module($module, false, false);
+        $this->template = $module;
+        $this->module($module, false, false, null);
+        $this->template = null; // a large one is not kept
         $found = array_values($this->found);
         usort($found, static fn (array $a, array $b): int => $a['line'] <=> $b['line']);
         return $found;
     }
 
-    /** Null for a source that does not parse: TemplateLinter reports it. */
+    /**
+     * Null for a source that does not parse, which TemplateLinter reports, and for one over a limit,
+     * which could end PHP here. The site goes on drawing such a theme or edit, so it is nothing to refuse
+     * them for: only ThemeCheck and a save in the Theme editor do.
+     */
     public function parse(string $source, string $name): ?ModuleNode
     {
+        if (TemplateLimits::ofText($source) !== []) {
+            return null;
+        }
         $env = new Environment(new ArrayLoader([]), ['autoescape' => 'html']);
         $env->addExtension($this->extension);
         try {
-            return $env->parse($env->tokenize(new Source($source, $name)));
+            $tokens = $env->tokenize(new Source($source, $name));
+            return TemplateLimits::ofTokens($tokens) === [] ? $env->parse($tokens) : null;
         } catch (SyntaxError) {
             return null;
         }
     }
 
     /** @param EmbedNode|null $embed the tag that wrote this module in place */
-    private function module(ModuleNode $module, bool $conditional, bool $inBlock, ?EmbedNode $embed = null): void
-    {
+    private function module(
+        ModuleNode $module,
+        bool $conditional,
+        bool $inBlock,
+        ?string $block,
+        ?EmbedNode $embed = null,
+    ): void {
+        $replaces = self::replacedBy($module);
         if ($module->hasNode('parent')) {
             $optional = $embed !== null && $embed->getAttribute('ignore_missing') === true;
             $kind = $embed === null ? 'extends' : 'embed';
-            $this->add($kind, $module->getNode('parent'), $optional, $conditional, $inBlock);
+            $this->add($kind, $module->getNode('parent'), $optional, $conditional, $inBlock, $block, $replaces);
         }
         foreach ($module->getNode('traits') as $trait) {
-            $this->add('use', $trait->getNode('template'), false, $conditional, $inBlock);
+            $this->add('use', $trait->getNode('template'), false, $conditional, $inBlock, $block, $replaces);
         }
         $drawn = [];
         foreach (['parent', 'body', 'macros'] as $part) {
             if ($module->hasNode($part)) {
-                $this->walk($module->getNode($part), $conditional, $inBlock, $module, $drawn);
+                $this->walk($module->getNode($part), $conditional, $inBlock, $block, $module, $drawn);
             }
         }
         // Not drawn here: whether they are is the parent's to say.
-        foreach ($module->getNode('blocks') as $name => $block) {
+        foreach ($module->getNode('blocks') as $name => $body) {
             if (!isset($drawn[$name])) {
-                $this->drawBlock((string) $name, true, $module, $drawn);
+                $this->drawBlock((string) $name, true, $block, $module, $drawn);
             }
         }
     }
 
     /** @param array<string, array<int, true>> $drawn the module's blocks already walked, by `conditional` */
-    private function walk(Node $node, bool $conditional, bool $inBlock, ModuleNode $module, array &$drawn): void
-    {
+    private function walk(
+        Node $node,
+        bool $conditional,
+        bool $inBlock,
+        ?string $block,
+        ModuleNode $module,
+        array &$drawn,
+    ): void {
         if ($node instanceof EmbedNode) {
             $embedded = self::embedded($module, $node);
             if ($embedded !== null) {
-                $this->module($embedded, $conditional, $inBlock, $node);
+                $this->module($embedded, $conditional, $inBlock, $block, $node);
             }
         } elseif ($node instanceof IncludeNode) {
             $optional = $node->getAttribute('ignore_missing') === true;
-            $this->add('include', $node->getNode('expr'), $optional, $conditional, $inBlock);
+            $this->add('include', $node->getNode('expr'), $optional, $conditional, $inBlock, $block);
         } elseif ($node instanceof FunctionExpression && $node->getAttribute('name') === 'include') {
-            $this->includeFunction($node, $conditional, $inBlock);
+            $this->includeFunction($node, $conditional, $inBlock, $block);
         } elseif ($node instanceof ImportNode) {
             $from = $node->getNode('expr');
             if (!$from instanceof ContextVariable || $from->getAttribute('name') !== '_self') {
-                $this->add('import', $from, false, $conditional, $inBlock);
+                $this->add('import', $from, false, $conditional, $inBlock, $block);
             }
         } elseif ($node instanceof BlockReferenceExpression && $node->hasNode('template')) {
             $kind = $node->isDefinedTestEnabled() ? 'has block' : 'block';
-            $this->add($kind, $node->getNode('template'), false, true, $inBlock);
+            $this->add($kind, $node->getNode('template'), false, true, $inBlock, $block);
         } elseif ($node instanceof BlockReferenceExpression && !$node->isDefinedTestEnabled()) {
             // `block('a') is defined` draws nothing.
-            $this->drawBlock((string) StyleCalls::constant($node->getNode('name')), $conditional, $module, $drawn);
+            $name = (string) StyleCalls::constant($node->getNode('name'));
+            $this->drawBlock($name, $conditional, $block, $module, $drawn);
         } elseif ($node instanceof BlockReferenceNode) {
-            $this->drawBlock((string) $node->getAttribute('name'), $conditional, $module, $drawn);
+            $this->drawBlock((string) $node->getAttribute('name'), $conditional, $block, $module, $drawn);
         }
         $conditional = $conditional || in_array($node::class, self::CONDITIONAL, true);
         foreach ($node as $child) {
-            $this->walk($child, $conditional, $inBlock, $module, $drawn);
+            $this->walk($child, $conditional, $inBlock, $block, $module, $drawn);
         }
     }
 
@@ -164,21 +196,60 @@ final class TemplateDependencies
      * Twig keeps a block's body apart from the place that draws it, which is what decides whether
      * the body always runs.
      *
+     * @param ?string $within the block it is drawn in
      * @param array<string, array<int, true>> $drawn
      */
-    private function drawBlock(string $name, bool $conditional, ModuleNode $module, array &$drawn): void
-    {
+    private function drawBlock(
+        string $name,
+        bool $conditional,
+        ?string $within,
+        ModuleNode $module,
+        array &$drawn,
+    ): void {
         $blocks = $module->getNode('blocks');
         if ($blocks->hasNode($name) && !isset($drawn[$name][(int) $conditional])) {
             $drawn[$name][(int) $conditional] = true;
-            $this->walk($blocks->getNode($name), $conditional, true, $module, $drawn);
+            $block = $module === $this->template ? $name : $within;
+            $this->walk($blocks->getNode($name), $conditional, true, $block, $module, $drawn);
         }
     }
 
-    private function includeFunction(FunctionExpression $node, bool $conditional, bool $inBlock): void
+    /** @return list<string> the blocks a template has in place of its parent's, all of them */
+    private static function replacedBy(ModuleNode $module): array
     {
+        if (!$module->hasNode('parent') && count($module->getNode('traits')) === 0) {
+            return [];
+        }
+        $names = [];
+        foreach ($module->getNode('blocks') as $name => $block) {
+            if (!self::callsParent($block)) {
+                $names[] = (string) $name;
+            }
+        }
+        return $names;
+    }
+
+    private static function callsParent(Node $node): bool
+    {
+        if ($node instanceof ParentExpression) {
+            return true;
+        }
+        foreach ($node as $child) {
+            if (self::callsParent($child)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private function includeFunction(
+        FunctionExpression $node,
+        bool $conditional,
+        bool $inBlock,
+        ?string $block,
+    ): void {
         ['target' => $target, 'optional' => $optional] = self::included($node);
-        $this->add('include', $target, $optional, $conditional, $inBlock);
+        $this->add('include', $target, $optional, $conditional, $inBlock, $block);
     }
 
     /** @return array{target:Node, optional:bool} what a call of `include()` draws */
@@ -219,16 +290,24 @@ final class TemplateDependencies
     }
 
     /**
-     * The same step twice on a line is one, and always runs if either does. One in a block and one
-     * outside stay two.
+     * The same step twice on a line is one, and always runs if either does. Steps in different blocks,
+     * or in one and outside any, stay apart.
      *
      * @param 'extends'|'include'|'block'|'use'|'embed'|'has block'|'import' $kind
+     * @param list<string> $replaces
      */
-    private function add(string $kind, Node $target, bool $optional, bool $conditional, bool $inBlock): void
-    {
+    private function add(
+        string $kind,
+        Node $target,
+        bool $optional,
+        bool $conditional,
+        bool $inBlock,
+        ?string $block,
+        array $replaces = [],
+    ): void {
         $name = StyleCalls::constant($target);
         $line = self::lineOf($target);
-        $key = serialize([$kind, $name, $line, $optional, $inBlock]);
+        $key = serialize([$kind, $name, $line, $optional, $inBlock, $block, $replaces]);
         $this->found[$key] = [
             'kind' => $kind,
             'target' => $name,
@@ -236,6 +315,8 @@ final class TemplateDependencies
             'optional' => $optional,
             'conditional' => $conditional && ($this->found[$key]['conditional'] ?? true),
             'inBlock' => $inBlock,
+            'block' => $block,
+            'replaces' => $replaces,
         ];
     }
 }

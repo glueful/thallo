@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes\Check;
 
+use Thallo\Render\Templates\TemplateLimits;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplatePolicy;
 
@@ -55,20 +56,29 @@ final class ThemeCheck
         }
         // By place and message: the linter and the graph both report a target that is not constant.
         $found = [];
+        $bytes = array_sum(array_map(static fn (string $file): int => (int) filesize($dir . '/' . $file), $templates));
+        $tooMuch = TemplateLimits::ofTheme($bytes);
+        if ($tooMuch !== null) {
+            // Reading them all could take all of the server's memory, so none is read.
+            $found[] = new ThemeProblem(rtrim(self::TEMPLATES, '/'), 1, $tooMuch);
+        }
         foreach ($templates as $file) {
             $name = substr($file, strlen(self::TEMPLATES));
             if (isset(TemplatePolicy::DISK_ONLY_TEMPLATES[$name])) {
                 $diskOnly[] = $file;
                 continue;
             }
+            if ($tooMuch !== null) {
+                continue;
+            }
             $violations = is_readable($dir . '/' . $file)
-                ? $this->linter->lint((string) file_get_contents($dir . '/' . $file), $name)
+                ? $this->violations((string) file_get_contents($dir . '/' . $file), $name)
                 : [['line' => 1, 'message' => 'cannot be read.']];
             foreach ($violations as ['line' => $line, 'message' => $message]) {
                 $found["{$file}:{$line}:{$message}"] = new ThemeProblem($file, $line, $message);
             }
         }
-        foreach ($this->dependencies($dir) as $problem) {
+        foreach ($tooMuch === null ? $this->dependencies($dir) : [] as $problem) {
             $found["{$problem->file}:{$problem->line}:{$problem->message}"] ??= $problem;
         }
         $found = [...array_values($found), ...$links];
@@ -99,6 +109,12 @@ final class ThemeCheck
             self::styleWarnings($dir),
             $unread,
         );
+    }
+
+    /** @return list<array{line:int,message:string}> */
+    private function violations(string $source, string $name): array
+    {
+        return TemplateLimits::problems($source) ?: $this->linter->lint($source, $name);
     }
 
     /** @return list<ThemeProblem> in the stylesheets the site delivers as the theme's own */
