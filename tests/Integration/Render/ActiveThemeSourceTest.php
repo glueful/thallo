@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Thallo\Core\Tests\Integration\Render;
 
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\Settings\RefreshableThemeSettingProvider;
 use Thallo\Contracts\Settings\ThemeSettingProvider;
 use Thallo\Render\ActiveThemeSource;
+use Thallo\Render\Themes\Store\ThemeResolver;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 
@@ -110,5 +112,42 @@ final class ActiveThemeSourceTest extends TestCase
         $source->name();
         $source->name();
         self::assertSame(1, $calls);
+    }
+
+    /** In a worker: what cannot be read for this job is an error, never the choice of the last one. */
+    public function testEachUnitOfWorkReadsTheChoiceAnewOrFails(): void
+    {
+        $provider = new class implements RefreshableThemeSettingProvider {
+            public ?string $stored = 'aurora';
+            private ?string $remembered = null;
+
+            public function refresh(): void
+            {
+                $this->remembered = null;
+            }
+
+            public function themeOverride(): ?string
+            {
+                return $this->remembered ??= $this->stored ?? throw new \RuntimeException('no database');
+            }
+        };
+        $themes = new ThemeResolver(sys_get_temp_dir() . '/no-themes', sys_get_temp_dir());
+        $source = new ActiveThemeSource($provider, $this->validator(['aurora', 'birch']), 'default', null, $themes);
+        self::assertSame('aurora', $source->name());
+        $provider->stored = 'birch';
+        self::assertSame('aurora', $source->name());
+        $themes->forget();
+        self::assertSame('birch', $source->name());
+
+        $provider->stored = null;
+        $themes->forget();
+        foreach ([1, 2] as $ignored) {
+            try {
+                $source->name();
+                self::fail('It answered with the theme of the unit before.');
+            } catch (\RuntimeException $e) {
+                self::assertSame('no database', $e->getMessage());
+            }
+        }
     }
 }

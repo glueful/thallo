@@ -31,7 +31,8 @@ final class RenderErrorCache
 {
     public function __construct(
         private readonly CacheStore $cache,
-        private readonly string $theme,
+        /** The active theme's name, or what gives it when a worker's next job may have another. */
+        private readonly string|\Closure $theme,
         /** The appearance fingerprint (theme-color-config spec §7), evaluated per request so the key
          *  names the style class snapshot the same request renders from (visual builder spec §4.3). */
         private readonly \Closure $appearance,
@@ -51,8 +52,9 @@ final class RenderErrorCache
             ? $this->tenantCache->segment($this->context, 'render')
             : '';
 
+        $theme = is_string($this->theme) ? $this->theme : ($this->theme)();
         $appearance = ($this->appearance)();
-        return $prefix . "render:{$this->theme}:{$appearance}:{$status}";
+        return $prefix . "render:{$theme}:{$appearance}:{$status}";
     }
 
     /** @param callable(): Response $render renders 404.twig — invoked only on a cold key */

@@ -71,6 +71,8 @@ final class RenderController
     public const PREVIEW_BRIDGE_PATH = '/_thallo/preview-bridge.js';
 
     private ?Environment $twig = null;
+    /** The unit of work $twig was built in; a worker's next job may have another theme. */
+    private ?int $twigUnit = null;
     /** What the previewed theme is served under, with the asset base {@see themedEnv()} gives. */
     private ?string $previewRevision = null;
 
@@ -1564,7 +1566,12 @@ final class RenderController
 
     private function twig(): Environment
     {
-        return $this->twig ??= $this->twigFactory->environment();
+        $unit = $this->themeResolver?->unit();
+        if ($this->twig === null || $unit !== $this->twigUnit) {
+            $this->twig = $this->twigFactory->environment();
+            $this->twigUnit = $unit;
+        }
+        return $this->twig;
     }
 
     private function defaultLocale(): string

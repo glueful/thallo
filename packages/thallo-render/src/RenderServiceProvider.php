@@ -10,6 +10,8 @@ use Glueful\Bootstrap\ApplicationContext;
 use Glueful\Cache\CacheStore;
 use Glueful\Database\Connection;
 use Glueful\Events\EventService;
+use Glueful\Events\Scheduler\ScheduledJobFailed;
+use Glueful\Events\Scheduler\ScheduledJobSucceeded;
 use Glueful\Extensions\ServiceProvider;
 use Thallo\Render\Templates\CustomCssUrl;
 use Thallo\Render\Templates\DatabaseTemplateLoader;
@@ -58,6 +60,7 @@ use Thallo\Render\Themes\Check\TemplateDependencies;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
+use Thallo\Render\Themes\JobBoundaryMonitor;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeGallery;
 use Thallo\Render\Http\Controllers\TemplatesAdminController;
@@ -122,6 +125,12 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ThemeLocator::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeLocator'],
+            ],
+            // The framework's worker, with a monitor that tells the resolver when a job starts. The
+            // monitor's own binding is another extension's to make (queue-ops), so it is wrapped here.
+            \Glueful\Queue\QueueWorker::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeQueueWorker'],
             ],
             ActiveThemeSource::class => [
                 'shared' => true,
@@ -556,13 +565,14 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
     {
         $context = $container->get(ApplicationContext::class);
         $appearance = $container->get(ThemeAppearanceSource::class);
+        $theme = $container->get(ThemeLocator::class);
         // Which features are on is part of a cached page's identity (search block spec §3.6).
         $availability = $container->has(AvailabilityFingerprint::class)
             ? $container->get(AvailabilityFingerprint::class)
             : null;
         return new RenderErrorCache(
             $container->get(CacheStore::class),
-            $container->get(ThemeLocator::class)->activePaths()['name'],
+            static fn (): string => $theme->activePaths()['name'],
             static fn (): string => $appearance->fingerprint()
                 . ($availability !== null ? '-a' . $availability->current() : ''),
             (bool) config($context, 'render.cache_enabled', true),
@@ -579,6 +589,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
     {
         $context = $container->get(ApplicationContext::class);
         $appearance = $container->get(ThemeAppearanceSource::class);
+        $theme = $container->get(ThemeLocator::class);
         // Which features are on is part of a cached page's identity (search block spec §3.6).
         $availability = $container->has(AvailabilityFingerprint::class)
             ? $container->get(AvailabilityFingerprint::class)
@@ -587,7 +598,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             // The SAME binding InvalidateCacheTagsListener invalidates (spec §3 pin) —
             // this identity is what makes zero-new-purge-code true.
             $container->get(CacheStore::class),
-            $container->get(ThemeLocator::class)->activePaths()['name'],
+            static fn (): string => $theme->activePaths()['name'],
             static fn (): string => $appearance->fingerprint()
                 . ($availability !== null ? '-a' . $availability->current() : ''),
             (bool) config($context, 'render.cache_enabled', true),
@@ -691,6 +702,20 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         return $container->get(RenderCachePurge::class);
     }
 
+    public static function makeQueueWorker(ContainerInterface $container): \Glueful\Queue\QueueWorker
+    {
+        return new \Glueful\Queue\QueueWorker(
+            $container->get(\Glueful\Queue\QueueManager::class),
+            new JobBoundaryMonitor(
+                $container->get(\Glueful\Queue\Contracts\WorkerMonitorInterface::class),
+                $container->get(ThemeResolver::class),
+            ),
+            $container->get(\Psr\Log\LoggerInterface::class),
+            $container->get(ApplicationContext::class),
+            $container->get(\Glueful\Queue\RestartSignal::class),
+        );
+    }
+
     public static function makeThemeLocator(ContainerInterface $container): ThemeLocator
     {
         $context = $container->get(ApplicationContext::class);
@@ -702,12 +727,12 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         // first) takes the ONE snapshot for both reserved paths and template dirs. Both factories
         // are lazy DI factories, only invoked when a request actually needs the service — always
         // after every provider's register()+boot() has completed.
-        return new ThemeLocator(
-            $container->get(ActiveThemeSource::class)->name(),
+        return ThemeLocator::following(
+            $container->get(ActiveThemeSource::class)->name(...),
+            $container->get(ThemeResolver::class),
             $context->getBasePath() . '/themes',
             null,
             $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
-            $container->get(ThemeResolver::class),
         );
     }
 
@@ -1030,6 +1055,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
     public static function makeTwigFactory(ContainerInterface $container): TwigFactory
     {
         $context = $container->get(ApplicationContext::class);
+        $theme = $container->get(ThemeLocator::class);
         $db = null;
         if ((bool) config($context, 'render.db_templates', true)) {
             $db = new DatabaseTemplateLoader(
@@ -1038,13 +1064,13 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 // The RESOLVED active theme (activePaths()['name']) — matches the page
                 // cache's theme keying; a fallen-back locator must not apply another
                 // theme's overrides.
-                $container->get(ThemeLocator::class)->activePaths()['name'],
+                static fn (): string => $theme->activePaths()['name'],
                 $container->get(TenantCacheSegment::class),
                 $context,
             );
         }
         return new TwigFactory(
-            $container->get(ThemeLocator::class),
+            $theme,
             $container->get(RenderContextExtension::class),
             $context->getBasePath() . '/storage/cache/twig',
             $db,
@@ -1155,6 +1181,15 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 [app($context, PurgeRenderCacheOnStyleClassChange::class), 'onStyleClassSaved'],
             );
         }
+
+        // OUTSIDE the capability gate, as the worker's monitor is: the scheduler runs its tasks in one
+        // process, and the next one has the themes of its own time.
+        $nextTask = static function () use ($context): void {
+            app($context, ThemeResolver::class)->forget();
+        };
+        $scheduled = app($context, EventService::class);
+        $scheduled->addListener(ScheduledJobSucceeded::class, $nextTask);
+        $scheduled->addListener(ScheduledJobFailed::class, $nextTask);
 
         // OUTSIDE the capability gate (analytics-pack precedent): an operator may need
         // to clear stale pages right after disabling the capability.

@@ -25,14 +25,21 @@ final class DatabaseTemplateLoader implements LoaderInterface
 {
     /** @var array<string,string>|null path => current_version_uuid; null = reload */
     private ?array $map = null;
+    private ?string $mapOf = null;
 
     public function __construct(
         private readonly TemplateRepository $repo,
         private readonly TemplateLinter $linter,
-        private readonly string $theme,
+        /** The active theme's name, or what gives it when a worker's next job may have another. */
+        private readonly string|\Closure $theme,
         private readonly ?TenantCacheSegment $tenantCache = null,
         private readonly ?ApplicationContext $context = null,
     ) {
+    }
+
+    private function theme(): string
+    {
+        return is_string($this->theme) ? $this->theme : ($this->theme)();
     }
 
     public function reset(): void
@@ -52,8 +59,13 @@ final class DatabaseTemplateLoader implements LoaderInterface
      */
     private function map(): array
     {
+        $theme = $this->theme();
+        if ($theme !== $this->mapOf) {
+            $this->map = null;
+            $this->mapOf = $theme;
+        }
         return $this->map ??= array_diff_key(
-            $this->repo->overrideMap($this->theme),
+            $this->repo->overrideMap($theme),
             TemplatePolicy::DISK_ONLY_TEMPLATES,
         );
     }
@@ -74,7 +86,7 @@ final class DatabaseTemplateLoader implements LoaderInterface
             ? $this->tenantCache->segment($this->context, 'template')
             : '';
 
-        return $prefix . 'db:' . $this->theme . ':' . $name . ':' . $version
+        return $prefix . 'db:' . $this->theme() . ':' . $name . ':' . $version
             . ':policy:' . TemplatePolicy::CACHE_VERSION;
     }
 
@@ -85,7 +97,7 @@ final class DatabaseTemplateLoader implements LoaderInterface
 
     public function getSourceContext(string $name): Source
     {
-        $row = $this->repo->findCurrentSource($this->theme, $name);
+        $row = $this->repo->findCurrentSource($this->theme(), $name);
         if ($row === null) {
             throw new LoaderError(sprintf('Template "%s" has no active DB override.', $name));
         }
@@ -94,7 +106,7 @@ final class DatabaseTemplateLoader implements LoaderInterface
             throw new LoaderError(sprintf(
                 'DB template "%s" (theme "%s") violates the template policy: %s',
                 $name,
-                $this->theme,
+                $this->theme(),
                 implode('; ', array_map(
                     static fn (array $v): string => sprintf('line %d: %s', $v['line'], $v['message']),
                     $violations,
