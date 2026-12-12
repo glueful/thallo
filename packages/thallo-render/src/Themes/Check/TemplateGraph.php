@@ -29,8 +29,14 @@ final class TemplateGraph
     public function problems(TemplateLayers $layers): array
     {
         $problems = [];
-        $report = static function (string $name, int $line, string $message) use (&$problems): void {
-            $problems["{$name}:{$line}:{$message}"] = new ThemeProblem(self::file($name), $line, $message);
+        $report = static function (
+            string $name,
+            int $line,
+            string $message,
+            ?string $missing = null,
+        ) use (&$problems): void {
+            $problems["{$name}:{$line}:{$message}"]
+                = new ThemeProblem(self::file($name), $line, $message, missing: $missing);
         };
         foreach ($layers->unreadableFolders() as $folder) {
             $report($folder, 1, 'cannot be read.');
@@ -67,7 +73,7 @@ final class TemplateGraph
                 }
                 if (!$layers->exists($target)) {
                     if (!$needs['optional']) {
-                        $report($name, $line, "{$says} target \"{$target}\" does not exist.");
+                        $report($name, $line, "{$says} target \"{$target}\" does not exist.", $target);
                     }
                     continue;
                 }

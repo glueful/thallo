@@ -94,11 +94,26 @@ final class ThemeUsage
 
     /**
      * @param string $workspace its uuid; '' on a single site
+     * @param ?string $spelling only those saved under this spelling of the name, to the letter, as the
+     *        site finds them; null = as {@see overrides()} has it
      * @return array<string,string> path => source
      */
-    public function overrideSources(string $name, string $workspace): array
+    public function overrideSources(string $name, string $workspace, ?string $spelling = null): array
     {
-        return $this->overridden($name, 'v.source', $workspace)[$workspace] ?? [];
+        return $this->overridden($name, 'v.source', $workspace, $spelling)[$workspace] ?? [];
+    }
+
+    /** @return list<WorkspaceUse> those with such edits, whether or not they use the theme */
+    public function overriding(string $name): array
+    {
+        $overrides = $this->overrides($name);
+        $uses = [];
+        foreach ($this->workspaces() as $workspace) {
+            if (isset($overrides[(string) $workspace['uuid']])) {
+                $uses[] = $this->useOf($name, $workspace, $this->inEffect($workspace['choice']));
+            }
+        }
+        return $uses;
     }
 
     /** @param array{uuid:?string, name:?string, active:bool, choice:string} $workspace */
@@ -126,10 +141,12 @@ final class ThemeUsage
     }
 
     /**
+     * The theme the site serves with this choice, by the name it has there.
+     *
      * @param string $choice '' = none
      * @param ?string $changed a theme taken to be loadable or gone, whatever it is now
      */
-    private function inEffect(string $choice, ?string $changed = null, bool $valid = false): string
+    public function inEffect(string $choice, ?string $changed = null, bool $valid = false): string
     {
         if ($changed === 'default') {
             $changed = null; // it is always there
@@ -189,11 +206,16 @@ final class ThemeUsage
     /**
      * @param 'v.uuid'|'v.source' $column
      * @param ?string $only a workspace's uuid; null = every one
+     * @param ?string $spelling the only one that counts; null = every spelling of the name
      * @return array<string,array<string,string>> workspace uuid => path => the column
      */
-    private function overridden(string $name, string $column, ?string $only = null): array
-    {
-        $spellings = array_values(array_filter(
+    private function overridden(
+        string $name,
+        string $column,
+        ?string $only = null,
+        ?string $spelling = null,
+    ): array {
+        $spellings = $spelling !== null ? [$spelling] : array_values(array_filter(
             array_column($this->rows('SELECT DISTINCT theme FROM render_templates WHERE active'), 'theme'),
             fn (string $theme): bool => $this->themes->means($theme, $name),
         ));

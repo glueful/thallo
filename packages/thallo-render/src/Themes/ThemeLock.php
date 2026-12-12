@@ -9,6 +9,7 @@ use Psr\Log\LoggerInterface;
 use Thallo\Contracts\Themes\ThemeChangeBusy;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockLost;
+use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Render\Themes\Store\ThemeResolver;
 
 /**
@@ -102,15 +103,26 @@ final class ThemeLock implements ThemeChangeLock
 
     private function acquire(string $mode): \PDO
     {
-        $session = $this->db->newPdo();
-        $try = 'SELECT pg_try_advisory_lock' . self::suffix($mode) . '(' . self::key() . ')';
         $deadline = hrtime(true) + (int) ($this->waitSeconds * 1e9); // whatever is done to the clock
-        while ($session->query($try)->fetchColumn() !== true) {
-            $left = $deadline - hrtime(true);
-            if ($left <= 0) {
-                throw new ThemeChangeBusy();
+        $isTaken = false;
+        try {
+            $session = $this->db->newPdo();
+            $try = 'SELECT pg_try_advisory_lock' . self::suffix($mode) . '(' . self::key() . ')';
+            while ($session->query($try)->fetchColumn() !== true) {
+                $isTaken = true;
+                $left = $deadline - hrtime(true);
+                if ($left <= 0) {
+                    throw new ThemeChangeBusy();
+                }
+                usleep((int) min(self::POLL_MS * 1000, ceil($left / 1000)));
             }
-            usleep((int) min(self::POLL_MS * 1000, ceil($left / 1000)));
+        } catch (\PDOException $e) {
+            // The host's limit on connections, say. Some of the callers can do without the lock, but not
+            // once another is known to hold it.
+            $this->logger?->warning(
+                '[Thallo] The database gave no connection for the lock on theme changes: ' . $e->getMessage(),
+            );
+            throw $isTaken ? new ThemeChangeBusy() : new ThemeChangeLockUnavailable($e);
         }
         return $session;
     }

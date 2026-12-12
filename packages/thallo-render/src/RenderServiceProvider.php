@@ -12,6 +12,8 @@ use Glueful\Database\Connection;
 use Glueful\Events\EventService;
 use Glueful\Events\Scheduler\ScheduledJobFailed;
 use Glueful\Events\Scheduler\ScheduledJobSucceeded;
+use Glueful\Extensions\Contracts\Tenancy\CurrentTenantResolver;
+use Glueful\Extensions\Contracts\Tenancy\TenantContextRequiredException;
 use Glueful\Extensions\Contracts\Tenancy\TenantContextRunner;
 use Glueful\Extensions\ServiceProvider;
 use Thallo\Render\Templates\CustomCssUrl;
@@ -40,6 +42,7 @@ use Thallo\Contracts\Delivery\EntryListReader;
 use Thallo\Contracts\Delivery\EntryTargetResolver;
 use Thallo\Contracts\Delivery\FacetCountsReader;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\Themes\ThemeActivationCheck;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Navigation\MenuReader;
 use Thallo\Contracts\Content\RegionUpdated;
@@ -64,6 +67,7 @@ use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
 use Thallo\Render\Themes\JobBoundaryMonitor;
+use Thallo\Render\Themes\OverrideCheck;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeGallery;
 use Thallo\Render\Themes\ThemeLock;
@@ -262,6 +266,14 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeUsage'],
             ],
+            ThemeActivationCheck::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeOverrideCheck'],
+            ],
+            TemplateGraph::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeTemplateGraph'],
+            ],
             ThemeGallery::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeGallery'],
@@ -423,6 +435,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ApplicationContext::class),
             $container->get(ThemeGallery::class),
             $container->get(ThemeCloner::class),
+            $container->get(ThemeChangeLock::class),
         );
     }
 
@@ -479,24 +492,56 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
 
     public static function makeThemeCheck(ContainerInterface $container): ThemeCheck
     {
-        $contributed = $container->get(RenderContributionRegistry::class)->frozenTemplatePaths();
-        $default = dirname(__DIR__) . '/themes/default';
-        // Only its function names matter here. Over the default theme, because the active one may be
-        // the broken theme somebody is checking.
-        $extension = self::makeRenderContextExtension(
-            $container,
-            new ThemeLocator('default', dirname($default), null, $contributed),
-        );
         return new ThemeCheck(
             $container->get(ThemeLoadCheck::class),
             new TemplateLinter(
-                $extension,
+                self::functionNames($container),
                 $container->has(BlockStyleRegistry::class) ? $container->get(BlockStyleRegistry::class) : null,
             ),
-            new TemplateGraph(new TemplateDependencies($extension)),
-            $contributed,
-            $default,
+            $container->get(TemplateGraph::class),
+            $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
+            dirname(__DIR__) . '/themes/default',
             (bool) config($container->get(ApplicationContext::class), 'render.cache_enabled', true),
+        );
+    }
+
+    public static function makeTemplateGraph(ContainerInterface $container): TemplateGraph
+    {
+        return new TemplateGraph(new TemplateDependencies(self::functionNames($container)));
+    }
+
+    /**
+     * For checking templates, where only its function names matter. Over the default theme, because the
+     * active one may be the broken theme somebody is checking.
+     */
+    private static function functionNames(ContainerInterface $container): RenderContextExtension
+    {
+        $contributed = $container->get(RenderContributionRegistry::class)->frozenTemplatePaths();
+        return self::makeRenderContextExtension(
+            $container,
+            new ThemeLocator('default', dirname(__DIR__) . '/themes', null, $contributed),
+        );
+    }
+
+    public static function makeOverrideCheck(ContainerInterface $container): OverrideCheck
+    {
+        $context = $container->get(ApplicationContext::class);
+        return new OverrideCheck(
+            $container->get(ThemeUsage::class),
+            $container->get(ThemeResolver::class),
+            static fn (): TemplateGraph => $container->get(TemplateGraph::class),
+            $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
+            dirname(__DIR__) . '/themes/default',
+            static function () use ($container, $context): string {
+                if (!$container->get(SystemFlags::class)->tenancyEnabled()) {
+                    return '';
+                }
+                $uuid = $container->has(CurrentTenantResolver::class)
+                    ? $container->get(CurrentTenantResolver::class)->tenantUuid($context)
+                    : '';
+                return $uuid !== '' ? $uuid : throw new TenantContextRequiredException('theme activation');
+            },
+            (bool) config($context, 'render.db_templates', true),
         );
     }
 

@@ -244,6 +244,49 @@ final class ThemeUsageTest extends AppTestCase
         }
     }
 
+    /** To the letter: it is the name the site looks for the Theme editor's edits under. */
+    public function testTheNameInEffectIsTheOneTheSiteRendersUnder(): void
+    {
+        $good = $this->theme();
+        $broken = $this->theme([], ['settings' => ['sidebar' => true]]);
+        $stored = $this->installed()->name;
+        $link = $this->link($good);
+        $upper = strtoupper($stored);
+        $themes = $this->container()->get(ThemeResolver::class);
+        $choices = ['', 'default', 'gone', $good, $broken, $stored, $upper, $link, "./{$good}"];
+        $renderThemes = ['default', '', 'gone', $good, $broken, $upper, "./{$stored}", $link, "../themes/{$link}/"];
+        foreach ($choices as $choice) {
+            foreach ($renderThemes as $given) {
+                $this->choose($choice === '' ? null : $choice);
+                $active = $this->active($given);
+                try {
+                    $site = (new ThemeLocator($active, $this->themesDir(), null, [], $themes))->activePaths()['name'];
+                } catch (ThemeConfigError) {
+                    $site = $active;
+                }
+                $this->choose('default'); // what is stored does not count, only what is asked about
+                $case = "{$choice} / {$given}";
+                self::assertSame($site, $this->usage($given)->inEffect($choice), $case);
+            }
+        }
+    }
+
+    /** The one the site will render with, when a save is about to change it. */
+    public function testTheCallerMayNameTheSpellingThatCounts(): void
+    {
+        $templates = new TemplateRepository($this->connection());
+        $templates->save('Birch', 'a.twig', 'capital', null);
+        $templates->save('birch', 'b.twig', 'small', null);
+        $templates->save('../Shared', 'c.twig', 'by its path', null);
+        $this->choose('Birch');
+        $usage = $this->usage('default');
+
+        self::assertSame(['a.twig' => 'capital'], $usage->overrideSources('birch', '', 'Birch'));
+        self::assertSame(['b.twig' => 'small'], $usage->overrideSources('birch', '', 'birch'));
+        self::assertSame([], $usage->overrideSources('birch', '', 'BIRCH'));
+        self::assertSame(['c.twig' => 'by its path'], $usage->overrideSources('../Shared', '', '../Shared'));
+    }
+
     /** The site says so on every page and serves nothing else, so a repair would change what is live. */
     public function testARenderThemeWithABrokenRecordIsStillTheOneInEffect(): void
     {

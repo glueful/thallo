@@ -8,6 +8,9 @@ use Glueful\Bootstrap\ApplicationContext;
 use Glueful\Events\EventService;
 use Glueful\Http\Response;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\Themes\ThemeChangeBusy;
+use Thallo\Contracts\Themes\ThemeChangeLock;
+use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Render\Http\TemplateSaveBody;
 use Thallo\Render\Templates\TemplateCatalog;
 use Thallo\Render\Templates\TemplateLinter;
@@ -44,6 +47,7 @@ final class TemplatesAdminController
         private readonly ApplicationContext $context,
         private readonly ThemeGallery $gallery,
         private readonly ?ThemeCloner $themeCloner = null,
+        private readonly ?ThemeChangeLock $themeLock = null,
     ) {
     }
 
@@ -261,6 +265,11 @@ final class TemplatesAdminController
     #[ApiResponse(422, description: 'Invalid path/source, or policy violations ({line, message} list).')]
     public function save(Request $request, string $path): Response
     {
+        return $this->whileNoThemeChanges(fn (): Response => $this->saveNow($request, $path));
+    }
+
+    private function saveNow(Request $request, string $path): Response
+    {
         $theme = $this->theme($request);
         if ($theme === null) {
             return Response::error('Unknown theme.', 404);
@@ -323,6 +332,11 @@ final class TemplatesAdminController
     #[ApiResponse(200, description: 'Override deactivated.')]
     #[ApiResponse(404, description: 'No active override at this path.')]
     public function delete(Request $request, string $path): Response
+    {
+        return $this->whileNoThemeChanges(fn (): Response => $this->deleteNow($request, $path));
+    }
+
+    private function deleteNow(Request $request, string $path): Response
     {
         $theme = $this->theme($request);
         if ($theme === null || !$this->pathAllowed($path) || $this->isDiskOnlyPath($path)) {
@@ -388,6 +402,11 @@ final class TemplatesAdminController
     #[ApiResponse(422, description: 'The stored version violates the CURRENT policy ({line, message} list).')]
     public function restore(Request $request, string $path, string $uuid): Response
     {
+        return $this->whileNoThemeChanges(fn (): Response => $this->restoreNow($request, $path, $uuid));
+    }
+
+    private function restoreNow(Request $request, string $path, string $uuid): Response
+    {
         $theme = $this->theme($request);
         if ($theme === null || !$this->pathAllowed($path) || $this->isDiskOnlyPath($path)) {
             return Response::error('Not Found', 404);
@@ -423,6 +442,28 @@ final class TemplatesAdminController
             'theme' => $theme,
             'version_uuid' => $ids['version_uuid'],
         ], 'Version restored.');
+    }
+
+    /**
+     * For every write of an override: all of it, from finding the theme on, so that a theme change that
+     * checks the overrides never reads them half way, and no override is saved for a theme that went away
+     * during the wait. A host with no connection left for the lock saves without it, as it always did:
+     * what it risks is a check that misses this one edit.
+     *
+     * @param \Closure(): Response $write
+     */
+    private function whileNoThemeChanges(\Closure $write): Response
+    {
+        if ($this->themeLock === null) {
+            return $write();
+        }
+        try {
+            return $this->themeLock->shared($write);
+        } catch (ThemeChangeBusy $e) {
+            return Response::error($e->getMessage(), 409);
+        } catch (ThemeChangeLockUnavailable) {
+            return $write();
+        }
     }
 
     /** @return string|null resolved theme; null = invalid (caller 404s) */
