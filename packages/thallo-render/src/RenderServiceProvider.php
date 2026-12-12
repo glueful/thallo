@@ -833,11 +833,12 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->has(TemplateRepository::class) ? $container->get(TemplateRepository::class) : null,
             $container->has(CacheStore::class) ? $container->get(CacheStore::class) : null,
             // Built per call: the theme active in the workspace in context now, never the
-            // request's locator, which named the theme of whichever workspace came first.
+            // request's locator, which named the theme of whichever workspace came first. Whoever goes
+            // from one workspace to the next empties the settings memory, as SettingsConversion does.
             static function () use ($container): ThemeLocator {
                 $context = $container->get(ApplicationContext::class);
                 return new ThemeLocator(
-                    self::makeActiveThemeSource($container)->name(),
+                    $container->get(ActiveThemeSource::class)->nameNow(),
                     $context->getBasePath() . '/themes',
                     null,
                     $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
