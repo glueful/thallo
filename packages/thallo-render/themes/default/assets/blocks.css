@@ -462,6 +462,9 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
 .thallo-block-container--linked > .thallo-block-container__inner { pointer-events: none; }
 .thallo-block-container--linked > .thallo-block-container__inner :is(a, button, input, select, textarea, summary,
   label, iframe, video, audio, [tabindex], [role="button"], [contenteditable]) { pointer-events: auto; }
+/* Not the background video of a container in that content: a background never takes the pointer. */
+.thallo-block-container--linked > .thallo-block-container__inner
+  :is(.thallo-block-container__video, .thallo-block-container__video-frame) { pointer-events: none; }
 [data-thallo-canvas] .thallo-block-container--linked > .thallo-block-container__inner { pointer-events: auto; }
 /* Under the pointer the text underlines, as a linked heading does; on its cover's keyboard focus and
    in the stage's forced preview too, never on a tap. */

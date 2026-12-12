@@ -26,7 +26,8 @@
  * A second page, published (`video.html`) and on the editor's stage (`video-stage.html`), holds the
  * containers of container-video.spec.js, each with the same text, link and button: a background video
  * from an address, from an upload, under an overlay and a link, and beside a background image; a
- * background image alone; a YouTube and a Vimeo video; and no background at all.
+ * background image alone; a YouTube and a Vimeo video; and no background at all. Then linked containers
+ * around such a one, and around Video blocks.
  *
  * A third, `corners.html` and `corners-stage.html`, holds the containers of
  * container-image-corners.spec.js: each rounding twice, `-webp` with a background image the server
@@ -266,6 +267,27 @@ $videos = [
     $video('vidyoutube', ['background_video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ']),
     $video('vidvimeo', ['background_video_url' => 'https://vimeo.com/123456']),
 ];
+// Linked containers around those: `lnkfile`, `lnkyoutube` and `lnkvimeo` hold a card with that
+// background, `lnkdeep` holds its card one container deeper, and the card in `lnkplayer` holds Video
+// blocks, whose players keep the pointer.
+$youtube = ['background_video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'];
+$around = static fn (string $marker, array $content, array $data = ['url' => '/menu', 'link_label' => 'The menu']): array => [
+    'id' => str_pad($marker, 12, '0'), 'type' => 'container', 'data' => $data + ['content' => $content],
+    'settings' => ['advanced' => ['css_classes' => [$marker]]],
+];
+array_push(
+    $videos,
+    $around('lnkfile', [$video('cardfile', $clip)]),
+    $around('lnkyoutube', [$video('cardyt', $youtube)]),
+    $around('lnkvimeo', [$video('cardvm', ['background_video_url' => 'https://vimeo.com/123456'])]),
+    $around('lnkdeep', [$around('between', [$video('carddeep', $clip)], [])]),
+    $around('lnkplayer', [['id' => 'cardplayer00', 'type' => 'container', 'data' => $clip + ['content' => [
+        ['id' => 'playerfile00', 'type' => 'video', 'settings' => [],
+            'data' => ['source' => 'upload', 'video' => 'videoclip001']],
+        ['id' => 'playerembed0', 'type' => 'video', 'settings' => [],
+            'data' => ['source' => 'embed', 'url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ']],
+    ]], 'settings' => []]]),
+);
 
 // Background images and corners (container-image-corners.spec.js).
 $corners = [];
@@ -398,7 +420,7 @@ try {
                 'created_by' => 'user00000001', 'created_at' => '2026-07-01 00:00:00',
             ]);
         }
-        $pages = ['video' => [$videos, '<video ', 4], 'corners' => [$corners, '<picture class="thallo-picture">', 11]];
+        $pages = ['video' => [$videos, '<video class="thallo-block-container__video"', 7], 'corners' => [$corners, '<picture class="thallo-picture">', 11]];
         foreach ($pages as $slug => [$blocks, $mark, $times]) {
             $entry = (new ListingPageSeed($container, $context))->publish(
                 $type,

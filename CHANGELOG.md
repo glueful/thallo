@@ -49,18 +49,23 @@ as the next release, never a mutated tag.
   before.
 - **A Container's background video is a background again.** Since beta.29, a video file set as a
   Container's background, uploaded or from an address, sat above the content as a small picture and
-  made the Container taller. It now fills the Container behind the content, follows its corners and
-  lets clicks through, and the content alone sets the height. YouTube and Vimeo backgrounds were
-  never affected and look as they did. **Check your pages after the update:** a Container with a
+  made the Container taller. It now fills the Container behind the content and follows its corners,
+  and the content alone sets the height. YouTube and Vimeo backgrounds were never affected and look
+  as they did. **Check your pages after the update:** a Container with a
   background video file may look different, and shorter. If your theme has its own copy of the
   default theme's `blocks.css`, the copy keeps the fault. A little above
   `.thallo-block-container__video` in it, a comment lists names such as `t-bg-*`: put a comma and a
-  space in place of each slash between them. Copy the `.thallo-block-container > .thallo-picture`
-  rule across too: it is the next fix.
+  space in place of each slash between them. Copy across two rules as well, for the next two fixes:
+  the one on `.thallo-block-container > .thallo-picture`, and the one that ends in
+  `.thallo-block-container__video-frame) { pointer-events: none; }`.
 - **A Container's background image follows its rounded corners.** Where the server makes WebP copies,
   a JPEG or PNG background kept square corners in a Container with rounded ones. It is now cut to
   them, whatever the image's format. Only Containers with both a background image and rounded
   corners look different.
+- **A background video no longer blocks a Container's link.** In a Container that is a link, a
+  Container inside it with a YouTube or Vimeo background took the clicks on its words and empty
+  space, and a video file did where it showed. Those clicks now follow the link, and the inner
+  Container's own links and buttons still work. A Video block inside a linked Container plays as before.
 
 ## [1.0.0-beta.121] - 2026-12-11 — Developer Preview
 
