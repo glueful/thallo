@@ -46,25 +46,66 @@ final class TemplateLayers
     public function names(): array
     {
         $names = array_map('strval', array_keys($this->overrides));
-        foreach ($this->loaders as $loader) {
-            foreach ($loader->getPaths() as $dir) {
-                $names = [...$names, ...self::templatesIn($dir)];
+        foreach ($this->entries() as $name => $entry) {
+            if ($entry->isFile() && str_ends_with($name, '.twig')) {
+                $names[] = $name;
             }
         }
-        $names = array_values(array_unique($names));
-        sort($names, SORT_STRING);
-        return $names;
+        return self::sorted($names);
     }
 
-    /** @return array{source:string,layer:'override'|'theme'|'package'|'default'}|null */
+    /** @return list<string> every folder below a templates folder that cannot be read, sorted */
+    public function unreadableFolders(): array
+    {
+        $names = [];
+        foreach ($this->entries() as $name => $entry) {
+            if ($entry->isDir() && !($entry->isReadable() && $entry->isExecutable())) {
+                $names[] = $name;
+            }
+        }
+        return self::sorted($names);
+    }
+
+    /** Whether any layer has it, readable or not. */
+    public function exists(string $name): bool
+    {
+        return isset($this->overrides[$name]) || $this->layerOf($name) !== null;
+    }
+
+    /**
+     * The one name a template goes by, so `./a.twig` and `sub/../a.twig` are `a.twig`. An override
+     * is found only by its exact name, so any other spelling of it means the file below, which
+     * goes by `./a.twig`.
+     */
+    public function canonical(string $name): string
+    {
+        if (isset($this->overrides[$name])) {
+            return $name;
+        }
+        $path = self::path($name);
+        return isset($this->overrides[$path]) ? './' . $path : $path;
+    }
+
+    /**
+     * Null when no layer has it, or the one that does cannot read it.
+     *
+     * @return array{source:string,layer:'override'|'theme'|'package'|'default'}|null
+     */
     public function get(string $name): ?array
     {
         if (isset($this->overrides[$name])) {
             return ['source' => $this->overrides[$name], 'layer' => 'override'];
         }
-        foreach ($this->loaders as $layer => $loader) {
-            if ($loader->exists($name)) {
-                return ['source' => $loader->getSourceContext($name)->getCode(), 'layer' => $layer];
+        $layer = $this->layerOf($name);
+        if ($layer === null) {
+            return null;
+        }
+        foreach ($this->loaders[$layer]->getPaths() as $dir) {
+            $file = $dir . '/' . self::path($name);
+            if (is_file($file)) {
+                return is_readable($file)
+                    ? ['source' => (string) file_get_contents($file), 'layer' => $layer]
+                    : null;
             }
         }
         return null;
@@ -86,18 +127,62 @@ final class TemplateLayers
         return new FilesystemLoader(array_values(array_filter($dirs, 'is_dir')));
     }
 
-    /** @return list<string> */
-    private static function templatesIn(string $dir): array
+    /** @return 'theme'|'package'|'default'|null */
+    private function layerOf(string $name): ?string
     {
-        $names = [];
-        $files = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
-        );
-        foreach ($files as $file) {
-            if ($file->isFile() && str_ends_with($file->getFilename(), '.twig')) {
-                $names[] = ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($dir))), '/');
+        foreach ($this->loaders as $layer => $loader) {
+            if ($loader->exists($name)) {
+                return $layer;
             }
         }
+        return null;
+    }
+
+    /** A name as FilesystemLoader tidies it. */
+    private static function path(string $name): string
+    {
+        $name = str_replace('\\', '/', $name);
+        $main = '@' . FilesystemLoader::MAIN_NAMESPACE . '/';
+        $parts = [];
+        foreach (explode('/', str_starts_with($name, $main) ? substr($name, strlen($main)) : $name) as $part) {
+            if ($part === '..' && $parts !== [] && end($parts) !== '..') {
+                array_pop($parts);
+            } elseif ($part !== '' && $part !== '.') {
+                $parts[] = $part;
+            }
+        }
+        return implode('/', $parts);
+    }
+
+    /** @return iterable<string, \SplFileInfo> what every folder holds, by its path there */
+    private function entries(): iterable
+    {
+        foreach ($this->loaders as $loader) {
+            foreach ($loader->getPaths() as $dir) {
+                if (!is_readable($dir)) {
+                    yield '.' => new \SplFileInfo($dir);
+                    continue;
+                }
+                $entries = new \RecursiveIteratorIterator(
+                    new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+                    \RecursiveIteratorIterator::SELF_FIRST,
+                    \RecursiveIteratorIterator::CATCH_GET_CHILD,
+                );
+                foreach ($entries as $entry) {
+                    yield ltrim(str_replace('\\', '/', substr($entry->getPathname(), strlen($dir))), '/') => $entry;
+                }
+            }
+        }
+    }
+
+    /**
+     * @param list<string> $names
+     * @return list<string>
+     */
+    private static function sorted(array $names): array
+    {
+        $names = array_values(array_unique($names));
+        sort($names, SORT_STRING);
         return $names;
     }
 }

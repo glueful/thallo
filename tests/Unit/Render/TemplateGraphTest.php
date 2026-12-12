@@ -230,9 +230,6 @@ final class TemplateGraphTest extends TestCase
         yield 'extends' => ["{% extends '_tree.twig' %}"];
         yield 'use' => ["{% use '_tree.twig' %}"];
         yield 'embed' => ["{% embed '_tree.twig' %}{% endembed %}"];
-        yield 'inside what an embed draws' => [
-            "{% embed 'box.twig' %}{% block a %}{% include '_tree.twig' %}{% endblock %}{% endembed %}",
-        ];
     }
 
     #[DataProvider('stepsThatSometimesRun')]
@@ -261,6 +258,14 @@ final class TemplateGraphTest extends TestCase
         yield '??' => ["{{ data.x ?? include('_tree.twig') }}"];
         yield '?:' => ["{{ data.x ?: include('_tree.twig') }}"];
         yield 'block()' => ["{{ block('a', '_tree.twig') }}"];
+        yield 'an arrow function' => ["{{ data.kids|map(k => include('_tree.twig'))|join }}"];
+        yield 'a block the template only asks about' => [
+            "{% if data.x %}{% block a %}{% include '_tree.twig' %}{% endblock %}{% endif %}"
+                . "{{ block('a') is defined ? 'y' : 'n' }}{% set x = block('a') is defined %}",
+        ];
+        yield 'inside what an embed draws' => [
+            "{% embed 'box.twig' %}{% block a %}{% include '_tree.twig' %}{% endblock %}{% endembed %}",
+        ];
         yield 'a block inside an if' => [
             "{% if data.x %}{% block a %}{% include '_tree.twig' %}{% endblock %}{% endif %}",
         ];
@@ -467,10 +472,58 @@ final class TemplateGraphTest extends TestCase
             'page.twig' => "{% include 'c.twig' %}",
         ]);
 
+        // a.twig goes round through b.twig too, but only sometimes: the certain circle is the one named.
+        self::assertSame(['b.twig:2 never ends: b.twig > c.twig > b.twig.'], $this->lines());
+    }
+
+    public function testCirclesThatShareNoTemplateAreEachReported(): void
+    {
+        $this->write('theme', [
+            'a.twig' => "{% include 'b.twig' %}",
+            'b.twig' => "{% include 'a.twig' %}{% if data.x %}{% include 'c.twig' %}{% endif %}",
+            'c.twig' => "{% include 'c.twig' %}{% if data.x %}{% include 'a.twig' %}{% endif %}",
+            'd.twig' => "{% if data.x %}{% include 'd.twig' %}{% endif %}",
+        ]);
+
         self::assertSame([
-            'a.twig:1 draws itself again; the renderer stops it at 128 levels: a.twig > b.twig > a.twig.',
-            'b.twig:2 never ends: b.twig > c.twig > b.twig.',
+            'a.twig:1 never ends: a.twig > b.twig > a.twig.',
+            'c.twig:1 never ends: c.twig > c.twig.',
+            'd.twig:1 draws itself again; the renderer stops it at 128 levels: d.twig > d.twig.',
         ], $this->lines());
+    }
+
+    /** An upload is not trusted: one long ring is answered quickly, and its name stays short. */
+    public function testALongRingIsFoundQuickly(): void
+    {
+        $templates = [];
+        for ($i = 0; $i < 2000; $i++) {
+            $templates[sprintf('t%04d.twig', $i)] = sprintf("{%% include 't%04d.twig' %%}", ($i + 1) % 2000);
+        }
+        $layers = $this->layers()->withOverrides($templates);
+
+        $start = hrtime(true);
+        $lines = self::format($this->graph()->problems($layers));
+        self::assertLessThan(20, (hrtime(true) - $start) / 1e9);
+        self::assertSame(['t0000.twig:1 never ends: t0000.twig > t0001.twig > t0002.twig > t0003.twig > ... > '
+            . 't1998.twig > t1999.twig > t0000.twig.'], $lines);
+    }
+
+    public function testManyTemplatesWithNoCircleAreReadQuickly(): void
+    {
+        $templates = [];
+        for ($i = 0; $i < 2000; $i++) {
+            $source = '';
+            for ($to = $i + 1; $to <= min($i + 10, 1999); $to++) {
+                $source .= sprintf("{%% include 't%04d.twig' %%}\n", $to);
+            }
+            $templates[sprintf('t%04d.twig', $i)] = $source;
+        }
+        $layers = $this->layers()->withOverrides($templates);
+
+        $start = hrtime(true);
+        $lines = self::format($this->graph()->problems($layers));
+        self::assertLessThan(20, (hrtime(true) - $start) / 1e9);
+        self::assertSame([], $lines);
     }
 
     public function testAnOverrideThatNeedsARemovedPartialNamesTheOverride(): void
@@ -497,6 +550,103 @@ final class TemplateGraphTest extends TestCase
             ['source' => 'html', 'layer' => 'default'],
             $this->layers()->withOverrides($override)->get('blocks/html.twig'),
         );
+    }
+
+    /**
+     * Whether the parent draws the block is the parent's to say, so none of these is certain to go on.
+     *
+     * @param array<string,string> $templates
+     */
+    #[DataProvider('blocksAnotherTemplateDraws')]
+    public function testAnIncludeInABlockAnotherTemplateDrawsIsANotice(array $templates, string $html): void
+    {
+        $this->write('theme', $templates);
+
+        $problems = $this->problems();
+        self::assertSame([
+            'tree.twig:1 draws itself again; the renderer stops it at 128 levels: tree.twig > tree.twig.',
+        ], self::format($problems));
+        self::assertFalse($problems[0]->refuses);
+        $item = ['t' => 'A', 'kids' => [['t' => 'B', 'kids' => [['t' => 'C', 'kids' => []]]]]];
+        self::assertSame($html, self::render($templates, 'tree.twig', ['item' => $item]));
+    }
+
+    /** @return iterable<string, array{array<string,string>, string}> */
+    public static function blocksAnotherTemplateDraws(): iterable
+    {
+        $card = '<li>{{ item.t }}{% if item.kids %}{% block kids %}{% endblock %}{% endif %}</li>';
+        $block = "{% block kids %}{% include 'tree.twig' with {item: item.kids[0]} %}{% endblock %}";
+        $tree = '<li>A<li>B<li>C</li></li></li>';
+
+        yield 'extends' => [['card.twig' => $card, 'tree.twig' => "{% extends 'card.twig' %}" . $block], $tree];
+        yield 'embed' => [
+            ['card.twig' => $card, 'tree.twig' => "{% embed 'card.twig' %}" . $block . '{% endembed %}'],
+            $tree,
+        ];
+        yield 'a block the parent never draws' => [
+            ['card.twig' => '<li>{{ item.t }}</li>', 'tree.twig' => "{% extends 'card.twig' %}" . $block],
+            '<li>A</li>',
+        ];
+    }
+
+    /** However it is written, a name that means one file is one template. */
+    public function testOtherSpellingsOfANameAreTheSameTemplate(): void
+    {
+        $this->write('default', ['blocks/shortcode.twig' => "{% include 'gone.twig' %}"]);
+        $this->write('theme', [
+            'a.twig' => "{% include 'gone.twig' %}{% include data.x %}",
+            'page.twig' => "{% include './blocks/shortcode.twig' %}{% include '/a.twig' %}"
+                . "{% include 'sub/../a.twig' %}{% include '@__main__/a.twig' %}{% include 'sub//..//a.twig' %}",
+            'self.twig' => "{% include './self.twig' %}",
+        ]);
+
+        self::assertSame([
+            'a.twig:1 include target "gone.twig" does not exist.',
+            'a.twig:1 include target must be a constant string.',
+            'self.twig:1 never ends: self.twig > self.twig.',
+        ], $this->lines());
+    }
+
+    /** The site finds an override by its exact name, so another spelling still reads the file. */
+    public function testAnotherSpellingReadsTheFileUnderAnOverride(): void
+    {
+        $this->write('theme', ['a.twig' => "{% include 'gone.twig' %}"]);
+
+        self::assertSame([], $this->lines(['a.twig' => 'fine']));
+        self::assertSame(
+            ['a.twig:1 include target "gone.twig" does not exist.'],
+            $this->lines(['a.twig' => "{% include './a.twig' %}"]),
+        );
+    }
+
+    public function testWhatCannotBeReadIsAProblemAndNotAWarning(): void
+    {
+        $this->write('theme', [
+            'locked.twig' => 'x',
+            'page.twig' => "{% include 'locked.twig' %}",
+            'shut/in.twig' => 'x',
+        ]);
+        chmod($this->tmp . '/theme/locked.twig', 0);
+        chmod($this->tmp . '/theme/shut', 0);
+        $asRoot = is_readable($this->tmp . '/theme/locked.twig');
+        $warnings = [];
+        set_error_handler(static function (int $level, string $message) use (&$warnings): bool {
+            $warnings[] = $message;
+            return true;
+        });
+        try {
+            $lines = $asRoot ? [] : $this->lines();
+        } finally {
+            restore_error_handler();
+            chmod($this->tmp . '/theme/locked.twig', 0644);
+            chmod($this->tmp . '/theme/shut', 0755);
+        }
+        if ($asRoot) {
+            self::markTestSkipped('This user can read every file.');
+        }
+
+        self::assertSame(['locked.twig:1 cannot be read.', 'shut:1 cannot be read.'], $lines);
+        self::assertSame([], $warnings);
     }
 
     /** The linter reports it, with the line. */
@@ -527,6 +677,9 @@ final class TemplateGraphTest extends TestCase
             self::assertSame(['source' => $layer, 'layer' => $layer], $layers->get($name));
         }
         self::assertNull($layers->get('gone.twig'));
+        self::assertFalse($layers->exists('gone.twig'));
+        self::assertTrue($layers->exists('only.twig'));
+        self::assertTrue($layers->exists('d.twig'));
         self::assertSame('theme', $this->layers()->get('a.twig')['layer'] ?? null);
     }
 
@@ -571,12 +724,15 @@ final class TemplateGraphTest extends TestCase
         return $registry->frozenTemplatePaths();
     }
 
-    /** @param array<string,string> $templates */
-    private static function render(array $templates, string $name): string
+    /**
+     * @param array<string,string> $templates
+     * @param array<string,mixed> $context
+     */
+    private static function render(array $templates, string $name, array $context = []): string
     {
         $env = new Environment(new ArrayLoader($templates));
         $env->addExtension(new RenderDepthExtension());
-        return trim($env->render($name));
+        return trim($env->render($name, $context));
     }
 
     /** @param array<string,string> $templates */
