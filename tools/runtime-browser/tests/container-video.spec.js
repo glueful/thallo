@@ -80,8 +80,7 @@ for (const [where, url] of Object.entries(PAGES)) {
           expect(m.pointer).toBe('none');
         });
 
-        // Not the image: its <picture> stands between it and the container's corners.
-        if (layer !== 'img') test(`${marker}: the background takes the container's corners`, async ({ page: p }) => {
+        test(`${marker}: the background takes the container's corners`, async ({ page: p }) => {
           const m = await measure(p, marker, layer);
           expect(parseFloat(m.rootRadius)).toBeGreaterThan(0);
           expect(m.radius).toBe(m.rootRadius);

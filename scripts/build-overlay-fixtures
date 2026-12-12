@@ -28,6 +28,10 @@
  * from an address, from an upload, under an overlay and a link, and beside a background image; a
  * background image alone; a YouTube and a Vimeo video; and no background at all.
  *
+ * A third, `corners.html` and `corners-stage.html`, holds the containers of
+ * container-image-corners.spec.js: each rounding twice, `-webp` with a background image the server
+ * also has as WebP (in a `<picture>`) and `-plain` with one it has not. The spec answers the images.
+ *
  *   CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing php scripts/build-overlay-fixtures
  */
 
@@ -263,9 +267,39 @@ $videos = [
     $video('vidvimeo', ['background_video_url' => 'https://vimeo.com/123456']),
 ];
 
+// Background images and corners (container-image-corners.spec.js).
+$corners = [];
+foreach (['webp' => 'web', 'plain' => 'old'] as $format => $stored) {
+    $picture = static fn (string $name, string $colour, array $style, array $data = [], array $content = []): array => [
+        'id' => str_pad($name . $format, 12, '0'), 'type' => 'container',
+        'data' => $data + ['background_image' => "corner{$stored}{$colour}", 'content' => $content],
+        'settings' => ['style' => $style, 'advanced' => ['css_classes' => ["{$name}-{$format}", 'corner']]],
+    ];
+    $round = ['radius' => $tok('radius.lg')];
+    array_push(
+        $corners,
+        $picture('all', 'red', $round),
+        $picture('tl', 'red', $round + ['corners' => $choice('tl')]),
+        $picture('tr', 'red', $round + ['corners' => $choice('tr')]),
+        $picture('br', 'red', $round + ['corners' => $choice('br')]),
+        $picture('bl', 'red', $round + ['corners' => $choice('bl')]),
+        $picture('none', 'red', []),
+        $picture('border', 'red', $round + ['border' => ['width' => $choice('thick')]]),
+        $picture('over', 'red', $round + [
+            'overlay' => ['tone' => ['base' => $choice('dark')]],
+            'colors' => ['surface' => $tok('color.accent')],
+        ], ['url' => '/menu', 'link_label' => 'See the menu']),
+        // A square one and a rounded one inside a rounded one.
+        $picture('outer', 'red', $round, [], [
+            $picture('insq', 'blu', []),
+            $picture('inrd', 'blu', $round),
+        ]),
+    );
+}
+
 try {
     // The palette row first (docs/internal/palette-lock-order.md): the seeding saves brand colours.
-    $container->get(PaletteFence::class)->within(static function () use ($container, $context, $app, $selfContained, $out, $body, $videos): void {
+    $container->get(PaletteFence::class)->within(static function () use ($container, $context, $app, $selfContained, $out, $body, $videos, $corners): void {
         // A test database seeded before this release keeps the container's old capabilities.
         $container->get(StarterBlockTypeSync::class)->sync();
         // Overlay control (Part 2): Bronze, and a class that fades the overlay to it.
@@ -352,37 +386,45 @@ try {
         file_put_contents($out . '/page.html', $selfContained($html));
 
         $disk = (string) config($context, 'thallo.media_disk', 'local');
-        foreach (['videoimage01' => 'image/png', 'videoclip001' => 'video/mp4'] as $blob => $mime) {
+        $blobs = [
+            'videoimage01' => 'image/png', 'videoclip001' => 'video/mp4',
+            'cornerwebred' => 'image/png', 'cornerwebblu' => 'image/png',
+            'corneroldred' => 'image/gif', 'corneroldblu' => 'image/gif',
+        ];
+        foreach ($blobs as $blob => $mime) {
             $container->get(Connection::class)->table('blobs')->insert([
                 'uuid' => $blob, 'name' => $blob, 'mime_type' => $mime, 'size' => 1, 'url' => 'uploads/' . $blob,
                 'visibility' => 'public', 'status' => 'active', 'storage_type' => $disk,
                 'created_by' => 'user00000001', 'created_at' => '2026-07-01 00:00:00',
             ]);
         }
-        $entry = (new ListingPageSeed($container, $context))->publish(
-            $type,
-            'video',
-            ['title' => 'Video', 'body' => $videos],
-            '2026-07-01 09:00:00',
-        );
-        $public = $app->handle(Request::create('/landing/video', 'GET'));
-        $mint = $container->get(PreviewController::class)->mint(
-            new MintPreviewData(),
-            Request::create('/x', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], '{}'),
-            $entry,
-            'en',
-        );
-        $token = (string) (json_decode((string) $mint->getContent(), true)['data']['token'] ?? '');
-        $stage = $container->get(RenderController::class)->preview(
-            Request::create('/_preview/' . $token . '?canvas=1', 'GET'),
-            $token,
-        );
-        foreach (['video' => $public, 'video-stage' => $stage] as $name => $response) {
-            $html = (string) $response->getContent();
-            if ($response->getStatusCode() !== 200 || substr_count($html, '<video ') !== 4) {
-                throw new RuntimeException("{$name}: {$response->getStatusCode()}, or not the four videos");
+        $pages = ['video' => [$videos, '<video ', 4], 'corners' => [$corners, '<picture class="thallo-picture">', 11]];
+        foreach ($pages as $slug => [$blocks, $mark, $times]) {
+            $entry = (new ListingPageSeed($container, $context))->publish(
+                $type,
+                $slug,
+                ['title' => ucfirst($slug), 'body' => $blocks],
+                '2026-07-01 09:00:00',
+            );
+            $public = $app->handle(Request::create('/landing/' . $slug, 'GET'));
+            $mint = $container->get(PreviewController::class)->mint(
+                new MintPreviewData(),
+                Request::create('/x', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], '{}'),
+                $entry,
+                'en',
+            );
+            $token = (string) (json_decode((string) $mint->getContent(), true)['data']['token'] ?? '');
+            $stage = $container->get(RenderController::class)->preview(
+                Request::create('/_preview/' . $token . '?canvas=1', 'GET'),
+                $token,
+            );
+            foreach ([$slug => $public, "{$slug}-stage" => $stage] as $name => $response) {
+                $html = (string) $response->getContent();
+                if ($response->getStatusCode() !== 200 || substr_count($html, $mark) !== $times) {
+                    throw new RuntimeException("{$name}: {$response->getStatusCode()}, or not {$times} of {$mark}");
+                }
+                file_put_contents("{$out}/{$name}.html", $selfContained($html));
             }
-            file_put_contents("{$out}/{$name}.html", $selfContained($html));
         }
 
         throw new OverlayFixtureWritten();
@@ -390,8 +432,9 @@ try {
 } catch (OverlayFixtureWritten) {
     // Written, and rolled back.
 } catch (Throwable $e) {
-    fwrite(STDERR, 'the container overlay fixture failed: ' . $e::class . ': ' . $e->getMessage() . "\n");
+    $detail = $e instanceof \Thallo\Core\Content\Validation\ValidationException ? ' ' . json_encode($e->errors()) : '';
+    fwrite(STDERR, 'the container overlay fixture failed: ' . $e::class . ': ' . $e->getMessage() . $detail . "\n");
     exit(1);
 }
 
-fwrite(STDOUT, "Wrote page.html, video.html, video-stage.html to tools/runtime-browser/fixtures/container-overlay.\n");
+fwrite(STDOUT, "Wrote page.html, video and corners (public and stage) to tools/runtime-browser/fixtures/container-overlay.\n");
