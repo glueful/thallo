@@ -47,6 +47,15 @@ as the next release, never a mutated tag.
   theme's error page, and the log names the templates going round, such as
   `_tree.twig > _tree.twig > _tree.twig`. Ordinary nesting, like a menu 40 levels deep, draws as
   before.
+- **A Container's background video is a background again.** Since beta.29, a video file set as a
+  Container's background, uploaded or from an address, sat above the content as a small picture and
+  made the Container taller. It now fills the Container behind the content, follows its corners and
+  lets clicks through, and the content alone sets the height. YouTube and Vimeo backgrounds were
+  never affected and look as they did. **Check your pages after the update:** a Container with a
+  background video file may look different, and shorter. If your theme has its own copy of the
+  default theme's `blocks.css`, the copy keeps the fault. A little above
+  `.thallo-block-container__video` in it, a comment lists names such as `t-bg-*`: put a comma and a
+  space in place of each slash between them.
 
 ## [1.0.0-beta.121] - 2026-12-11 — Developer Preview
 

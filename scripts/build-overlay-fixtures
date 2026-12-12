@@ -23,6 +23,11 @@
  * Linked containers (container-link.spec.js): `lnkband` links to /menu over a dark overlay and holds
  * a link of its own and a button; `lnkouter` links to /outer and holds `lnkinner`, linked to /nested.
  *
+ * A second page, published (`video.html`) and on the editor's stage (`video-stage.html`), holds the
+ * containers of container-video.spec.js, each with the same text, link and button: a background video
+ * from an address, from an upload, under an overlay and a link, and beside a background image; a
+ * background image alone; a YouTube and a Vimeo video; and no background at all.
+ *
  *   CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing php scripts/build-overlay-fixtures
  */
 
@@ -36,12 +41,15 @@ use Thallo\Contracts\Style\BrandSlot;
 use Thallo\Contracts\Style\StyleClassProvider;
 use Thallo\Core\Content\Blocks\StarterBlockTypeSeeder;
 use Thallo\Core\Content\Blocks\StarterBlockTypeSync;
+use Thallo\Core\Content\Http\Controllers\PreviewController;
+use Thallo\Core\Content\Http\DTOs\MintPreviewData;
 use Thallo\Core\Content\Palette\PaletteFence;
 use Thallo\Core\Content\Repositories\ContentTypeRepository;
 use Thallo\Core\Settings\BrandColors;
 use Thallo\Core\Settings\GeneralSettings;
 use Thallo\Core\Tests\Support\ListingPageSeed;
 use Thallo\Core\Tests\Support\TestApplication;
+use Thallo\Render\Http\Controllers\RenderController;
 use Thallo\Render\RenderContextExtension;
 use Thallo\Render\Style\RequestPalette;
 use Thallo\Render\ThemeLocator;
@@ -86,7 +94,7 @@ $db = $container->get(Connection::class);
 $selfContained = static fn (string $html): string => layout_self_contained(
     $html,
     static fn (Request $request): Response => $app->handle($request),
-    [],
+    ['videoimage01' => 'tests/fixtures/commerce/product-cover.png'],
     $root,
 );
 
@@ -231,9 +239,33 @@ $body = [
     ]], 'settings' => ['advanced' => ['css_classes' => ['lnkouter', 'proof-tall']]]],
 ];
 
+// Background videos (container-video.spec.js). No clip is ever loaded: the spec measures the boxes.
+$video = static fn (string $marker, array $data, array $style = []): array => [
+    'id' => str_pad($marker, 12, '0'), 'type' => 'container', 'data' => $data + ['content' => [
+        ['id' => str_pad($marker . 't', 12, '0'), 'type' => 'rich_text', 'settings' => [],
+            'data' => ['body' => '<p>Words over it, with <a href="/inner">a link</a>.</p>']],
+        ['id' => str_pad($marker . 'b', 12, '0'), 'type' => 'button', 'settings' => [],
+            'data' => ['label' => 'Book a table', 'url' => '/book']],
+    ]], 'settings' => [
+        'style' => $style + ['radius' => $tok('radius.lg')],
+        'advanced' => ['css_classes' => [$marker]],
+    ]];
+$clip = ['background_video_url' => 'https://cdn.example.com/clip.mp4'];
+$videos = [
+    $video('vidnone', []),
+    $video('vidfile', $clip),
+    $video('vidupload', ['background_video' => 'videoclip001']),
+    $video('vidover', $clip + ['url' => '/menu', 'link_label' => 'See the menu'],
+        ['overlay' => ['tone' => ['base' => $choice('dark')]]]),
+    $video('vidboth', $clip + ['background_image' => 'videoimage01']),
+    $video('vidimage', ['background_image' => 'videoimage01']),
+    $video('vidyoutube', ['background_video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ']),
+    $video('vidvimeo', ['background_video_url' => 'https://vimeo.com/123456']),
+];
+
 try {
     // The palette row first (docs/internal/palette-lock-order.md): the seeding saves brand colours.
-    $container->get(PaletteFence::class)->within(static function () use ($container, $context, $app, $selfContained, $out, $body): void {
+    $container->get(PaletteFence::class)->within(static function () use ($container, $context, $app, $selfContained, $out, $body, $videos): void {
         // A test database seeded before this release keeps the container's old capabilities.
         $container->get(StarterBlockTypeSync::class)->sync();
         // Overlay control (Part 2): Bronze, and a class that fades the overlay to it.
@@ -319,6 +351,40 @@ try {
         );
         file_put_contents($out . '/page.html', $selfContained($html));
 
+        $disk = (string) config($context, 'thallo.media_disk', 'local');
+        foreach (['videoimage01' => 'image/png', 'videoclip001' => 'video/mp4'] as $blob => $mime) {
+            $container->get(Connection::class)->table('blobs')->insert([
+                'uuid' => $blob, 'name' => $blob, 'mime_type' => $mime, 'size' => 1, 'url' => 'uploads/' . $blob,
+                'visibility' => 'public', 'status' => 'active', 'storage_type' => $disk,
+                'created_by' => 'user00000001', 'created_at' => '2026-07-01 00:00:00',
+            ]);
+        }
+        $entry = (new ListingPageSeed($container, $context))->publish(
+            $type,
+            'video',
+            ['title' => 'Video', 'body' => $videos],
+            '2026-07-01 09:00:00',
+        );
+        $public = $app->handle(Request::create('/landing/video', 'GET'));
+        $mint = $container->get(PreviewController::class)->mint(
+            new MintPreviewData(),
+            Request::create('/x', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], '{}'),
+            $entry,
+            'en',
+        );
+        $token = (string) (json_decode((string) $mint->getContent(), true)['data']['token'] ?? '');
+        $stage = $container->get(RenderController::class)->preview(
+            Request::create('/_preview/' . $token . '?canvas=1', 'GET'),
+            $token,
+        );
+        foreach (['video' => $public, 'video-stage' => $stage] as $name => $response) {
+            $html = (string) $response->getContent();
+            if ($response->getStatusCode() !== 200 || substr_count($html, '<video ') !== 4) {
+                throw new RuntimeException("{$name}: {$response->getStatusCode()}, or not the four videos");
+            }
+            file_put_contents("{$out}/{$name}.html", $selfContained($html));
+        }
+
         throw new OverlayFixtureWritten();
     });
 } catch (OverlayFixtureWritten) {
@@ -328,4 +394,4 @@ try {
     exit(1);
 }
 
-fwrite(STDOUT, "Wrote page.html to tools/runtime-browser/fixtures/container-overlay.\n");
+fwrite(STDOUT, "Wrote page.html, video.html, video-stage.html to tools/runtime-browser/fixtures/container-overlay.\n");

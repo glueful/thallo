@@ -475,7 +475,7 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
    data fields; they are layout SETTINGS now (container-layout spec §4), so the rules that served
    them are gone. What replaces them lives in the compiled settings layer, over the layout defaults
    above. Padding, margin, corners, border, shadow and colours remain settings too (t-p*, t-m*,
-   t-radius-*, t-bw-*/t-bs-*, t-shadow-*, t-bg-*/t-fg-*/t-bc-*). */
+   t-radius-*, t-bw-*, t-bs-*, t-shadow-*, t-bg-*, t-fg-*, t-bc-*). */
 /* background_video — a muted looping cover layer behind the overlay, over any
    background_image. z-index 0 sits under __inner (z-index 1). */
 .thallo-block-container__video {
