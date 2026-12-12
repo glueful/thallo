@@ -297,6 +297,9 @@ html[data-theme="dark"] .thallo-block-hero--gradient-rose { --hero-gradient: #f4
   pointer-events: none;
   border-radius: inherit;
 }
+/* The <picture> a WebP copy is offered in stands between the container and its image: it passes the
+   container's corners on. */
+.thallo-block-container > .thallo-picture { border-radius: inherit; }
 .thallo-block-container__bg--contain { object-fit: contain; }
 .thallo-block-container__bg--auto { object-fit: none; }
 .thallo-block-container__bg--pos-center { object-position: center; }
