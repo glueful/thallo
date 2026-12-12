@@ -88,7 +88,10 @@ final class ResolverAdoptionTest extends AppTestCase
             $app = new Application(self::bootAppWithConfigOverride('render', $config));
             $page = self::ask($app, '/');
             self::assertSame(200, $page->getStatusCode());
-            self::assertStringContainsString('its home /theme-assets/a.css?t=', (string) $page->getContent());
+            self::assertStringContainsString(
+                "its home /theme-assets/~{$theme->name}/{$theme->revision}/a.css?t=",
+                (string) $page->getContent(),
+            );
             self::assertSame('a{}', self::ask($app, '/theme-assets/a.css')->getContent());
         }
 
