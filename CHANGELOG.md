@@ -24,8 +24,7 @@ as the next release, never a mutated tag.
   `settings` or its CSS kept the site from serving it. It now gives the first problem and the
   command that lists them all. A problem in a `RENDER_THEME` theme the site is not using is a
   warning. A `settings` or CSS problem never stops `thallo:provision`, which prints it as a warning.
-  Duplicating such a theme says the same, where it said the theme was
-  unknown.
+  Duplicating such a theme says the same, where it said the theme was unknown.
 - **A theme with a lot of CSS no longer runs the server out of memory.** A few megabytes of ordinary
   CSS were enough to end a page, the Appearance page or `thallo:provision`. Five megabytes now take
   well under a second and little memory. A comment of a megabyte or more also hid a forbidden

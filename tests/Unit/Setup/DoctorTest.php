@@ -491,6 +491,23 @@ final class DoctorTest extends TestCase
         self::assertArrayNotHasKey('theme-fallback', $checks);
     }
 
+    /** As the application reads them: comments, quotes and spaces are not part of the value. */
+    public function testEnvValuesAreReadAsTheApplicationReadsThem(): void
+    {
+        $off = ['=false # dev', '="false" # dev', "='false'", ' = false', '=False'];
+        $on = ['=true # false', '="true"', '=1 # 0'];
+        foreach ([...array_fill_keys($off, Check::WARN), ...array_fill_keys($on, Check::FAIL)] as $set => $is) {
+            $dir = $this->tempProjectWithEnv("RENDER_THEME=custom # ours\nRENDER_CACHE_ENABLED{$set}\n");
+            $this->writeTheme($dir, [], "@import 'x.css';");
+            $check = $this->byName(
+                (new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, ''))->preflight(),
+            )['theme-vocabulary'];
+
+            self::assertSame($is, $check->status, "RENDER_CACHE_ENABLED{$set}");
+            self::assertStringContainsString('assets/site.css:1 @import', $check->message);
+        }
+    }
+
     /** @param array<string,mixed> $json */
     private function writeTheme(string $dir, array $json, string $css): void
     {
