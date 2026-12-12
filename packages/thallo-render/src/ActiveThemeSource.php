@@ -38,21 +38,37 @@ final class ActiveThemeSource
 
     public function name(): string
     {
+        $this->startUnit();
+        return $this->memo ??= $this->resolve();
+    }
+
+    /** The theme of whichever workspace is in context at this call, and remembered by nobody. */
+    public function nameNow(): string
+    {
+        $this->startUnit();
+        return $this->resolve();
+    }
+
+    /** The settings are read anew once in each unit of work. */
+    private function startUnit(): void
+    {
         $unit = $this->themes?->unit() ?? 0;
-        if ($unit !== $this->unit) {
-            $this->memo = null;
-            $this->unit = $unit;
-            if ($this->settings instanceof RefreshableThemeSettingProvider) {
-                $this->settings->refresh();
-            }
+        if ($unit === $this->unit) {
+            return;
         }
-        if ($this->memo !== null) {
-            return $this->memo;
+        $this->memo = null;
+        $this->unit = $unit;
+        if ($this->settings instanceof RefreshableThemeSettingProvider) {
+            $this->settings->refresh();
         }
+    }
+
+    private function resolve(): string
+    {
         $override = $this->settings?->themeOverride();
         if ($override !== null && $override !== '') {
             if ($this->validator->isValidTheme($override)) {
-                return $this->memo = $override;
+                return $override;
             }
             $this->logger?->warning(
                 "[Thallo] Stored theme '{$override}' is no longer valid; falling back to '{$this->envTheme}'."
@@ -60,7 +76,7 @@ final class ActiveThemeSource
                     . $this->recordError($override),
             );
         }
-        return $this->memo = $this->envTheme;
+        return $this->envTheme;
     }
 
     /** What is wrong with the theme's record: the one fault that is not in the theme's own files. */

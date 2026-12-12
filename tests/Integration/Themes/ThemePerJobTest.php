@@ -6,17 +6,22 @@ namespace Thallo\Core\Tests\Integration\Themes;
 
 use Glueful\Cache\CacheStore;
 use Glueful\Queue\Contracts\JobInterface;
+use Glueful\Queue\Contracts\QueueDriverInterface;
 use Glueful\Queue\Contracts\WorkerMonitorInterface;
 use Glueful\Queue\QueueManager;
+use Glueful\Queue\WorkerOptions;
 use Glueful\Scheduler\JobScheduler;
+use Psr\Container\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Thallo\Commerce\Shop\ShopPageCache;
+use Thallo\Contracts\Style\ShippedTemplateCheck;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Render\Http\Controllers\RenderController;
 use Thallo\Render\Http\Middleware\RenderPageCache;
 use Thallo\Render\RenderErrorCache;
+use Thallo\Render\RenderServiceProvider;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\ThemeLocator;
 use Thallo\Render\Themes\JobBoundaryMonitor;
@@ -148,6 +153,63 @@ final class ThemePerJobTest extends AppTestCase
         $container->get(ThemeResolver::class)->forget();
         self::assertSame(['lost in the copy', 3, [$copied], true], $seen());
         self::assertSame($copied, $container->get(ThemeLocator::class)->activePaths()['name']);
+    }
+
+    /** The check asks for the theme of the workspace it is in at each call, and every block type is a call. */
+    public function testTheTemplateCheckLeavesTheSettingsReadInTheJobAlone(): void
+    {
+        $container = self::bootAppWithConfigOverride('render', ['theme' => 'default'])->getContainer();
+        $check = $container->get(ShippedTemplateCheck::class);
+        $own = $this->theme(['templates/blocks/container.twig' => 'its own']);
+        self::assertTrue($check->isShippedTemplate('container'));
+
+        $container->get(ThemeResolver::class)->forget();
+        $this->choose($own);
+        self::assertFalse($check->isShippedTemplate('container'), 'a new job reads the choice anew');
+        $this->choose('default');
+        self::assertFalse($check->isShippedTemplate('container'), 'and once');
+        // As whoever goes from one workspace to the next does.
+        $container->get(SettingsStore::class)->clearCache();
+        self::assertTrue($check->isShippedTemplate('container'));
+        $this->choose($own);
+        $container->get(SettingsStore::class)->clearCache();
+        self::assertFalse($check->isShippedTemplate('container'), 'the theme is not remembered for a job');
+    }
+
+    /** Whoever binds the monitor, the container's worker tells it, and a job is still a unit of work. */
+    public function testTheContainersWorkerUsesTheMonitorThatIsBound(): void
+    {
+        $job = $this->createStub(JobInterface::class);
+        $driver = $this->createStub(QueueDriverInterface::class);
+        $driver->method('pop')->willReturn($job);
+        $queues = $this->createStub(QueueManager::class);
+        $queues->method('connection')->willReturn($driver);
+        $monitor = $this->createMock(WorkerMonitorInterface::class);
+        $monitor->expects(self::once())->method('recordJobStart')->with(self::identicalTo($job));
+        $bound = [QueueManager::class => $queues, WorkerMonitorInterface::class => $monitor];
+        $container = new class ($this->container(), $bound) implements ContainerInterface {
+            /** @param array<string,object> $bound */
+            public function __construct(private readonly ContainerInterface $app, private readonly array $bound)
+            {
+            }
+
+            public function get(string $id): mixed
+            {
+                return $this->bound[$id] ?? $this->app->get($id);
+            }
+
+            public function has(string $id): bool
+            {
+                return isset($this->bound[$id]) || $this->app->has($id);
+            }
+        };
+        $resolver = $this->container()->get(ThemeResolver::class);
+        $unit = $resolver->unit();
+
+        self::assertTrue(
+            RenderServiceProvider::makeQueueWorker($container)->runOnce('any', ['any'], new WorkerOptions()),
+        );
+        self::assertSame($unit + 1, $resolver->unit());
     }
 
     public function testTheWrappedMonitorStillGetsEveryCall(): void
