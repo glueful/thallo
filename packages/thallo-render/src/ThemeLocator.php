@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render;
 
 use Thallo\Render\Style\ThemeVocabulary;
+use Thallo\Render\Themes\AssetRevision;
 use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeSettingsBlock;
@@ -154,6 +155,15 @@ final class ThemeLocator
     public function revision(): ?string
     {
         return $this->current()->resolved?->revision;
+    }
+
+    /** What stands before the path of one of its files in a URL; '' when no record names the theme. */
+    public function assetSegment(): string
+    {
+        $resolved = $this->current()->resolved;
+        return $resolved?->revision === null
+            ? ''
+            : '/' . AssetRevision::segment($resolved->name, $resolved->revision);
     }
 
     /**

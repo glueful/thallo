@@ -91,7 +91,8 @@ final class ThemePerJobTest extends AppTestCase
         $this->work($one->name);
 
         [$before, $after, $next] = $this->lines();
-        self::assertStringContainsString("r={$one->revision} part one", $before);
+        self::assertStringContainsString("/theme-assets/~{$one->name}/{$one->revision}/a.css?", $before);
+        self::assertStringEndsWith(' part one unit 1', $before);
         self::assertSame(substr($before, strlen('before')), substr($after, strlen('after')));
         self::assertSame('next: two unit 2', $next);
     }

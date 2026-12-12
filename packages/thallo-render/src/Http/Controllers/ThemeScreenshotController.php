@@ -33,7 +33,7 @@ final class ThemeScreenshotController
     )]
     public function serve(Request $request, string $theme): Response
     {
-        $revision = AssetRevision::of($request);
+        $revision = AssetRevision::ofQuery($request);
         $file = $this->gallery->card($theme, $revision)?->screenshotFile();
         $type = $file === null
             ? null

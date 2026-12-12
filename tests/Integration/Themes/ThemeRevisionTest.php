@@ -9,14 +9,18 @@ use Glueful\Bootstrap\ApplicationContext;
 use Glueful\Cache\CacheStore;
 use Glueful\Extensions\Contracts\Tenancy\CurrentTenantResolver;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Thallo\Core\Content\Fonts\Http\FontLibraryController;
 use Thallo\Core\Content\Preview\PreviewMinter;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Integration\Seo\Concerns\SeedsPublishedContent;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\ThemeFixture;
+use Thallo\Render\Http\Controllers\RenderController;
 use Thallo\Render\Http\Middleware\RenderPageCache;
+use Thallo\Render\RenderContextExtension;
 use Thallo\Render\RenderErrorCache;
 use Thallo\Render\ThemeAppearanceSource;
 use Thallo\Render\ThemeLocator;
@@ -218,7 +222,7 @@ final class ThemeRevisionTest extends AppTestCase
         $app = new Application($this->nextBoot($one->name));
         $url = html_entity_decode((string) self::ask($app, '/')->getContent());
         self::assertMatchesRegularExpression(
-            "~\A/theme-assets/a\.css\?t={$one->name}&v=\d+&r={$one->revision}\z~",
+            "#\A/theme-assets/~{$one->name}/{$one->revision}/a\.css\?t={$one->name}&v=\d+\z#",
             $url,
         );
         $shot = $this->screenshotUrl($one->name);
@@ -234,9 +238,7 @@ final class ThemeRevisionTest extends AppTestCase
         $this->nextRequest();
         self::assertSame('shot two', self::ask($app, $this->screenshotUrl($one->name))->getContent());
 
-        // With no `t` it is the theme the site serves.
-        $app = new Application($this->nextBoot($one->name));
-        self::assertSame('one', self::ask($app, "/theme-assets/a.css?r={$one->revision}")->getContent());
+        self::assertSame('one', self::ask($app, (string) strtok($url, '?'))->getContent(), 'the path says it all');
     }
 
     public function testAPreviewsAssetsComeFromTheRevisionItWasRenderedWith(): void
@@ -247,16 +249,170 @@ final class ThemeRevisionTest extends AppTestCase
         $token = $this->container()->get(PreviewMinter::class)->mint($entry, 'en', null, $one->name);
         $page = (string) self::ask(new Application($this->nextBoot('default')), '/', ['thallo_preview' => $token])
             ->getContent();
-        $url = "/_thallo/preview-assets/{$token}/a.css?r={$one->revision}";
+        $base = "/_thallo/preview-assets/{$token}";
+        $url = "{$base}/~{$one->name}/{$one->revision}/a.css";
         self::assertStringStartsWith($url, $page);
 
         $this->replaced($one, ['assets/a.css' => 'two']);
         $app = new Application($this->nextBoot('default'));
         self::assertSame('one', $this->fileOf(self::ask($app, $url)));
-        self::assertSame('two', $this->fileOf(self::ask($app, strtok($url, '?'))));
-        $unknown = self::ask($app, strtok($url, '?') . '?r=' . ThemeRecord::newId());
+        self::assertSame('two', $this->fileOf(self::ask($app, "{$base}/a.css")));
+        // Its token is for one theme.
+        $other = $this->installed(['assets/a.css' => 'another theme']);
+        foreach ([[$one->name, ThemeRecord::newId()], [$other->name, $other->revision]] as [$name, $revision]) {
+            $unknown = self::ask($app, "{$base}/~{$name}/{$revision}/a.css");
+            self::assertSame(404, $unknown->getStatusCode());
+            self::assertStringContainsString('no-store', (string) $unknown->headers->get('Cache-Control'));
+        }
+    }
+
+    /** A stylesheet's `url()` and a script's `import` say nothing of a version, and get the page's. */
+    #[DataProvider('surfaces')]
+    public function testWhatAThemesFilesLinkComesFromThePagesVersion(bool $isPreview): void
+    {
+        $version = static fn (string $which): array => [
+            'templates/index.twig' => "{{ theme_stylesheet_url() }}|{{ asset('js/main.js') }}",
+            'assets/site.css' => ".hero { background: url(img/{$which}.jpg) } .both { background: url(img/both.jpg) }",
+            "assets/img/{$which}.jpg" => "hero {$which}",
+            'assets/img/both.jpg' => "both {$which}",
+            'assets/js/main.js' => "import '../lib/part.js'; // {$which}",
+            'assets/lib/part.js' => "part {$which}",
+        ];
+        $one = $this->installed($version('one'));
+        $this->seedBilingualPublishedEntry();
+        $entry = (string) $this->connection()->table('entries')->first()['uuid'];
+        $cookies = $isPreview
+            ? ['thallo_preview' => $this->container()->get(PreviewMinter::class)->mint($entry, 'en', null, $one->name)]
+            : [];
+        $page = fn (): array => explode('|', strtok(
+            (string) self::ask(new Application($this->nextBoot($one->name)), '/', $cookies)->getContent(),
+            "\n<",
+        ));
+        $pages = ['one' => $page()];
+        $this->replaced($one, $version('two'));
+        $pages['two'] = $page();
+
+        $app = new Application($this->nextBoot($one->name));
+        foreach ($pages as $which => [$css, $script]) {
+            $sheet = self::ask($app, $css);
+            self::assertSame(200, $sheet->getStatusCode(), $css);
+            self::assertStringContainsString("img/{$which}.jpg", (string) $sheet->getContent());
+            self::assertSame("hero {$which}", self::bodyOf(self::ask($app, self::linked($css, "img/{$which}.jpg"))));
+            self::assertSame("both {$which}", self::bodyOf(self::ask($app, self::linked($css, 'img/both.jpg'))));
+            self::assertStringEndsWith("// {$which}", self::bodyOf(self::ask($app, $script)));
+            self::assertSame("part {$which}", self::bodyOf(self::ask($app, self::linked($script, '../lib/part.js'))));
+        }
+    }
+
+    /** @return array<string,array{bool}> */
+    public static function surfaces(): array
+    {
+        return ['the live site' => [false], 'a preview' => [true]];
+    }
+
+    /** What is kept by its contents' hash is found under a version too, its relative links with it. */
+    public function testAStylesheetMadeByTheSiteIsFoundUnderAVersion(): void
+    {
+        $theme = $this->installed();
+        $app = new Application($context = $this->nextBoot($theme->name));
+        $extension = $context->getContainer()->get(RenderContextExtension::class);
+        $context->getContainer()->get(TwigFactory::class)->environment();
+        $layered = $extension->themeStylesheetUrl();
+        $settings = $extension->settingsStylesheetUrl();
+        $base = "/theme-assets/~{$theme->name}/{$theme->revision}/";
+        self::assertMatchesRegularExpression('#\A' . $base . 'theme-[0-9a-f]{16}\.css\z#', $layered);
+        self::assertMatchesRegularExpression('#\A/theme-assets/settings-[0-9a-f]{16}\.css\z#', $settings);
+
+        foreach ([$layered, $base . basename($settings), '/theme-assets/' . basename($layered), $settings] as $url) {
+            $response = self::ask($app, $url);
+            self::assertSame(200, $response->getStatusCode(), $url);
+            self::assertStringContainsString('immutable', (string) $response->headers->get('Cache-Control'));
+        }
+        $unknown = self::ask($app, str_replace($theme->revision, ThemeRecord::newId(), $layered));
         self::assertSame(404, $unknown->getStatusCode());
         self::assertStringContainsString('no-store', (string) $unknown->headers->get('Cache-Control'));
+    }
+
+    /** Only the exact form of a theme that has a record is a version; any other path is a file's. */
+    public function testAFolderThatLooksLikeAVersionIsServedAsAFolder(): void
+    {
+        $recorded = $this->installed(['assets/a.css' => 'of a version']);
+        $id = ThemeRecord::newId();
+        $paths = [
+            "~nobodys/{$id}/a.css",
+            "~default/{$id}/a.css",
+            "~{$recorded->name}/a.css",
+            "~{$recorded->name}/" . strtoupper($recorded->revision) . 'A/a.css',
+            "~{$recorded->name}/{$recorded->revision}0/a.css",
+            '~' . strtoupper($recorded->name) . "/{$recorded->revision}/a.css",
+            "img/~{$recorded->name}/{$recorded->revision}/a.css",
+        ];
+        $copied = $this->theme(array_combine(
+            array_map(static fn (string $path): string => "assets/{$path}", $paths),
+            $paths,
+        ));
+        $this->seedBilingualPublishedEntry();
+        $entry = (string) $this->connection()->table('entries')->first()['uuid'];
+        $token = $this->container()->get(PreviewMinter::class)->mint($entry, 'en', null, $copied);
+        $app = new Application($this->nextBoot($copied));
+        foreach ($paths as $path) {
+            $live = self::ask($app, "/theme-assets/{$path}");
+            self::assertSame([200, $path], [$live->getStatusCode(), $live->getContent()]);
+            self::assertSame('max-age=86400, public', $live->headers->get('Cache-Control'));
+            self::assertSame($path, $this->fileOf(self::ask($app, "/_thallo/preview-assets/{$token}/{$path}")));
+        }
+        $none = self::ask($app, "/theme-assets/~nobodys/{$id}/none.css");
+        self::assertSame(404, $none->getStatusCode());
+        self::assertStringNotContainsString('no-store', (string) $none->headers->get('Cache-Control'));
+    }
+
+    public function testWhatIsLeftOfAVersionsPathIsCheckedToo(): void
+    {
+        $theme = $this->installed(['assets/a.css' => 'one']);
+        $this->seedBilingualPublishedEntry();
+        $entry = (string) $this->connection()->table('entries')->first()['uuid'];
+        $token = $this->container()->get(PreviewMinter::class)->mint($entry, 'en', null, $theme->name);
+        $controller = $this->nextBoot($theme->name)->getContainer()->get(RenderController::class);
+        $base = "~{$theme->name}/{$theme->revision}";
+        $file = $this->versionDir($theme) . '/assets/a.css';
+        self::assertFileExists($file);
+        $request = Request::create('/x');
+        self::assertSame(200, $controller->themeAsset($request, "{$base}/a.css")->getStatusCode());
+        $bad = ['/../theme.json', '/', '', "/{$file}", '/..\\theme.json', "/file://{$file}", "/{$base}/a.css"];
+        foreach ($bad as $rest) {
+            self::assertSame(404, $controller->themeAsset($request, $base . $rest)->getStatusCode(), $rest);
+            self::assertSame(404, $controller->previewAsset($request, $token, $base . $rest)->getStatusCode(), $rest);
+        }
+    }
+
+    public function testABrokenRecordIsNoServerError(): void
+    {
+        $theme = $this->installed(['assets/a.css' => 'one']);
+        file_put_contents("{$this->themesDir()}/.installed/{$theme->name}.json", '{');
+        $app = new Application($this->nextBoot('default'));
+        $response = self::ask($app, "/theme-assets/~{$theme->name}/{$theme->revision}/a.css");
+        self::assertSame(404, $response->getStatusCode());
+        self::assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
+    }
+
+    /** The Appearance page's specimen of the theme's own typeface. */
+    public function testTheFontLibraryLinksTheFilesOfTheVersion(): void
+    {
+        $theme = $this->installed(['assets/fonts/own.woff2' => 'one'], ['face' => [
+            'family' => 'Own',
+            'stack' => 'Own, serif',
+            'files' => [['src' => 'fonts/own.woff2', 'weight' => '400', 'style' => 'normal']],
+        ]]);
+        $urls = [];
+        foreach ([$theme->name, 'default'] as $name) {
+            $library = $this->nextBoot($name)->getContainer()->get(FontLibraryController::class);
+            $face = (new \ReflectionMethod($library, 'themeFace'))->invoke($library);
+            $urls[] = $face['files'][0]['url'];
+        }
+        self::assertSame([
+            "/theme-assets/~{$theme->name}/{$theme->revision}/fonts/own.woff2",
+            '/theme-assets/fonts/figtree-roman-latin.woff2',
+        ], $urls);
     }
 
     /** The record changes in the middle of a render: everything after it is still of the old version. */
@@ -279,7 +435,7 @@ final class ThemeRevisionTest extends AppTestCase
 
         [$first, $part, $last] = explode('|', $twig->render('index.twig'));
         self::assertSame('part one', $part);
-        self::assertStringEndsWith($one->revision, $first);
+        self::assertStringStartsWith("/theme-assets/~{$one->name}/{$one->revision}/a.css?", $first);
         self::assertSame($first, $last);
         self::assertSame($before, $appearance->fingerprint());
         self::assertSame($one->revision, $container->get(ThemeLocator::class)->revision());
@@ -296,7 +452,7 @@ final class ThemeRevisionTest extends AppTestCase
         $four = $this->record($three->restored());
         $app = new Application($this->nextBoot($one->name));
         foreach ([[$one, 'one'], [$two, 'two'], [$three, 'one'], [$four, 'two']] as [$record, $contents]) {
-            $url = "/theme-assets/a.css?t={$one->name}&r={$record->revision}";
+            $url = "/theme-assets/~{$one->name}/{$record->revision}/a.css";
             self::assertSame($contents, self::ask($app, $url)->getContent());
         }
     }
@@ -308,14 +464,9 @@ final class ThemeRevisionTest extends AppTestCase
         $app = new Application($this->nextBoot($theme->name));
         $unknown = ThemeRecord::newId();
         $urls = [
-            "/theme-assets/a.css?t={$theme->name}&r={$unknown}",
-            "/theme-assets/a.css?r={$unknown}",
-            "/theme-assets/a.css?t={$theme->name}&r=../../x",
-            "/theme-assets/a.css?t={$theme->name}&r[]={$theme->revision}",
-            // Only a record opens anything by a revision.
-            '/theme-assets/site.css?t=' . self::COPIED . "&r={$theme->revision}",
-            "/theme-assets/site.css?t=default&r={$theme->revision}",
-            "/theme-assets/site.css?t=..%2Fpinshared&r={$theme->revision}",
+            "/theme-assets/~{$theme->name}/{$unknown}/a.css",
+            "/theme-assets/~{$theme->name}/{$unknown}/a.css?t={$theme->name}&v=1",
+            "/theme-assets/~{$theme->name}/{$unknown}/none.css",
             "/_thallo/theme-screenshot/{$theme->name}?r={$unknown}",
         ];
         foreach ($urls as $url) {
@@ -323,7 +474,9 @@ final class ThemeRevisionTest extends AppTestCase
             self::assertSame(404, $response->getStatusCode(), $url);
             self::assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'), $url);
         }
-        self::assertSame(200, self::ask($app, "/theme-assets/a.css?r={$theme->revision}")->getStatusCode());
+        $known = "/theme-assets/~{$theme->name}/{$theme->revision}";
+        self::assertSame(200, self::ask($app, "{$known}/a.css")->getStatusCode());
+        self::assertSame(404, self::ask($app, "{$known}/none.css")->getStatusCode());
     }
 
     public function testNoRevisionServesTheCurrentFile(): void
@@ -331,7 +484,9 @@ final class ThemeRevisionTest extends AppTestCase
         $one = $this->installed(['assets/a.css' => 'one', 'screenshot.png' => 'shot one']);
         $this->replaced($one, ['assets/a.css' => 'two', 'screenshot.png' => 'shot two']);
         $app = new Application($this->nextBoot($one->name));
-        foreach (['/theme-assets/a.css', "/theme-assets/a.css?t={$one->name}&v=1", '/theme-assets/a.css?r='] as $url) {
+        // A revision in the query is no form of it.
+        $query = "/theme-assets/a.css?t={$one->name}&v=1";
+        foreach (['/theme-assets/a.css', $query, "{$query}&r={$one->revision}"] as $url) {
             $response = self::ask($app, $url);
             self::assertSame([200, 'two'], [$response->getStatusCode(), $response->getContent()], $url);
             self::assertSame('max-age=86400, public', $response->headers->get('Cache-Control'));
@@ -387,9 +542,28 @@ final class ThemeRevisionTest extends AppTestCase
         return (string) $this->container()->get(ThemeGallery::class)->card($theme)?->toArray()['screenshot_url'];
     }
 
+    /** The address a browser works out for what a file links, from the file's own. */
+    private static function linked(string $from, string $relative): string
+    {
+        $dir = dirname((string) strtok($from, '?'));
+        while (str_starts_with($relative, '../')) {
+            $dir = dirname($dir);
+            $relative = substr($relative, 3);
+        }
+        return "{$dir}/{$relative}";
+    }
+
+    private static function bodyOf(Response $response): string
+    {
+        self::assertSame(200, $response->getStatusCode());
+        return $response instanceof BinaryFileResponse
+            ? (string) file_get_contents($response->getFile()->getPathname())
+            : (string) $response->getContent();
+    }
+
     private function fileOf(Response $response): string
     {
-        self::assertInstanceOf(\Symfony\Component\HttpFoundation\BinaryFileResponse::class, $response);
+        self::assertInstanceOf(BinaryFileResponse::class, $response);
         self::assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
         return (string) file_get_contents($response->getFile()->getPathname());
     }

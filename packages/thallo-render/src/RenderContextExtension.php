@@ -81,10 +81,9 @@ final class RenderContextExtension extends AbstractExtension
 
     private bool $uncacheable = false;
 
-    /** Render-scoped asset-context override (font spec §3): [base, assetsDir, revision]. */
+    /** Render-scoped asset-context override (font spec §3): [base, assetsDir]. */
     private ?string $assetBase = null;
     private ?string $assetContextDir = null;
-    private ?string $assetContextRevision = null;
 
     /**
      * Nesting amendment §A2: mirrors the app-side BlockDepth::MAX (packs cannot
@@ -572,7 +571,8 @@ final class RenderContextExtension extends AbstractExtension
     /**
      * The layered theme artifact for the bound theme: every manifest stylesheet and every
      * contributed package stylesheet inside `@layer theme`, content-fingerprinted (spec §2.4).
-     * Under a preview asset base the same file name serves from the preview theme.
+     * Under a preview asset base the same file name serves from the preview theme. What its CSS
+     * links is relative to its address, so that names the version too.
      */
     public function themeStylesheetUrl(): string
     {
@@ -580,7 +580,8 @@ final class RenderContextExtension extends AbstractExtension
             throw new RuntimeError('theme_stylesheet_url(): no theme is bound to the render context.');
         }
         $hash = $this->themeArtifacts->forTheme($this->boundTheme)->hash;
-        return ($this->assetBase ?? '/theme-assets') . '/' . ThemeStylesheetArtifact::fileName($hash);
+        $base = $this->assetBase ?? '/theme-assets' . $this->boundTheme->assetSegment();
+        return $base . '/' . ThemeStylesheetArtifact::fileName($hash);
     }
 
     /**
@@ -2592,14 +2593,13 @@ final class RenderContextExtension extends AbstractExtension
      * constructor-backed live-theme behavior: '/theme-assets' base with ?t/&v busters and
      * the boot theme's assets dir. A themed preview passes ITS base AND ITS dir so URL
      * emission and existence checks can never disagree on which theme is being served.
-     * Its revision, when it has one, goes into each URL for the same reason.
+     * Its base names the version it was rendered from, when the theme has one, for the same reason.
      * Cleared inside resetPerRenderState() — boundaries RESET FIRST, THEN set.
      */
-    public function setAssetContext(?string $base, ?string $assetsDir, ?string $revision = null): void
+    public function setAssetContext(?string $base, ?string $assetsDir): void
     {
         $this->assetBase = $base;
         $this->assetContextDir = $assetsDir;
-        $this->assetContextRevision = $revision;
     }
 
     /** The directory asset()/font_faces_style() existence+mtime checks consult. */
@@ -2640,7 +2640,9 @@ final class RenderContextExtension extends AbstractExtension
                 $rel,
             ));
         }
-        $url = ($this->assetBase ?? '/theme-assets') . '/' . $rel;
+        // The version this page is rendered from: its files, and what they link, stay served under it
+        // after the theme is replaced.
+        $url = ($this->assetBase ?? '/theme-assets' . $this->activeTheme?->assetSegment()) . '/' . $rel;
         // Theme cache-buster (theme-setting spec §3 P1): live base only — the
         // preview pipeline's setAssetContext override is already theme-pinned and
         // must not be rewritten. Browser caches don't see page-cache purges;
@@ -2658,12 +2660,8 @@ final class RenderContextExtension extends AbstractExtension
                     $url .= '&v=' . $mtime;
                 }
             }
-            // The version this page is rendered from: its files stay served under that revision after the
-            // theme is replaced.
-            $revision = $this->activeTheme?->revision();
-            return $revision === null ? $url : $url . '&r=' . $revision;
         }
-        return $this->assetContextRevision === null ? $url : $url . '?r=' . $this->assetContextRevision;
+        return $url;
     }
 
     /**
