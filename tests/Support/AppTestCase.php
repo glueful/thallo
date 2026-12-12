@@ -257,6 +257,11 @@ abstract class AppTestCase extends TestCase
             $this->container()->get(\Thallo\Render\Style\RequestPalette::class)->refresh();
         }
 
+        // And which folder each theme is: one answer per request.
+        if ($this->container()->has(\Thallo\Render\Themes\Store\ThemeResolver::class)) {
+            $this->container()->get(\Thallo\Render\Themes\Store\ThemeResolver::class)->forget();
+        }
+
         self::wipe($this->connection());
         self::$wipedThisClass = true;
 

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Thallo\Render\Templates;
 
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
+use Thallo\Render\Themes\Store\ThemeResolver;
 
 /**
  * Scaffolds a new app theme by copying an existing one (clone-theme pins):
@@ -13,7 +15,8 @@ use Thallo\Render\Themes\Check\ThemeLoadCheck;
  *   - new name grammar: lowercase [a-z0-9][a-z0-9_-]* and never 'default'
  *     (path-safe by construction — the name becomes a filesystem directory
  *     and later a URL query value);
- *   - refuses to overwrite: an existing themes/{name}/ is a hard error;
+ *   - refuses to overwrite: an existing themes/{name}/, or a name that has a record, which would
+ *     hide the new folder, is a hard error;
  *   - writability failures are LOUD RuntimeExceptions with the path in the
  *     message (read-only production containers surface a clear 4xx/CLI error,
  *     never a partial copy);
@@ -24,11 +27,15 @@ use Thallo\Render\Themes\Check\ThemeLoadCheck;
  */
 final class ThemeCloner
 {
+    private readonly ThemeResolver $themes;
+
     public function __construct(
         private readonly string $appThemesDir,
         private readonly string $packThemesDir,
         private readonly PreviewThemeValidator $validator,
+        ?ThemeResolver $themes = null,
     ) {
+        $this->themes = $themes ?? new ThemeResolver($appThemesDir, $packThemesDir);
     }
 
     /** @return array{name:string,path:string} */
@@ -49,6 +56,11 @@ final class ThemeCloner
         if (is_dir($dest)) {
             throw new \RuntimeException("Theme '{$newName}' already exists at {$dest}.");
         }
+        if ($this->themes->hasRecord($newName)) {
+            throw new \RuntimeException($this->themes->resolve($newName) !== null
+                ? "Theme '{$newName}' already exists."
+                : "Theme '{$newName}' was deleted and is still being cleared away — pick another name.");
+        }
         if (!is_dir($themesDir) && !@mkdir($themesDir, 0755, true)) {
             throw new \RuntimeException("Cannot create the themes directory ({$themesDir}) — is the app dir writable?");
         }
@@ -67,11 +79,18 @@ final class ThemeCloner
         if ($from === 'default') {
             return $this->packThemesDir . '/default';
         }
-        $dir = rtrim($this->appThemesDir, '/') . '/' . $from;
+        $isName = preg_match('/\A[a-z0-9][a-z0-9_-]*\z/i', $from) === 1;
+        $broken = false;
+        try {
+            $dir = $isName ? $this->themes->resolve($from)?->dir : null;
+        } catch (ThemeConfigError) {
+            $dir = null;
+            $broken = true;
+        }
         $valid = $this->validator->isValidTheme($from);
         // A stylesheet it cannot read it cannot copy either.
-        if (!$valid || ThemeLoadCheck::unreadable($dir) !== []) {
-            if (preg_match('/\A[a-z0-9][a-z0-9_-]*\z/i', $from) === 1 && is_dir($dir)) {
+        if ($dir === null || !$valid || ThemeLoadCheck::unreadable($dir) !== []) {
+            if ($dir !== null || $broken) {
                 throw new \InvalidArgumentException(
                     "Theme '{$from}' has problems, so it cannot be copied. "
                         . "To see them: php glueful render:theme:check {$from}",

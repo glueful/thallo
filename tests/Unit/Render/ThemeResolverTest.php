@@ -122,6 +122,10 @@ final class ThemeResolverTest extends TestCase
         yield 'by a longer way' => ['../themes/./.installed//aurora/' . self::A . '/'];
         yield 'through a link' => ['linked'];
         yield 'what waits to be installed' => ['.incoming/1/theme'];
+        yield 'out of it again' => ['.installed/../aurora'];
+        yield 'out of it by a link' => ['.installed/out'];
+        yield 'through a link to a link out of it' => ['via'];
+        yield 'through a link that names it on its way' => ['round'];
     }
 
     #[DataProvider('hidden')]
@@ -130,6 +134,10 @@ final class ThemeResolverTest extends TestCase
         symlink($this->version('aurora', self::A), $this->themes . '/linked');
         $this->file('themes/aurora/theme.json');
         $this->file('themes/.incoming/1/theme/theme.json');
+        $this->file('elsewhere/theme.json');
+        symlink($this->base . '/elsewhere', $this->themes . '/.installed/out');
+        symlink('.installed/out', $this->themes . '/via');
+        symlink('.incoming/../../elsewhere', $this->themes . '/round');
         self::assertNull($this->resolver()->resolve($name));
     }
 
@@ -140,6 +148,16 @@ final class ThemeResolverTest extends TestCase
         symlink($this->base . '/storage/installed', $this->themes . '/.installed');
         self::assertNull($this->resolver()->resolve('../storage/installed/aurora/' . self::A));
         self::assertNotNull($this->resolver()->resolve('../storage'));
+        self::assertNull($this->resolver()->resolve('.installed/../installed'), 'nor by going through the link');
+    }
+
+    /** A link that goes round in circles is no theme, and does not hold the site up. */
+    public function testALinkThatLeadsNowhereIsNoTheme(): void
+    {
+        $this->version('aurora', self::A);
+        symlink('two', $this->themes . '/one');
+        symlink('one', $this->themes . '/two');
+        self::assertNull($this->resolver()->resolve('one'));
     }
 
     /** What an owner chooses is held to a plain name, however loadable the theme a path leads to. */
@@ -248,11 +266,57 @@ final class ThemeResolverTest extends TestCase
         $resolver = $this->resolver();
         self::assertSame(['aurora', $dir], [$resolver->resolve('AURORA')?->name, $resolver->resolve('AURORA')?->dir]);
         self::assertSame($dir, $resolver->resolveRevision('Aurora', $record->revision)?->dir);
-        self::assertSame(['default', 'aurora'], $resolver->names());
+        self::assertSame(['default', 'Aurora'], $resolver->names(), 'listed as its overrides were saved');
 
         $this->write($record->markDeleted());
         $resolver->forget();
         self::assertNull($resolver->resolve('Aurora'), 'its folder is hidden in any case');
+    }
+
+    /** A Replace has to reach the theme however RENDER_THEME spells its folder. */
+    public function testAPathThatIsAThemesFolderIsThatTheme(): void
+    {
+        $this->file('themes/aurora/templates/index.twig');
+        $this->file('themes/birch/theme.json');
+        $this->file('shared/theme.json');
+        symlink($this->themes . '/aurora', $this->base . '/current');
+        symlink($this->themes . '/aurora', $this->themes . '/linked');
+        $dir = $this->version('aurora', self::A);
+        $record = $this->write(ThemeRecord::installed('aurora', self::A));
+        $resolver = $this->resolver();
+        $spellings = [
+            'aurora/', './aurora', 'aurora/.', './Aurora', '../themes//aurora', 'birch/../aurora',
+            'aurora/templates/..', '../current',
+        ];
+        foreach ($spellings as $name) {
+            self::assertSame($dir, $resolver->resolve($name)?->dir, $name);
+            self::assertSame('aurora', $resolver->resolve($name)?->name, $name);
+            self::assertSame($dir, $resolver->resolveRevision($name, $record->revision)?->dir, $name);
+        }
+        foreach (['linked', './linked', 'birch/', '../shared', 'aurora/templates', '.', ''] as $name) {
+            self::assertSame($this->themes . '/' . $name, $resolver->resolve($name)?->dir, $name);
+        }
+    }
+
+    public function testAPathFindsAThemeThatWasNeverAFolder(): void
+    {
+        $dir = $this->version('aurora', self::A);
+        $record = $this->write(ThemeRecord::installed('aurora', self::A));
+        $resolver = $this->resolver();
+        self::assertSame($dir, $resolver->resolve('./aurora')?->dir);
+        self::assertSame($dir, $resolver->resolve('aurora/')?->dir);
+
+        $this->file('themes/aurora/theme.json');
+        $this->write($record->markDeleted());
+        $resolver->forget();
+        self::assertNull($resolver->resolve('./aurora'), 'a deleted theme is not served by another spelling');
+    }
+
+    public function testThePathOfAnAppThemeCalledDefaultIsNoRecords(): void
+    {
+        $this->file('themes/default/theme.json');
+        $this->file('themes/.installed/default.json', '{');
+        self::assertSame($this->themes . '/./default', $this->resolver()->resolve('./default')?->dir);
     }
 
     public function testARestoredFolderIsTheFolderWithARevision(): void
@@ -267,7 +331,7 @@ final class ThemeResolverTest extends TestCase
         self::assertSame(['aurora', $record->revision, null, 'folder'], [$name, $revision, $version, $source]);
         self::assertSame('aurora', strtolower(basename($dir)));
         self::assertFileExists($dir . '/theme.json');
-        self::assertSame(['default', 'aurora'], $resolver->names());
+        self::assertSame(['default', 'Aurora'], $resolver->names());
 
         exec('rm -rf ' . escapeshellarg($this->themes . '/Aurora'));
         $resolver->forget();

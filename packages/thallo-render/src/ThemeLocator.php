@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Thallo\Render;
 
 use Thallo\Render\Style\ThemeVocabulary;
+use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeSettingsBlock;
 
 /**
  * Resolves the active theme's filesystem paths per the spec §4 ladder:
+ *   0. ThemeResolver says which folder the name is; a broken record throws ThemeConfigError, like (2)
  *   1. app theme dir missing entirely → pack default (a warning is the caller's job)
  *   2. app theme present but invalid theme.json → ThemeConfigError (loud 500)
  *   3. pack default missing/invalid → RuntimeException (broken install, hard 500)
@@ -43,8 +45,10 @@ final class ThemeLocator
         string $appThemesDir,
         ?string $packThemesDir = null,
         array $contributedTemplateDirs = [],
+        ?ThemeResolver $resolver = null,
     ) {
         $packThemesDir ??= dirname(__DIR__) . '/themes';
+        $resolver ??= new ThemeResolver($appThemesDir, $packThemesDir);
         $default = $packThemesDir . '/default';
         if (!is_dir($default . '/templates') || $this->readThemeJson($default) === null) {
             throw new \RuntimeException(
@@ -52,13 +56,13 @@ final class ThemeLocator
             );
         }
 
-        $appTheme = rtrim($appThemesDir, '/') . '/' . $themeName;
+        $appTheme = $themeName === 'default' ? null : $resolver->resolve($themeName)?->dir;
         $templates = [];
         $assets = $default . '/assets';
         $name = 'default';
         $json = $this->readThemeJson($default);
 
-        if ($themeName !== 'default' && is_dir($appTheme)) {
+        if ($appTheme !== null) {
             $appJson = $this->readThemeJson($appTheme);
             if ($appJson === null) {
                 throw new ThemeConfigError(
@@ -79,7 +83,7 @@ final class ThemeLocator
         $this->settings = ThemeSettingsBlock::validate($json['settings'] ?? [], $name);
         // The vocabulary and stylesheet manifest (visual builder spec §2.2): a theme missing any
         // baseline name or listing a stylesheet that does not exist fails to load, loudly.
-        $this->themeDir = $name === 'default' ? $default : $appTheme;
+        $this->themeDir = $appTheme ?? $default;
         $this->vocabulary = ThemeVocabulary::fromThemeJson($json, $this->themeDir);
     }
 

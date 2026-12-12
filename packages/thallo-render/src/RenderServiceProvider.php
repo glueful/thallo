@@ -58,6 +58,7 @@ use Thallo\Render\Themes\Check\TemplateDependencies;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
+use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeGallery;
 use Thallo\Render\Http\Controllers\TemplatesAdminController;
 use Thallo\Render\Templates\TemplateCatalog;
@@ -234,6 +235,11 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'shared' => true,
                 'autowire' => true,
             ],
+            ThemeResolver::class => [
+                'class' => ThemeResolver::class,
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeResolver'],
+            ],
             ThemeGallery::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeGallery'],
@@ -352,6 +358,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             // The SAME frozen snapshot ThemeLocator consumes (spec §1) — catalog and
             // runtime can never disagree about what is contributed.
             $container->get(RenderContributionRegistry::class)->frozenTemplateContributions(),
+            $container->get(ThemeResolver::class),
         );
     }
 
@@ -429,6 +436,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $context->getBasePath() . '/themes',
             $container->get(ThemeLoadCheck::class),
             (bool) config($context, 'render.cache_enabled', true),
+            $container->get(ThemeResolver::class),
         );
     }
 
@@ -477,6 +485,16 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             static fn (): ThemeCheck => $container->get(ThemeCheck::class),
             $container->get(ApplicationContext::class)->getBasePath() . '/themes',
             dirname(__DIR__) . '/themes',
+            $container->get(ThemeResolver::class),
+        );
+    }
+
+    /** The one every theme service asks, so that a request has one answer. */
+    public static function makeThemeResolver(ContainerInterface $container): ThemeResolver
+    {
+        return new ThemeResolver(
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+            dirname(__DIR__) . '/themes',
         );
     }
 
@@ -486,6 +504,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ApplicationContext::class)->getBasePath() . '/themes',
             dirname(__DIR__) . '/themes',
             $container->get(PreviewThemeValidator::class),
+            $container->get(ThemeResolver::class),
         );
     }
 
@@ -496,6 +515,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $context->getBasePath() . '/themes',
             dirname(__DIR__) . '/themes',
             $container->get(PreviewThemeValidator::class),
+            $container->get(ThemeResolver::class),
         );
     }
 
@@ -636,6 +656,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(\Thallo\Render\Style\FontsArtifacts::class),
             $container->get(\Thallo\Render\Style\RequestFontSnapshot::class),
             $container->get(\Thallo\Render\Style\ColorsArtifacts::class),
+            $container->get(ThemeResolver::class),
         );
     }
 
@@ -686,6 +707,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $context->getBasePath() . '/themes',
             null,
             $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
+            $container->get(ThemeResolver::class),
         );
     }
 
@@ -793,6 +815,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                     $context->getBasePath() . '/themes',
                     null,
                     $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
+                    $container->get(ThemeResolver::class),
                 );
             },
         );
@@ -816,6 +839,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ThemeLocator::class),
             $context->getBasePath() . '/themes',
             $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
+            $container->get(ThemeResolver::class),
         );
     }
 
@@ -840,6 +864,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(PreviewThemeValidator::class),
             (string) config($context, 'render.theme', 'default'),
             $container->get(\Psr\Log\LoggerInterface::class),
+            $container->get(ThemeResolver::class),
         );
     }
 
