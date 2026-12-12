@@ -54,6 +54,15 @@ final class ChildProcess
         return !proc_get_status($this->proc)['running'];
     }
 
+    /** Ends it at once, whatever it is doing. For a tearDown too: one that has ended is left alone. */
+    public function kill(): void
+    {
+        if (is_resource($this->proc)) {
+            proc_terminate($this->proc, 9);
+            proc_close($this->proc);
+        }
+    }
+
     /** Waits for exit; returns everything the child printed (stdout, then stderr). */
     public function finish(int $timeoutSeconds = 60): string
     {

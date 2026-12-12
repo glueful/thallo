@@ -1,0 +1,236 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Render\Themes;
+
+use Glueful\Database\Connection;
+use Glueful\Extensions\Contracts\Tenancy\TenantContextRunner;
+use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Render\ThemeConfigError;
+use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Tenancy\System\SystemFlags;
+
+/**
+ * Which workspaces use a theme, and which would if it changed: suspended ones and those in the trash
+ * too, because they can come back. A site without workspaces is one with no uuid and no name.
+ *
+ * The theme in effect is the one {@see \Thallo\Render\ActiveThemeSource} and
+ * {@see \Thallo\Render\ThemeLocator} serve: the stored choice if it is valid, else RENDER_THEME if it
+ * is there, broken or not, else `default`.
+ *
+ * The database is read at every call and nothing is kept, so under the lock on theme changes the
+ * answer is the one that holds. The files are as {@see ThemeResolver} has them in this unit of work.
+ */
+final class ThemeUsage
+{
+    public function __construct(
+        private readonly Connection $db,
+        private readonly SystemFlags $flags,
+        private readonly PreviewThemeValidator $validator,
+        private readonly ThemeResolver $themes,
+        private readonly string $renderTheme,
+        private readonly ?TenantContextRunner $runner = null,
+    ) {
+    }
+
+    /** @return list<WorkspaceUse> those that chose the theme or are live on it */
+    public function of(string $name): array
+    {
+        $uses = [];
+        foreach ($this->workspaces() as $workspace) {
+            $use = $this->useOf($name, $workspace, $this->inEffect($workspace['choice']));
+            if ($use->chose || $use->live) {
+                $uses[] = $use;
+            }
+        }
+        return $uses;
+    }
+
+    /**
+     * The theme in effect everywhere, now and once the named one can be loaded or is gone. A workspace
+     * goes live on it where `after` is the name.
+     *
+     * @param bool $valid true = it can be loaded; false = it is gone
+     * @return list<WorkspaceEffect> those where either is the name
+     */
+    public function effects(string $name, bool $valid): array
+    {
+        $effects = [];
+        foreach ($this->workspaces() as $workspace) {
+            $before = $this->inEffect($workspace['choice']);
+            $after = $this->inEffect($workspace['choice'], $name, $valid);
+            if ($this->themes->means($before, $name) || $this->themes->means($after, $name)) {
+                $effects[] = new WorkspaceEffect(
+                    $this->useOf($name, $workspace, $before),
+                    $this->themes->means($before, $name) ? $name : $before,
+                    $this->themes->means($after, $name) ? $name : $after,
+                );
+            }
+        }
+        return $effects;
+    }
+
+    /** Whether RENDER_THEME names it, there or not. */
+    public function isRenderTheme(string $name): bool
+    {
+        return $this->themes->means($this->renderTheme, $name);
+    }
+
+    /**
+     * The template edits switched on for a theme, whichever spelling of its name they were saved
+     * under. Where two spellings have the same file, the one the workspace renders with counts.
+     *
+     * @return array<string,array<string,string>> workspace uuid ('' on a single site) => path => version uuid
+     */
+    public function overrides(string $name): array
+    {
+        return $this->overridden($name, 'v.uuid');
+    }
+
+    /**
+     * @param string $workspace its uuid; '' on a single site
+     * @return array<string,string> path => source
+     */
+    public function overrideSources(string $name, string $workspace): array
+    {
+        return $this->overridden($name, 'v.source', $workspace)[$workspace] ?? [];
+    }
+
+    /** @param array{uuid:?string, name:?string, active:bool, choice:string} $workspace */
+    private function useOf(string $name, array $workspace, string $inEffect): WorkspaceUse
+    {
+        return new WorkspaceUse(
+            $workspace['uuid'],
+            $workspace['name'],
+            $workspace['active'],
+            $this->isChoice($workspace['choice'], $name),
+            $this->themes->means($inEffect, $name),
+        );
+    }
+
+    /** A theme is chosen by its plain name: the site takes no path for a choice. */
+    private function isChoice(string $choice, string $name): bool
+    {
+        return !str_contains($choice, '/') && $this->themes->means($choice, $name);
+    }
+
+    /**
+     * @param string $choice '' = none
+     * @param ?string $changed a theme taken to be loadable or gone, whatever it is now
+     */
+    private function inEffect(string $choice, ?string $changed = null, bool $valid = false): string
+    {
+        if ($changed === 'default') {
+            $changed = null; // it is always there
+        }
+        if ($choice !== '') {
+            $isValid = $changed !== null && $this->isChoice($choice, $changed)
+                ? $valid
+                : $this->validator->isValidTheme($choice);
+            if ($isValid) {
+                return $choice;
+            }
+        }
+        $isThere = $changed !== null && $this->themes->means($this->renderTheme, $changed)
+            ? $valid
+            : $this->isThere($this->renderTheme);
+        return $isThere ? $this->renderTheme : 'default';
+    }
+
+    private function isThere(string $theme): bool
+    {
+        try {
+            return $this->themes->resolve($theme) !== null;
+        } catch (ThemeConfigError) {
+            return true; // its record is broken, and the site says so on every page
+        }
+    }
+
+    /** @return list<array{uuid:?string, name:?string, active:bool, choice:string}> */
+    private function workspaces(): array
+    {
+        if (!$this->hasWorkspaces()) {
+            // The last one, as SettingsStore has it.
+            $stored = $this->rows("SELECT value FROM settings WHERE key = 'theme'");
+            $choice = $stored === [] ? '' : (string) $stored[count($stored) - 1]['value'];
+            return [['uuid' => null, 'name' => null, 'active' => true, 'choice' => $choice]];
+        }
+        // One that is being purged can neither be visited nor come back.
+        $rows = $this->rows(
+            "SELECT t.uuid, t.name, t.status = 'active' AND t.deleted_at IS NULL AS active, s.value AS choice"
+                . " FROM tenants t LEFT JOIN settings s ON s.tenant_uuid = t.uuid AND s.key = 'theme'"
+                . " WHERE t.status <> 'purging' ORDER BY t.created_at, t.name, t.uuid",
+        );
+        return array_map(static fn (array $row): array => [
+            'uuid' => (string) $row['uuid'],
+            'name' => (string) $row['name'],
+            'active' => (bool) $row['active'],
+            'choice' => (string) $row['choice'],
+        ], $rows);
+    }
+
+    /**
+     * @param 'v.uuid'|'v.source' $column
+     * @param ?string $only a workspace's uuid; null = every one
+     * @return array<string,array<string,string>> workspace uuid => path => the column
+     */
+    private function overridden(string $name, string $column, ?string $only = null): array
+    {
+        $spellings = array_values(array_filter(
+            array_column($this->rows('SELECT DISTINCT theme FROM render_templates WHERE active'), 'theme'),
+            fn (string $theme): bool => $this->themes->means($theme, $name),
+        ));
+        if ($spellings === []) {
+            return [];
+        }
+        $workspace = $this->hasWorkspaces() ? 't.tenant_uuid' : "''";
+        $rows = $this->rows(
+            "SELECT {$workspace} AS workspace, t.theme, t.path, {$column} AS wanted FROM render_templates t"
+                . ' JOIN render_template_versions v ON v.uuid = t.current_version_uuid'
+                . ' WHERE t.active AND t.theme IN (' . implode(', ', array_fill(0, count($spellings), '?')) . ')'
+                . ($only === null ? '' : " AND {$workspace} = ?") . ' ORDER BY t.path, t.theme',
+            $only === null ? $spellings : [...$spellings, $only],
+        );
+        $overridden = [];
+        foreach ($this->workspaces() as ['uuid' => $uuid, 'choice' => $choice]) {
+            $inUse = match (true) {
+                $this->isChoice($choice, $name) => $choice,
+                $this->isRenderTheme($name) => $this->renderTheme,
+                default => $name,
+            };
+            foreach ($rows as $row) {
+                if ($row['workspace'] !== (string) $uuid) {
+                    continue;
+                }
+                if ($row['theme'] === $inUse || !isset($overridden[(string) $uuid][$row['path']])) {
+                    $overridden[(string) $uuid][$row['path']] = $row['wanted'];
+                }
+            }
+        }
+        return $overridden;
+    }
+
+    private function hasWorkspaces(): bool
+    {
+        $this->flags->clearCache(); // another process may have turned them on
+        return $this->flags->tenancyEnabled();
+    }
+
+    /**
+     * Straight from the database, past whatever narrows a query to one workspace or leaves out the
+     * ones in the trash.
+     *
+     * @param list<string> $values
+     * @return list<array<string,mixed>>
+     */
+    private function rows(string $sql, array $values = []): array
+    {
+        $read = function () use ($sql, $values): array {
+            $statement = $this->db->getPDO()->prepare($sql);
+            $statement->execute($values);
+            return $statement->fetchAll(\PDO::FETCH_ASSOC);
+        };
+        return $this->runner === null ? $read() : $this->runner->runAsSystem($read);
+    }
+}

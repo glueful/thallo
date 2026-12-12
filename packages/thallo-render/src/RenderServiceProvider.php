@@ -12,6 +12,7 @@ use Glueful\Database\Connection;
 use Glueful\Events\EventService;
 use Glueful\Events\Scheduler\ScheduledJobFailed;
 use Glueful\Events\Scheduler\ScheduledJobSucceeded;
+use Glueful\Extensions\Contracts\Tenancy\TenantContextRunner;
 use Glueful\Extensions\ServiceProvider;
 use Thallo\Render\Templates\CustomCssUrl;
 use Thallo\Render\Templates\DatabaseTemplateLoader;
@@ -39,12 +40,14 @@ use Thallo\Contracts\Delivery\EntryListReader;
 use Thallo\Contracts\Delivery\EntryTargetResolver;
 use Thallo\Contracts\Delivery\FacetCountsReader;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Navigation\MenuReader;
 use Thallo\Contracts\Content\RegionUpdated;
 use Thallo\Contracts\Navigation\MenuUpdated;
 use Thallo\Render\Console\ClearRenderCacheCommand;
 use Thallo\Render\Contribution\RenderContributionRegistry;
 use Thallo\Tenancy\Cache\TenantCacheSegment;
+use Thallo\Tenancy\System\SystemFlags;
 use Thallo\Render\Console\ThemeCheckCommand;
 use Thallo\Render\Console\ThemeCloneCommand;
 use Thallo\Contracts\Delivery\PreviewSessionVerifier;
@@ -63,6 +66,8 @@ use Thallo\Render\Themes\Check\ThemeLoadCheck;
 use Thallo\Render\Themes\JobBoundaryMonitor;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeGallery;
+use Thallo\Render\Themes\ThemeLock;
+use Thallo\Render\Themes\ThemeUsage;
 use Thallo\Render\Http\Controllers\TemplatesAdminController;
 use Thallo\Render\Templates\TemplateCatalog;
 use Thallo\Render\Http\Middleware\PreviewSessionMiddleware;
@@ -248,6 +253,14 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'class' => ThemeResolver::class,
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeResolver'],
+            ],
+            ThemeChangeLock::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeLock'],
+            ],
+            ThemeUsage::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeUsage'],
             ],
             ThemeGallery::class => [
                 'shared' => true,
@@ -504,6 +517,27 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         return new ThemeResolver(
             $container->get(ApplicationContext::class)->getBasePath() . '/themes',
             dirname(__DIR__) . '/themes',
+        );
+    }
+
+    public static function makeThemeLock(ContainerInterface $container): ThemeLock
+    {
+        return new ThemeLock(
+            $container->get(Connection::class),
+            $container->get(ThemeResolver::class),
+            $container->get(\Psr\Log\LoggerInterface::class),
+        );
+    }
+
+    public static function makeThemeUsage(ContainerInterface $container): ThemeUsage
+    {
+        return new ThemeUsage(
+            $container->get(Connection::class),
+            $container->get(SystemFlags::class),
+            $container->get(PreviewThemeValidator::class),
+            $container->get(ThemeResolver::class),
+            (string) config($container->get(ApplicationContext::class), 'render.theme', 'default'),
+            $container->has(TenantContextRunner::class) ? $container->get(TenantContextRunner::class) : null,
         );
     }
 

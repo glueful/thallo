@@ -106,6 +106,21 @@ final class ThemeResolver
         return $this->records->read($name) !== null;
     }
 
+    /**
+     * Whether a choice or a RENDER_THEME, as it was given, would be the theme of this name: in any case
+     * of it, by a path to its folder, and whether or not the theme is there.
+     */
+    public function means(string $given, string $name): bool
+    {
+        if ($given === 'default' || $name === 'default') {
+            return $given === $name;
+        }
+        $name = strtolower($name);
+        return str_contains($given, '/')
+            ? $this->themeAt($given, [$name]) === $name
+            : strtolower($given) === $name;
+    }
+
     /** Drops what it remembers and its leases, and starts a new unit of work. */
     public function forget(): void
     {
@@ -137,22 +152,27 @@ final class ThemeResolver
     /** The name a record would have for what is asked for; no record is found by a path that has none. */
     private function recordName(string $name): string
     {
-        return str_contains($name, '/') ? $this->paths[$name] ??= $this->themeAt($name) : strtolower($name);
+        return str_contains($name, '/')
+            ? $this->paths[$name] ??= $this->themeAt($name, $this->records->names())
+            : strtolower($name);
     }
 
-    /** The theme with a record whose folder in themes/ a path is, there or not; else the path itself. */
-    private function themeAt(string $path): string
+    /**
+     * Which of these names a path is the folder of in themes/, there or not; else the path itself.
+     *
+     * @param list<string> $names
+     */
+    private function themeAt(string $path, array $names): string
     {
-        $recorded = $this->records->names();
-        if ($recorded === []) {
+        if ($names === []) {
             return $path;
         }
         $dir = (string) preg_replace('~(?:/+\.?)+\z~', '', $this->themesDir . '/' . $path);
         $entry = strtolower(basename($dir));
         if ($entry !== '..' && self::isSameFolder(dirname($dir), $this->themesDir)) {
-            return in_array($entry, $recorded, true) ? $entry : $path;
+            return in_array($entry, $names, true) ? $entry : $path;
         }
-        foreach ($recorded as $name) {
+        foreach ($names as $name) {
             $folder = $this->folderInAnyCase($name);
             // Where a link in themes/ leads is a folder of its own.
             if ($folder !== null && !is_link($folder) && self::isSameFolder($dir, $folder)) {
@@ -164,6 +184,10 @@ final class ThemeResolver
 
     private static function isSameFolder(string $a, string $b): bool
     {
+        // By spelling too: themes/ itself may not be there yet.
+        if (preg_replace('~(?:/\.)+(?=/|\z)~', '', $a) === $b) {
+            return true;
+        }
         $a = self::identity($a);
         return $a !== null && $a === self::identity($b);
     }

@@ -1996,6 +1996,7 @@
                 "url": "packages/thallo-render"
             },
             "require": {
+                "glueful/extension-contracts": "*",
                 "glueful/framework": "^1.107.0",
                 "glueful/thallo-contracts": "self.version",
                 "glueful/thallo-tenancy": "self.version",

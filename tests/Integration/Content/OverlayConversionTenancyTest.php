@@ -18,6 +18,7 @@ use Thallo\Core\Content\Style\Conversion\Converter;
 use Thallo\Core\Content\Style\Conversion\DecisionsFile;
 use Thallo\Core\Content\Style\Conversion\SettingsConversion;
 use Thallo\Core\Settings\SettingsStore;
+use Thallo\Core\Tests\Integration\Themes\ThemeFolders;
 use Thallo\Core\Tests\Support\RetrofittedTenantTestCase;
 use Thallo\Render\Templates\TemplateRepository;
 
@@ -31,8 +32,16 @@ use Thallo\Render\Templates\TemplateRepository;
  */
 final class OverlayConversionTenancyTest extends RetrofittedTenantTestCase
 {
+    use ThemeFolders;
+
     private const OVERRIDE = '<div{{ style_element("root", "thallo-block thallo-block-container") }}>'
         . '{% if data.overlay %}<div class="thallo-block-container__overlay"></div>{% endif %}</div>';
+
+    protected function tearDown(): void
+    {
+        $this->removeThemes();
+        parent::tearDown();
+    }
 
     private function inA(callable $fn): mixed
     {
@@ -120,6 +129,27 @@ final class OverlayConversionTenancyTest extends RetrofittedTenantTestCase
 
         $this->inB(fn () => (new TemplateRepository($this->connection()))
             ->deactivate('default', 'blocks/container.twig'));
+    }
+
+    /** Each workspace's own theme is the one its template check looks at, whichever was asked first. */
+    public function testWorkspacesWithDifferentThemesEachGetTheirOwn(): void
+    {
+        $plain = $this->theme();
+        $own = $this->theme(['templates/blocks/container.twig' => self::OVERRIDE]);
+        foreach ([[self::$tenantAUuid, $plain], [self::$tenantBUuid, $own]] as [$tenant, $theme]) {
+            $this->runAsTenant($tenant, fn () => $this->container()->get(SettingsStore::class)
+                ->putMany(['theme' => $theme]));
+        }
+        // As SettingsConversion goes from one workspace to the next.
+        $shipped = function (): bool {
+            $this->container()->get(SettingsStore::class)->clearCache();
+            return $this->shipped();
+        };
+
+        self::assertTrue($this->inA($shipped));
+        self::assertFalse($this->inB($shipped));
+        self::assertFalse($this->inB($shipped));
+        self::assertTrue($this->inA($shipped), 'no theme leaks between workspaces');
     }
 
     public function testTheShippedWorkspaceConvertsAndTheOverriddenOneKeepsItsFields(): void
