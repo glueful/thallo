@@ -749,6 +749,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             )
                 ? \Thallo\Contracts\Settings\ColorModeSetting::SYSTEM
                 : \Thallo\Contracts\Settings\ColorModeSetting::LIGHT,
+            themeRevision: static fn (): ?string => $container->get(ThemeLocator::class)->revision(),
         );
     }
 
@@ -954,7 +955,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             // asset() content fingerprint (theme-setting spec §3 P1): the active theme's
             // assets dir — the SAME dir themeAsset() serves from — so ?v=<mtime> matches
             // the file the browser actually fetches.
-            themeAssetsDir: $theme->activePaths()['assets'],
+            activeTheme: $theme,
             // entries() (blog-posts spec): soft-bound; null = [] (block renders nothing).
             entryReader: $container->has(EntryListReader::class)
                 ? $container->get(EntryListReader::class)

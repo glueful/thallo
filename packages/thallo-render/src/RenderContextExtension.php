@@ -81,9 +81,10 @@ final class RenderContextExtension extends AbstractExtension
 
     private bool $uncacheable = false;
 
-    /** Render-scoped asset-context override (font spec §3): [base, assetsDir]. */
+    /** Render-scoped asset-context override (font spec §3): [base, assetsDir, revision]. */
     private ?string $assetBase = null;
     private ?string $assetContextDir = null;
+    private ?string $assetContextRevision = null;
 
     /**
      * Nesting amendment §A2: mirrors the app-side BlockDepth::MAX (packs cannot
@@ -309,6 +310,8 @@ final class RenderContextExtension extends AbstractExtension
         private readonly ?\Thallo\Render\Style\RequestPalette $paletteRequest = null,
         /** The workspace's colours stylesheets (custom palette spec §3.4): null → none is linked. */
         private readonly ?\Thallo\Render\Style\ColorsArtifacts $colorsArtifacts = null,
+        /** The theme the site serves: its assets and its revision. Null = $themeAssetsDir, and no revision. */
+        private readonly ?ThemeLocator $activeTheme = null,
     ) {
         $this->locale = $defaultLocale;
     }
@@ -2589,18 +2592,20 @@ final class RenderContextExtension extends AbstractExtension
      * constructor-backed live-theme behavior: '/theme-assets' base with ?t/&v busters and
      * the boot theme's assets dir. A themed preview passes ITS base AND ITS dir so URL
      * emission and existence checks can never disagree on which theme is being served.
+     * Its revision, when it has one, goes into each URL for the same reason.
      * Cleared inside resetPerRenderState() — boundaries RESET FIRST, THEN set.
      */
-    public function setAssetContext(?string $base, ?string $assetsDir): void
+    public function setAssetContext(?string $base, ?string $assetsDir, ?string $revision = null): void
     {
         $this->assetBase = $base;
         $this->assetContextDir = $assetsDir;
+        $this->assetContextRevision = $revision;
     }
 
     /** The directory asset()/font_faces_style() existence+mtime checks consult. */
     private function effectiveAssetsDir(): ?string
     {
-        return $this->assetContextDir ?? $this->themeAssetsDir;
+        return $this->assetContextDir ?? $this->activeTheme?->activePaths()['assets'] ?? $this->themeAssetsDir;
     }
 
     /** @return list<string> drained (and cleared) tags collected during the render */
@@ -2653,8 +2658,12 @@ final class RenderContextExtension extends AbstractExtension
                     $url .= '&v=' . $mtime;
                 }
             }
+            // The version this page is rendered from: its files stay served under that revision after the
+            // theme is replaced.
+            $revision = $this->activeTheme?->revision();
+            return $revision === null ? $url : $url . '&r=' . $revision;
         }
-        return $url;
+        return $this->assetContextRevision === null ? $url : $url . '?r=' . $this->assetContextRevision;
     }
 
     /**

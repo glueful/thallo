@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render;
 
 use Thallo\Render\Style\ThemeVocabulary;
+use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeSettingsBlock;
 
@@ -39,6 +40,12 @@ final class ThemeLocator
 
     private string $themeDir;
 
+    /** Kept for as long as this is: it holds the lease on an installed version's folder. */
+    private readonly ThemeResolver $resolver;
+
+    /** Null when the shipped theme is served. */
+    private ?ResolvedTheme $resolved;
+
     /** @param list<string> $contributedTemplateDirs absolute dirs, in registry order (spec §5.2) */
     public function __construct(
         string $themeName,
@@ -48,7 +55,7 @@ final class ThemeLocator
         ?ThemeResolver $resolver = null,
     ) {
         $packThemesDir ??= dirname(__DIR__) . '/themes';
-        $resolver ??= new ThemeResolver($appThemesDir, $packThemesDir);
+        $this->resolver = $resolver ?? new ThemeResolver($appThemesDir, $packThemesDir);
         $default = $packThemesDir . '/default';
         if (!is_dir($default . '/templates') || $this->readThemeJson($default) === null) {
             throw new \RuntimeException(
@@ -56,7 +63,8 @@ final class ThemeLocator
             );
         }
 
-        $appTheme = $themeName === 'default' ? null : $resolver->resolve($themeName)?->dir;
+        $this->resolved = $themeName === 'default' ? null : $this->resolver->resolve($themeName);
+        $appTheme = $this->resolved?->dir;
         $templates = [];
         $assets = $default . '/assets';
         $name = 'default';
@@ -97,6 +105,23 @@ final class ThemeLocator
     public function themeDir(): string
     {
         return $this->themeDir;
+    }
+
+    /** What the active theme is served under; null when no record names it. */
+    public function revision(): ?string
+    {
+        return $this->resolved?->revision;
+    }
+
+    /**
+     * What to keep things made from the theme's files under: its name, as ever, or the one its record
+     * has and the revision, whichever way the name was spelled.
+     */
+    public function cacheName(): string
+    {
+        return $this->resolved?->revision === null
+            ? $this->active['name']
+            : "{$this->resolved->name}@{$this->resolved->revision}";
     }
 
     /**

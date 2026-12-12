@@ -26,7 +26,9 @@ use Thallo\Render\Templates\DatabaseTemplateLoader;
 use Thallo\Render\Templates\RenderTemplateLoader;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplateRepository;
+use Thallo\Render\ThemeConfigError;
 use Thallo\Render\ThemeLocator;
+use Thallo\Render\Themes\AssetRevision;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\SiteContext;
 use Thallo\Render\TwigFactory;
@@ -69,6 +71,8 @@ final class RenderController
     public const PREVIEW_BRIDGE_PATH = '/_thallo/preview-bridge.js';
 
     private ?Environment $twig = null;
+    /** What the previewed theme is served under, with the asset base {@see themedEnv()} gives. */
+    private ?string $previewRevision = null;
 
     public function __construct(
         private readonly ApplicationContext $context,
@@ -411,6 +415,7 @@ final class RenderController
                 $base . '/storage/cache/twig',
                 $db,
             );
+            $this->previewRevision = $locator->revision();
             return [
                 $factory->environment(),
                 self::PREVIEW_ASSETS_PREFIX . '/' . $session->token,
@@ -920,7 +925,9 @@ final class RenderController
      * a settings-driven theme switch applies without a restart. Explicit
      * extension→MIME map (content-sniffing answers text/plain for CSS/JS —
      * the 1.65.3 serveFrontend lesson). asset() emits ?t={theme}, so the
-     * day-long cache never crosses a theme switch.
+     * day-long cache never crosses a theme switch. With an ?r={revision} the file
+     * comes from the version of theme `t` that was served under it, so a page
+     * rendered before a theme was replaced goes on getting the files it names.
      */
     #[\Glueful\Routing\Attributes\ApiOperation(
         summary: 'Theme asset (not an API endpoint)',
@@ -970,7 +977,19 @@ final class RenderController
                     'Cache-Control' => 'public, max-age=31536000, immutable',
                 ]);
         }
-        $assets = $this->themes?->activePaths()['assets'] ?? null;
+        $revision = AssetRevision::of($request);
+        if ($revision === null) {
+            $assets = $this->themes?->activePaths()['assets'] ?? null;
+        } else {
+            $theme = $request->query->all()['t'] ?? '';
+            $assets = $this->assetsUnder(
+                is_string($theme) && $theme !== '' ? $theme : ($this->themes?->activePaths()['name'] ?? 'default'),
+                $revision,
+            );
+            if ($assets === null) {
+                return AssetRevision::unkept(ApiResponse::error('Not Found', 404));
+            }
+        }
         $file = $assets !== null ? $assets . '/' . $path : null;
         if ($file === null || !is_file($file)) {
             return ApiResponse::error('Not Found', 404);
@@ -981,6 +1000,17 @@ final class RenderController
             'Content-Type' => $mime,
             'Cache-Control' => 'public, max-age=86400',
         ]);
+    }
+
+    /** The assets folder a theme had under a revision; null when its record does not know it. */
+    private function assetsUnder(string $theme, string $revision): ?string
+    {
+        try {
+            $resolved = $this->themeResolver?->resolveRevision($theme, $revision);
+        } catch (ThemeConfigError) {
+            return null;
+        }
+        return $resolved === null ? null : $resolved->dir . '/assets';
     }
 
     /** Extension→MIME for theme assets (explicit — never content-sniffed). */
@@ -1065,6 +1095,13 @@ final class RenderController
             $response = new Response($css, 200, ['Content-Type' => 'text/css; charset=UTF-8']);
             $response->headers->set('Cache-Control', 'no-store');
             return $response;
+        }
+        $revision = AssetRevision::of($request);
+        if ($revision !== null) {
+            $assets = $this->assetsUnder($session->theme, $revision);
+            if ($assets === null) {
+                return AssetRevision::unkept(ApiResponse::error('Not Found', 404));
+            }
         }
         $file = $assets . '/' . $path;
         if (!is_file($file)) {
@@ -1356,7 +1393,7 @@ final class RenderController
         }
         $this->extension->resetTags();
         $this->extension->resetPerRenderState();
-        $this->extension->setAssetContext($assetBase, $assetsDir);
+        $this->extension->setAssetContext($assetBase, $assetsDir, $assetBase === null ? null : $this->previewRevision);
         // Layered delivery (visual builder spec §2.3): the artifact the head links belongs
         // to THIS render's theme — the preview session's locator, else the boot theme.
         $this->extension->bindTheme($previewTheme ?? $this->themes);

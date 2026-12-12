@@ -16,7 +16,7 @@ use Thallo\Render\ThemeLocator;
  */
 final class ThemeStylesheetArtifacts
 {
-    /** @var array<string, ThemeStylesheetArtifact> theme name => artifact */
+    /** @var array<string, ThemeStylesheetArtifact> theme's cache name => artifact */
     private array $memo = [];
 
     public function __construct(
@@ -28,7 +28,7 @@ final class ThemeStylesheetArtifacts
 
     public function forTheme(ThemeLocator $theme): ThemeStylesheetArtifact
     {
-        $name = $theme->activePaths()['name'];
+        $name = $theme->cacheName();
         $built = $this->memo[$name] ?? null;
         if ($built !== null && !self::canReadMore($built)) {
             return $built;
