@@ -115,6 +115,11 @@ Only mentioning one of these is fine: an at-rule's name in a comment or in quote
 needs stylesheets that close every comment, quote, bracket and brace they open; after one that does
 not, a mention is refused too.
 
+A relative `url()` in a stylesheet starts from the top of `assets/`, whatever folder the stylesheet
+is in, because the artifact is served from there. In `assets/css/site.css`, write `url(img/a.jpg)`
+for `assets/img/a.jpg`, not `url(../img/a.jpg)`. `php glueful render:theme:check` warns about a link
+that finds its file only from the stylesheet's own folder, and gives the one to write.
+
 One more rule has no error message: `var(--x)` with no fallback, where nothing defines `--x`,
 makes the whole declaration invalid and the property silently takes its initial value. Define
 every custom property your CSS reads.

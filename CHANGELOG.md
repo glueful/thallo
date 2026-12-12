@@ -12,11 +12,14 @@ as the next release, never a mutated tag.
   a theme on disk, with the file and line. What stops the site using the theme comes first, apart
   from what the template rules refuse and templates that name a missing one or go round for ever. It
   also lists the scripts it finds in the theme, and warns about CSS that overrides what you set on a
-  block's Style tab where the site does not refuse it, such as `! important` with a space. A warning
-  does not stop the site using the theme. The list of scripts includes ones that are easy to miss,
-  such as a page written inside a frame's address or a link joined from parts, and says when it
-  cannot tell. A templates folder that cannot be opened is reported, and a linked template is
-  mentioned, as is one that needs a template of Commerce or Accounts while that is switched off.
+  block's Style tab where the site does not refuse it, such as `! important` with a space. It warns,
+  too, about a link to a picture or font that cannot work: the site serves every stylesheet from the
+  top of `assets/`, so in `assets/css/site.css` a `url(../img/a.jpg)` finds nothing, and the warning
+  gives the address to write. A warning does not stop the site using the theme. The list of scripts
+  includes ones that are easy to miss, such as a page written inside a frame's address or a link
+  joined from parts, and says when it cannot tell. A templates folder that cannot be opened is
+  reported, and a linked template is mentioned, as is one that needs a template of Commerce or
+  Accounts while that is switched off.
 
 ### Fixed
 - **Choosing a theme checks what you changed for it in the Theme editor.** A template you edited can

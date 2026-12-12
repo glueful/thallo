@@ -17,7 +17,7 @@ final class ThemeCheckResult
      * @param list<ThemeProblem> $stopsWithPageCache those after them: what will, once the page cache
      *        is on; empty while it is, because $stops then holds them
      * @param list<ThemeProblem> $warnings CSS that defeats managed settings and the site's own rules
-     *        miss; the site delivers it as it is
+     *        miss, and links in it that find no file; the site delivers it as it is
      * @param list<ThemeProblem> $unread stylesheets that could not be read, which come after those in
      *        $problems: the check is not complete, and the site uses the theme without them
      */

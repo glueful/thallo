@@ -92,7 +92,22 @@ final class CssTokens
     public function name(): string
     {
         $from = $this->from + (in_array($this->type, ['at', 'hash'], true) ? 1 : 0);
-        $name = substr($this->css, $from, $this->to - $from - ($this->type === 'function' ? 1 : 0));
+        return $this->read(substr($this->css, $from, $this->to - $from - ($this->type === 'function' ? 1 : 0)));
+    }
+
+    /** What a `string` or an `url` holds, its escapes read. */
+    public function text(): string
+    {
+        $text = substr($this->css, $this->from, $this->to - $this->from);
+        if ($this->type === 'url') {
+            return $this->read(trim(substr($text, strpos($text, '(') + 1, -1), self::SPACE));
+        }
+        return $this->read((string) preg_replace('/\\\\(?:\r\n|[\n\r\f])/', '', substr($text, 1, -1)));
+    }
+
+    /** A name or a text with its escapes read. */
+    private function read(string $name): string
+    {
         $read = '';
         $at = 0;
         while (($slash = strpos($name, '\\', $at)) !== false) {

@@ -254,6 +254,55 @@ final class ThemeCheckTest extends AppTestCase
         self::assertFalse($result->toArray()['warnings'][0]['refuses']);
     }
 
+    /** The site joins the stylesheets and serves them from the top of the assets address. */
+    public function testARelativeLinkThatOnlyWorksBesideItsStylesheetIsAWarning(): void
+    {
+        $theme = $this->theme([
+            'assets/img/a b.jpg' => 'x',
+            'assets/css/b.png' => 'x',
+            'assets/css/both.png' => 'x',
+            'assets/both.png' => 'x',
+            'assets/css/site.css' => <<<'CSS'
+                .a { background: url(../img/a\ b.jpg) }
+                .b { background: URL( "../img/a%20b.jpg?v=1#x" ), url('b.png'); color: red }
+                .c { background: url(b.png), url(b.png) }
+                /* url(b.png) */ .d::after { content: "url(b.png)" }
+                .e { background: url(both.png), url(img/a%20b.jpg), url(../img/gone.jpg), url(#x), url() }
+                .f { background: url(/b.png), url(//b.png), url(data:b.png), url(https://x.test/b.png), url(?b.png) }
+                .g { background: url(../../theme.json), url(../../../../themes/x), url(b.png\0), url(../css) }
+                CSS,
+            'assets/top.css' => '.a { background: url(css/b.png), url(b.png) }',
+        ], ['stylesheets' => ['assets/css/site.css', 'assets/top.css']]);
+
+        $result = $this->check($theme);
+
+        $says = static fn (string $at, string $link, string $works): string => "assets/css/site.css:{$at} "
+            . "url({$link}) asks for a file that is not there: the site serves every stylesheet from the top of "
+            . "assets/, not from its own folder. {$works}";
+        self::assertSame([
+            $says('1', '../img/a b.jpg', 'Write url("img/a%20b.jpg").'),
+            $says('2', '../img/a%20b.jpg?v=1#x', 'Write url("img/a%20b.jpg?v=1#x").'),
+            $says('2', 'b.png', 'Write url("css/b.png").'),
+            $says('3', 'b.png', 'Write url("css/b.png").'),
+            $says('7', '../../theme.json', 'Put the file in assets/ and link it from there.'),
+        ], self::lines($result->warnings));
+        self::assertSame([], self::lines($result->problems));
+        self::assertTrue($result->passes());
+    }
+
+    public function testALongListOfSuchLinksIsCut(): void
+    {
+        $theme = $this->theme(
+            ['assets/css/a.png' => 'x', 'assets/css/a.css' => str_repeat(".a{background:url(a.png)}\n", 60)],
+            ['stylesheets' => ['assets/css/a.css']],
+        );
+
+        $lines = self::lines($this->check($theme)->warnings);
+
+        self::assertCount(51, $lines);
+        self::assertSame('assets/css/a.css:51 more like these from here on', $lines[50]);
+    }
+
     public function testALinterViolationNamesTemplateAndLine(): void
     {
         $theme = $this->theme(['templates/blocks/promo.twig' => "<p>\n{{ names|shuffle }}\n</p>"]);

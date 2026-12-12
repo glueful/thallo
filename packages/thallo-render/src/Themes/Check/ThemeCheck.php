@@ -110,7 +110,10 @@ final class ThemeCheck
             if (!is_file($file) || !is_readable($file)) {
                 continue; // a problem already
             }
-            foreach (ManagedCssWarnings::in((string) file_get_contents($file)) as $found) {
+            $css = (string) file_get_contents($file);
+            $inSheet = [...ManagedCssWarnings::in($css), ...StylesheetLinks::misplaced($dir, $sheet, $css)];
+            usort($inSheet, static fn (array $a, array $b): int => $a['line'] <=> $b['line']);
+            foreach ($inSheet as $found) {
                 $warnings[] = new ThemeProblem($sheet, $found['line'], $found['message'], false);
             }
         }
