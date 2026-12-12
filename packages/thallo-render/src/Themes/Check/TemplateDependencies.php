@@ -40,11 +40,12 @@ use Twig\Source;
  *
  * `target` is null when it is not a constant string. `optional` is `ignore missing`. `conditional`
  * means the template can be drawn without this step: it sits in an `if`, a `for`, a macro, a
- * ternary or an `and`/`or`/`??`/`?:`, or draws only one block.
+ * ternary or an `and`/`or`/`??`/`?:`, or draws only one block. `inBlock` means it sits in a
+ * `{% block %}`, which a template that extends this one may replace.
  *
  * @phpstan-type Dependency array{
  *   kind:'extends'|'include'|'block'|'use'|'embed'|'import',
- *   target:?string, line:int, optional:bool, conditional:bool
+ *   target:?string, line:int, optional:bool, conditional:bool, inBlock:bool
  * }
  */
 final class TemplateDependencies
@@ -83,26 +84,27 @@ final class TemplateDependencies
             return [];
         }
         $this->found = [];
-        $this->module($module, false);
+        $this->module($module, false, false);
         $found = array_values($this->found);
         usort($found, static fn (array $a, array $b): int => $a['line'] <=> $b['line']);
         return $found;
     }
 
     /** @param EmbedNode|null $embed the tag that wrote this module in place */
-    private function module(ModuleNode $module, bool $conditional, ?EmbedNode $embed = null): void
+    private function module(ModuleNode $module, bool $conditional, bool $inBlock, ?EmbedNode $embed = null): void
     {
         if ($module->hasNode('parent')) {
             $optional = $embed !== null && $embed->getAttribute('ignore_missing') === true;
-            $this->add($embed === null ? 'extends' : 'embed', $module->getNode('parent'), $optional, $conditional);
+            $kind = $embed === null ? 'extends' : 'embed';
+            $this->add($kind, $module->getNode('parent'), $optional, $conditional, $inBlock);
         }
         foreach ($module->getNode('traits') as $trait) {
-            $this->add('use', $trait->getNode('template'), false, $conditional);
+            $this->add('use', $trait->getNode('template'), false, $conditional, $inBlock);
         }
         $drawn = [];
         foreach (['parent', 'body', 'macros'] as $part) {
             if ($module->hasNode($part)) {
-                $this->walk($module->getNode($part), $conditional, $module, $drawn);
+                $this->walk($module->getNode($part), $conditional, $inBlock, $module, $drawn);
             }
         }
         // Not drawn here: the parent draws them.
@@ -114,26 +116,26 @@ final class TemplateDependencies
     }
 
     /** @param array<string, array<int, true>> $drawn the module's blocks already walked, by `conditional` */
-    private function walk(Node $node, bool $conditional, ModuleNode $module, array &$drawn): void
+    private function walk(Node $node, bool $conditional, bool $inBlock, ModuleNode $module, array &$drawn): void
     {
         if ($node instanceof EmbedNode) {
             foreach ($module->getAttribute('embedded_templates') as $embedded) {
                 if ($embedded->getAttribute('index') === $node->getAttribute('index')) {
-                    $this->module($embedded, $conditional, $node);
+                    $this->module($embedded, $conditional, $inBlock, $node);
                 }
             }
         } elseif ($node instanceof IncludeNode) {
             $optional = $node->getAttribute('ignore_missing') === true;
-            $this->add('include', $node->getNode('expr'), $optional, $conditional);
+            $this->add('include', $node->getNode('expr'), $optional, $conditional, $inBlock);
         } elseif ($node instanceof FunctionExpression && $node->getAttribute('name') === 'include') {
-            $this->includeFunction($node, $conditional);
+            $this->includeFunction($node, $conditional, $inBlock);
         } elseif ($node instanceof ImportNode) {
             $from = $node->getNode('expr');
             if (!$from instanceof ContextVariable || $from->getAttribute('name') !== '_self') {
-                $this->add('import', $from, false, $conditional);
+                $this->add('import', $from, false, $conditional, $inBlock);
             }
         } elseif ($node instanceof BlockReferenceExpression && $node->hasNode('template')) {
-            $this->add('block', $node->getNode('template'), false, true);
+            $this->add('block', $node->getNode('template'), false, true, $inBlock);
         } elseif ($node instanceof BlockReferenceExpression) {
             $this->drawBlock((string) StyleCalls::constant($node->getNode('name')), $conditional, $module, $drawn);
         } elseif ($node instanceof BlockReferenceNode) {
@@ -141,7 +143,7 @@ final class TemplateDependencies
         }
         $conditional = $conditional || in_array($node::class, self::CONDITIONAL, true);
         foreach ($node as $child) {
-            $this->walk($child, $conditional, $module, $drawn);
+            $this->walk($child, $conditional, $inBlock, $module, $drawn);
         }
     }
 
@@ -156,11 +158,11 @@ final class TemplateDependencies
         $blocks = $module->getNode('blocks');
         if ($blocks->hasNode($name) && !isset($drawn[$name][(int) $conditional])) {
             $drawn[$name][(int) $conditional] = true;
-            $this->walk($blocks->getNode($name), $conditional, $module, $drawn);
+            $this->walk($blocks->getNode($name), $conditional, true, $module, $drawn);
         }
     }
 
-    private function includeFunction(FunctionExpression $node, bool $conditional): void
+    private function includeFunction(FunctionExpression $node, bool $conditional, bool $inBlock): void
     {
         $arguments = $node->getNode('arguments');
         $target = null;
@@ -173,25 +175,27 @@ final class TemplateDependencies
             }
         }
         $optional = $ignoreMissing instanceof ConstantExpression && $ignoreMissing->getAttribute('value') === true;
-        $this->add('include', $target ?? $node, $optional, $conditional);
+        $this->add('include', $target ?? $node, $optional, $conditional, $inBlock);
     }
 
     /**
-     * The same step twice on a line is one, and always runs if either does.
+     * The same step twice on a line is one, and always runs if either does. One in a block and one
+     * outside stay two.
      *
      * @param 'extends'|'include'|'block'|'use'|'embed'|'import' $kind
      */
-    private function add(string $kind, Node $target, bool $optional, bool $conditional): void
+    private function add(string $kind, Node $target, bool $optional, bool $conditional, bool $inBlock): void
     {
         $name = StyleCalls::constant($target);
         $line = max(1, $target->getTemplateLine());
-        $key = serialize([$kind, $name, $line, $optional]);
+        $key = serialize([$kind, $name, $line, $optional, $inBlock]);
         $this->found[$key] = [
             'kind' => $kind,
             'target' => $name,
             'line' => $line,
             'optional' => $optional,
             'conditional' => $conditional && ($this->found[$key]['conditional'] ?? true),
+            'inBlock' => $inBlock,
         ];
     }
 }

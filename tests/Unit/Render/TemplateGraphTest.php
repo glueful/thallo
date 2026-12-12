@@ -15,11 +15,17 @@ use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\TemplateLayers;
 use Thallo\Render\Themes\Check\ThemeProblem;
 use Thallo\Render\Twig\RenderDepthExtension;
+use Twig\Environment;
+use Twig\Error\RuntimeError;
+use Twig\Loader\ArrayLoader;
 
 /** What a theme's templates need, looked up in the order the site uses: real folders, real sources. */
 final class TemplateGraphTest extends TestCase
 {
     private const REPO = __DIR__ . '/../../..';
+
+    /** What the embeds below draw into. */
+    private const BOX = '{% block a %}{% endblock %}';
 
     private string $tmp;
 
@@ -204,6 +210,7 @@ final class TemplateGraphTest extends TestCase
         $problems = $this->problems();
         self::assertSame(['_tree.twig:1 never ends: _tree.twig > _tree.twig.'], self::format($problems));
         self::assertTrue($problems[0]->refuses);
+        $this->assertNeverEnds(['_tree.twig' => $source, 'box.twig' => self::BOX], '_tree.twig');
     }
 
     /** @return iterable<string, array{string}> */
@@ -262,6 +269,133 @@ final class TemplateGraphTest extends TestCase
             "{% if data.x %}{% embed 'box.twig' %}{% block a %}{% include '_tree.twig' %}{% endblock %}"
                 . '{% endembed %}{% endif %}',
         ];
+    }
+
+    /**
+     * A child may replace the block that holds the include, so the circle may end: these do.
+     *
+     * @param array<string,string> $templates
+     */
+    #[DataProvider('circlesAReplacedBlockEnds')]
+    public function testACircleThroughABlockAChildMayReplaceIsANotice(array $templates, string $problem): void
+    {
+        $this->write('theme', $templates);
+
+        $problems = $this->problems();
+        self::assertSame([$problem], self::format($problems));
+        self::assertFalse($problems[0]->refuses);
+        foreach (array_keys($templates) as $name) {
+            self::assertSame('x', self::render($templates, $name));
+        }
+    }
+
+    /** @return iterable<string, array{array<string,string>, string}> */
+    public static function circlesAReplacedBlockEnds(): iterable
+    {
+        $again = 'draws itself again; the renderer stops it at 128 levels:';
+        yield 'extends' => [
+            [
+                'layout.twig' => "{% block h %}{% include 'h.twig' %}{% endblock %}",
+                'h.twig' => "{% extends 'layout.twig' %}{% block h %}x{% endblock %}",
+            ],
+            "h.twig:1 {$again} h.twig > layout.twig > h.twig.",
+        ];
+        yield 'an embed, which extends too' => [
+            [
+                'box.twig' => "{% block h %}{% include 'h.twig' %}{% endblock %}",
+                'h.twig' => "{% embed 'box.twig' %}{% block h %}x{% endblock %}{% endembed %}",
+            ],
+            "box.twig:1 {$again} box.twig > h.twig > box.twig.",
+        ];
+        yield 'an embed of itself, in the block it replaces' => [
+            ['a.twig' => "{% block h %}{% embed 'a.twig' %}{% block h %}x{% endblock %}{% endembed %}{% endblock %}"],
+            "a.twig:1 {$again} a.twig > a.twig.",
+        ];
+    }
+
+    /** @param array<string,string> $templates */
+    #[DataProvider('circlesThatNeverEnd')]
+    public function testACircleOfStepsThatAlwaysRunRefuses(array $templates, int $line): void
+    {
+        $this->write('theme', $templates);
+
+        $problems = $this->problems();
+        self::assertSame(["a.twig:{$line} never ends: a.twig > b.twig > a.twig."], self::format($problems));
+        self::assertTrue($problems[0]->refuses);
+        $this->assertNeverEnds($templates, 'a.twig');
+    }
+
+    /** @return iterable<string, array{array<string,string>, int}> */
+    public static function circlesThatNeverEnd(): iterable
+    {
+        $child = "{% extends 'b.twig' %}{% block h %}x{% endblock %}";
+        $always = "{% include 'a.twig' %}";
+        $sometimes = "{% if data.x %}{% include 'a.twig' %}{% endif %}";
+        $inBlock = "{% block h %}{% include 'a.twig' %}{% endblock %}";
+
+        yield 'extends only' => [['a.twig' => $child, 'b.twig' => "{% extends 'a.twig' %}"], 1];
+        yield 'use only' => [['a.twig' => "{% use 'b.twig' %}", 'b.twig' => "{% use 'a.twig' %}"], 1];
+        yield 'an include in a block nothing replaces' => [
+            ['a.twig' => "{% include 'b.twig' %}", 'b.twig' => $inBlock],
+            1,
+        ];
+        yield 'extends and an include outside any block' => [['a.twig' => $child, 'b.twig' => $always], 1];
+        // A step that may not run does not hide one that does, whichever comes first.
+        foreach (['on one line' => '', 'on two lines' => "\n"] as $where => $gap) {
+            yield "always, then in a block, {$where}" => [
+                ['a.twig' => $child, 'b.twig' => $always . $gap . $inBlock],
+                1,
+            ];
+            yield "in a block, then always, {$where}" => [
+                ['a.twig' => $child, 'b.twig' => $inBlock . $gap . $always],
+                1,
+            ];
+            yield "always, then in an if, {$where}" => [
+                ['a.twig' => $child, 'b.twig' => $always . $gap . $sometimes],
+                1,
+            ];
+            yield "in an if, then always, {$where}" => [
+                ['a.twig' => $child, 'b.twig' => $sometimes . $gap . $always],
+                1,
+            ];
+        }
+        // The include draws b.twig with its own block, whatever the extends replaces. A child
+        // template may include outside its blocks only to keep the result.
+        $kept = "{% set kept %}{% include 'b.twig' %}{% endset %}";
+        yield 'extends, then an include of the same file' => [
+            ['a.twig' => $child . "\n" . $kept, 'b.twig' => $inBlock],
+            2,
+        ];
+        yield 'an include, then extends of the same file' => [
+            ['a.twig' => $kept . "\n" . $child, 'b.twig' => $inBlock],
+            1,
+        ];
+    }
+
+    /** One on a line runs sometimes and one is in a block: neither makes the other certain. */
+    public function testTwoStepsThatMayNotRunDoNotMakeOneThatAlwaysDoes(): void
+    {
+        $templates = [
+            'a.twig' => "{% extends 'b.twig' %}{% block h %}x{% endblock %}",
+            'b.twig' => "{% if data.x %}{% include 'a.twig' %}{% endif %}"
+                . "{% block h %}{% include 'a.twig' %}{% endblock %}",
+        ];
+        $this->write('theme', $templates);
+
+        self::assertSame(
+            ['a.twig:1 draws itself again; the renderer stops it at 128 levels: a.twig > b.twig > a.twig.'],
+            $this->lines(),
+        );
+        self::assertSame('x', self::render($templates, 'a.twig'));
+    }
+
+    public function testAMissingTargetNamedTwiceOnALineIsOneProblem(): void
+    {
+        $this->write('theme', [
+            'page.twig' => "{% include 'gone.twig' %}{% block a %}{% include 'gone.twig' %}{% endblock %}",
+        ]);
+
+        self::assertSame(['page.twig:1 include target "gone.twig" does not exist.'], $this->lines());
     }
 
     /** Importing a template draws none of it, so a circle of imports ends by itself. */
@@ -410,6 +544,25 @@ final class TemplateGraphTest extends TestCase
     }
 
     /** @param array<string,string> $templates */
+    private static function render(array $templates, string $name): string
+    {
+        $env = new Environment(new ArrayLoader($templates));
+        $env->addExtension(new RenderDepthExtension());
+        return trim($env->render($name));
+    }
+
+    /** @param array<string,string> $templates */
+    private function assertNeverEnds(array $templates, string $name): void
+    {
+        try {
+            self::render($templates, $name);
+            self::fail("{$name} ended.");
+        } catch (RuntimeError $e) {
+            self::assertStringContainsString('nests more than 128 deep', $e->getMessage());
+        }
+    }
+
+    /** @param array<string,string> $templates */
     private function write(string $layer, array $templates): void
     {
         foreach ($templates as $name => $source) {
@@ -423,8 +576,7 @@ final class TemplateGraphTest extends TestCase
 
     private function layers(): TemplateLayers
     {
-        // What the embeds above draw into.
-        $this->write('default', ['box.twig' => '{% block a %}{% endblock %}']);
+        $this->write('default', ['box.twig' => self::BOX]);
         return new TemplateLayers($this->tmp . '/theme', [$this->tmp . '/pack'], $this->tmp . '/default');
     }
 
