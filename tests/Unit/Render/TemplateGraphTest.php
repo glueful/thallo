@@ -10,6 +10,7 @@ use Thallo\Contracts\Delivery\EntryTargetResolver;
 use Thallo\Render\Contribution\RenderContributionRegistry;
 use Thallo\Render\Contribution\TemplatePathContributor;
 use Thallo\Render\RenderContextExtension;
+use Thallo\Render\Themes\Check\DrawnTemplates;
 use Thallo\Render\Themes\Check\TemplateDependencies;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\TemplateLayers;
@@ -17,6 +18,7 @@ use Thallo\Render\Themes\Check\ThemeProblem;
 use Thallo\Render\Twig\RenderDepthExtension;
 use Twig\Environment;
 use Twig\Error\RuntimeError;
+use Twig\Extension\AbstractExtension;
 use Twig\Loader\ArrayLoader;
 
 /** What a theme's templates need, looked up in the order the site uses: real folders, real sources. */
@@ -152,9 +154,9 @@ final class TemplateGraphTest extends TestCase
 
         yield 'a page that always needs it' => [['index.twig' => $card], ['index.twig' => true]];
         yield 'the function' => [['index.twig' => "{{ include('shop/_card.twig') }}"], ['index.twig' => true]];
-        yield 'as its parent' => [['entry/a.twig' => "{% extends 'shop/_card.twig' %}"], ['entry/a.twig' => true]];
+        yield 'as its parent' => [['entry.twig' => "{% extends 'shop/_card.twig' %}"], ['entry.twig' => true]];
         yield 'as an embed' => [['404.twig' => "{% embed 'shop/_card.twig' %}{% endembed %}"], ['404.twig' => true]];
-        yield 'its macros' => [['terms/tag.twig' => "{% import 'shop/_card.twig' as m %}"], ['terms/tag.twig' => true]];
+        yield 'its macros' => [['error.twig' => "{% import 'shop/_card.twig' as m %}"], ['error.twig' => true]];
         yield 'in a block of the page itself' => [
             ['index.twig' => "{% block main %}{$card}{% endblock %}"],
             ['index.twig' => true],
@@ -184,6 +186,10 @@ final class TemplateGraphTest extends TestCase
                 'partials/p.twig' => $card],
             ['partials/p.twig' => true],
         ];
+        $sometimes = ['entry/a', 'terms/a', 'listing/a', 'archive/a', 'layouts/entry', 'search/results', 'terms'];
+        foreach ([...$sometimes, 'listing'] as $name) {
+            yield "{$name}, which this site may not draw" => [["{$name}.twig" => $card], ["{$name}.twig" => false]];
+        }
         yield 'nothing refers to it' => [['partials/p.twig' => $card], ['partials/p.twig' => false]];
         yield 'a block, drawn where somebody put it' => [['blocks/a.twig' => $card], ['blocks/a.twig' => false]];
 
@@ -214,6 +220,32 @@ final class TemplateGraphTest extends TestCase
             ],
             ['layout.twig' => true],
         ];
+        $head = "{% block head %}{$card}{% endblock %}";
+        yield 'in one that the page replaces through use' => [
+            [
+                'layout.twig' => $head,
+                'blocks/parts.twig' => '{% block head %}x{% endblock %}',
+                'index.twig' => "{% extends 'layout.twig' %}{% use 'blocks/parts.twig' %}",
+            ],
+            ['layout.twig' => false],
+        ];
+        yield 'in one that the layout between them replaces through use' => [
+            [
+                'layout.twig' => $head,
+                'blocks/parts.twig' => '{% block head %}x{% endblock %}',
+                'wide.twig' => "{% extends 'layout.twig' %}{% use 'blocks/parts.twig' %}",
+                'index.twig' => "{% extends 'wide.twig' %}",
+            ],
+            ['layout.twig' => false],
+        ];
+        yield 'in one that an embed replaces through use' => [
+            [
+                'layout.twig' => $head,
+                'blocks/parts.twig' => '{% block head %}x{% endblock %}',
+                'index.twig' => "{% embed 'layout.twig' %}{% use 'blocks/parts.twig' %}{% endembed %}",
+            ],
+            ['layout.twig' => false],
+        ];
         yield 'in a block inside one that the page replaces' => [
             [
                 'layout.twig' => "{% block main %}{% block deep %}{$card}{% endblock %}{% endblock %}",
@@ -240,6 +272,97 @@ final class TemplateGraphTest extends TestCase
             ['index.twig' => "{$partial}{$card}", 'partials/p.twig' => $if("{% include 'index.twig' %}")],
             ['index.twig' => true],
         ];
+    }
+
+    /** An upload is checked while others wait for it, and may hold two thousand files. */
+    public function testEachTemplateIsParsedOnce(): void
+    {
+        $templates = ['index.twig' => "{% include 'p0.twig' %}"];
+        for ($i = 0; $i < 60; $i++) {
+            $next = $i + 1;
+            $templates["p{$i}.twig"] = "{% extends 'p{$next}.twig' %}"
+                . "{% set a %}{% include 'p{$next}.twig' %}{% endset %}";
+        }
+        $templates['p60.twig'] = "{% include 'shop/_card.twig' %}";
+        $this->write('off', ['shop/_card.twig' => 'x']);
+        $this->write('theme', $templates);
+        $counting = new class extends AbstractExtension {
+            public int $parsed = 0;
+
+            /** Each parse has an environment of its own, which asks for these once. */
+            public function getFunctions(): array
+            {
+                $this->parsed++;
+                return [];
+            }
+        };
+
+        $problems = (new TemplateGraph(new TemplateDependencies($counting)))->problems(new TemplateLayers(
+            $this->tmp . '/theme',
+            [],
+            $this->tmp . '/default',
+            switchedOff: [$this->tmp . '/off' => 'Commerce'],
+        ));
+
+        self::assertSame(
+            [['p60.twig', true]],
+            array_map(static fn (ThemeProblem $p): array => [$p->file, $p->refuses], $problems),
+        );
+        self::assertSame(count($templates), $counting->parsed);
+    }
+
+    /** Two thousand pages on a layout of thousands of blocks would take minutes. */
+    public function testItStopsAfterSoManyBlocks(): void
+    {
+        $this->write('off', ['shop/_card.twig' => 'x']);
+        $this->write('theme', [
+            'index.twig' => "{% include 'a.twig' %}{% include 'b.twig' %}",
+            'a.twig' => "{% extends 'layout.twig' %}",
+            'b.twig' => "{% include 'shop/_card.twig' %}",
+            'layout.twig' => '{% block x %}{% endblock %}{% block y %}{% endblock %}',
+        ]);
+        $layers = new TemplateLayers(
+            $this->tmp . '/theme',
+            [],
+            $this->tmp . '/default',
+            switchedOff: [$this->tmp . '/off' => 'Commerce'],
+        );
+        $parser = new TemplateDependencies(
+            new RenderContextExtension(null, $this->createStub(EntryTargetResolver::class)),
+        );
+        $outlines = [];
+        foreach ($layers->names() as $name) {
+            $module = $parser->parse((string) ($layers->get($name)['source'] ?? ''), $name);
+            self::assertNotNull($module);
+            $outlines[$name] = DrawnTemplates::outline($module, $name);
+        }
+
+        // Outside the blocks counts as one: index 1, a 1 + layout 3, b 1.
+        self::assertSame([], (new DrawnTemplates($layers, $outlines, 5))->needsOfSwitchedOffPacks());
+        self::assertCount(1, (new DrawnTemplates($layers, $outlines, 6))->needsOfSwitchedOffPacks());
+    }
+
+    /** The renderer stops such a page before it gets there. */
+    public function testAChainLongerThanTheRendererAllowsIsNotFollowedToItsEnd(): void
+    {
+        $this->write('off', ['shop/_card.twig' => 'x']);
+        $limit = RenderDepthExtension::LIMIT;
+        foreach ([$limit => true, $limit + 1 => false] as $length => $refuses) {
+            $templates = ['index.twig' => "{% extends 'p2.twig' %}"];
+            for ($i = 2; $i < $length; $i++) {
+                $next = $i + 1;
+                $templates["p{$i}.twig"] = "{% extends 'p{$next}.twig' %}";
+            }
+            $templates["p{$length}.twig"] = "{% include 'shop/_card.twig' %}";
+            $problems = $this->graph()->problems(new TemplateLayers(
+                null,
+                [],
+                $this->tmp . '/default',
+                $templates,
+                [$this->tmp . '/off' => 'Commerce'],
+            ));
+            self::assertSame([$refuses], array_column($problems, 'refuses'), "{$length} templates");
+        }
     }
 
     /** Each pack off by itself, and both. */
