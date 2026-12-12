@@ -407,7 +407,9 @@ Links are entries whose external attributes carry Unix mode `0120000`. Bytes are
 
 ### Task 9: Uploads, and reviews that never change
 
-**Files:** Create `Themes/{ThemeUploads,ThemeReviews,ThemeReview}.php`, `Themes/Store/ThemeCleanup.php`. Test: `tests/Integration/Themes/{ThemeUploadsTest,ThemeReviewTest,ThemeCleanupTest}.php`.
+**First, make the CSS rules safe for a stranger's file** (found in Part 1's review). `ThemeCssLint` takes 12 s on 100 KB and 47 s on 200 KB of hostile CSS, and a 2 MB comment makes its comment pattern fail, which it reads as "no problems". Before any upload reaches it: scan in linear time, treat a failed pattern as a problem and never as a pass, and cap both the number of problems and the length of a quoted selector. Tests: the reviewer's four slow shapes at 2 MB each in under a few seconds, a 2 MB comment before an `!important`, and unchanged answers for every existing case. Its own commit: `fix(render): check a very large stylesheet quickly, and never pass one it could not read`.
+
+**Files:** Modify `Style/ThemeCssLint.php`. Create `Themes/{ThemeUploads,ThemeReviews,ThemeReview}.php`, `Themes/Store/ThemeCleanup.php`. Test: `tests/Integration/Themes/{ThemeUploadsTest,ThemeReviewTest,ThemeCleanupTest}.php`.
 
 **Interfaces**
 

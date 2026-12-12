@@ -298,8 +298,9 @@ template, from a theme, a pack or the Theme editor. A prototype caught includes,
 macros, `block()` and `extends` circles, and drew a 40-level menu at a depth of 44.
 
 `RenderThemeValidator` gains steps 1 and 2, which closes the first problem for hand-copied themes
-too, cached against the files' modification times. A theme that is live today and fails them already
-errors on every page. If a workspace chose it, the site now falls back to `RENDER_THEME`, as for any
+too, cached against the files. With the page cache on, the default, a live theme that fails them
+already errors on every page. With it off, a theme that links its own CSS never runs the stylesheet
+build and works today, so step 2 then costs no theme its card; `render:theme:check` still reports it. If a workspace chose it, the site now falls back to `RENDER_THEME`, as for any
 invalid choice, with a log line. If `RENDER_THEME` itself names it, the error stays loud, as today:
 that is a setting on the server, and the doctor reports it. Steps 3 and 4 never apply to hand-copied
 themes.
