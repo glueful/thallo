@@ -14,7 +14,7 @@ use Thallo\Render\ThemeConfigError;
  * name as it was given, a path or a link followed, but never by way of .installed or .incoming. A
  * path that is the folder of a theme with a record is that theme, whatever its spelling.
  *
- * The answers are remembered until {@see forget()}, so a request or a job uses one version to its
+ * The themes found are remembered until {@see forget()}, so a request or a job uses one version to its
  * end, and a lease on each installed version keeps cleanup away from it for as long.
  */
 final class ThemeResolver
@@ -28,7 +28,7 @@ final class ThemeResolver
     private array $paths = [];
     /** @var array<string,ResolvedTheme|null|false> lower-cased name => its theme; false: it has no record */
     private array $recorded = [];
-    /** @var array<string,?ResolvedTheme> name as given, with no record => its folder */
+    /** @var array<string,ResolvedTheme> name as given, with no record => its folder */
     private array $folders = [];
     /** @var array<string,?ResolvedTheme> */
     private array $revisions = [];
@@ -61,10 +61,8 @@ final class ThemeResolver
         if ($this->recorded[$key] !== false) {
             return $this->recorded[$key];
         }
-        if (!array_key_exists($name, $this->folders)) {
-            $this->folders[$name] = $this->fromFolder($name);
-        }
-        return $this->folders[$name];
+        // That there is none is not remembered: the request may be the one that makes it.
+        return $this->folders[$name] ??= $this->fromFolder($name);
     }
 
     /**

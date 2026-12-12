@@ -353,14 +353,16 @@ final class ThemeResolverTest extends TestCase
         $this->file('themes/birch/theme.json');
         self::assertSame($first, $resolver->resolve('aurora')?->dir);
         self::assertSame($first, $resolver->resolve('Aurora')?->dir, 'and by any case of its name');
-        self::assertNull($resolver->resolve('birch'));
+        self::assertSame('folder', $resolver->resolve('birch')?->source, 'one that was not there can be made');
+        exec('rm -rf ' . escapeshellarg($this->themes . '/birch'));
+        self::assertSame('folder', $resolver->resolve('birch')?->source, 'and is then remembered too');
         self::assertSame($unit, $resolver->unit());
 
         $resolver->forget();
         self::assertNotSame($unit, $resolver->unit());
         self::assertSame($second, $resolver->resolve('aurora')?->dir);
         self::assertSame($new->revision, $resolver->resolve('aurora')?->revision);
-        self::assertSame('folder', $resolver->resolve('birch')?->source);
+        self::assertNull($resolver->resolve('birch'));
     }
 
     public function testARevisionIsServedFromTheVersionItNamed(): void
