@@ -209,6 +209,10 @@ final class ThemeCheckTest extends AppTestCase
             'templates/list.twig:1',
         ], $places);
         self::assertCount(8, $result->toArray()['problems']);
+        self::assertSame(array_slice($result->problems, 0, 4), $result->stops);
+        self::assertSame([], $result->stopsWithPageCache);
+        self::assertSame(array_slice($result->problems, 4), $result->templateProblems());
+        self::assertCount(4, $result->toArray()['stops']);
     }
 
     public function testScriptsAreListed(): void

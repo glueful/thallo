@@ -40,9 +40,11 @@ final class ThemeLoadCheck
 
     /**
      * @param bool $styles false = leave out what is wrong in the stylesheets and the compiled styles
-     * @return list<ThemeProblem> every one refuses the theme; files are relative to its folder
+     * @param ?string $name what the messages call the theme; null = as its folder and theme.json do
+     * @return list<ThemeProblem> every one refuses the theme; files are relative to its folder. What
+     *         is wrong in the styles comes last.
      */
-    public function problems(string $dir, bool $styles = true): array
+    public function problems(string $dir, bool $styles = true, ?string $name = null): array
     {
         $dir = rtrim($dir, '/');
         $templates = is_dir($dir . '/templates') ? [] : [new ThemeProblem('templates', 1, 'is missing.')];
@@ -61,19 +63,22 @@ final class ThemeLoadCheck
         if (!is_array($json) || ($json !== [] && array_is_list($json))) {
             return [...$templates, self::manifest('must be a JSON object.')];
         }
-        return [...$templates, ...$this->remembered($dir, $source, $json, $styles)];
+        return [...$templates, ...$this->remembered($dir, $source, $json, $styles, $name)];
     }
 
     /**
      * @param array<string,mixed> $json
      * @return list<ThemeProblem>
      */
-    private function remembered(string $dir, string $source, array $json, bool $styles): array
+    private function remembered(string $dir, string $source, array $json, bool $styles, ?string $name): array
     {
         if ($this->cache === null) {
-            return self::examine($dir, $json, $styles);
+            return self::examine($dir, $json, $styles, $name);
         }
-        $stamp = [self::codeVersion(), $styles ? 'styles' : 'manifest', $dir, hash('sha256', $source)];
+        $stamp = [
+            self::codeVersion(), $styles ? 'styles' : 'manifest', $dir, hash('sha256', $source),
+            $name === null ? 'unnamed' : 'named ' . hash('sha256', $name),
+        ];
         foreach (self::stylesheets($json) as $sheet) {
             // Their contents, not their times: two edits can share a second, and a deploy can set
             // every time alike.
@@ -95,9 +100,9 @@ final class ThemeLoadCheck
                 ));
             }
         } catch (\Throwable) {
-            return self::examine($dir, $json, $styles);
+            return self::examine($dir, $json, $styles, $name);
         }
-        $problems = self::examine($dir, $json, $styles);
+        $problems = self::examine($dir, $json, $styles, $name);
         try {
             $this->cache->set($key, array_map(
                 static fn (ThemeProblem $p): array => $p->toArray(),
@@ -116,20 +121,20 @@ final class ThemeLoadCheck
      * @param array<string,mixed> $json
      * @return list<ThemeProblem>
      */
-    private static function examine(string $dir, array $json, bool $styles): array
+    private static function examine(string $dir, array $json, bool $styles, ?string $name): array
     {
         $problems = [];
         if (!is_string($json['name'] ?? null) || $json['name'] === '') {
             $problems[] = self::manifest('`name` must be a non-empty string.');
         }
         try {
-            ThemeSettingsBlock::validate($json['settings'] ?? [], basename($dir));
+            ThemeSettingsBlock::validate($json['settings'] ?? [], $name ?? basename($dir));
         } catch (ThemeConfigError $e) {
             $problems[] = self::manifest($e->getMessage());
         }
         $vocabulary = null;
         try {
-            $vocabulary = ThemeVocabulary::fromThemeJson($json, $dir);
+            $vocabulary = ThemeVocabulary::fromThemeJson($name === null ? $json : ['name' => $name] + $json, $dir);
         } catch (\Throwable $e) {
             // Whatever stops this here stops it on the site.
             $problems[] = self::manifest($e->getMessage());

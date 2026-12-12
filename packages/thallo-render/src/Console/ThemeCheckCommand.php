@@ -53,7 +53,15 @@ final class ThemeCheckCommand extends BaseCommand
             self::count($result->counts['fonts'], 'font'),
         ]));
         $place = static fn (ThemeProblem $p): string => "{$p->file}:{$p->line} {$p->message}";
-        $this->section('Problems:', array_map($place, $result->problems));
+        $this->section('Stops the site using this theme:', array_map($place, $result->stops));
+        $this->section(
+            'Stops the site using this theme once the page cache is on (RENDER_CACHE_ENABLED is off now):',
+            array_map($place, $result->stopsWithPageCache),
+        );
+        $this->section(
+            'Template rules (these do not take a copied theme off the site):',
+            array_map($place, $result->templateProblems()),
+        );
         $this->section('Worth knowing:', array_map($place, $result->notices));
         $this->section("Runs in your visitors' browsers (what could be found):", array_map(
             static fn (array $s): string => "{$s['file']}:{$s['line']} {$s['what']}",
@@ -62,7 +70,12 @@ final class ThemeCheckCommand extends BaseCommand
         $this->section('Not checked, because the template rules never allow them:', $result->diskOnly);
 
         if (!$result->passes()) {
-            $this->error(sprintf('Theme "%s" has %s.', $name, self::count(count($result->problems), 'problem')));
+            $this->error(sprintf(
+                'Theme "%s" has %s.%s',
+                $name,
+                self::count(count($result->problems), 'problem'),
+                $result->stops === [] ? ' It keeps its card on the Appearance page.' : '',
+            ));
             return self::FAILURE;
         }
         $this->success(sprintf('Theme "%s" passes.', $name));

@@ -171,11 +171,20 @@ final class ThemeCssLint
         }
     }
 
+    /** On one line: a list of selectors usually has one on each. */
     private static function quoted(string $selector): string
     {
+        $space = " \t\n\v\f\r";
         $selector = trim($selector);
-        return strlen($selector) <= self::MAX_SELECTOR
-            ? $selector
-            : mb_strcut($selector, 0, self::MAX_SELECTOR, 'UTF-8') . '…';
+        $quoted = '';
+        for ($at = 0; $at < strlen($selector) && strlen($quoted) <= self::MAX_SELECTOR;) {
+            $length = strcspn($selector, $space, $at);
+            $quoted .= ($at === 0 ? '' : ' ') . substr($selector, $at, $length);
+            $at += $length;
+            $at += strspn($selector, $space, $at);
+        }
+        return strlen($quoted) <= self::MAX_SELECTOR
+            ? $quoted
+            : mb_strcut($quoted, 0, self::MAX_SELECTOR, 'UTF-8') . '…';
     }
 }

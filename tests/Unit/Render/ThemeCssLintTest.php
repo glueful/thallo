@@ -87,8 +87,8 @@ final class ThemeCssLintTest extends TestCase
         self::assertSame([
             "a.css:1: @import cannot be delivered inside @layer theme; declare the stylesheet in theme.json instead",
             'a.css:2: !important on managed property padding in a block rule '
-                . "(.a,\n.thallo-block) would defeat managed settings",
-        ], ThemeCssLint::lint("@import 'x';a{}.a,\n.thallo-block { padding: 0 !important }", 'a.css'));
+                . "(.a, .thallo-block) would defeat managed settings",
+        ], ThemeCssLint::lint("@import 'x';a{}.a,\r\n\t .thallo-block { padding: 0 !important }", 'a.css'));
     }
 
     public function testALongListIsCutAndSaysSo(): void

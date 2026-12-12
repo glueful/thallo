@@ -22,6 +22,7 @@ use Thallo\Render\ThemeConfigError;
 use Thallo\Render\ThemeLocator;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
+use Thallo\Render\Themes\Check\ThemeProblem;
 use Thallo\Render\Themes\ThemeCard;
 use Thallo\Render\Themes\ThemeGallery;
 
@@ -111,6 +112,65 @@ final class StricterThemeValidatorTest extends AppTestCase
         $cache->method('set')->willThrowException(new \RuntimeException('down'));
 
         self::assertSame([], (new ThemeLoadCheck($cache))->problems($this->themeDir($this->theme())));
+    }
+
+    /** An unreachable Redis refuses when it is asked for, before anything is read from it. */
+    public function testACacheThatCannotBeBuiltDoesNotStopTheValidator(): void
+    {
+        $container = new class ($this->container()) implements ContainerInterface {
+            public function __construct(private readonly ContainerInterface $inner)
+            {
+            }
+
+            public function has(string $id): bool
+            {
+                return $this->inner->has($id);
+            }
+
+            public function get(string $id): mixed
+            {
+                return match ($id) {
+                    CacheStore::class => throw new \RuntimeException('Redis connection error'),
+                    ThemeLoadCheck::class => RenderServiceProvider::makeThemeLoadCheck($this),
+                    default => $this->inner->get($id),
+                };
+            }
+        };
+        $validator = RenderServiceProvider::makeRenderThemeValidator($container);
+
+        self::assertTrue($validator->isValidTheme($this->theme()));
+        self::assertFalse($validator->isValidTheme($this->theme(json: ['settings' => ['sidebar' => true]])));
+    }
+
+    /** A folder can be checked under another name than its own, and each keeps its own answer. */
+    public function testTheMessagesUseTheNameTheCheckIsGiven(): void
+    {
+        $kept = [];
+        $cache = $this->createStub(CacheStore::class);
+        $cache->method('get')->willReturnCallback(static function (string $key) use (&$kept): mixed {
+            return $kept[$key] ?? null;
+        });
+        $cache->method('set')->willReturnCallback(static function (string $key, mixed $value) use (&$kept): bool {
+            $kept[$key] = $value;
+            return true;
+        });
+        $theme = $this->theme(json: ['settings' => ['sidebar' => true], 'vocabulary' => []]);
+        $dir = $this->themeDir($theme);
+        $check = new ThemeLoadCheck($cache);
+        $said = static fn (?string $name): string => implode("\n", array_map(
+            static fn (ThemeProblem $p): string => $p->message,
+            $check->problems($dir, name: $name),
+        ));
+        foreach (['aurora', 'borealis', 'aurora'] as $name) {
+            self::assertSame(2, substr_count(strtolower($said($name)), "theme \"{$name}\""), $said($name));
+            self::assertStringNotContainsString($theme, $said($name));
+        }
+        self::assertSame(2, substr_count(strtolower($said(null)), "theme \"{$theme}\""));
+        self::assertCount(3, $kept);
+        self::assertStringContainsString(
+            '"aurora"',
+            $this->container()->get(ThemeCheck::class)->check($dir, 'aurora')->problems[0]->message,
+        );
     }
 
     public function testAChosenThemeThatNowFailsFallsBackToRenderTheme(): void
