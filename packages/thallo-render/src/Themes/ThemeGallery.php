@@ -36,13 +36,21 @@ final class ThemeGallery
             // The records cannot be read, so no site theme can be told from one a record hides.
             $names = ['default'];
         }
-        return array_values(array_filter(array_map($this->card(...), $names)));
+        return array_values(array_filter(array_map(fn (string $name): ?ThemeCard => $this->card($name), $names)));
     }
 
-    /** One selectable theme's card; null for anything the validator does not accept. */
-    public function card(string $name): ?ThemeCard
+    /**
+     * One selectable theme's card; null for anything the validator does not accept.
+     *
+     * @param ?string $revision of the version it had under that revision; null = the one served now
+     */
+    public function card(string $name, ?string $revision = null): ?ThemeCard
     {
-        $theme = $this->validator->isValidTheme($name) ? $this->themes->resolve($name) : null;
-        return $theme === null ? null : ThemeCard::fromDir($name, $theme->dir);
+        $theme = match (true) {
+            !$this->validator->isValidTheme($name) => null,
+            $revision !== null => $this->themes->resolveRevision($name, $revision),
+            default => $this->themes->resolve($name),
+        };
+        return $theme === null ? null : ThemeCard::fromDir($name, $theme->dir, $theme->revision);
     }
 }
