@@ -13,7 +13,7 @@
     "php": "^8.3",
     "glueful/thallo-contracts": "self.version",
     "glueful/thallo-tenancy": "self.version",
-    "glueful/framework": "^1.65.2",
+    "glueful/framework": "^1.107.0",
     "league/commonmark": "^2.8",
     "twig/twig": "^3.0"
   },
@@ -26,7 +26,7 @@
     "glueful": {
       "provider": "Thallo\\Render\\RenderServiceProvider",
       "requires": {
-        "glueful": ">=1.79.0",
+        "glueful": ">=1.107.0",
         "extensions": []
       },
       "migrations": [
