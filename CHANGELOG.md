@@ -26,6 +26,10 @@ as the next release, never a mutated tag.
   warning. A `settings` or CSS problem never stops `thallo:provision`, which prints it as a warning.
   Duplicating such a theme says the same, where it said the theme was
   unknown.
+- **A theme with a lot of CSS no longer runs the server out of memory.** A few megabytes of ordinary
+  CSS were enough to end a page, the Appearance page or `thallo:provision`. Five megabytes now take
+  well under a second and little memory. A comment of a megabyte or more also hid a forbidden
+  `!important` after it; Thallo now finds it, and lists at most 50 problems for one stylesheet.
 - **A template that never ends no longer takes the server down.** A template that kept including
   itself, from a theme or from the Theme editor, ran until the server was out of memory. Thallo now
   stops a page whose templates, blocks and macros nest more than 128 deep: the visitor gets your

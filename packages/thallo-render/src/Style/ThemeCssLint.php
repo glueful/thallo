@@ -10,9 +10,19 @@ namespace Thallo\Render\Style;
  * place (`@import`, `@charset`, `@namespace`), and `!important` on a managed property in a
  * rule that targets a block, which would invert the layer order against managed settings.
  * Property-aware on purpose: `!important` elsewhere in a theme is not this lint's concern.
+ *
+ * A live theme it refuses loses its site, so it reads braces and semicolons as they come, strings
+ * included, and reports nothing else. One pass, one rule at a time and no patterns: a stylesheet of
+ * any size or shape is read to its end, or to more problems than are listed.
  */
 final class ThemeCssLint
 {
+    /** The most problems listed for one stylesheet; a last line then says there are more. */
+    public const MAX_PROBLEMS = 50;
+
+    /** The most bytes of a selector quoted in a message: longer than any real list of selectors. */
+    public const MAX_SELECTOR = 4000;
+
     /** CSS properties the managed settings write (spec §1.3). */
     public const MANAGED_PROPERTIES = [
         'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
@@ -41,56 +51,131 @@ final class ThemeCssLint
     /** @return list<array{line:int,message:string}> in line order; empty when clean */
     public static function problems(string $css): array
     {
+        // Each list is in line order and stops one past the limit, so the first problems of the
+        // stylesheet are among them.
+        $problems = [...self::constructs($css), ...self::blockRules(self::blankComments($css))];
+        usort($problems, static fn (array $a, array $b): int => $a['line'] <=> $b['line']);
+        if (count($problems) <= self::MAX_PROBLEMS) {
+            return $problems;
+        }
+        $line = $problems[self::MAX_PROBLEMS]['line'];
+        return [...array_slice($problems, 0, self::MAX_PROBLEMS), [
+            'line' => $line,
+            'message' => 'more problems from here on; fix the ones above and check again',
+        ]];
+    }
+
+    /** @return list<array{line:int,message:string}> */
+    private static function constructs(string $css): array
+    {
         $problems = [];
+        $lower = strtolower($css);
         foreach (['@import', '@charset', '@namespace'] as $construct) {
-            $offset = 0;
-            while (($pos = stripos($css, $construct, $offset)) !== false) {
+            $line = 1;
+            $counted = 0;
+            $pos = strpos($lower, $construct);
+            for ($found = 0; $pos !== false && $found <= self::MAX_PROBLEMS; $found++) {
+                $line += substr_count($lower, "\n", $counted, $pos - $counted);
+                $counted = $pos;
                 $problems[] = [
-                    'line' => self::line($css, $pos),
+                    'line' => $line,
                     'message' => "{$construct} cannot be delivered inside @layer theme; "
                         . 'declare the stylesheet in theme.json instead',
                 ];
-                $offset = $pos + strlen($construct);
+                $pos = strpos($lower, $construct, $pos + strlen($construct));
             }
         }
-
-        // Rules: selector { declarations }. Comments are blanked first, keeping their lines; nested
-        // at-rules (media queries) leave their inner rules matchable because we scan for `{...}`
-        // pairs whose selector text contains .thallo-block.
-        $stripped = (string) preg_replace_callback(
-            '~/\*.*?\*/~s',
-            static fn (array $m): string => str_repeat("\n", substr_count($m[0], "\n")),
-            $css,
-        );
-        if (preg_match_all('~([^{}]+)\{([^{}]*)\}~', $stripped, $matches, PREG_OFFSET_CAPTURE)) {
-            foreach ($matches[1] as $i => [$selector]) {
-                if (!str_contains($selector, '.thallo-block')) {
-                    continue;
-                }
-                [$declarations, $offset] = $matches[2][$i];
-                foreach (explode(';', $declarations) as $declaration) {
-                    $start = $offset;
-                    $offset += strlen($declaration) + 1;
-                    if (stripos($declaration, '!important') === false) {
-                        continue;
-                    }
-                    $property = strtolower(trim((string) strstr($declaration, ':', true)));
-                    if (in_array($property, self::MANAGED_PROPERTIES, true)) {
-                        $problems[] = [
-                            'line' => self::line($stripped, $start + strspn($declaration, " \t\r\n")),
-                            'message' => "!important on managed property {$property} in a block rule "
-                                . '(' . trim($selector) . ') would defeat managed settings',
-                        ];
-                    }
-                }
-            }
-        }
-        usort($problems, static fn (array $a, array $b): int => $a['line'] <=> $b['line']);
         return $problems;
     }
 
-    private static function line(string $css, int $offset): int
+    /** Comments leave only their line breaks behind. One that never ends is left as it is. */
+    private static function blankComments(string $css): string
     {
-        return substr_count($css, "\n", 0, $offset) + 1;
+        $blanked = '';
+        $from = 0;
+        while (($open = strpos($css, '/*', $from)) !== false) {
+            $close = strpos($css, '*/', $open + 2);
+            if ($close === false) {
+                break;
+            }
+            $blanked .= substr($css, $from, $open - $from)
+                . str_repeat("\n", substr_count($css, "\n", $open, $close - $open));
+            $from = $close + 2;
+        }
+        return $from === 0 ? $css : $blanked . substr($css, $from);
+    }
+
+    /**
+     * Rules: selector { declarations }, with no brace inside either. Nested at-rules (media queries)
+     * leave their inner rules to be found, and only a selector naming .thallo-block is looked into.
+     *
+     * @return list<array{line:int,message:string}>
+     */
+    private static function blockRules(string $css): array
+    {
+        $problems = [];
+        $line = 1;
+        $counted = 0;
+        $selector = 0;
+        $block = strpos($css, '.thallo-block');
+        while ($block !== false) {
+            $open = $selector + strcspn($css, '{}', $selector);
+            $end = $open + 1;
+            if ($block < $open && ($css[$open] ?? '') === '{') {
+                $end += strcspn($css, '{}', $open + 1);
+                if (($css[$end] ?? '') === '}') {
+                    foreach (self::managedImportants($css, $open + 1, $end) as $at => $property) {
+                        $line += substr_count($css, "\n", $counted, $at - $counted);
+                        $counted = $at;
+                        $name ??= self::quoted(substr($css, $selector, $open - $selector));
+                        $problems[] = [
+                            'line' => $line,
+                            'message' => "!important on managed property {$property} in a block rule "
+                                . "({$name}) would defeat managed settings",
+                        ];
+                        if (count($problems) > self::MAX_PROBLEMS) {
+                            return $problems;
+                        }
+                    }
+                    $name = null;
+                    $end++;
+                } else {
+                    // Another block opens here: what was read is its selector.
+                    $end = $open + 1;
+                }
+            }
+            if ($end >= strlen($css)) {
+                break;
+            }
+            $selector = $end;
+            if ($block < $selector) {
+                $block = strpos($css, '.thallo-block', $selector);
+            }
+        }
+        return $problems;
+    }
+
+    /** @return \Generator<int,string> where each such declaration starts => its property */
+    private static function managedImportants(string $css, int $from, int $to): \Generator
+    {
+        while ($from <= $to) {
+            $length = strcspn($css, ';', $from, $to - $from);
+            $declaration = substr($css, $from, $length);
+            if (stripos($declaration, '!important') !== false) {
+                $property = strtolower(trim((string) strstr($declaration, ':', true)));
+                if (in_array($property, self::MANAGED_PROPERTIES, true)) {
+                    yield $from + strspn($declaration, " \t\r\n") => $property;
+                }
+            }
+            $from += $length + 1;
+        }
+    }
+
+    private static function quoted(string $selector): string
+    {
+        $selector = trim($selector);
+        return strlen($selector) <= self::MAX_SELECTOR
+            ? $selector
+            : mb_strcut($selector, 0, self::MAX_SELECTOR, 'UTF-8') . '…';
     }
 }
