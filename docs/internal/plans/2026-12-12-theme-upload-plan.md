@@ -250,7 +250,7 @@ final class ThemeFiles { public static function fingerprint(string $dir): string
 - The resolver remembers until `forget()`, with no clock. Task 5 calls it at every job boundary.
 - `replacedBy()` and `restored()` add the new revision to `revisions` and keep every older one. Entries go only with their version, through `without()`.
 - `resolve()` takes a lease on an installed version, kept until `forget()`, and reads the record again after taking it: if the version is no longer named or on disk it starts over. The installer creates the lease file before the record names the version. Locks die with the process. The hour a retired version is kept covers the moment between reading the record and taking the lease.
-- An install over a record that is only waiting for leased versions (Task 16) keeps those as retired.
+- A version folder no record names is never resolved, whatever else has that name.
 - `names()` skips names that start with a dot.
 - The render pack cannot use core's `Updater\AtomicFile`; `ThemeRecords` does the same steps itself.
 
@@ -606,7 +606,7 @@ testTheNextOperationCleansUp(); testRequestsDuringRepeatedReplacementsSeeOneVers
 
 **Interfaces — Produces:** `ThemeReviews::delete(string $name, string $userUuid): ThemeReview` and `ThemeChanges::delete(string $token, string $userUuid): void`.
 
-Order under the lock: binding → refused while an active workspace chose it or `RENDER_THEME` names it → write the record marked deleted → deactivate its overrides in every workspace (SQL under `runAsSystem`, versions kept) → remove the hand-copied folder and every version nobody is reading → remove the record. With a version still leased, the record stays, marked deleted, until cleanup can take it; the name is free meanwhile. Cleanup finishes any record still marked deleted, from the deactivation on; each step can be repeated.
+Order under the lock: binding → refused while an active workspace chose it or `RENDER_THEME` names it → write the record marked deleted → deactivate its overrides in every workspace (SQL under `runAsSystem`, versions kept) → remove the hand-copied folder and every version nobody is reading → remove the record. **The record always goes, even when a version is still leased or cannot be removed.** That version is then a folder no record names, which cleanup takes once its lease is free. So no deleted record is left to hide, or to remove, a later theme of the same name. Only a killed Delete leaves a record marked deleted, and every operation's cleanup finishes that before it looks at whether the name is free; if the hand-copied folder cannot be removed, the name stays taken. Cleanup finishes any record still marked deleted, from the deactivation on; each step can be repeated.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -614,7 +614,12 @@ Order under the lock: binding → refused while an active workspace chose it or 
 testAnUnusedThemeIsGoneWithItsCardAndFolder(); testAThemeInUseIsRefusedAndNamesTheWorkspace(); testRenderThemesThemeIsRefused();
 testDefaultCannotBeDeleted(); testItsOverridesAreSwitchedOffAndKeepTheirHistory();
 testKilledBeforeTheMarkLeavesItIntact(); testKilledAfterTheMarkItIsGoneAndTheNextOperationFinishes();
-testAVersionAJobIsReadingOutlivesTheDeleteAndTheNameIsFree(); testAFolderThatComesBackIsAnOrdinaryTheme(); testChoosingItWhileItIsDeletedEndsWithOneRefused(); // both orders, real processes
+testAVersionAJobIsReadingOutlivesTheDeleteAndTheNameIsFree();
+// Delete with a version leased by another process → Duplicate (and, separately, Install) under the same name → release the lease →
+// cleanup: the old version's folder is gone; the new theme has its card, renders, and its files are byte for byte as created
+testADuplicateUnderADeletedNameSurvivesTheOldLeaseAndCleanup(); testAnInstallUnderADeletedNameDoesToo();
+testADuplicateAfterAKilledDeleteSurvivesCleanup();
+testAFolderThatComesBackIsAnOrdinaryTheme(); testChoosingItWhileItIsDeletedEndsWithOneRefused(); // both orders, real processes
 // tenancy: testASuspendedWorkspaceIsWarnedAboutNotRefused(); testEveryWorkspacesOverridesAreSwitchedOff();
 ```
 

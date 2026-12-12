@@ -336,7 +336,7 @@ for a new review of that destination. Restore and Delete are tied to the same fa
 - **Restore previous** swaps the two versions in one record write, so it can itself be undone. The
   previous version passes the same checks first.
 - **Delete** is refused while any active workspace's setting or `RENDER_THEME` names the theme, and
-  says which. A version a running job still reads is removed by a later operation. A suspended or archived workspace does not refuse it, since nobody could release the
+  says which. A version a running job still reads is removed by a later operation; the record is gone either way, so a new theme may take the name at once and is never hidden or removed with the old one. A suspended or archived workspace does not refuse it, since nobody could release the
   name from there: the dialog warns that it would come back on `RENDER_THEME`. Deleting is permanent,
   so the dialog offers Download first. The record is first marked deleted (one is written for a
   hand-copied theme), which hides the theme and any hand-copied folder at once. Its overrides
@@ -456,6 +456,8 @@ Each part has its own commits, tests, docs and changelog entry, and can ship alo
   the first request had already resolved the theme and was waiting for the lock.
 - After repeated Restores, and with every retired version past its hour, cleanup leaves the current
   and previous versions on disk.
+- Delete a theme whose version a job is reading, Duplicate another under the same name, release the
+  lease, and clean up: the duplicate is still there, visible and intact.
 - Choosing a theme while it is being deleted ends with one refused, whichever comes first.
 - A replacement that drops a partial used by a live workspace's override is refused and named.
 
