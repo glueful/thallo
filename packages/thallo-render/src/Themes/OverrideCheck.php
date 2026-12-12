@@ -139,7 +139,14 @@ final class OverrideCheck implements ThemeActivationCheck
     {
         $with = $this->wrongIn($layers->withOverrides($edits));
         // Reading every template takes a moment, and mostly there is nothing to take away from.
-        return $with === [] ? [] : array_values(array_diff_key($with, $this->wrongIn($layers)));
+        $without = $with === [] ? [] : $this->wrongIn($layers);
+        // A fault that was only a notice without them is theirs.
+        return array_values(array_filter(
+            $with,
+            static fn (ThemeProblem $problem, string $key): bool
+                => !isset($without[$key]) || ($problem->refuses && !$without[$key]->refuses),
+            ARRAY_FILTER_USE_BOTH,
+        ));
     }
 
     /**
@@ -152,8 +159,11 @@ final class OverrideCheck implements ThemeActivationCheck
     {
         $problems = [];
         foreach (($this->graph)()->problems($layers) as $problem) {
-            if ($problem->refuses || $problem->missing !== null) {
-                $problems["{$problem->file}:{$problem->message}"] ??= $problem;
+            if ($problem->refuses || $problem->pack !== null) {
+                $key = "{$problem->file}:{$problem->message}";
+                if (!isset($problems[$key]) || ($problem->refuses && !$problems[$key]->refuses)) {
+                    $problems[$key] = $problem;
+                }
             }
         }
         return $problems;

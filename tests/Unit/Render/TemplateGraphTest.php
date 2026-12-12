@@ -32,7 +32,7 @@ final class TemplateGraphTest extends TestCase
     protected function setUp(): void
     {
         $this->tmp = sys_get_temp_dir() . '/thallo-template-graph-' . bin2hex(random_bytes(4));
-        foreach (['theme', 'pack', 'default'] as $layer) {
+        foreach (['theme', 'pack', 'default', 'off'] as $layer) {
             mkdir($this->tmp . '/' . $layer, 0755, true);
         }
     }
@@ -100,42 +100,173 @@ final class TemplateGraphTest extends TestCase
         yield 'asked for' => ["{% if block('title', data.template) is defined %}x{% endif %}"];
     }
 
-    /** Its pages are not drawn while it is off, and come back with it. */
-    public function testWhatASwitchedOffPackWouldSupplyIsANotice(): void
+    /**
+     * A page the site draws all the same fails while the pack is off. Nothing else does.
+     *
+     * @param array<string,string> $templates the theme's
+     * @param array<string,bool> $expected file => whether it refuses
+     */
+    #[DataProvider('needsOfASwitchedOffPack')]
+    public function testWhatASwitchedOffPackWouldSupply(array $templates, array $expected): void
     {
-        mkdir($this->tmp . '/off');
-        $this->write('off', ['shop/_buy.twig' => "{% include 'nowhere.twig' %}"]);
-        $source = "{% include './shop/_buy.twig' %}\n{% include 'shop/_gone.twig' %}";
-        $this->write('theme', ['shop/product.twig' => $source]);
-        $layers = new TemplateLayers(
-            $this->tmp . '/theme',
-            [$this->tmp . '/pack'],
-            $this->tmp . '/default',
-            switchedOff: [$this->tmp . '/off' => 'Commerce'],
+        $this->write('off', ['shop/_card.twig' => "{% include 'nowhere.twig' %}", 'shop/product.twig' => 'x']);
+        $this->write('theme', $templates);
+        $folders = fn (array $packs, array $off): TemplateLayers
+            => new TemplateLayers($this->tmp . '/theme', $packs, $this->tmp . '/default', switchedOff: $off);
+        $off = $folders([], [$this->tmp . '/off' => 'Commerce']);
+
+        foreach ([$off, $off->withOverrides($templates)] as $layers) {
+            $seen = [];
+            foreach ($this->graph()->problems($layers) as $problem) {
+                if (str_starts_with($problem->message, 'draws itself again')) {
+                    continue;
+                }
+                self::assertSame('needs "shop/_card.twig" from Commerce, which is switched off.', $problem->message);
+                self::assertSame(['Commerce', null], [$problem->pack, $problem->missing]);
+                $seen[$problem->file] = $problem->refuses;
+            }
+            self::assertSame($expected, $seen);
+            self::assertNotContains('shop/_card.twig', $layers->names());
+            self::assertNull($layers->get('shop/_card.twig'));
+        }
+        // On, only the pack's own fault is left.
+        $refusals = array_filter(
+            $this->graph()->problems($folders([$this->tmp . '/off'], [])),
+            static fn (ThemeProblem $problem): bool => $problem->refuses,
         );
-        $expected = [
-            [
-                'file' => 'shop/product.twig',
-                'line' => 1,
-                'message' => 'needs "./shop/_buy.twig" from Commerce, which is switched off.',
-                'refuses' => false,
-            ],
-            [
-                'file' => 'shop/product.twig',
-                'line' => 2,
-                'message' => 'include target "shop/_gone.twig" does not exist.',
-                'refuses' => true,
-            ],
+        self::assertSame(
+            ['shop/_card.twig:1 include target "nowhere.twig" does not exist.'],
+            self::format(array_values($refusals)),
+        );
+    }
+
+    /** @return iterable<string, array{array<string,string>, array<string,bool>}> */
+    public static function needsOfASwitchedOffPack(): iterable
+    {
+        $card = "{% include 'shop/_card.twig' %}";
+        $if = static fn (string $what): string => "{% if data.x %}{$what}{% endif %}";
+        $partial = "{% include 'partials/p.twig' %}";
+        $layout = '{% block head %}{% endblock %}<main>{% block main %}{% endblock %}</main>';
+        $fills = static fn (string $block, string $with): string
+            => "{% extends 'layout.twig' %}{% block {$block} %}{$with}{% endblock %}";
+
+        yield 'a page that always needs it' => [['index.twig' => $card], ['index.twig' => true]];
+        yield 'the function' => [['index.twig' => "{{ include('shop/_card.twig') }}"], ['index.twig' => true]];
+        yield 'as its parent' => [['entry/a.twig' => "{% extends 'shop/_card.twig' %}"], ['entry/a.twig' => true]];
+        yield 'as an embed' => [['404.twig' => "{% embed 'shop/_card.twig' %}{% endembed %}"], ['404.twig' => true]];
+        yield 'its macros' => [['terms/tag.twig' => "{% import 'shop/_card.twig' as m %}"], ['terms/tag.twig' => true]];
+        yield 'in a block of the page itself' => [
+            ['index.twig' => "{% block main %}{$card}{% endblock %}"],
+            ['index.twig' => true],
         ];
 
-        foreach ([$layers, $layers->withOverrides(['shop/product.twig' => $source])] as $case) {
-            self::assertSame($expected, array_map(
-                static fn (ThemeProblem $p): array => $p->toArray(),
-                $this->graph()->problems($case),
-            ));
-            self::assertNotContains('shop/_buy.twig', $case->names());
-            self::assertNull($case->get('shop/_buy.twig'));
-        }
+        yield 'the pack has the page too' => [['shop/product.twig' => $card], ['shop/product.twig' => false]];
+        yield 'a partial only such a page uses' => [
+            ['shop/product.twig' => $partial, 'partials/p.twig' => $card],
+            ['partials/p.twig' => false],
+        ];
+        yield "a page that uses the theme's copy of one of the pack's" => [
+            ['shop/product.twig' => $card, 'index.twig' => "{% include 'shop/product.twig' %}"],
+            ['shop/product.twig' => false],
+        ];
+        yield 'a partial that a page uses as well' => [
+            ['shop/product.twig' => $partial, 'index.twig' => $partial, 'partials/p.twig' => $card],
+            ['partials/p.twig' => true],
+        ];
+        yield 'in a condition' => [['index.twig' => $if($card)], ['index.twig' => false]];
+        yield 'ignored when missing' => [['index.twig' => "{% include 'shop/_card.twig' ignore missing %}"], []];
+        yield 'a condition on the way' => [
+            ['index.twig' => $if($partial), 'partials/p.twig' => $card],
+            ['partials/p.twig' => false],
+        ];
+        yield 'a condition on one way, none on the other' => [
+            ['index.twig' => $if($partial) . "{% include 'partials/q.twig' %}", 'partials/q.twig' => $partial,
+                'partials/p.twig' => $card],
+            ['partials/p.twig' => true],
+        ];
+        yield 'nothing refers to it' => [['partials/p.twig' => $card], ['partials/p.twig' => false]];
+        yield 'a block, drawn where somebody put it' => [['blocks/a.twig' => $card], ['blocks/a.twig' => false]];
+
+        yield 'in what a page puts into its layout' => [
+            ['layout.twig' => $layout, 'index.twig' => $fills('main', $card)],
+            ['index.twig' => true],
+        ];
+        yield 'in a block its layout does not draw' => [
+            ['layout.twig' => $layout, 'index.twig' => $fills('aside', $card)],
+            ['index.twig' => false],
+        ];
+        yield 'in a block its layout draws in a condition' => [
+            ['layout.twig' => $if('{% block main %}{% endblock %}'), 'index.twig' => $fills('main', $card)],
+            ['index.twig' => false],
+        ];
+        yield 'in a block of the layout that the page keeps' => [
+            ['layout.twig' => "{% block head %}{$card}{% endblock %}", 'index.twig' => $fills('main', 'x')],
+            ['layout.twig' => true],
+        ];
+        yield 'in a block of the layout that the page replaces' => [
+            ['layout.twig' => "{% block head %}{$card}{% endblock %}", 'index.twig' => $fills('head', 'x')],
+            ['layout.twig' => false],
+        ];
+        yield 'in one that the page adds to' => [
+            [
+                'layout.twig' => "{% block head %}{$card}{% endblock %}",
+                'index.twig' => $fills('head', '{{ parent() }}'),
+            ],
+            ['layout.twig' => true],
+        ];
+        yield 'in a block inside one that the page replaces' => [
+            [
+                'layout.twig' => "{% block main %}{% block deep %}{$card}{% endblock %}{% endblock %}",
+                'index.twig' => $fills('main', 'x'),
+            ],
+            ['layout.twig' => false],
+        ];
+        yield 'through two layouts' => [
+            [
+                'layout.twig' => $layout,
+                'wide.twig' => $fills('main', '{% block wide %}{% endblock %}'),
+                'index.twig' => "{% extends 'wide.twig' %}{% block wide %}{$card}{% endblock %}",
+            ],
+            ['index.twig' => true],
+        ];
+        yield 'in what an embed fills in' => [
+            [
+                'box.twig' => '{% block a %}{% endblock %}',
+                'index.twig' => "{% embed 'box.twig' %}{% block a %}{$card}{% endblock %}{% endembed %}",
+            ],
+            ['index.twig' => true],
+        ];
+        yield 'in a circle' => [
+            ['index.twig' => "{$partial}{$card}", 'partials/p.twig' => $if("{% include 'index.twig' %}")],
+            ['index.twig' => true],
+        ];
+    }
+
+    /** Each pack off by itself, and both. */
+    #[DataProvider('switchedOffPacks')]
+    public function testWhatThalloShipsNeverRefusesWhateverPackIsOff(string ...$off): void
+    {
+        $packs = ['Commerce' => 'thallo-commerce', 'Accounts' => 'thallo-account', 'Search' => 'thallo-search'];
+        $folder = static fn (string $pack): string => self::REPO . "/packages/{$packs[$pack]}/templates";
+        $problems = $this->graph()->problems(new TemplateLayers(
+            null,
+            array_map($folder, array_values(array_diff(array_keys($packs), $off))),
+            self::REPO . '/packages/thallo-render/themes/default/templates',
+            switchedOff: array_combine(array_map($folder, $off), $off),
+        ));
+
+        self::assertSame([], self::format(array_values(array_filter(
+            $problems,
+            static fn (ThemeProblem $problem): bool => $problem->refuses || $problem->pack !== null,
+        ))));
+    }
+
+    /** @return iterable<string, list<string>> */
+    public static function switchedOffPacks(): iterable
+    {
+        yield 'Commerce' => ['Commerce'];
+        yield 'Accounts' => ['Accounts'];
+        yield 'both' => ['Commerce', 'Accounts'];
     }
 
     public function testAFileThatIsThereIsNotASwitchedOffPacks(): void

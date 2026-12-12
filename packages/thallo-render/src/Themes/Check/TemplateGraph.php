@@ -12,9 +12,9 @@ use Thallo\Render\Twig\RenderDepthExtension;
  * has, one whose target cannot be known, and a circle. A pack's and the default's templates are
  * read too, because a theme's file can break one of them.
  *
- * Two of these are notices. A template that a switched-off pack would supply is not missing: the pages
- * that need it are not drawn until the pack is on. And `block(name, other)` may have any target: the
- * site takes it.
+ * A template that a switched-off pack would supply is not missing, so needing it is a notice, unless a
+ * page that the site draws all the same always needs it ({@see DrawnTemplates}). Another notice is
+ * `block(name, other)` with a target that is not constant: the site takes it.
  *
  * A circle refuses when it is certain never to end: every step always runs, and none is in a block
  * that another step, an `extends`, an `embed` or a `use`, may replace. Any other circle is a notice.
@@ -33,6 +33,7 @@ final class TemplateGraph
     public function problems(TemplateLayers $layers): array
     {
         $problems = [];
+        $ofPacks = [];
         $report = static function (
             string $name,
             int $line,
@@ -90,8 +91,7 @@ final class TemplateGraph
                     }
                     $pack = $layers->switchedOffPackWith($target);
                     if ($pack !== null) {
-                        $message = "needs \"{$target}\" from {$pack}, which is switched off.";
-                        $report($name, $line, $message, $target, false);
+                        $ofPacks[DrawnTemplates::key($name, $line, $target)] = [$name, $line, $target, $pack];
                     } else {
                         $report($name, $line, "{$says} target \"{$target}\" does not exist.", $target);
                     }
@@ -114,6 +114,18 @@ final class TemplateGraph
                     $replacingNothing[$name][$target] ??= $line;
                 }
             }
+        }
+        $always = $ofPacks === []
+            ? []
+            : (new DrawnTemplates($this->dependencies))->needsOfSwitchedOffPacks($layers);
+        foreach ($ofPacks as $key => [$name, $line, $target, $pack]) {
+            $problems[$key] = new ThemeProblem(
+                self::file($name),
+                $line,
+                "needs \"{$target}\" from {$pack}, which is switched off.",
+                isset($always[$key]),
+                pack: $pack,
+            );
         }
         // The certain ones first, each set on its own, so that none is hidden by one that may end.
         $named = [];

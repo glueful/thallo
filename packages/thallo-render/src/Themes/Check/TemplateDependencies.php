@@ -54,7 +54,7 @@ use Twig\Source;
 final class TemplateDependencies
 {
     /** What is inside one of these may not run. */
-    private const CONDITIONAL = [
+    public const CONDITIONAL = [
         IfNode::class,
         ForNode::class,
         MacroNode::class,
@@ -80,11 +80,8 @@ final class TemplateDependencies
      */
     public function of(string $source, string $name): array
     {
-        $env = new Environment(new ArrayLoader([]), ['autoescape' => 'html']);
-        $env->addExtension($this->extension);
-        try {
-            $module = $env->parse($env->tokenize(new Source($source, $name)));
-        } catch (SyntaxError) {
+        $module = $this->parse($source, $name);
+        if ($module === null) {
             return [];
         }
         $this->found = [];
@@ -92,6 +89,18 @@ final class TemplateDependencies
         $found = array_values($this->found);
         usort($found, static fn (array $a, array $b): int => $a['line'] <=> $b['line']);
         return $found;
+    }
+
+    /** Null for a source that does not parse. */
+    public function parse(string $source, string $name): ?ModuleNode
+    {
+        $env = new Environment(new ArrayLoader([]), ['autoescape' => 'html']);
+        $env->addExtension($this->extension);
+        try {
+            return $env->parse($env->tokenize(new Source($source, $name)));
+        } catch (SyntaxError) {
+            return null;
+        }
     }
 
     /** @param EmbedNode|null $embed the tag that wrote this module in place */
@@ -170,6 +179,13 @@ final class TemplateDependencies
 
     private function includeFunction(FunctionExpression $node, bool $conditional, bool $inBlock): void
     {
+        ['target' => $target, 'optional' => $optional] = self::included($node);
+        $this->add('include', $target, $optional, $conditional, $inBlock);
+    }
+
+    /** @return array{target:Node, optional:bool} what a call of `include()` draws */
+    public static function included(FunctionExpression $node): array
+    {
         $arguments = $node->getNode('arguments');
         $target = null;
         $ignoreMissing = null;
@@ -181,7 +197,13 @@ final class TemplateDependencies
             }
         }
         $optional = $ignoreMissing instanceof ConstantExpression && $ignoreMissing->getAttribute('value') === true;
-        $this->add('include', $target ?? $node, $optional, $conditional, $inBlock);
+        return ['target' => $target ?? $node, 'optional' => $optional];
+    }
+
+    /** The line a target is reported on. */
+    public static function lineOf(Node $target): int
+    {
+        return max(1, $target->getTemplateLine());
     }
 
     /**
@@ -193,7 +215,7 @@ final class TemplateDependencies
     private function add(string $kind, Node $target, bool $optional, bool $conditional, bool $inBlock): void
     {
         $name = StyleCalls::constant($target);
-        $line = max(1, $target->getTemplateLine());
+        $line = self::lineOf($target);
         $key = serialize([$kind, $name, $line, $optional, $inBlock]);
         $this->found[$key] = [
             'kind' => $kind,
