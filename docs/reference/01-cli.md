@@ -884,9 +884,9 @@ $ php glueful render:theme:clone my-theme
 
 Check a theme on disk and list every problem in it, as file, line and message. What stops the site
 using the theme is listed apart from the template rules: what the template policy refuses, and
-templates that name a missing one or never end. Also lists CSS that overrides a block's settings and
-that the site does not refuse, and what it finds that runs in a visitor's browser; neither changes
-the exit code. Exits 1 when there is a problem. **Reads only.**
+templates that name a missing one or never end. So are stylesheets it may not read. Also lists CSS
+that overrides a block's settings and that the site does not refuse, and what it finds that runs in a
+visitor's browser; neither changes the exit code. Exits 1 when there is a problem. **Reads only.**
 
 | Argument | What it is |
 |---|---|

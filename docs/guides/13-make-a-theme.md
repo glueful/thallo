@@ -63,6 +63,9 @@ until you fix it. [Check the theme](#check-the-theme) says what is wrong.
 With `RENDER_CACHE_ENABLED=false`, a theme whose only problem is a rule in its CSS keeps its card: a
 theme that links its own stylesheets works that way. It stops working when the cache is switched on.
 
+A stylesheet that is there but that the server may not read does not cost a theme its card either. The
+site serves the theme without that file, and the log names it, until the server can read it.
+
 `RENDER_THEME` in `.env` names the theme to use when nothing has been chosen in the admin. The
 saved choice wins over it, and a change to it takes effect when the app restarts.
 
@@ -243,12 +246,14 @@ $ php glueful render:theme:check my-theme
 ```
 
 It lists every problem as file, line and message, and exits 1 when there is one. Problems come in
-two lists:
+these lists:
 
 - **Stops the site using this theme**: a missing `templates/`, and what is wrong in its `theme.json`
   and its stylesheets. Such a theme has no card, and look here when the site has dropped the one you
   chose. While the page cache is off, a problem in the CSS does not cost a theme its card, so it is
   listed apart, as what will stop the site once the cache is on.
+- **Could not be checked**: stylesheets the command may not read. If the web server may not read them
+  either, the site uses the theme without them.
 - **Template rules**: what the template policy refuses, by the same rules as a template saved in the
   admin, and templates that need one another in a way that cannot work: one that names a template
   that is not there, and a circle that never ends. These do not take a theme you copied to the

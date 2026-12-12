@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render\Templates;
 
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Render\Themes\Check\ThemeLoadCheck;
 
 /**
  * Scaffolds a new app theme by copying an existing one (clone-theme pins):
@@ -67,7 +68,9 @@ final class ThemeCloner
             return $this->packThemesDir . '/default';
         }
         $dir = rtrim($this->appThemesDir, '/') . '/' . $from;
-        if (!$this->validator->isValidTheme($from)) {
+        $valid = $this->validator->isValidTheme($from);
+        // A stylesheet it cannot read it cannot copy either.
+        if (!$valid || ThemeLoadCheck::unreadable($dir) !== []) {
             if (preg_match('/\A[a-z0-9][a-z0-9_-]*\z/i', $from) === 1 && is_dir($dir)) {
                 throw new \InvalidArgumentException(
                     "Theme '{$from}' has problems, so it cannot be copied. "

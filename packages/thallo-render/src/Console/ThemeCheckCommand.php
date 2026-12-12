@@ -59,6 +59,10 @@ final class ThemeCheckCommand extends BaseCommand
             array_map($place, $result->stopsWithPageCache),
         );
         $this->section(
+            'Could not be checked (the site uses the theme without them):',
+            array_map($place, $result->unread),
+        );
+        $this->section(
             'Template rules (these do not take a copied theme off the site):',
             array_map($place, $result->templateProblems()),
         );

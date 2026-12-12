@@ -96,6 +96,32 @@ final class ProvisionThemeProblemsTest extends AppTestCase
         self::assertMatchesRegularExpression('/WARN \W*theme-fallback/u', $said);
     }
 
+    public function testAStylesheetThatCannotBeReadIsAWarning(): void
+    {
+        $theme = $this->theme();
+        $this->close($theme, 'assets/site.css');
+        $store = $this->container()->get(SettingsStore::class);
+        $warns = '/WARN \W*theme-vocabulary [^|]*assets\/site\.css:1 cannot be read/u';
+
+        [$exit, $said] = $this->doctor($theme);
+        self::assertSame(0, $exit, $said);
+        self::assertMatchesRegularExpression($warns, $said);
+
+        $installer = new FakeProvisionInstaller();
+        [$exit, $said] = $this->provision($this->appContext(), $theme, $installer);
+        self::assertSame(0, $exit, $said);
+        self::assertSame(1, $installer->calls);
+        self::assertStringContainsString('theme-vocabulary: Theme "' . $theme . '"', $said);
+
+        $store->putMany(['theme' => $theme]);
+        [$exit, $said] = $this->doctor('default');
+        self::assertSame(0, $exit, $said);
+        self::assertMatchesRegularExpression($warns, $said);
+
+        chmod($this->themeDir($theme) . '/assets/site.css', 0644);
+        self::assertMatchesRegularExpression('/OK \W*theme-vocabulary/u', $this->doctor('default')[1]);
+    }
+
     /** Each workspace chooses its own theme, so there is no one theme in use. */
     public function testWithWorkspacesOnTheDoctorCannotTellSoItWarns(): void
     {

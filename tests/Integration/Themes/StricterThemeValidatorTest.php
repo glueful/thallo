@@ -308,6 +308,61 @@ final class StricterThemeValidatorTest extends AppTestCase
         }
     }
 
+    /** The site serves the theme without the file, so it is not a reason to drop the theme. */
+    public function testAStylesheetThatCannotBeReadKeepsTheCardAndTheSite(): void
+    {
+        $theme = $this->theme(['templates/index.twig' => "FROM-{$this->name()} {{ theme_stylesheet_url() }}"]);
+        $this->container()->get(SettingsStore::class)->putMany(['theme' => $theme]);
+        $this->close($theme, 'assets/site.css');
+        $app = self::bootAppWithConfigOverride('render', ['theme' => 'default', 'cache_enabled' => true]);
+        $kernel = new Application($app);
+        $css = function () use ($kernel): string {
+            $page = $kernel->handle(Request::create('/', 'GET'));
+            self::assertSame(200, $page->getStatusCode());
+            self::assertStringContainsString("FROM-{$this->name()}", (string) $page->getContent());
+            self::assertSame(1, preg_match('~/theme-assets/\S+?\.css~', (string) $page->getContent(), $m));
+            return (string) $kernel->handle(Request::create($m[0], 'GET'))->getContent();
+        };
+
+        try {
+            foreach ([true, false] as $styles) {
+                $validator = new RenderThemeValidator(dirname($this->themeDir($theme)), null, $styles);
+                self::assertTrue($validator->isValidTheme($theme));
+            }
+            self::assertContains($theme, $this->cards());
+            self::assertSame($theme, $app->getContainer()->get(ThemeLocator::class)->activePaths()['name']);
+            self::assertStringNotContainsString('--fixture', $css());
+
+            // Readable again, with nothing cleared: the CSS is back, and its own problems count.
+            chmod($this->themeDir($theme) . '/assets/site.css', 0644);
+            self::assertContains($theme, $this->cards());
+            self::assertStringContainsString("--fixture: {$theme}", $css());
+            $this->put($theme, 'assets/site.css', self::BAD_CSS);
+            self::assertNotContains($theme, $this->cards());
+            chmod($this->themeDir($theme) . '/assets/site.css', 0);
+            self::assertContains($theme, $this->cards());
+            chmod($this->themeDir($theme) . '/assets/site.css', 0644);
+            self::assertNotContains($theme, $this->cards());
+        } finally {
+            $this->container()->get(CacheStore::class)->deletePattern('render:*');
+        }
+    }
+
+    /** A file it cannot read it cannot copy, and half a copy is worse than none. */
+    public function testAThemeWithAStylesheetThatCannotBeReadIsNotCopied(): void
+    {
+        $theme = $this->theme();
+        $this->close($theme, 'assets/site.css');
+
+        try {
+            $this->container()->get(ThemeCloner::class)->clone('check-never-made', $theme);
+            self::fail('copied');
+        } catch (\InvalidArgumentException $e) {
+            self::assertStringContainsString("render:theme:check {$theme}", $e->getMessage());
+        }
+        self::assertDirectoryDoesNotExist($this->themeDir('check-never-made'));
+    }
+
     /** The template rules are for themes sent in through the admin, never for a hand-copied one. */
     public function testABadTemplateDoesNotLoseTheCard(): void
     {
