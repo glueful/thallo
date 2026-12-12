@@ -292,7 +292,10 @@ operation and names the workspace and file. In any other workspace it is a warni
 
 **A template that belongs to a pack that is switched off is not missing.** Edits to shop templates stay
 when Commerce is switched off, and nothing draws those pages then. What such a pack would supply gives
-a notice that names the pack, never a refusal, here and in the check of the theme itself.
+a notice that names the pack, here and in the check of the theme itself. It is a refusal only where
+a page is drawn all the same: a template that is not one of the pack's own, and is not reached only
+through those, that always needs one, such as an `index.twig` that includes a product card outside any
+condition. That page fails while the pack is off.
 
 **Activation checks them again.** Choosing a theme runs the same override check for that workspace,
 and refuses the save until the problem is fixed, naming the files. That is where an earlier warning
