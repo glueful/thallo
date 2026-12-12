@@ -7,6 +7,7 @@ namespace Thallo\Core\Tests\Integration\Setup;
 use Glueful\Bootstrap\ApplicationContext;
 use Glueful\Bootstrap\ConfigurationLoader;
 use Glueful\Cache\CacheStore;
+use Glueful\Extensions\Contracts\Tenancy\TenantContextRunner;
 use Glueful\Routing\RouteCache;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -110,6 +111,86 @@ final class ProvisionThemeProblemsTest extends AppTestCase
         self::assertMatchesRegularExpression('/WARN \W*theme-vocabulary/u', $said);
     }
 
+    /** Each workspace's choice is read in its own context, as the site reads it. */
+    public function testWithWorkspacesOnTheDoctorAsksWhatEachHasChosen(): void
+    {
+        $bad = $this->theme(json: ['settings' => ['sidebar' => true]]);
+        $this->container()->get(SystemFlags::class)->put('tenancy.enabled', '1');
+        try {
+            [$idle, $saidIdle] = $this->doctor($bad, $this->withWorkspaces(['default', 'default']));
+            [$used, $saidUsed] = $this->doctor($bad, $this->withWorkspaces(['default', null]));
+            [$lost, $saidLost] = $this->doctor($bad, $this->withWorkspaces(['default', new \RuntimeException()]));
+        } finally {
+            $this->container()->get(SystemFlags::class)->forget('tenancy.enabled');
+        }
+
+        self::assertSame(0, $idle, $saidIdle);
+        self::assertStringContainsString('No workspace uses it', $saidIdle);
+        self::assertSame(1, $used);
+        self::assertMatchesRegularExpression('/FAIL \W*theme-vocabulary/u', $saidUsed);
+        self::assertSame(0, $lost, $saidLost);
+        self::assertMatchesRegularExpression('/WARN \W*theme-vocabulary/u', $saidLost);
+        self::assertStringNotContainsString('workspace', $saidLost);
+    }
+
+    /** The server may set RENDER_THEME, and the application then leaves the one in `.env` alone. */
+    public function testAThemeTheServerNamesFailsTheDoctorAndNotAnUpdate(): void
+    {
+        $bad = $this->theme(json: ['vocabulary' => []]);
+        $_ENV['RENDER_THEME'] = $bad;
+        $installer = new FakeProvisionInstaller();
+        try {
+            [$exit, $said] = $this->doctor('default');
+            [$updated, $saidUpdating] = $this->provision($this->appContext(), 'default', $installer);
+        } finally {
+            unset($_ENV['RENDER_THEME']);
+        }
+
+        self::assertSame(1, $exit);
+        self::assertStringContainsString("RENDER_THEME={$bad} in the server's environment", $said);
+        self::assertSame(0, $updated, $saidUpdating);
+        self::assertSame(1, $installer->calls);
+        self::assertStringContainsString('theme-vocabulary: Theme "' . $bad . '"', $saidUpdating);
+    }
+
+    /**
+     * This application with a runner for workspaces that exist only here.
+     *
+     * @param list<string|\Throwable|null> $themes what each has chosen, or why it cannot be read
+     */
+    private function withWorkspaces(array $themes): ContainerInterface
+    {
+        $runner = $this->createStub(TenantContextRunner::class);
+        $store = $this->container()->get(SettingsStore::class);
+        $each = static function (callable $fn) use ($themes, $store): void {
+            foreach ($themes as $i => $theme) {
+                if ($theme instanceof \Throwable) {
+                    throw $theme;
+                }
+                $theme === null ? $store->forget('theme') : $store->putMany(['theme' => $theme]);
+                $fn("workspace-{$i}");
+            }
+        };
+        $runner->method('forEachTenant')->willReturnCallback($each);
+        return new class ($this->container(), $runner) implements ContainerInterface {
+            public function __construct(
+                private readonly ContainerInterface $real,
+                private readonly TenantContextRunner $runner,
+            ) {
+            }
+
+            public function get(string $id): mixed
+            {
+                return $id === TenantContextRunner::class ? $this->runner : $this->real->get($id);
+            }
+
+            public function has(string $id): bool
+            {
+                return $id === TenantContextRunner::class || $this->real->has($id);
+            }
+        };
+    }
+
     /** @return array{int, string} */
     private function provision(ApplicationContext $app, string $theme, FakeProvisionInstaller $installer): array
     {
@@ -145,9 +226,9 @@ final class ProvisionThemeProblemsTest extends AppTestCase
     }
 
     /** @return array{int, string} */
-    private function doctor(string $renderTheme): array
+    private function doctor(string $renderTheme, ?ContainerInterface $container = null): array
     {
-        return $this->execute(new DoctorCommand($this->container(), $this->project($renderTheme)));
+        return $this->execute(new DoctorCommand($container ?? $this->container(), $this->project($renderTheme)));
     }
 
     /** @return array{int, string} the exit code, and what was printed on one line */

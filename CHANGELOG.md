@@ -28,8 +28,11 @@ as the next release, never a mutated tag.
 - **`thallo:doctor` names what is wrong with the live theme.** It said the theme was fine when its
   `settings` or its CSS kept the site from serving it. It now gives the first problem and the
   command that lists them all. A problem in a `RENDER_THEME` theme the site is not using is a
-  warning. A `settings` or CSS problem never stops `thallo:provision`, which prints it as a warning.
-  Duplicating such a theme says the same, where it said the theme was unknown.
+  warning; with workspaces on, it is a failure only when a workspace uses that theme. When the chosen
+  theme is broken and `RENDER_THEME` names a folder that is not there, it says the site is on the
+  default theme. It now also counts `RENDER_THEME` and `RENDER_CACHE_ENABLED` when the server sets
+  them outside `.env`. None of this stops a `thallo:provision` that went through before: it prints
+  a warning. Duplicating such a theme says the same, where it said the theme was unknown.
 - **A theme with a lot of CSS no longer runs the server out of memory.** A few megabytes of ordinary
   CSS were enough to end a page. Five megabytes now take well under a second and little memory. A
   comment of a megabyte or more also hid a forbidden `!important` after it; Thallo now finds it, and
