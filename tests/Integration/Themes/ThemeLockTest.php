@@ -298,6 +298,96 @@ final class ThemeLockTest extends AppTestCase
         self::assertStringContainsString('too many clients', $log->lines[0]);
     }
 
+    /** Something between here and the server may refuse what the lock asks for. */
+    public function testALockThatCannotBeAskedForSaysSo(): void
+    {
+        $log = $this->log();
+        $session = $this->createStub(\PDO::class);
+        $session->method('query')->willThrowException(new \PDOException('not supported by the pooler'));
+        try {
+            $this->lockOver(static fn (): \PDO => $session, $log)
+                ->exclusive(static fn () => self::fail('it ran without the lock'));
+            self::fail('it did not say so');
+        } catch (ThemeChangeLockUnavailable) {
+            self::assertSame([
+                'warning: [Thallo] The database did not answer for the lock on theme changes: '
+                    . 'not supported by the pooler',
+            ], $log->lines);
+        }
+    }
+
+    /** PgBouncer in transaction mode gives each transaction, and each lone statement, any server it likes. */
+    #[DataProvider('modes')]
+    public function testNothingOfItStaysBehindAPooler(string $mode): void
+    {
+        $servers = [$this->connection()->newPdo(), $this->connection()->newPdo()];
+        $log = $this->log();
+        $lock = $this->lockOver(static fn (): \PDO => new TransactionPooler($servers), $log);
+
+        $lock->$mode(function () use ($lock, $mode): void {
+            $this->assertItIsHeld('it was not held', $mode);
+            $mode === 'shared' ?: $lock->assertHeld();
+        });
+
+        self::assertSame([], $log->lines);
+        self::assertSame('done', $this->lock(0.2)->exclusive(static fn (): string => 'done'));
+        foreach ($servers as $server) {
+            self::assertSame(0, $server->query('SELECT count(*) FROM pg_prepared_statements')->fetchColumn());
+        }
+    }
+
+    public function testGivingUpEndsTheTransactionItWaitedIn(): void
+    {
+        $this->holder('exclusive');
+        $session = $this->connection()->newPdo();
+        try {
+            $this->lockOver(static fn (): \PDO => $session, $this->log(), 0.1)
+                ->shared(static fn () => self::fail('it is held'));
+            self::fail('it did not give up');
+        } catch (ThemeChangeBusy) {
+            self::assertFalse($session->inTransaction());
+        }
+    }
+
+    /** An upload may take longer than the host lets a transaction stand idle, or last at all. */
+    public function testItOutlastsTheHostsLimitsOnAnOpenTransaction(): void
+    {
+        $session = $this->connection()->newPdo();
+        $limits = $session->query(
+            "SELECT name FROM pg_settings WHERE name IN ('idle_in_transaction_session_timeout', 'transaction_timeout')",
+        )->fetchAll(\PDO::FETCH_COLUMN);
+        foreach ($limits as $limit) {
+            $session->exec("SET {$limit} = 200");
+        }
+        $lock = $this->lockOver(static fn (): \PDO => $session, $this->log());
+
+        $lock->exclusive(static function () use ($lock): void {
+            usleep(500_000);
+            $lock->assertHeld();
+        });
+        foreach ($limits as $limit) {
+            self::assertSame('200ms', $session->query("SHOW {$limit}")->fetchColumn(), 'for this transaction only');
+        }
+    }
+
+    /** One that did would keep the database from clearing out old rows for as long. */
+    public function testWhileItIsHeldItKeepsNoOldSnapshot(): void
+    {
+        $session = $this->connection()->newPdo();
+        $session->exec("SET default_transaction_isolation = 'repeatable read'");
+        $pid = (int) $session->query('SELECT pg_backend_pid()')->fetchColumn();
+
+        $seen = $this->lockOver(static fn (): \PDO => $session, $this->log())->exclusive(
+            fn (): array => $this->connection()->getPDO()->query(
+                "SELECT state, backend_xmin, backend_xid FROM pg_stat_activity WHERE pid = {$pid}",
+            )->fetch(\PDO::FETCH_ASSOC),
+        );
+        self::assertSame(
+            ['state' => 'idle in transaction', 'backend_xmin' => null, 'backend_xid' => null],
+            $seen,
+        );
+    }
+
     /** Another is at work, so nobody may go on without it. */
     public function testAConnectionLostDuringTheWaitLeavesItBusy(): void
     {
@@ -315,7 +405,7 @@ final class ThemeLockTest extends AppTestCase
     }
 
     /** @param \Closure(): \PDO $connect */
-    private function lockOver(\Closure $connect, AbstractLogger $log): ThemeLock
+    private function lockOver(\Closure $connect, AbstractLogger $log, float $wait = 2.0): ThemeLock
     {
         $db = new class ($connect, $this->appContext()) extends Connection {
             public function __construct(private readonly \Closure $connect, ApplicationContext $context)
@@ -328,7 +418,7 @@ final class ThemeLockTest extends AppTestCase
                 return ($this->connect)();
             }
         };
-        return new ThemeLock($db, $this->container()->get(ThemeResolver::class), $log, 2.0);
+        return new ThemeLock($db, $this->container()->get(ThemeResolver::class), $log, $wait);
     }
 
     private function endTheLocksSession(): void
@@ -360,10 +450,12 @@ final class ThemeLockTest extends AppTestCase
         return new ThemeLock($this->connection(), $this->container()->get(ThemeResolver::class), $logger, $wait);
     }
 
-    private function assertItIsHeld(string $otherwise): void
+    /** @param string $how 'shared' lets others share it, so only one that wants it alone can tell */
+    private function assertItIsHeld(string $otherwise, string $how = 'exclusive'): void
     {
+        $ask = $how === 'shared' ? 'exclusive' : 'shared';
         try {
-            $this->lock(0.1)->shared(static fn () => self::fail($otherwise));
+            $this->lock(0.1)->$ask(static fn () => self::fail($otherwise));
         } catch (ThemeChangeBusy) {
             $this->addToAssertionCount(1);
         }
