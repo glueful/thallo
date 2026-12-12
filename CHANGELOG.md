@@ -39,7 +39,8 @@ as the next release, never a mutated tag.
   lists at most 50 problems for one stylesheet.
 - **A stylesheet the server cannot read no longer spoils the site.** A theme's CSS file with the
   wrong permissions gave an error page, or dropped out of the site's CSS without a word. The page now
-  shows without that file, the log names it, and the next request after you fix it has the full CSS.
+  shows without that file, and the next request after you fix it has the full CSS. The theme stays in
+  use and keeps its card. The log names the file, and so do `thallo:doctor` and `render:theme:check`.
 - **A template that never ends no longer takes the server down.** A template that kept including
   itself, from a theme or from the Theme editor, ran until the server was out of memory. Thallo now
   stops a page whose templates, blocks and macros nest more than 128 deep: the visitor gets your

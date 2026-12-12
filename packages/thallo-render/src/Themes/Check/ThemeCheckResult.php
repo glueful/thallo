@@ -18,6 +18,8 @@ final class ThemeCheckResult
      *        is on; empty while it is, because $stops then holds them
      * @param list<ThemeProblem> $warnings CSS that defeats managed settings and the site's own rules
      *        miss; the site delivers it as it is
+     * @param list<ThemeProblem> $unread stylesheets that could not be read, which come after those in
+     *        $problems: the check is not complete, and the site uses the theme without them
      */
     public function __construct(
         public readonly array $problems,
@@ -28,6 +30,7 @@ final class ThemeCheckResult
         public readonly array $stops = [],
         public readonly array $stopsWithPageCache = [],
         public readonly array $warnings = [],
+        public readonly array $unread = [],
     ) {
     }
 
@@ -39,7 +42,8 @@ final class ThemeCheckResult
     /** @return list<ThemeProblem> the rest of $problems, which leave a theme on disk usable */
     public function templateProblems(): array
     {
-        return array_slice($this->problems, count($this->stops) + count($this->stopsWithPageCache));
+        $others = count($this->stops) + count($this->stopsWithPageCache) + count($this->unread);
+        return array_slice($this->problems, $others);
     }
 
     /** @return array<string,mixed> */
@@ -59,6 +63,7 @@ final class ThemeCheckResult
             'stops' => $rows($this->stops),
             'stops_with_page_cache' => $rows($this->stopsWithPageCache),
             'warnings' => $rows($this->warnings),
+            'unread' => $rows($this->unread),
         ];
     }
 }

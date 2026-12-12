@@ -108,7 +108,8 @@ final class ThemeCheckTest extends AppTestCase
             self::markTestSkipped('This user can read everything.');
         }
         try {
-            $lines = self::lines($this->check($theme)->problems);
+            $result = $this->check($theme);
+            $lines = self::lines($result->problems);
             chmod($this->themeDir($theme) . '/theme.json', 0);
             $manifest = self::lines($this->check($theme)->problems);
         } finally {
@@ -117,6 +118,9 @@ final class ThemeCheckTest extends AppTestCase
 
         self::assertSame(array_map(static fn (string $p): string => "{$p}:1 cannot be read.", $paths), $lines);
         self::assertContains('theme.json:1 cannot be read.', $manifest);
+        self::assertSame([], $result->stops);
+        self::assertSame(['assets/site.css:1 cannot be read.'], self::lines($result->unread));
+        self::assertSame(array_slice($lines, 1), self::lines($result->templateProblems()));
     }
 
     /** @return iterable<string, array{string, int}> a folder, and what its owner may do with it */

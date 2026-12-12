@@ -39,6 +39,17 @@ trait ThemeFolders
         file_put_contents($file, $contents);
     }
 
+    /** Takes away the right to read one of its files; skips the test for a user who reads everything. */
+    private function close(string $theme, string $path): void
+    {
+        $file = $this->themeDir($theme) . '/' . $path;
+        chmod($file, 0);
+        clearstatcache(true, $file);
+        if (is_readable($file)) {
+            self::markTestSkipped('This user can read everything.');
+        }
+    }
+
     private function themeDir(string $theme): string
     {
         return $this->appContext()->getBasePath() . '/themes/' . $theme;

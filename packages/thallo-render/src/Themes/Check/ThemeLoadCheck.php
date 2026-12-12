@@ -22,7 +22,8 @@ use Thallo\Render\Themes\ThemeSettingsBlock;
  *
  * The site always needs the first. It needs the other two only when it builds the theme's styles:
  * on every page with the page cache on, whose key they are part of, and otherwise only where a
- * template asks for them.
+ * template asks for them. A stylesheet that is there and cannot be read stops nothing: the site
+ * leaves it out until it can.
  *
  * The answer is remembered by what the files say, because the live theme is asked about on every
  * request. A cache that fails only costs the memory.
@@ -72,6 +73,18 @@ final class ThemeLoadCheck
         $file = $dir . '/theme.json';
         $json = is_file($file) && is_readable($file) ? json_decode((string) file_get_contents($file), true) : null;
         return is_array($json) ? self::stylesheets($json) : [];
+    }
+
+    /** @return list<ThemeProblem> the listed stylesheets that are there and cannot be read; none refuses it */
+    public static function unreadable(string $dir): array
+    {
+        $unread = [];
+        foreach (self::stylesheetsOf($dir) as $sheet) {
+            if (is_file($dir . '/' . $sheet) && !is_readable($dir . '/' . $sheet)) {
+                $unread[] = new ThemeProblem($sheet, 1, 'cannot be read.');
+            }
+        }
+        return $unread;
     }
 
     /**
@@ -165,8 +178,7 @@ final class ThemeLoadCheck
             }
             $css = is_readable($path) ? file_get_contents($path) : false;
             if ($css === false) {
-                $problems[] = new ThemeProblem($sheet, 1, 'cannot be read.');
-                continue;
+                continue; // see unreadable()
             }
             foreach (ThemeCssLint::problems($css) as $found) {
                 $problems[] = new ThemeProblem($sheet, $found['line'], $found['message']);

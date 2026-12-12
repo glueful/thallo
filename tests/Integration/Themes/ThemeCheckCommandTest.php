@@ -88,6 +88,22 @@ final class ThemeCheckCommandTest extends AppTestCase
         self::assertStringContainsString('passes', $output);
     }
 
+    /** The check did not finish, and the site serves the theme all the same. */
+    public function testAStylesheetThatCannotBeReadIsListedApart(): void
+    {
+        $theme = $this->theme();
+        $this->close($theme, 'assets/site.css');
+        [$exit, $output] = $this->checkTheme($theme);
+
+        self::assertSame(1, $exit);
+        self::assertStringContainsString(
+            "Could not be checked (the site uses the theme without them):\n  assets/site.css:1 cannot be read.",
+            $output,
+        );
+        self::assertStringNotContainsString('Stops the site', $output);
+        self::assertStringContainsString('It keeps its card', $output);
+    }
+
     /** The site may serve such a theme with its page cache off; the command still says. */
     public function testACssProblemIsReportedWhateverThePageCacheDoes(): void
     {

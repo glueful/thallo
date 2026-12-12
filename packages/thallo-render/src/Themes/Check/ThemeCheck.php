@@ -77,9 +77,11 @@ final class ThemeCheck
         $load = $this->load->problems($dir, name: $name);
         // The same list without its last part, the styles.
         $always = $this->pageCache ? count($load) : count($this->load->problems($dir, false, $name));
+        $unread = ThemeLoadCheck::unreadable($dir);
         return new ThemeCheckResult(
             [
                 ...$load,
+                ...$unread,
                 ...array_values(array_filter($found, static fn (ThemeProblem $p): bool => $p->refuses)),
             ],
             array_values(array_filter($found, static fn (ThemeProblem $p): bool => !$p->refuses)),
@@ -93,6 +95,7 @@ final class ThemeCheck
             array_slice($load, 0, $always),
             array_slice($load, $always),
             self::styleWarnings($dir),
+            $unread,
         );
     }
 
