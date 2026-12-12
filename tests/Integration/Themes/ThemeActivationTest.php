@@ -274,26 +274,42 @@ final class ThemeActivationTest extends AppTestCase
     public function testEveryOverrideWriterTakesTheLock(): void
     {
         $base = $this->appContext()->getBasePath();
-        $writers = [];
+        $named = [];
+        $callers = [];
         $dirs = glob("{$base}/packages/*/{src,migrations,routes}", GLOB_BRACE) ?: [];
         foreach ([...$dirs, "{$base}/core", "{$base}/database"] as $dir) {
             foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir)) as $file) {
-                $code = $file->getExtension() === 'php' ? (string) file_get_contents($file->getPathname()) : '';
-                $calls = str_contains($code, 'TemplateRepository')
-                    ? preg_match_all('/->(?:save|deactivate)\(/', $code)
-                    : 0;
-                $calls += preg_match_all('/(?:INTO|UPDATE|FROM)\s+"?render_template(?:s|_versions)\b/', $code);
-                if ($calls > 0) {
-                    $writers[substr($file->getPathname(), strlen($base) + 1)] = $calls;
+                if ($file->getExtension() !== 'php') {
+                    continue;
+                }
+                $path = substr($file->getPathname(), strlen($base) + 1);
+                $code = (string) file_get_contents($file->getPathname());
+                foreach (token_get_all($code) as $token) {
+                    $isText = in_array($token[0], [T_CONSTANT_ENCAPSED_STRING, T_ENCAPSED_AND_WHITESPACE], true);
+                    if ($isText && preg_match('/\brender_template(s|_versions)\b/', $token[1]) === 1) {
+                        $named[$path] = true;
+                    }
+                }
+                $calls = preg_match_all('/->(?:save|deactivate)\(/', $code);
+                if (str_contains($code, 'TemplateRepository') && $calls > 0) {
+                    $callers[$path] = $calls;
                 }
             }
         }
-        ksort($writers);
-        self::assertSame([
-            'packages/thallo-render/src/Http/Controllers/TemplatesAdminController.php' => 3,
-            // Reads only.
-            'packages/thallo-render/src/Themes/ThemeUsage.php' => 2,
-        ], $writers);
+        // Whatever names the tables could write them. A new one here takes the lock, or only reads.
+        self::assertEqualsCanonicalizing([
+            'packages/thallo-render/migrations/001_CreateRenderTemplatesTable.php',
+            'packages/thallo-render/migrations/002_CreateRenderTemplateVersionsTable.php',
+            'packages/thallo-render/src/Schema/RenderSchemaVerifier.php', // whether they are there
+            'packages/thallo-render/src/Templates/TemplateRepository.php', // whose callers are below
+            'packages/thallo-render/src/Themes/ThemeUsage.php', // reads
+            // For turning workspaces on, and for deleting one with all it has.
+            'packages/thallo-tenancy/src/ThalloTenantTables.php',
+        ], array_keys($named));
+        self::assertSame(
+            ['packages/thallo-render/src/Http/Controllers/TemplatesAdminController.php' => 3],
+            $callers,
+        );
 
         $theme = $this->theme();
         $this->edit($theme, 'index.twig', 'first');
