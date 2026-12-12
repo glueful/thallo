@@ -6,6 +6,7 @@ namespace Thallo\Render;
 
 use Thallo\Render\Templates\DatabaseTemplateLoader;
 use Thallo\Render\Templates\RenderTemplateLoader;
+use Thallo\Render\Twig\RenderDepthExtension;
 use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
 
@@ -43,6 +44,7 @@ final class TwigFactory
         // theme artifact; the render re-binds per request (preview themes included).
         $this->extension->bindTheme($this->themes);
         $twig->addExtension($this->extension);
+        $twig->addExtension(new RenderDepthExtension());
         return $twig;
     }
 }

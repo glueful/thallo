@@ -5,6 +5,16 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [Unreleased]
+
+### Fixed
+- **A template that never ends no longer takes the server down.** A template that kept including
+  itself, from a theme or from the Theme editor, ran until the server was out of memory. Thallo now
+  stops a page whose templates, blocks and macros nest more than 128 deep: the visitor gets your
+  theme's error page, and the log names the templates going round, such as
+  `_tree.twig > _tree.twig > _tree.twig`. Ordinary nesting, like a menu 40 levels deep, draws as
+  before.
+
 ## [1.0.0-beta.121] - 2026-12-11 — Developer Preview
 
 A template's test email names your site instead of Glueful.
