@@ -355,7 +355,7 @@ final class DoctorTest extends TestCase
         foreach ($bad as $problem => [$json, $css]) {
             $dir = $this->tempProjectWithEnv("APP_ENV=production\nRENDER_THEME=custom\n");
             $this->writeTheme($dir, $json, $css);
-            foreach ([null, 'custom'] as $chosen) {
+            foreach (['', 'custom'] as $chosen) {
                 $checks = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, $chosen))->preflight());
 
                 self::assertSame(Check::FAIL, $checks['theme-vocabulary']->status);
@@ -374,7 +374,7 @@ final class DoctorTest extends TestCase
         foreach (['false' => Check::WARN, '0' => Check::WARN, '' => Check::WARN, 'true' => Check::FAIL] as $on => $is) {
             $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\nRENDER_CACHE_ENABLED={$on}\n");
             $this->writeTheme($dir, [], "@import 'x.css';");
-            foreach ([null, 'custom'] as $chosen) {
+            foreach (['', 'custom'] as $chosen) {
                 $check = $this->byName(
                     (new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, $chosen))->preflight(),
                 )['theme-vocabulary'];
@@ -385,9 +385,110 @@ final class DoctorTest extends TestCase
         }
         $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\nRENDER_CACHE_ENABLED=false\n");
         $this->writeTheme($dir, ['settings' => ['sidebar' => true]], "@import 'x.css';");
-        $check = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql']))->preflight())['theme-vocabulary'];
+        $check = $this->byName(
+            (new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, ''))->preflight(),
+        )['theme-vocabulary'];
         self::assertSame(Check::FAIL, $check->status);
         self::assertStringContainsString('unknown setting', $check->message);
+    }
+
+    /** Provision runs the preflight without knowing the chosen theme: a site may not use this one. */
+    public function testAProblemInAThemeTheSiteMayNotUseIsAWarning(): void
+    {
+        $bad = [
+            'unknown setting `settings.sidebar`' => [['settings' => ['sidebar' => true]], ''],
+            'assets/site.css:1 @import' => [[], "@import 'x.css';"],
+        ];
+        foreach ($bad as $problem => [$json, $css]) {
+            $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+            $this->writeTheme($dir, $json, $css);
+            $this->assertWarnsWhenUnknown($dir, $problem);
+        }
+        $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+        $this->writeTheme($dir, [], '');
+        rmdir($dir . '/themes/custom/templates');
+        $this->assertWarnsWhenUnknown($dir, 'templates');
+
+        $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+        $this->writeTheme($dir, [], '');
+        file_put_contents($dir . '/themes/custom/theme.json', ThemeFixture::json(''));
+        $this->assertWarnsWhenUnknown($dir, '`name` must be a non-empty string');
+    }
+
+    private function assertWarnsWhenUnknown(string $dir, string $problem): void
+    {
+        $checks = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql']))->preflight());
+
+        self::assertSame(Check::WARN, $checks['theme-vocabulary']->status, $problem);
+        self::assertStringContainsString($problem, $checks['theme-vocabulary']->message);
+        self::assertStringContainsString('RENDER_THEME=custom', $checks['theme-vocabulary']->message);
+        self::assertStringContainsString('render:theme:check custom', $checks['theme-vocabulary']->message);
+        self::assertArrayHasKey('style-artifact', $checks);
+    }
+
+    public function testWhatAlwaysFailedStillFailsWhenTheThemeInUseIsNotKnown(): void
+    {
+        $bad = [
+            'vocabulary' => ['vocabulary' => []],
+            'assets/none.css' => ['stylesheets' => ['assets/none.css']],
+            // The settings problem comes first in the list; the message names what stops it.
+            'assets/gone.css' => ['stylesheets' => ['assets/gone.css'], 'settings' => ['sidebar' => true]],
+        ];
+        foreach ($bad as $problem => $json) {
+            $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+            $this->writeTheme($dir, $json, '');
+            $check = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql']))->preflight())['theme-vocabulary'];
+
+            self::assertSame(Check::FAIL, $check->status, $problem);
+            self::assertStringContainsString($problem, $check->message);
+        }
+        file_put_contents($dir . '/themes/custom/theme.json', '{nope');
+        $check = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql']))->preflight())['theme-vocabulary'];
+        self::assertSame(Check::FAIL, $check->status);
+        self::assertStringContainsString('not valid JSON', $check->message);
+    }
+
+    public function testAnIdleRenderThemeWithAProblemIsAWarningBesideTheThemeInUse(): void
+    {
+        foreach ([['settings' => ['sidebar' => true]], ['vocabulary' => []]] as $json) {
+            $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+            $this->writeTheme($dir, $json, '');
+            $checks = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, 'default'))->preflight());
+
+            self::assertSame(Check::OK, $checks['theme-vocabulary']->status);
+            self::assertSame(Check::WARN, $checks['theme-fallback']->status);
+            self::assertStringContainsString('RENDER_THEME=custom', $checks['theme-fallback']->message);
+            self::assertStringContainsString('render:theme:check custom', $checks['theme-fallback']->message);
+            self::assertArrayHasKey('style-artifact', $checks);
+        }
+    }
+
+    public function testRenderThemeIsInUseWhenTheChosenThemeIsBroken(): void
+    {
+        $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+        $this->writeTheme($dir, ['settings' => ['sidebar' => true]], '');
+        $checks = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, 'ghost'))->preflight());
+
+        self::assertSame(Check::FAIL, $checks['theme-vocabulary']->status);
+        self::assertSame(Check::FAIL, $checks['theme-fallback']->status);
+    }
+
+    public function testAHealthyFallbackHasNoRow(): void
+    {
+        $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+        $this->writeTheme($dir, [], '');
+        foreach (['default', 'custom', '', null] as $chosen) {
+            $checks = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, $chosen))->preflight());
+            self::assertSame(Check::OK, $checks['theme-vocabulary']->status);
+            self::assertArrayNotHasKey('theme-fallback', $checks);
+        }
+
+        // A brand colour it maps is ignored, which breaks nothing.
+        $json = (array) json_decode(ThemeFixture::json('custom'), true);
+        $json['vocabulary']['color.brand-2'] = '#b4552f';
+        file_put_contents($dir . '/themes/custom/theme.json', json_encode($json));
+        $checks = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, 'default'))->preflight());
+        self::assertArrayNotHasKey('theme-fallback', $checks);
     }
 
     /** @param array<string,mixed> $json */

@@ -22,7 +22,9 @@ as the next release, never a mutated tag.
   given for a stylesheet problem is now the line it is on.
 - **`thallo:doctor` names what is wrong with the live theme.** It said the theme was fine when its
   `settings` or its CSS kept the site from serving it. It now gives the first problem and the
-  command that lists them all. Duplicating such a theme says the same, where it said the theme was
+  command that lists them all. A problem in a `RENDER_THEME` theme the site is not using is a
+  warning. A `settings` or CSS problem never stops `thallo:provision`, which prints it as a warning.
+  Duplicating such a theme says the same, where it said the theme was
   unknown.
 - **A template that never ends no longer takes the server down.** A template that kept including
   itself, from a theme or from the Theme editor, ran until the server was out of memory. Thallo now
