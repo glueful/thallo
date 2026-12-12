@@ -1,0 +1,197 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Render\Themes\Check;
+
+use Thallo\Render\RenderContextExtension;
+use Thallo\Render\Templates\StyleCalls;
+use Twig\Environment;
+use Twig\Error\SyntaxError;
+use Twig\Loader\ArrayLoader;
+use Twig\Node\BlockReferenceNode;
+use Twig\Node\EmbedNode;
+use Twig\Node\Expression\Binary\AndBinary;
+use Twig\Node\Expression\Binary\ElvisBinary;
+use Twig\Node\Expression\Binary\NullCoalesceBinary;
+use Twig\Node\Expression\Binary\OrBinary;
+use Twig\Node\Expression\BlockReferenceExpression;
+use Twig\Node\Expression\ConstantExpression;
+use Twig\Node\Expression\FunctionExpression;
+use Twig\Node\Expression\Ternary\ConditionalTernary;
+use Twig\Node\Expression\Variable\ContextVariable;
+use Twig\Node\ForNode;
+use Twig\Node\IfNode;
+use Twig\Node\ImportNode;
+use Twig\Node\IncludeNode;
+use Twig\Node\MacroNode;
+use Twig\Node\ModuleNode;
+use Twig\Node\Node;
+use Twig\Source;
+
+/**
+ * The other templates one template names. Each comes with its `kind`, the tag or function that
+ * names it:
+ *   - `extends`, `use`: always needed, whatever the template draws.
+ *   - `include`: the tag or the function.
+ *   - `embed`: an include of a small template written in place, which extends the target.
+ *   - `block`: `block('name', 'other.twig')`, which draws one block of the other template.
+ *   - `import`: `import` or `from`, which takes the macros and draws nothing. `_self` is no target.
+ *
+ * `target` is null when it is not a constant string. `optional` is `ignore missing`. `conditional`
+ * means the template can be drawn without this step: it sits in an `if`, a `for`, a macro, a
+ * ternary or an `and`/`or`/`??`/`?:`, or draws only one block.
+ *
+ * @phpstan-type Dependency array{
+ *   kind:'extends'|'include'|'block'|'use'|'embed'|'import',
+ *   target:?string, line:int, optional:bool, conditional:bool
+ * }
+ */
+final class TemplateDependencies
+{
+    /** What is inside one of these may not run. */
+    private const CONDITIONAL = [
+        IfNode::class,
+        ForNode::class,
+        MacroNode::class,
+        ConditionalTernary::class,
+        AndBinary::class,
+        OrBinary::class,
+        NullCoalesceBinary::class,
+        ElvisBinary::class,
+    ];
+
+    /** @var array<string, Dependency> */
+    private array $found = [];
+
+    public function __construct(private readonly RenderContextExtension $extension)
+    {
+    }
+
+    /**
+     * In line order. A source that does not parse lists nothing: TemplateLinter reports it.
+     *
+     * @return list<Dependency>
+     */
+    public function of(string $source, string $name): array
+    {
+        $env = new Environment(new ArrayLoader([]), ['autoescape' => 'html']);
+        $env->addExtension($this->extension);
+        try {
+            $module = $env->parse($env->tokenize(new Source($source, $name)));
+        } catch (SyntaxError) {
+            return [];
+        }
+        $this->found = [];
+        $this->module($module, false);
+        $found = array_values($this->found);
+        usort($found, static fn (array $a, array $b): int => $a['line'] <=> $b['line']);
+        return $found;
+    }
+
+    /** @param EmbedNode|null $embed the tag that wrote this module in place */
+    private function module(ModuleNode $module, bool $conditional, ?EmbedNode $embed = null): void
+    {
+        if ($module->hasNode('parent')) {
+            $optional = $embed !== null && $embed->getAttribute('ignore_missing') === true;
+            $this->add($embed === null ? 'extends' : 'embed', $module->getNode('parent'), $optional, $conditional);
+        }
+        foreach ($module->getNode('traits') as $trait) {
+            $this->add('use', $trait->getNode('template'), false, $conditional);
+        }
+        $drawn = [];
+        foreach (['parent', 'body', 'macros'] as $part) {
+            if ($module->hasNode($part)) {
+                $this->walk($module->getNode($part), $conditional, $module, $drawn);
+            }
+        }
+        // Not drawn here: the parent draws them.
+        foreach ($module->getNode('blocks') as $name => $block) {
+            if (!isset($drawn[$name])) {
+                $this->drawBlock((string) $name, $conditional, $module, $drawn);
+            }
+        }
+    }
+
+    /** @param array<string, array<int, true>> $drawn the module's blocks already walked, by `conditional` */
+    private function walk(Node $node, bool $conditional, ModuleNode $module, array &$drawn): void
+    {
+        if ($node instanceof EmbedNode) {
+            foreach ($module->getAttribute('embedded_templates') as $embedded) {
+                if ($embedded->getAttribute('index') === $node->getAttribute('index')) {
+                    $this->module($embedded, $conditional, $node);
+                }
+            }
+        } elseif ($node instanceof IncludeNode) {
+            $optional = $node->getAttribute('ignore_missing') === true;
+            $this->add('include', $node->getNode('expr'), $optional, $conditional);
+        } elseif ($node instanceof FunctionExpression && $node->getAttribute('name') === 'include') {
+            $this->includeFunction($node, $conditional);
+        } elseif ($node instanceof ImportNode) {
+            $from = $node->getNode('expr');
+            if (!$from instanceof ContextVariable || $from->getAttribute('name') !== '_self') {
+                $this->add('import', $from, false, $conditional);
+            }
+        } elseif ($node instanceof BlockReferenceExpression && $node->hasNode('template')) {
+            $this->add('block', $node->getNode('template'), false, true);
+        } elseif ($node instanceof BlockReferenceExpression) {
+            $this->drawBlock((string) StyleCalls::constant($node->getNode('name')), $conditional, $module, $drawn);
+        } elseif ($node instanceof BlockReferenceNode) {
+            $this->drawBlock((string) $node->getAttribute('name'), $conditional, $module, $drawn);
+        }
+        $conditional = $conditional || in_array($node::class, self::CONDITIONAL, true);
+        foreach ($node as $child) {
+            $this->walk($child, $conditional, $module, $drawn);
+        }
+    }
+
+    /**
+     * Twig keeps a block's body apart from the place that draws it, which is what decides whether
+     * the body always runs.
+     *
+     * @param array<string, array<int, true>> $drawn
+     */
+    private function drawBlock(string $name, bool $conditional, ModuleNode $module, array &$drawn): void
+    {
+        $blocks = $module->getNode('blocks');
+        if ($blocks->hasNode($name) && !isset($drawn[$name][(int) $conditional])) {
+            $drawn[$name][(int) $conditional] = true;
+            $this->walk($blocks->getNode($name), $conditional, $module, $drawn);
+        }
+    }
+
+    private function includeFunction(FunctionExpression $node, bool $conditional): void
+    {
+        $arguments = $node->getNode('arguments');
+        $target = null;
+        $ignoreMissing = null;
+        foreach ($arguments as $key => $argument) {
+            if ($key === 0 || $key === 'template') {
+                $target = $argument;
+            } elseif ($key === 3 || $key === 'ignore_missing' || $key === 'ignoreMissing') {
+                $ignoreMissing = $argument;
+            }
+        }
+        $optional = $ignoreMissing instanceof ConstantExpression && $ignoreMissing->getAttribute('value') === true;
+        $this->add('include', $target ?? $node, $optional, $conditional);
+    }
+
+    /**
+     * The same step twice on a line is one, and always runs if either does.
+     *
+     * @param 'extends'|'include'|'block'|'use'|'embed'|'import' $kind
+     */
+    private function add(string $kind, Node $target, bool $optional, bool $conditional): void
+    {
+        $name = StyleCalls::constant($target);
+        $line = max(1, $target->getTemplateLine());
+        $key = serialize([$kind, $name, $line, $optional]);
+        $this->found[$key] = [
+            'kind' => $kind,
+            'target' => $name,
+            'line' => $line,
+            'optional' => $optional,
+            'conditional' => $conditional && ($this->found[$key]['conditional'] ?? true),
+        ];
+    }
+}
