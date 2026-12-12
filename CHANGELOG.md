@@ -48,6 +48,12 @@ as the next release, never a mutated tag.
   default theme. It now also counts `RENDER_THEME` and `RENDER_CACHE_ENABLED` when the server sets
   them outside `.env`. None of this stops a `thallo:provision` that went through before: it prints
   a warning. Duplicating such a theme says the same, where it said the theme was unknown.
+- **CSS that only mentions a forbidden rule is accepted.** A theme could not be used when its CSS had
+  the word `@import`, `@charset` or `@namespace` in a comment or in quotes, or `!important` in a rule
+  that leaves blocks out, such as `.card:not(.thallo-block)`, or that only looks like one for a block,
+  such as `.thallo-blockade`. These now pass. A real `@import`, and `!important` that overrides what
+  you set on a block's Style tab, are refused as before, and so is a mention in CSS that leaves a
+  comment, a quote or a brace open.
 - **A theme with a lot of CSS no longer runs the server out of memory.** A few megabytes of ordinary
   CSS were enough to end a page. Five megabytes now take well under a second and little memory. A
   comment of a megabyte or more also hid a forbidden `!important` after it; Thallo now finds it, and

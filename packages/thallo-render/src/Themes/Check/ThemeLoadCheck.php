@@ -10,6 +10,7 @@ use Thallo\Contracts\Style\StyleSchema;
 use Thallo\Contracts\Style\Vocabulary;
 use Thallo\Render\Style\StyleCompiler;
 use Thallo\Render\Style\ThemeCssLint;
+use Thallo\Render\Style\ThemeCssMentions;
 use Thallo\Render\Style\ThemeStylesheetArtifact;
 use Thallo\Render\Style\ThemeVocabulary;
 use Thallo\Render\ThemeConfigError;
@@ -171,6 +172,12 @@ final class ThemeLoadCheck
     private static function styleProblems(string $dir, array $json, ?ThemeVocabulary $vocabulary): array
     {
         $problems = [];
+        $read = [];
+        // Not kept, but read again where it is asked: together they can be large.
+        $startsAfresh = ThemeCssMentions::noneRunsOn(
+            $read,
+            static fn (string $path): string => (string) file_get_contents($path),
+        );
         foreach (self::stylesheets($json) as $sheet) {
             $path = $dir . '/' . $sheet;
             if (!is_file($path)) {
@@ -180,9 +187,10 @@ final class ThemeLoadCheck
             if ($css === false) {
                 continue; // see unreadable()
             }
-            foreach (ThemeCssLint::problems($css) as $found) {
+            foreach (ThemeCssLint::problems($css, $startsAfresh) as $found) {
                 $problems[] = new ThemeProblem($sheet, $found['line'], $found['message']);
             }
+            $read[] = $path;
         }
         unset($css); // the build below reads them again
         if ($vocabulary === null) {
@@ -232,7 +240,8 @@ final class ThemeLoadCheck
         $stamp = '';
         $rules = [
             self::class, ThemeSettingsBlock::class, ThemeVocabulary::class, Vocabulary::class,
-            StyleSchema::class, FontStacks::class, ThemeCssLint::class,
+            StyleSchema::class, FontStacks::class, ThemeCssLint::class, ThemeCssMentions::class,
+            CssReader::class, CssTokens::class,
             ThemeStylesheetArtifact::class, StyleCompiler::class,
         ];
         foreach ($rules as $class) {

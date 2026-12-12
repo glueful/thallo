@@ -109,6 +109,12 @@ has either is not offered as a card:
   border, shadow, `font-size`, `display` and their kin — in a rule whose selector holds
   `.thallo-block`. A block's settings sit in the layer above the theme and must always win.
 
+Only mentioning one of these is fine: an at-rule's name in a comment or in quotes, and
+`!important` in a rule for elements with a class of your own that leaves every block out
+(`.card:not(.thallo-block)`) or whose class only looks like a block's (`.thallo-blockade`). This
+needs stylesheets that close every comment, quote, bracket and brace they open; after one that does
+not, a mention is refused too.
+
 One more rule has no error message: `var(--x)` with no fallback, where nothing defines `--x`,
 makes the whole declaration invalid and the property silently takes its initial value. Define
 every custom property your CSS reads.

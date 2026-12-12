@@ -215,6 +215,25 @@ final class ThemeCheckTest extends AppTestCase
         self::assertStringStartsWith('assets/css/site.css:9 @import cannot be delivered', $lines[1]);
     }
 
+    /** A mention does no harm, unless the stylesheet before it runs on into this one. */
+    public function testAStylesheetThatOnlyMentionsAForbiddenRuleIsAccepted(): void
+    {
+        $mentions = "/* no @import here */\n.card:not(.thallo-block) { color: red !important }\n";
+        $theme = $this->theme(
+            ['assets/a.css' => '.a { color: red }', 'assets/b.css' => $mentions],
+            ['stylesheets' => ['assets/a.css', 'assets/b.css']],
+        );
+
+        self::assertSame([], self::lines($this->check($theme)->problems));
+        self::assertTrue((new RenderThemeValidator(dirname($this->themeDir($theme))))->isValidTheme($theme));
+
+        $this->put($theme, 'assets/a.css', '.a { color: red } .thallo-block {');
+        $lines = self::lines($this->check($theme)->problems);
+        self::assertCount(2, $lines);
+        self::assertStringStartsWith('assets/b.css:1 @import cannot be delivered', $lines[0]);
+        self::assertStringStartsWith('assets/b.css:2 !important on managed property color', $lines[1]);
+    }
+
     /** What the site's own rules miss is only told: it changes neither the problems nor the answer. */
     public function testAnImportantTheSiteMissesIsAWarning(): void
     {

@@ -14,6 +14,9 @@ namespace Thallo\Render\Style;
  * A live theme it refuses loses its site, so it reads braces and semicolons as they come, strings
  * included, and reports nothing else. One pass, one rule at a time and no patterns: a stylesheet of
  * any size or shape is read to its end, or to more problems than are listed.
+ *
+ * Where it finds something, it looks again without what is only mentioned ({@see ThemeCssMentions}).
+ * So a closer reading can only take a problem away, never add one.
  */
 final class ThemeCssLint
 {
@@ -38,22 +41,45 @@ final class ThemeCssLint
     ];
 
     /**
+     * @param (\Closure(): bool)|null $startsAfresh see {@see problems()}
      * @return list<string> messages, `file:line: …`; empty when clean
      */
-    public static function lint(string $css, string $file): array
+    public static function lint(string $css, string $file, ?\Closure $startsAfresh = null): array
     {
         return array_map(
             static fn (array $problem): string => "{$file}:{$problem['line']}: {$problem['message']}",
-            self::problems($css),
+            self::problems($css, $startsAfresh),
         );
     }
 
-    /** @return list<array{line:int,message:string}> in line order; empty when clean */
-    public static function problems(string $css): array
+    /**
+     * @param (\Closure(): bool)|null $startsAfresh whether every stylesheet served before this one ends
+     *        what it opens ({@see ThemeCssMentions::of()}); asked only where it matters. Null = none is.
+     * @return list<array{line:int,message:string}> in line order; empty when clean
+     */
+    public static function problems(string $css, ?\Closure $startsAfresh = null): array
     {
         // Each list is in line order and stops one past the limit, so the first problems of the
         // stylesheet are among them.
-        $problems = [...self::constructs($css), ...self::blockRules(self::blankComments($css))];
+        $constructs = self::constructs($css);
+        $blockRules = self::blockRules(self::blankComments($css));
+        $selectors = $blockRules !== [] && ThemeCssMentions::mayNameOthers($css);
+        if (($constructs !== [] || $selectors) && ($startsAfresh === null || $startsAfresh())) {
+            $mentions = ThemeCssMentions::of($css);
+            if ($mentions !== null && $constructs !== []) {
+                $constructs = self::constructs($mentions->withoutAtRules);
+            }
+            if ($mentions !== null && $selectors) {
+                $blockRules = array_map(
+                    static fn (array $found): array => [
+                        'line' => $found['line'],
+                        'message' => str_replace(ThemeCssMentions::STRUCK, '.', $found['message']),
+                    ],
+                    self::blockRules(self::blankComments($mentions->withoutOtherSelectors())),
+                );
+            }
+        }
+        $problems = [...$constructs, ...$blockRules];
         usort($problems, static fn (array $a, array $b): int => $a['line'] <=> $b['line']);
         if (count($problems) <= self::MAX_PROBLEMS) {
             return $problems;

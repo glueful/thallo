@@ -33,6 +33,7 @@ final class ThemeStylesheetArtifact
     {
         $parts = [];
         $unreadable = [];
+        $startsAfresh = ThemeCssMentions::noneRunsOn($parts);
         $hash = hash_init('sha256');
         hash_update($hash, 'theme-artifact/v' . self::VERSION);
         foreach ([...$files, ...$contributed] as $file) {
@@ -46,7 +47,7 @@ final class ThemeStylesheetArtifact
                 hash_update($hash, basename($file) . "\0unreadable\0\0");
                 continue;
             }
-            $errors = ThemeCssLint::lint($css, basename($file));
+            $errors = ThemeCssLint::lint($css, basename($file), $startsAfresh);
             if ($errors !== []) {
                 throw new ThemeConfigError($errors[0]);
             }
