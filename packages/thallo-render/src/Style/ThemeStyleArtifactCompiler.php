@@ -7,6 +7,7 @@ namespace Thallo\Render\Style;
 use Thallo\Contracts\Style\StyleArtifactCompiler;
 use Thallo\Contracts\Style\StyleCompileFailed;
 use Thallo\Render\ThemeLocator;
+use Thallo\Render\Themes\Store\ThemeResolver;
 
 /**
  * The render pack's {@see StyleArtifactCompiler}: resolves the theme through the same ladder
@@ -21,6 +22,7 @@ final class ThemeStyleArtifactCompiler implements StyleArtifactCompiler
         private readonly ThemeLocator $active,
         private readonly string $themesDir,
         private readonly array $contributedTemplatePaths = [],
+        private readonly ?ThemeResolver $themes = null,
     ) {
     }
 
@@ -29,7 +31,7 @@ final class ThemeStyleArtifactCompiler implements StyleArtifactCompiler
         try {
             $locator = $theme === null
                 ? $this->active
-                : new ThemeLocator($theme, $this->themesDir, null, $this->contributedTemplatePaths);
+                : new ThemeLocator($theme, $this->themesDir, null, $this->contributedTemplatePaths, $this->themes);
             if ($theme !== null && $locator->activePaths()['name'] !== $theme) {
                 throw new \RuntimeException("theme \"{$theme}\" not found");
             }

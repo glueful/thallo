@@ -6,6 +6,7 @@ namespace Thallo\Render;
 
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Contracts\Settings\ThemeSettingProvider;
+use Thallo\Render\Themes\Store\ThemeResolver;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -28,6 +29,7 @@ final class ActiveThemeSource
         private readonly PreviewThemeValidator $validator,
         private readonly string $envTheme,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?ThemeResolver $themes = null,
     ) {
     }
 
@@ -43,9 +45,21 @@ final class ActiveThemeSource
             }
             $this->logger?->warning(
                 "[Thallo] Stored theme '{$override}' is no longer valid; falling back to '{$this->envTheme}'."
-                    . " To see why: php glueful render:theme:check {$override}",
+                    . " To see why: php glueful render:theme:check {$override}"
+                    . $this->recordError($override),
             );
         }
         return $this->memo = $this->envTheme;
+    }
+
+    /** What is wrong with the theme's record: the one fault that is not in the theme's own files. */
+    private function recordError(string $name): string
+    {
+        try {
+            $this->themes?->resolve($name);
+            return '';
+        } catch (ThemeConfigError $e) {
+            return ' ' . $e->getMessage();
+        }
     }
 }

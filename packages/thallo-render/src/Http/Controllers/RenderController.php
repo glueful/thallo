@@ -27,6 +27,7 @@ use Thallo\Render\Templates\RenderTemplateLoader;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\ThemeLocator;
+use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\SiteContext;
 use Thallo\Render\TwigFactory;
 use Thallo\Tenancy\Cache\TenantCacheSegment;
@@ -120,6 +121,8 @@ final class RenderController
         private readonly ?\Thallo\Render\Style\RequestFontSnapshot $fontSnapshots = null,
         /** The workspace's colours stylesheets (custom palette spec §3.4), served by hash. */
         private readonly ?\Thallo\Render\Style\ColorsArtifacts $colorsArtifacts = null,
+        /** Which folder a preview's theme is, and which one a revision in an asset's URL was. */
+        private readonly ?ThemeResolver $themeResolver = null,
     ) {
     }
 
@@ -389,6 +392,7 @@ final class RenderController
                 $base . '/themes',
                 null,
                 $this->contributions?->frozenTemplatePaths() ?? [],
+                $this->themeResolver,
             );
             // DB overrides for the LOCATOR-RESOLVED theme (spec §3): a vanished theme
             // that fell back to `default` must not carry the vanished theme's overrides.
@@ -1016,7 +1020,11 @@ final class RenderController
             return ApiResponse::error('Not Found', 404);
         }
         try {
-            $locator = new ThemeLocator($session->theme, $this->context->getBasePath() . '/themes');
+            $locator = new ThemeLocator(
+                $session->theme,
+                $this->context->getBasePath() . '/themes',
+                resolver: $this->themeResolver,
+            );
             $assets = $locator->activePaths()['assets'];
         } catch (\Throwable) {
             return ApiResponse::error('Not Found', 404);

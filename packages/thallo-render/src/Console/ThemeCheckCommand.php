@@ -11,7 +11,9 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Thallo\Render\Themes\Check\ThemeCheck;
+use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Check\ThemeProblem;
+use Thallo\Render\Themes\Store\ThemeResolver;
 
 /**
  * `render:theme:check <name>` — everything wrong with a theme on disk, as file, line and message,
@@ -23,12 +25,16 @@ use Thallo\Render\Themes\Check\ThemeProblem;
 )]
 final class ThemeCheckCommand extends BaseCommand
 {
+    private readonly ThemeResolver $themes;
+
     /** @param \Closure(): ThemeCheck $check */
     public function __construct(
         private readonly \Closure $check,
-        private readonly string $appThemesDir,
-        private readonly string $packThemesDir,
+        string $appThemesDir,
+        string $packThemesDir,
+        ?ThemeResolver $themes = null,
     ) {
+        $this->themes = $themes ?? new ThemeResolver($appThemesDir, $packThemesDir);
         parent::__construct();
     }
 
@@ -40,13 +46,19 @@ final class ThemeCheckCommand extends BaseCommand
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $name = (string) $input->getArgument('name');
-        $dir = ($name === 'default' ? $this->packThemesDir : $this->appThemesDir) . '/' . $name;
-        if (preg_match('/\A[a-z0-9][a-z0-9_-]*\z/i', $name) !== 1 || !is_dir($dir)) {
+        $isName = preg_match('/\A[a-z0-9][a-z0-9_-]*\z/i', $name) === 1;
+        try {
+            $theme = $isName ? $this->themes->resolve($name) : null;
+        } catch (ThemeConfigError $e) {
+            $this->error(self::text($e->getMessage()));
+            return self::FAILURE;
+        }
+        if ($theme === null) {
             $this->error(sprintf('There is no theme "%s" in themes/.', self::text($name)));
             return self::FAILURE;
         }
 
-        $result = ($this->check)()->check($dir);
+        $result = ($this->check)()->check($theme->dir, $theme->version === null ? null : $name);
         $this->line(implode(', ', [
             self::count($result->counts['templates'], 'template'),
             self::count($result->counts['stylesheets'], 'stylesheet'),

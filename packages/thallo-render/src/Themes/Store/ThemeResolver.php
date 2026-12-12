@@ -11,7 +11,8 @@ use Thallo\Render\ThemeConfigError;
  *
  * `default` is the pack's. A theme with a record is what the record names, in any case of its name,
  * and hides a hand-copied folder of that name. Any other is themes/{name}/, as it always was: the
- * name as it was given, a path or a link followed, but never into .installed or .incoming.
+ * name as it was given, a path or a link followed, but never by way of .installed or .incoming. A
+ * path that is the folder of a theme with a record is that theme, whatever its spelling.
  *
  * The answers are remembered until {@see forget()}, so a request or a job uses one version to its
  * end, and a lease on each installed version keeps cleanup away from it for as long.
@@ -23,6 +24,8 @@ final class ThemeResolver
     private readonly ThemeRecords $records;
     private int $unit = 0;
 
+    /** @var array<string,string> path as given => the name whose record it would have */
+    private array $paths = [];
     /** @var array<string,ResolvedTheme|null|false> lower-cased name => its theme; false: it has no record */
     private array $recorded = [];
     /** @var array<string,?ResolvedTheme> name as given, with no record => its folder */
@@ -51,7 +54,7 @@ final class ThemeResolver
             $dir = $this->packThemesDir . '/default';
             return is_dir($dir) ? new ResolvedTheme('default', $dir, null, null, 'pack') : null;
         }
-        $key = strtolower($name);
+        $key = $this->recordName($name);
         if (!array_key_exists($key, $this->recorded)) {
             $this->recorded[$key] = $this->fromRecord($key, null);
         }
@@ -75,21 +78,22 @@ final class ThemeResolver
         if (!ThemeRecord::isId($revision)) {
             return null;
         }
-        $key = strtolower($name);
-        $current = $this->recorded[$key] ?? null;
+        $name = $this->recordName($name);
+        $current = $this->recorded[$name] ?? null;
         if ($current instanceof ResolvedTheme && $current->revision === $revision) {
             return $current;
         }
-        $key .= '@' . $revision;
+        $key = $name . '@' . $revision;
         if (!array_key_exists($key, $this->revisions)) {
-            $this->revisions[$key] = $this->fromRecord(strtolower($name), $revision) ?: null;
+            $this->revisions[$key] = $this->fromRecord($name, $revision) ?: null;
         }
         return $this->revisions[$key];
     }
 
     /**
      * Every theme there is: the pack's first, then the site's. One whose record is broken is among
-     * them, and resolving it says so.
+     * them, and resolving it says so. One with a folder in themes/ goes by the folder's spelling, as
+     * the choices and overrides saved before it had a record do.
      *
      * @return list<string>
      */
@@ -98,13 +102,19 @@ final class ThemeResolver
         return $this->names ??= ['default', ...$this->siteNames()];
     }
 
+    /** Whether a hand-copied folder of this name is hidden, or would be: a deleted theme has a record too. */
+    public function hasRecord(string $name): bool
+    {
+        return $this->records->read($name) !== null;
+    }
+
     /** Drops what it remembers and its leases, and starts a new unit of work. */
     public function forget(): void
     {
         foreach ($this->leases as $lease) {
             $lease->release();
         }
-        $this->recorded = $this->folders = $this->revisions = $this->leases = [];
+        $this->paths = $this->recorded = $this->folders = $this->revisions = $this->leases = [];
         $this->names = null;
         $this->unit++;
         clearstatcache(true);
@@ -124,6 +134,47 @@ final class ThemeResolver
             throw new \InvalidArgumentException("'{$name}' and '{$version}' do not name an installed version.");
         }
         return "{$this->themesDir}/.installed/{$name}/{$version}";
+    }
+
+    /** The name a record would have for what is asked for; no record is found by a path that has none. */
+    private function recordName(string $name): string
+    {
+        return str_contains($name, '/') ? $this->paths[$name] ??= $this->themeAt($name) : strtolower($name);
+    }
+
+    /** The theme with a record whose folder in themes/ a path is, there or not; else the path itself. */
+    private function themeAt(string $path): string
+    {
+        $recorded = $this->records->names();
+        if ($recorded === []) {
+            return $path;
+        }
+        $dir = (string) preg_replace('~(?:/+\.?)+\z~', '', $this->themesDir . '/' . $path);
+        $entry = strtolower(basename($dir));
+        if ($entry !== '..' && self::isSameFolder(dirname($dir), $this->themesDir)) {
+            return in_array($entry, $recorded, true) ? $entry : $path;
+        }
+        foreach ($recorded as $name) {
+            $folder = $this->folderInAnyCase($name);
+            // Where a link in themes/ leads is a folder of its own.
+            if ($folder !== null && !is_link($folder) && self::isSameFolder($dir, $folder)) {
+                return $name;
+            }
+        }
+        return $path;
+    }
+
+    private static function isSameFolder(string $a, string $b): bool
+    {
+        $a = self::identity($a);
+        return $a !== null && $a === self::identity($b);
+    }
+
+    /** @return ?array{int, int} what a path is on the disk, links followed; null when nothing is there */
+    private static function identity(string $path): ?array
+    {
+        $stat = @stat($path);
+        return $stat === false ? null : [$stat['dev'], $stat['ino']];
     }
 
     /**
@@ -183,36 +234,54 @@ final class ThemeResolver
         // Not held to a naming rule: RENDER_THEME may be any path, such as ../shared. A name chosen in
         // the admin is, by RenderThemeValidator.
         $dir = $this->themesDir . '/' . $name;
-        clearstatcache(true);
-        return is_dir($dir) && !$this->isKeptFromView($dir)
+        // Not true here: that would also empty PHP's memory of where every file is, which lasts from one
+        // request to the next.
+        clearstatcache();
+        return is_dir($dir) && !$this->passesTheStore($dir)
             ? new ResolvedTheme($name, $dir, null, null, 'folder')
             : null;
     }
 
     /**
-     * Whether a folder is, or is in, .installed or .incoming, whichever way the path gets there. Only a
-     * record opens a version, and nothing opens an upload. Folders are compared by what they are on the
-     * disk, not by their spelling: a link and other letters can lead to the same one.
+     * Whether the way to a folder leads through .installed or .incoming, also when it leads out again.
+     * Only a record opens a version, and nothing opens an upload. Each step is followed as the system
+     * does, links included, and compared by what it is on the disk, not by its spelling.
      */
-    private function isKeptFromView(string $dir): bool
+    private function passesTheStore(string $dir): bool
     {
-        $closed = [];
-        foreach (['.installed', '.incoming'] as $name) {
-            $stat = @stat($this->themesDir . '/' . $name);
-            if ($stat !== false) {
-                $closed[] = [$stat['dev'], $stat['ino']];
+        $closed = array_filter(array_map(
+            fn (string $name): ?array => self::identity($this->themesDir . '/' . $name),
+            ['.installed', '.incoming'],
+        ));
+        if ($closed === []) {
+            return false;
+        }
+        $at = '';
+        $links = 0;
+        $steps = explode('/', str_starts_with($dir, '/') ? $dir : getcwd() . '/' . $dir);
+        while ($steps !== []) {
+            $step = array_shift($steps);
+            if ($step === '' || $step === '.') {
+                continue;
             }
-        }
-        $path = $closed === [] ? '' : realpath($dir);
-        if ($path === false) {
-            return true;
-        }
-        while ($path !== '') {
-            $stat = @stat($path);
-            if ($stat !== false && in_array([$stat['dev'], $stat['ino']], $closed, true)) {
+            if ($step === '..') {
+                $at = rtrim(dirname($at), '/');
+                continue;
+            }
+            $next = $at . '/' . $step;
+            if (in_array(self::identity($next), $closed, true)) {
                 return true;
             }
-            $path = dirname($path) === $path ? '' : dirname($path);
+            $target = is_link($next) ? (string) readlink($next) : null;
+            if ($target === null) {
+                $at = $next;
+                continue;
+            }
+            if (++$links > 40) {
+                return true;
+            }
+            $at = str_starts_with($target, '/') ? '' : $at;
+            array_unshift($steps, ...explode('/', $target));
         }
         return false;
     }
@@ -241,16 +310,18 @@ final class ThemeResolver
             }
         }
         foreach ($recorded as $name) {
+            $folder = $this->folderInAnyCase($name);
+            $listed = $folder === null ? $name : basename($folder);
             try {
                 $record = $this->records->read($name);
             } catch (ThemeConfigError) {
-                $names[] = $name;
+                $names[] = $listed;
                 continue;
             }
             $isGone = $record === null || $record->deleted
-                || ($record->current === ThemeRecord::FOLDER && $this->folderInAnyCase($name) === null);
+                || ($record->current === ThemeRecord::FOLDER && $folder === null);
             if (!$isGone) {
-                $names[] = $name;
+                $names[] = $listed;
             }
         }
         sort($names);
@@ -260,7 +331,7 @@ final class ThemeResolver
     /** @return list<string> the folders in themes/, links to one included, nothing hidden */
     private function folderNames(): array
     {
-        clearstatcache(true);
+        clearstatcache();
         $names = [];
         foreach (is_dir($this->themesDir) ? (scandir($this->themesDir) ?: []) : [] as $entry) {
             if ($entry[0] !== '.' && is_dir($this->themesDir . '/' . $entry)) {
