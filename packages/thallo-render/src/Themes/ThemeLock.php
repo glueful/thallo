@@ -106,23 +106,17 @@ final class ThemeLock implements ThemeChangeLock
             $session = $this->db->newPdo();
             // A statement prepared on the server would stay behind a pooler too.
             $session->setAttribute(\PDO::ATTR_EMULATE_PREPARES, true);
-            $session->beginTransaction();
-            // Whatever the host's default: so each statement's snapshot ends with it, and the open
-            // transaction keeps no old rows from being cleared out.
-            $session->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-            // It stands idle for as long as the work takes, which is the purpose. These would end it, and
-            // let another change in. The second is new in PostgreSQL 17.
-            $session->exec("SELECT set_config(name, '0', true) FROM pg_settings"
-                . " WHERE name IN ('idle_in_transaction_session_timeout', 'transaction_timeout')");
+            self::begin($session);
             $try = 'SELECT pg_try_advisory_xact_lock' . self::suffix($mode) . '(' . self::key() . ')';
             while ($session->query($try)->fetchColumn() !== true) {
                 $isTaken = true;
+                $session->rollBack(); // so a pooler can give the connection to others meanwhile
                 $left = $deadline - hrtime(true);
                 if ($left <= 0) {
-                    $session->rollBack();
                     throw new ThemeChangeBusy();
                 }
                 usleep((int) min(self::POLL_MS * 1000, ceil($left / 1000)));
+                self::begin($session);
             }
         } catch (\PDOException $e) {
             // The host's limit on connections, say, or a pooler that refuses one of these statements.
@@ -133,6 +127,18 @@ final class ThemeLock implements ThemeChangeLock
             throw $isTaken ? new ThemeChangeBusy() : new ThemeChangeLockUnavailable($e);
         }
         return $session;
+    }
+
+    private static function begin(\PDO $session): void
+    {
+        $session->beginTransaction();
+        // Whatever the host's default: so each statement's snapshot ends with it, and the open
+        // transaction keeps no old rows from being cleared out.
+        $session->exec('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        // It stands idle for as long as the work takes, which is the purpose. These would end it, and
+        // let another change in. The second is new in PostgreSQL 17.
+        $session->exec("SELECT set_config(name, '0', true) FROM pg_settings"
+            . " WHERE name IN ('idle_in_transaction_session_timeout', 'transaction_timeout')");
     }
 
     /** Whatever is wrong here, the work is done: its answer, or its own exception, is what counts. */
