@@ -11,6 +11,7 @@ use Twig\Error\SyntaxError;
 use Twig\Loader\ArrayLoader;
 use Twig\Node\BlockReferenceNode;
 use Twig\Node\EmbedNode;
+use Twig\Node\Expression\ArrowFunctionExpression;
 use Twig\Node\Expression\Binary\AndBinary;
 use Twig\Node\Expression\Binary\ElvisBinary;
 use Twig\Node\Expression\Binary\NullCoalesceBinary;
@@ -40,7 +41,8 @@ use Twig\Source;
  *
  * `target` is null when it is not a constant string. `optional` is `ignore missing`. `conditional`
  * means the template can be drawn without this step: it sits in an `if`, a `for`, a macro, a
- * ternary or an `and`/`or`/`??`/`?:`, or draws only one block. `inBlock` means it sits in a
+ * ternary, an `and`/`or`/`??`/`?:` or an arrow function, it draws only one block, or it sits in a
+ * block this template leaves to its parent (or an embed to its target) to draw. `inBlock` means it sits in a
  * `{% block %}`, which a template that extends, embeds or uses this one may replace.
  *
  * @phpstan-type Dependency array{
@@ -60,6 +62,7 @@ final class TemplateDependencies
         OrBinary::class,
         NullCoalesceBinary::class,
         ElvisBinary::class,
+        ArrowFunctionExpression::class,
     ];
 
     /** @var array<string, Dependency> */
@@ -107,10 +110,10 @@ final class TemplateDependencies
                 $this->walk($module->getNode($part), $conditional, $inBlock, $module, $drawn);
             }
         }
-        // Not drawn here: the parent draws them.
+        // Not drawn here: whether they are is the parent's to say.
         foreach ($module->getNode('blocks') as $name => $block) {
             if (!isset($drawn[$name])) {
-                $this->drawBlock((string) $name, $conditional, $module, $drawn);
+                $this->drawBlock((string) $name, true, $module, $drawn);
             }
         }
     }
@@ -136,7 +139,8 @@ final class TemplateDependencies
             }
         } elseif ($node instanceof BlockReferenceExpression && $node->hasNode('template')) {
             $this->add('block', $node->getNode('template'), false, true, $inBlock);
-        } elseif ($node instanceof BlockReferenceExpression) {
+        } elseif ($node instanceof BlockReferenceExpression && !$node->isDefinedTestEnabled()) {
+            // `block('a') is defined` draws nothing.
             $this->drawBlock((string) StyleCalls::constant($node->getNode('name')), $conditional, $module, $drawn);
         } elseif ($node instanceof BlockReferenceNode) {
             $this->drawBlock((string) $node->getAttribute('name'), $conditional, $module, $drawn);
