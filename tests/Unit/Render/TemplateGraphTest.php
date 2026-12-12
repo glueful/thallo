@@ -307,6 +307,13 @@ final class TemplateGraphTest extends TestCase
             ],
             "box.twig:1 {$again} box.twig > h.twig > box.twig.",
         ];
+        yield 'use' => [
+            [
+                'parts.twig' => "{% block h %}{% include 'page.twig' %}{% endblock %}",
+                'page.twig' => "{% use 'parts.twig' %}{% block h %}x{% endblock %}",
+            ],
+            "page.twig:1 {$again} page.twig > parts.twig > page.twig.",
+        ];
         yield 'an embed of itself, in the block it replaces' => [
             ['a.twig' => "{% block h %}{% embed 'a.twig' %}{% block h %}x{% endblock %}{% endembed %}{% endblock %}"],
             "a.twig:1 {$again} a.twig > a.twig.",
@@ -370,6 +377,27 @@ final class TemplateGraphTest extends TestCase
             ['a.twig' => $kept . "\n" . $child, 'b.twig' => $inBlock],
             1,
         ];
+    }
+
+    /** Twig takes no blocks from a template that extends or draws outside them, so these fail at once. */
+    #[DataProvider('useCirclesTwigRefuses')]
+    public function testAUseCircleWithNothingToReplaceRefuses(string $used): void
+    {
+        $templates = ['a.twig' => "{% use 'b.twig' %}", 'b.twig' => $used];
+        $this->write('theme', $templates);
+
+        $problems = $this->problems();
+        self::assertSame(['a.twig:1 never ends: a.twig > b.twig > a.twig.'], self::format($problems));
+        self::assertTrue($problems[0]->refuses);
+        $this->expectExceptionMessage('cannot be used as a trait');
+        self::render($templates, 'a.twig');
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function useCirclesTwigRefuses(): iterable
+    {
+        yield 'use and extends' => ["{% extends 'a.twig' %}"];
+        yield 'an include outside any block' => ["{% block h %}{% endblock %}{% include 'a.twig' %}"];
     }
 
     /** One on a line runs sometimes and one is in a block: neither makes the other certain. */

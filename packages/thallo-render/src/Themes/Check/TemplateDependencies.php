@@ -41,7 +41,7 @@ use Twig\Source;
  * `target` is null when it is not a constant string. `optional` is `ignore missing`. `conditional`
  * means the template can be drawn without this step: it sits in an `if`, a `for`, a macro, a
  * ternary or an `and`/`or`/`??`/`?:`, or draws only one block. `inBlock` means it sits in a
- * `{% block %}`, which a template that extends this one may replace.
+ * `{% block %}`, which a template that extends, embeds or uses this one may replace.
  *
  * @phpstan-type Dependency array{
  *   kind:'extends'|'include'|'block'|'use'|'embed'|'import',
