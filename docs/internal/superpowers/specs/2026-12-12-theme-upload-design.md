@@ -117,8 +117,11 @@ Restoring an old version gets a new revision too; it never reuses its first one.
 - the Twig cache folder and the in-process stylesheet memos, which are keyed by theme name today;
 - the appearance fingerprint, so page, error and shop cache keys all change. A render that began
   before a replacement stores its page under the old key, where nobody looks for it;
-- theme asset URLs, beside the existing modification time, and the gallery screenshot URL. An asset
-  request naming the previous or a retired revision is served from that version while it is kept.
+- theme asset URLs, **in the path**: `/theme-assets/~{theme}/{revision}/…`, the layered stylesheet's
+  included. A picture or font a stylesheet links with a relative `url()`, and a module a script
+  imports, then come from the same version with no rewriting of the theme's files. The gallery
+  screenshot is one file and keeps its query. An asset request naming the previous or a retired
+  revision is served from that version while it is kept.
 
 A hand-copied theme with no record has no revision: its keys and URLs stay exactly as they are.
 Pages are also purged after each change in every workspace using the theme, as tidiness only.

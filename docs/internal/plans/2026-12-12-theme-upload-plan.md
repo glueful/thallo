@@ -317,10 +317,10 @@ Where the revision goes, only when there is one:
 | Twig cache folder | `{name}@{revision}` (today `{name}`) |
 | The two stylesheet memos | key `{name}@{revision}` |
 | `ThemeAppearanceSource::segments()` | a last segment, `v` plus the revision's first 12 characters |
-| `asset()` | `&r={revision}` after `&v=` |
+| `asset()` and the layered stylesheet's URL | `/theme-assets/~{name}/{revision}/{path}`, with `?t=` and `&v=` as today; the preview's asset base takes the same segment |
 | Screenshot URL | `&r={revision}` |
 
-`themeAsset` reads `t` and `r`. With an `r`, the file comes from the version that revision maps to in the record of the theme `t` (the active theme with no `t`), and **an unknown revision is a 404 sent with `Cache-Control: no-store`**. With no `r` it behaves exactly as today. The preview asset route does the same.
+**Why the path and not a query** (changed after Task 5's review): a stylesheet's relative `url()` and a script's relative `import` drop the query but keep the path, so they stay in the same version. `themeAsset` takes the segment off only when it has exactly that form and the theme has a record; any other path is served as today, a folder that happens to be called `~x` included. With the segment, the file comes from the version that revision maps to in that theme's record, and **an unknown revision is a 404 sent with `Cache-Control: no-store`**. With no segment it behaves exactly as today. The preview asset route does the same. Test: a picture linked from the CSS and a module imported by a script, each asked for after a Replace, come from the page's version.
 
 - [ ] **Step 1: Write the failing tests**
 
