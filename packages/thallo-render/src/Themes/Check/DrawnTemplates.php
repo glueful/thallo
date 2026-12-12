@@ -21,12 +21,15 @@ use Twig\Node\Node;
  * Where a page that the site draws always needs a template of a pack that is switched off, so that it
  * fails until the pack is on.
  *
- * It starts from the few templates that every site draws and follows only what always runs: a block as
- * the page has it, not as its layout does where the page replaces it, and nothing in a condition. Every
- * other template counts as not drawn. One for a content type may be for a type the site does not have,
- * a layout for one nobody made, and a block of the page builder is drawn only where somebody put it.
- * The list is short because a wrong refusal is worse than a missed one: it keeps a theme that works
- * from being used. Nor does it go into a template the pack has too, which is there for its own pages.
+ * It starts from the few templates that nearly every site draws and follows only what always runs: a
+ * block as the page has it, not as its layout does where the page replaces it, and nothing in a
+ * condition. One of the few, `entry.twig`, is never drawn on a site where every content type has its
+ * own `entry/{type}.twig` or a saved layout (drawn by `layouts/entry.twig`); it counts as drawn there
+ * too. Every other template counts as not drawn. One for a content type may be for a type the site does
+ * not have, a layout for one nobody made, and a block of the page builder is drawn only where somebody
+ * put it. The list is short because a wrong refusal is worse than a missed one: it keeps a theme that
+ * works from being used. Nor does it go into a template the pack has too, which is there for its own
+ * pages.
  *
  * The theme may be an upload nobody has checked, so what a template needs is settled once, whichever
  * pages lead to it. Only its blocks are gone through for each page, which may replace them, and that
