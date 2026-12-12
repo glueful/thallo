@@ -9,9 +9,9 @@ as the next release, never a mutated tag.
 
 ### Added
 - **Check a theme before you use it.** `php glueful render:theme:check <name>` lists every problem in
-  a theme on disk, with the file and line: what stops it loading, what the template rules refuse,
-  and templates that name a missing one or go round for ever. It also lists the scripts it finds in
-  the theme.
+  a theme on disk, with the file and line. What stops the site using the theme comes first, apart
+  from what the template rules refuse and templates that name a missing one or go round for ever. It
+  also lists the scripts it finds in the theme.
 
 ### Fixed
 - **A theme that would break the site is no longer offered.** A theme with a wrong `settings` entry
@@ -26,9 +26,9 @@ as the next release, never a mutated tag.
   warning. A `settings` or CSS problem never stops `thallo:provision`, which prints it as a warning.
   Duplicating such a theme says the same, where it said the theme was unknown.
 - **A theme with a lot of CSS no longer runs the server out of memory.** A few megabytes of ordinary
-  CSS were enough to end a page, the Appearance page or `thallo:provision`. Five megabytes now take
-  well under a second and little memory. A comment of a megabyte or more also hid a forbidden
-  `!important` after it; Thallo now finds it, and lists at most 50 problems for one stylesheet.
+  CSS were enough to end a page. Five megabytes now take well under a second and little memory. A
+  comment of a megabyte or more also hid a forbidden `!important` after it; Thallo now finds it, and
+  lists at most 50 problems for one stylesheet.
 - **A template that never ends no longer takes the server down.** A template that kept including
   itself, from a theme or from the Theme editor, ran until the server was out of memory. Thallo now
   stops a page whose templates, blocks and macros nest more than 128 deep: the visitor gets your

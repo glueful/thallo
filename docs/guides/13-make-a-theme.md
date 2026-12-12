@@ -242,19 +242,23 @@ which is the one difference from editing on disk, where nothing checks your work
 $ php glueful render:theme:check my-theme
 ```
 
-It lists every problem as file, line and message, and exits 1 when there is one:
+It lists every problem as file, line and message, and exits 1 when there is one. They come in two
+lists:
 
-- **What stops the theme loading**: its `theme.json` and its stylesheets. Such a theme has no card,
-  except that a CSS rule does not cost it the card while the page cache is off.
-- **What the template policy refuses**, by the same rules as a template saved in the admin.
-- **Templates that need one another in a way that cannot work**: one that names a template that is
-  not there, and a circle that never ends. A template that includes itself inside an `if` or a `for`
-  is an ordinary way to draw a tree, so it is only mentioned.
+- **Stops the site using this theme**: a missing `templates/`, and what is wrong in its `theme.json`
+  and its stylesheets. Such a theme has no card, and look here when the site has dropped the one you
+  chose. While the page cache is off, a problem in the CSS does not cost a theme its card, so it is
+  listed apart, as what will stop the site once the cache is on.
+- **Template rules**: what the template policy refuses, by the same rules as a template saved in the
+  admin, and templates that need one another in a way that cannot work: one that names a template
+  that is not there, and a circle that never ends. These do not take a theme you copied to the
+  server off the Appearance page.
 
-The last two do not take a theme you copied to the server off the Appearance page: you can serve it
-as it is. The command also lists what it finds that runs in your visitors' browsers: script files,
+A template that includes itself inside an `if` or a `for` is an ordinary way to draw a tree, so it is
+only mentioned. The command also lists what it finds that runs in your visitors' browsers: script files,
 `<script>` tags other than `runtime_script()`, inline event handlers and `javascript:` links, in
-templates and in SVG files. That list is a help when you are handed somebody else's theme, not a
+templates and in SVG files. It lists up to 50 for one file, and says so when a file could not be read
+to its end. That list is a help when you are handed somebody else's theme, not a
 guarantee. `blocks/html.twig` and `blocks/shortcode.twig` are never checked, because the policy does
 not allow what they do.
 
