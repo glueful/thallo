@@ -51,16 +51,42 @@ final class ThemeCheckCommandTest extends AppTestCase
         self::assertStringNotContainsString('passes', $output);
     }
 
+    /** Owners come here to learn why the site dropped a theme, and a template rule is not why. */
+    public function testWhatStopsTheSiteIsListedApartFromTheTemplateRules(): void
+    {
+        $bad = ['templates/index.twig' => '{{ a|shuffle }}'];
+        [$exit, $output] = $this->checkTheme($this->theme($bad, ['settings' => ['sidebar' => true]]));
+
+        self::assertSame(1, $exit);
+        self::assertMatchesRegularExpression(
+            '/Stops the site using this theme:\s+theme\.json:1 .*sidebar.*'
+                . 'Template rules \(these do not take a copied theme off the site\):\s+templates\/index\.twig:1 /s',
+            $output,
+        );
+        self::assertStringContainsString('2 problems', $output);
+
+        [$exit, $output] = $this->checkTheme($this->theme($bad));
+        self::assertSame(1, $exit);
+        self::assertStringNotContainsString('Stops the site', $output);
+        self::assertStringContainsString('Template rules', $output);
+        self::assertStringContainsString('It keeps its card', $output);
+    }
+
     /** The site may serve such a theme with its page cache off; the command still says. */
     public function testACssProblemIsReportedWhateverThePageCacheDoes(): void
     {
         $theme = $this->theme(['assets/site.css' => "\n@import 'x.css';"]);
+        $title = [true => 'Stops the site using this theme:', false => 'Stops the site using this theme once the page '
+            . 'cache is on (RENDER_CACHE_ENABLED is off now):'];
         foreach ([true, false] as $cache) {
             $app = self::bootAppWithConfigOverride('render', ['theme' => 'default', 'cache_enabled' => $cache]);
             $tester = new CommandTester($app->getContainer()->get(ThemeCheckCommand::class));
 
             self::assertSame(1, $tester->execute(['name' => $theme]));
-            self::assertStringContainsString('assets/site.css:2 @import', $tester->getDisplay());
+            self::assertStringContainsString(
+                $title[$cache] . "\n  assets/site.css:2 @import",
+                $tester->getDisplay(),
+            );
         }
         self::resetSharedRepositoryConnection();
         self::restoreSharedPermissionProvider();

@@ -438,7 +438,13 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
      */
     public static function makeThemeLoadCheck(ContainerInterface $container): ThemeLoadCheck
     {
-        return new ThemeLoadCheck($container->has(CacheStore::class) ? $container->get(CacheStore::class) : null);
+        try {
+            $cache = $container->has(CacheStore::class) ? $container->get(CacheStore::class) : null;
+        } catch (\Throwable) {
+            // An unreachable Redis, say: the check only answers faster with a cache.
+            $cache = null;
+        }
+        return new ThemeLoadCheck($cache);
     }
 
     public static function makeThemeCheck(ContainerInterface $container): ThemeCheck
@@ -460,6 +466,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             new TemplateGraph(new TemplateDependencies($extension)),
             $contributed,
             $default,
+            (bool) config($container->get(ApplicationContext::class), 'render.cache_enabled', true),
         );
     }
 

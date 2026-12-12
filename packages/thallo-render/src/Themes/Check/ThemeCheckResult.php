@@ -13,6 +13,9 @@ final class ThemeCheckResult
      * @param list<array{file:string,line:int,what:string}> $scripts what can run in a visitor's browser
      * @param list<string> $diskOnly the theme's own copies of the templates the rules never allow
      * @param array{templates:int,stylesheets:int,fonts:int} $counts files in the folder
+     * @param list<ThemeProblem> $stops the first of $problems: what keeps the site from using it
+     * @param list<ThemeProblem> $stopsWithPageCache those after them: what will, once the page cache
+     *        is on; empty while it is, because $stops then holds them
      */
     public function __construct(
         public readonly array $problems,
@@ -20,12 +23,20 @@ final class ThemeCheckResult
         public readonly array $scripts,
         public readonly array $diskOnly,
         public readonly array $counts,
+        public readonly array $stops = [],
+        public readonly array $stopsWithPageCache = [],
     ) {
     }
 
     public function passes(): bool
     {
         return $this->problems === [];
+    }
+
+    /** @return list<ThemeProblem> the rest of $problems, which leave a theme on disk usable */
+    public function templateProblems(): array
+    {
+        return array_slice($this->problems, count($this->stops) + count($this->stopsWithPageCache));
     }
 
     /** @return array<string,mixed> */
@@ -42,6 +53,8 @@ final class ThemeCheckResult
             'scripts' => $this->scripts,
             'disk_only' => $this->diskOnly,
             'counts' => $this->counts,
+            'stops' => $rows($this->stops),
+            'stops_with_page_cache' => $rows($this->stopsWithPageCache),
         ];
     }
 }

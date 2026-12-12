@@ -22,6 +22,7 @@ final class ThemeCheck
     /**
      * @param list<string> $contributedTemplateDirs the active packs' templates folders, in order
      * @param string $defaultThemeDir the shipped default theme's folder
+     * @param bool $pageCache whether the site's page cache is on, and with it needs the theme's styles
      */
     public function __construct(
         private readonly ThemeLoadCheck $load,
@@ -29,11 +30,15 @@ final class ThemeCheck
         private readonly TemplateGraph $graph,
         private readonly array $contributedTemplateDirs,
         private readonly string $defaultThemeDir,
+        private readonly bool $pageCache = true,
     ) {
     }
 
-    /** @param string $dir the theme's folder, the one that holds theme.json */
-    public function check(string $dir): ThemeCheckResult
+    /**
+     * @param string $dir the theme's folder, the one that holds theme.json
+     * @param ?string $name what the messages call the theme; null = as its folder and theme.json do
+     */
+    public function check(string $dir, ?string $name = null): ThemeCheckResult
     {
         $dir = rtrim($dir, '/');
         $files = [...self::files($dir, 'assets'), ...self::files($dir, 'templates')];
@@ -67,9 +72,12 @@ final class ThemeCheck
             => [$a->file, $a->line] <=> [$b->file, $b->line]);
 
         $extensions = array_count_values(array_map(self::extension(...), $files));
+        $load = $this->load->problems($dir, name: $name);
+        // The same list without its last part, the styles.
+        $always = $this->pageCache ? count($load) : count($this->load->problems($dir, false, $name));
         return new ThemeCheckResult(
             [
-                ...$this->load->problems($dir),
+                ...$load,
                 ...array_values(array_filter($found, static fn (ThemeProblem $p): bool => $p->refuses)),
             ],
             array_values(array_filter($found, static fn (ThemeProblem $p): bool => !$p->refuses)),
@@ -80,6 +88,8 @@ final class ThemeCheck
                 'stylesheets' => $extensions['css'] ?? 0,
                 'fonts' => array_sum(array_intersect_key($extensions, array_flip(self::FONTS))),
             ],
+            array_slice($load, 0, $always),
+            array_slice($load, $always),
         );
     }
 
