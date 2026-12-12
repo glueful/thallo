@@ -256,6 +256,7 @@ final class ThemeResolver { public function __construct(string $themesDir, strin
     public function versionDir(string $name, string $version): string; }
 final class ThemeLease { // flock on .installed/{name}/{version}.lease, opened for reading
     public static function hold(string $versionDir): ?self; public function release(): void;
+    public static function takeAlone(string $versionDir): ?self; // LOCK_EX | LOCK_NB: cleanup removes a version only while it holds this
     public static function heldByAnyone(string $versionDir): bool; }
 final class ThemeFiles { public static function fingerprint(string $dir): string; // sha256 over sorted path, size, sha256; links refused
     public static function copy(string $from, string $to): void; public static function remove(string $dir): void; } // remove never follows a link
@@ -482,6 +483,8 @@ testItLeavesAVersionAnotherProcessIsReadingAndTakesItLater(); testItGoesOnPastAF
 
 - Consumes: Task 9.
 - Produces: `ThemeChanges::install(string $token, string $userUuid, bool $live): ResolvedTheme` and `duplicate(string $token, string $userUuid, bool $live): ResolvedTheme`. The terminal passes `cli` as the user. Both throw `ThemeChangeRefused` (`reason`: `changed`, `taken`, `live`, `problems`, `conflict`, `unwritable`; plus the list to show). `?callable $step` on the constructor is called with each step's name, for the crash tests.
+
+Version ids come from `ThemeRecord::newId()`, and folders and files get their rights explicitly, whatever the umask. Duplicating a hand-copied theme that holds links goes on working as it does today: the copy gets the linked files' contents, never the links.
 
 Before the lock, Install copies the upload into a fresh folder in `.incoming/` and writes the name into the copy's `theme.json`. The locked part, in order: cleanup → `changedSince()` → the copy matches the reviewed files apart from that name → name free → a review with any `goes_live_on` needs `$live` → `ThemeCheck` on the copy → `OverrideCheck` with fresh `effects()` → rename to the version folder and create its lease file → write the record → `used()` → `ThemeChanged` → audit (`theme.installed`). Duplicate copies its source the same way, and its commit is the rename to `themes/{name}/`. It keeps the two disk-only templates.
 
