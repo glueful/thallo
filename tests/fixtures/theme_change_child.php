@@ -11,6 +11,9 @@
  *   clone <name>        copies the shipped theme with the command, and prints what it says and its exit code
  *   check <zip> <how>   checks a zip with the command, and prints `unpacked` when it is; how it ends then is
  *                       `well`, `memory` (a fatal error) or the number of a signal it gets
+ *   command <wait> <name> <arguments>...
+ *                       runs the command as a terminal does, with this process's input. With `signal` for
+ *                       <wait> it gets SIGINT when its change has been recorded
  *   choose <theme>      holds the lock on theme changes shared, as whoever chooses a theme does; then
  *                       waits, and chooses it
  *   visit               keeps asking for the home page, as a worker that serves one visitor after another, and
@@ -25,6 +28,7 @@ declare(strict_types=1);
 use Glueful\Application as SiteApplication;
 use Glueful\Bootstrap\ApplicationContext;
 use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\StreamOutput;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -37,12 +41,19 @@ use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Support\ThemeChangeServices;
 use Thallo\Render\Console\ThemeCheckCommand;
 use Thallo\Render\Console\ThemeCloneCommand;
+use Thallo\Render\Console\ThemeDeleteCommand;
+use Thallo\Render\Console\ThemeInstallCommand;
+use Thallo\Render\Console\ThemeReplaceCommand;
+use Thallo\Render\Console\ThemeRestoreCommand;
 use Thallo\Render\Themes\Archive\ThemeArchiveReader;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeChangeRefused;
+use Thallo\Render\Themes\ThemeChanges;
+use Thallo\Render\Themes\ThemeReviews;
+use Thallo\Render\Themes\ThemeUploads;
 
-$themeDisk = $argv[8] ?? '';
+$themeDisk = $argv[1] === 'command' ? '' : $argv[8] ?? '';
 require __DIR__ . '/theme_disk_faults.php';
 $container = require __DIR__ . '/thallo_child_boot.php';
 $mode = $argv[1];
@@ -80,6 +91,31 @@ if ($mode === 'check') {
         static fn (): ThemeArchiveReader => $container->get(ThemeArchiveReader::class),
     ));
     $console->run(new ArrayInput(['command' => 'render:theme:check', 'name' => $argv[2]]), new StreamOutput(STDOUT));
+    exit;
+}
+if ($mode === 'command') {
+    $console = new Application();
+    if ($argv[2] === 'signal') {
+        $themesDir = $container->get(ApplicationContext::class)->getBasePath() . '/themes';
+        $services = new ThemeChangeServices($container, $themesDir, $themesDir . '/../packages/thallo-render/themes/'
+            . 'default');
+        $console->add(new ThemeReplaceCommand(
+            static fn (): ThemeUploads => $container->get(ThemeUploads::class),
+            static fn (): ThemeReviews => $services->reviews(),
+            static fn (): ThemeChanges => $services->changes(static function (string $step) use ($say): void {
+                $say($step);
+                $step !== 'recorded' ?: posix_kill(getmypid(), \SIGINT);
+            }),
+            $themesDir,
+        ));
+    } else {
+        $commands = [
+            ThemeInstallCommand::class, ThemeReplaceCommand::class, ThemeRestoreCommand::class,
+            ThemeDeleteCommand::class,
+        ];
+        array_map(static fn (string $command) => $console->add($container->get($command)), $commands);
+    }
+    $console->run(new ArgvInput(['glueful', ...array_slice($argv, 3)]), new StreamOutput(STDOUT));
     exit;
 }
 if ($mode === 'choose') {
@@ -162,7 +198,11 @@ $changes = (new ThemeChangeServices($container, $themesDir, $default))->changes(
 );
 $say('ready');
 try {
-    $mode === 'delete' ? $changes->delete($token, $user) : $changes->$mode($token, $user, $live === '1');
+    if ($mode === 'delete') {
+        $say('left behind: ' . ($changes->delete($token, $user) ?? 'nothing'));
+    } else {
+        $changes->$mode($token, $user, $live === '1');
+    }
     $say('done');
 } catch (ThemeChangeRefused $e) {
     $say("{$e->reason}: {$e->getMessage()}");

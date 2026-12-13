@@ -43,16 +43,20 @@ abstract class ThemeZipCommand extends ReviewedThemeCommand
         }
         $uploads = ($this->uploads)();
         $upload = $uploads->stage($zip, ThemeChanges::TERMINAL);
-        try {
-            $dir = (string) $uploads->dir($upload, ThemeChanges::TERMINAL);
-            $review = fn (ThemeReviews $reviews): ThemeReview => $this->review($reviews, $input, $upload, $dir);
-            return $this->reviewAndConfirm($input, $printer, $review, true);
-        } finally {
+        $discard = static function () use ($uploads, $upload): void {
             try {
                 $uploads->discard($upload, ThemeChanges::TERMINAL);
             } catch (\RuntimeException) {
                 // What stays goes when its hour is over.
             }
+        };
+        $this->waits($discard);
+        try {
+            $dir = (string) $uploads->dir($upload, ThemeChanges::TERMINAL);
+            $review = fn (ThemeReviews $reviews): ThemeReview => $this->review($reviews, $input, $upload, $dir);
+            return $this->reviewAndConfirm($input, $printer, $review, true);
+        } finally {
+            $discard();
         }
     }
 

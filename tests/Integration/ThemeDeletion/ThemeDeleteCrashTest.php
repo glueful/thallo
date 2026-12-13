@@ -184,7 +184,10 @@ final class ThemeDeleteCrashTest extends AppTestCase
             self::markTestSkipped('This user is not held back by file permissions.');
         }
         $delete->signal('go');
-        self::assertStringContainsString("\ndone\n", $delete->finish());
+        $said = $delete->finish();
+        self::assertStringContainsString("\ndone\n", $said);
+        self::assertStringContainsString('left behind: Not everything of it could be cleared away on the', $said);
+        self::assertStringContainsString('Until then no other theme can have its name.', $said);
         $this->assertGoneForEverybody($name);
         self::assertFileExists($this->themeDir($name) . '/theme.json');
         self::assertTrue($this->recordOf($name)?->deleted);
@@ -193,6 +196,43 @@ final class ThemeDeleteCrashTest extends AppTestCase
         chmod($closed, 0755);
         $this->nextOperation();
         $this->assertNothingLeft($name);
+    }
+
+    /** It is out of the way then, and the name is free, but the disk has its files still. */
+    public function testAFolderThatIsTakenAwayAndCannotBeRemovedIsSaid(): void
+    {
+        $name = $this->copiedByHand('x');
+        $review = $this->deleteReview($name);
+        $close = function (string $step) use ($name): void {
+            $step !== 'recorded' ?: chmod($this->themeDir($name) . '/templates', 0555);
+        };
+        $left = $this->services()->changes($close)->delete($review->token, self::ADA);
+        $taken = $this->takenAway();
+        if ($taken === []) {
+            self::markTestSkipped('This user is not held back by file permissions.');
+        }
+        self::assertStringContainsString('still on the server', (string) $left);
+        self::assertNull($this->recordOf($name));
+        self::assertDirectoryDoesNotExist($this->themeDir($name));
+        chmod($taken[0] . '/templates', 0755);
+        $this->nextOperation();
+        $this->assertNothingLeft($name);
+    }
+
+    /** Nobody removes what is not Thallo's, so nobody may promise it. */
+    public function testAFileOfSomebodyElseAmongTheVersionsIsSaidAndStays(): void
+    {
+        $name = $this->installNamed('x')->name;
+        $file = "{$this->themesDir()}/.installed/{$name}/notes.txt";
+        file_put_contents($file, 'mine');
+        $review = $this->deleteReview($name);
+        $this->nextRequest();
+        $left = $this->services()->changes()->delete($review->token, self::ADA);
+        $this->nextOperation();
+        self::assertStringEqualsFile($file, 'mine');
+        unlink($file);
+        rmdir(dirname($file));
+        self::assertStringEndsWith('A later change of a theme tries again.', (string) $left);
     }
 
     /** Whoever has a shell waits for no lock, and the site may show that theme by now. */
