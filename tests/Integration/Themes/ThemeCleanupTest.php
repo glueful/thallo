@@ -79,12 +79,65 @@ final class ThemeCleanupTest extends TestCase
         $this->version('aurora', self::D);
         $this->version('borealis', self::A);
         $this->version('2026', self::A);
-        $this->clean(time());
+        $this->clean();
 
         self::assertNotContains(self::D, $this->installed('aurora'));
         self::assertNotContains(self::D . '.lease', $this->installed('aurora'));
-        self::assertContains(self::A, $this->installed('aurora'));
         self::assertSame(['aurora', 'aurora.json'], self::entries("{$this->themes}/.installed"));
+    }
+
+    /** A backup that is put back has the versions there before the record, and so does an install. */
+    public function testAVersionThatWaitsForItsRecordStays(): void
+    {
+        $this->version('aurora', self::A);
+        mkdir("{$this->themes}/.installed/borealis");
+        $this->clean(time());
+        self::assertSame([self::A, self::A . '.lease'], $this->installed('aurora'));
+        self::assertDirectoryExists("{$this->themes}/.installed/borealis", 'a copy has only begun');
+        $this->clean();
+        self::assertSame([], self::entries("{$this->themes}/.installed"));
+    }
+
+    /** The folder's own time stands still while files deep in it are written. */
+    public function testAVersionIsAsNewAsTheLastThingPutIntoIt(): void
+    {
+        $this->file('themes/.installed/aurora/' . self::A . '/templates/entry/a.twig');
+        $dir = $this->dir('aurora', self::A);
+        sleep(2);
+        $this->file('themes/.installed/aurora/' . self::A . '/templates/entry/b.twig');
+        clearstatcache();
+        $first = (int) filectime($dir);
+        self::assertGreaterThan($first, filectime("{$dir}/templates/entry/b.twig"));
+        $this->clean($first + 3600);
+        self::assertFileExists("{$dir}/templates/entry/a.twig");
+        $this->clean();
+        self::assertDirectoryDoesNotExist($dir);
+    }
+
+    /** Nobody can tell how old it is, so its hour starts now; left as it is, it would wait for the clock. */
+    public function testAVersionFromBeforeTheClockWasSetBackIsNewFromNowOn(): void
+    {
+        $outside = $this->file('outside.txt');
+        $this->version('aurora', self::A);
+        $dir = $this->dir('aurora', self::A);
+        $paths = [$dir, $this->file('themes/.installed/aurora/' . self::A . '/templates/a.twig'), "{$dir}/link"];
+        symlink($outside, "{$dir}/link");
+        chmod($paths[1], 0640);
+        $times = static function () use ($paths, $outside): array {
+            clearstatcache();
+            return array_map(static fn (string $path): int => lstat($path)['ctime'], [...$paths, $outside]);
+        };
+        $before = $times();
+        sleep(2);
+        $this->clean(time() - 7200);
+        $after = $times();
+        self::assertSame(array_pop($before), array_pop($after), 'where a link leads is not touched');
+        foreach ($before as $i => $was) {
+            self::assertGreaterThan($was, $after[$i], $paths[$i]);
+        }
+        self::assertSame(0640, fileperms($paths[1]) & 0777);
+        $this->clean();
+        self::assertDirectoryDoesNotExist($dir);
     }
 
     public function testItLeavesAVersionAnotherProcessIsReadingAndTakesItLater(): void
