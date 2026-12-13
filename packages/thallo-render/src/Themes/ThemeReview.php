@@ -35,12 +35,14 @@ final class ThemeReview
     }
 
     /**
-     * For the owner: plain text in every field, with no path on the server and no URL.
+     * For the owner: plain text in every field, with no path on the server and no URL. `more` has how many
+     * rows of `conflicts` and of `overridden` are not in them, where some are not.
      *
      * @return array{
      *   token:string, action:string, destination:string, source:?string, taken:?string, installable:bool,
      *   card:array<string,mixed>, screenshot:?string, check:array<string,mixed>, left_out:list<string>,
-     *   conflicts:list<array<string,mixed>>, overridden:list<array<string,mixed>>, uses:list<array<string,mixed>>,
+     *   conflicts:list<array<string,mixed>>, overridden:list<array<string,mixed>>, more:array<string,int>,
+     *   uses:list<array<string,mixed>>,
      *   reserved:?array<string,mixed>, goes_live_on:list<array<string,mixed>>
      * }
      */
@@ -93,6 +95,9 @@ final class ThemeReview
      */
     public static function fromStored(array $stored): self
     {
+        if (!self::fits($stored, self::stored())) {
+            throw new \TypeError('This is no stored review.');
+        }
         return new self(
             $stored['token'] ?? null,
             $stored['user'] ?? null,
@@ -116,5 +121,75 @@ final class ThemeReview
             $stored['shown'] ?? null,
             $stored['binding'] ?? null,
         );
+    }
+
+    /** @return array<string,mixed> the shape of what {@see toStored()} makes, for {@see fits()} */
+    private static function stored(): array
+    {
+        $workspace = ['uuid' => '?string', 'name' => '?string']
+            + ['active' => 'bool', 'chose' => 'bool', 'live' => 'bool'];
+        $shown = [
+            'taken' => '?string',
+            'installable' => 'bool',
+            'uses' => ['*' => $workspace],
+            'goes_live_on' => ['*' => ['workspace' => $workspace, 'before' => 'string', 'after' => 'string']],
+            'reserved' => '?array',
+            'screenshot' => '?string',
+        ];
+        $binding = [
+            'user' => 'string',
+            'created' => 'int',
+            'action' => 'string',
+            'destination' => 'string',
+            'upload' => ['?' => ['id' => 'string', 'files' => '?string']],
+            'source' => ['?' => ['name' => 'string', 'revision' => '?string', 'files' => '?string']],
+            'there' => ['revision' => 'string', 'folders' => ['*' => 'string'], 'links' => ['*' => 'string']],
+            'render_theme' => 'bool',
+            'workspaces' => ['*' => [
+                'uuid' => 'string',
+                'active' => 'bool',
+                'choice' => 'string',
+                'before' => 'string',
+                'after' => 'string',
+                'overrides' => ['*' => 'string'],
+            ]],
+        ];
+        return [
+            'goes_live_on' => ['*' => [
+                'workspace' => $workspace + ['choice' => 'string'],
+                'before' => 'string',
+                'after' => 'string',
+            ]],
+            'shown' => $shown + array_fill_keys(
+                ['card', 'check', 'left_out', 'conflicts', 'overridden', 'more'],
+                'array',
+            ),
+            'binding' => $binding,
+        ];
+    }
+
+    /**
+     * @param string|array<string,mixed> $shape a type, with `?` where it may be null; `['*' => shape]` for
+     *        a list or a map of these; `['?' => shape]` for one or null; else the keys it has to have
+     */
+    private static function fits(mixed $value, string|array $shape): bool
+    {
+        if (is_string($shape)) {
+            $type = get_debug_type($value);
+            return $type === ltrim($shape, '?') || ($type === 'null' && $shape[0] === '?');
+        }
+        if (isset($shape['?'])) {
+            return $value === null || self::fits($value, $shape['?']);
+        }
+        if (!is_array($value)) {
+            return false;
+        }
+        $keys = isset($shape['*']) ? array_fill_keys(array_keys($value), $shape['*']) : $shape;
+        foreach ($keys as $key => $of) {
+            if (!array_key_exists($key, $value) || !self::fits($value[$key], $of)) {
+                return false;
+            }
+        }
+        return true;
     }
 }

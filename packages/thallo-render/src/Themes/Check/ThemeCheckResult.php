@@ -20,6 +20,7 @@ final class ThemeCheckResult
      *        miss, and links in it that find no file; the site delivers it as it is
      * @param list<ThemeProblem> $unread stylesheets that could not be read, which come after those in
      *        $problems: the check is not complete, and the site uses the theme without them
+     * @param bool $tookTooLong it ran out of time, so most of the theme was not looked at
      */
     public function __construct(
         public readonly array $problems,
@@ -31,15 +32,31 @@ final class ThemeCheckResult
         public readonly array $stopsWithPageCache = [],
         public readonly array $warnings = [],
         public readonly array $unread = [],
+        public readonly bool $tookTooLong = false,
     ) {
     }
 
-    /** The whole answer for a theme whose check ran out of time ({@see CheckTime}). */
-    public static function tookTooLong(): self
+    /**
+     * The whole answer for a theme whose check ran out of time ({@see CheckTime}).
+     *
+     * @param ?list<ThemeProblem> $stops what {@see ThemeCheck::stops()} says of a theme that the site has
+     *        already, which being slow to check does not stop; null: it is new, and this refuses it
+     * @param list<ThemeProblem> $unread
+     */
+    public static function tookTooLong(?array $stops = null, array $unread = []): self
     {
         $problem = new ThemeProblem('theme', 1, 'takes too long to check. Make it smaller, or split what is in it.');
         $counts = ['templates' => 0, 'stylesheets' => 0, 'fonts' => 0];
-        return new self([$problem], [], [], [], $counts, [$problem]);
+        return new self(
+            [...($stops ?? []), ...$unread, $problem],
+            [],
+            [],
+            [],
+            $counts,
+            $stops ?? [$problem],
+            unread: $unread,
+            tookTooLong: true,
+        );
     }
 
     public function passes(): bool
