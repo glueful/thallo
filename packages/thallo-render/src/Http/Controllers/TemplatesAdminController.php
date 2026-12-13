@@ -154,7 +154,7 @@ final class TemplatesAdminController
     #[ApiOperation(summary: 'Current template source (DB override or filesystem)', tags: ['Thallo Templates'])]
     #[ApiResponse(200, description: 'Source + origin; filesystem sources are the copy-from-disk start. '
         . '`violations`, `[{line, message}]`, says why the site does not use a stored override that breaks the '
-        . 'template rules; empty otherwise.')]
+        . 'template rules, or that it is too large to check; empty otherwise.')]
     #[ApiResponse(404, description: 'Unknown theme, invalid path, or nothing at this path.')]
     public function show(Request $request, string $path): Response
     {
@@ -453,10 +453,14 @@ final class TemplatesAdminController
      */
     private function whyNotUsed(string $source, string $path): array
     {
-        // One over the limits is not read here, as reading it could end PHP, and then nobody could open it.
-        return $this->isCustomCss($path) || TemplateLimits::problems($source) !== []
-            ? []
-            : $this->linter->lintPolicy($source, $path);
+        if ($this->isCustomCss($path)) {
+            return [];
+        }
+        // Twig does not read one over the limits here: that could end PHP, and then nobody could open it.
+        foreach (TemplateLimits::problems($source) as ['line' => $line, 'message' => $message]) {
+            return [['line' => $line, 'message' => 'This template is too large to check. ' . $message]];
+        }
+        return $this->linter->lintPolicy($source, $path);
     }
 
     /**
