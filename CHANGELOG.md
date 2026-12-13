@@ -175,10 +175,12 @@ as the next release, never a mutated tag.
 - **A template's `sort` filter takes no argument.** A template edited in the admin could pass the name
   of a PHP function to `sort`, which the template rules should have refused. Whoever has the Manage
   templates permission could do it. It is refused now when a template is saved, and reported with its
-  line. `|sort` by itself works as before, and so do themes on the server's disk. A saved edit that
-  gives `sort` an argument is no longer used until you correct it: the site draws the theme's own
-  template instead, and the log names the edit. The same now goes for any saved edit that a newer
-  version's template rules refuse; before, its pages showed an error.
+  line. `|sort` by itself works as before, and so do themes on the server's disk. A saved edit that gives `sort` an
+  argument is no longer used until you correct it, and the same goes for any saved edit that a newer
+  version's template rules refuse; before, its pages showed an error. The theme's own template is drawn
+  instead. Where the theme has none, an entry type gets the general entry template, and a custom block
+  is left out of the page. The log in `storage/logs` names each such edit; open it in the Theme editor
+  and save it, and the line to correct is named.
 
 ### Upgrade Notes
 - **Keep and back up the `themes` folder.** A theme that is installed or duplicated on the server is
