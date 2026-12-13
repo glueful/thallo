@@ -40,6 +40,8 @@ final class ThemePerJobTest extends AppTestCase
 
     private string $out;
 
+    private int $pushed = 0;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -285,11 +287,20 @@ final class ThemePerJobTest extends AppTestCase
         self::assertSame('three', $scheduler->runJob('theme-last'));
     }
 
-    /** @param list<array{string, mixed}> $steps */
+    /**
+     * The queue goes by whole seconds and promises no order within one, so each job is due after the
+     * one before it, all of them in the past.
+     *
+     * @param list<array{string, mixed}> $steps
+     */
     private function push(array $steps): void
     {
-        $this->container()->get(QueueManager::class)
+        $uuid = $this->container()->get(QueueManager::class)
             ->push(ThemeMarkerJob::class, ['out' => $this->out, 'steps' => $steps], ThemeMarkerJob::QUEUE);
+        $due = date('Y-m-d H:i:s', time() - 3600 + 2 * $this->pushed++);
+        $updated = $this->connection()->table('queue_jobs')->where('uuid', '=', $uuid)
+            ->update(['available_at' => $due]);
+        self::assertSame(1, $updated);
     }
 
     /** One real worker for every job pushed, RENDER_THEME as given. */
