@@ -145,6 +145,7 @@ final class ThemeReview
             'destination' => 'string',
             'upload' => ['?' => ['id' => 'string', 'files' => '?string']],
             'source' => ['?' => ['name' => 'string', 'revision' => '?string', 'files' => '?string']],
+            'previous' => '?string',
             'there' => ['revision' => 'string', 'folders' => ['*' => 'string'], 'links' => ['*' => 'string']],
             'render_theme' => 'bool',
             'workspaces' => ['*' => [

@@ -227,11 +227,14 @@ final class ThemeReviews
             'card' => array_diff_key($card->toArray(), ['screenshot_url' => true]),
             'check' => self::shortened($check->toArray()),
             'left_out' => $upload === null ? [] : $this->uploads->leftOut($upload, $userUuid),
-            'notices' => array_map(
-                static fn (string $folder): string => "\"{$folder}\" is a link to a folder. The copy gets that "
-                    . 'folder with nothing in it.',
-                $source === null ? [] : array_slice(ThemeFiles::linkedFolders($dir), 0, self::MOST_ROWS),
-            ),
+            'notices' => array_values(array_filter([
+                $action === 'replace' ? $this->facts->noticeOfPrevious($name, $binding) : null,
+                ...array_map(
+                    static fn (string $folder): string => "\"{$folder}\" is a link to a folder. The copy gets that "
+                        . 'folder with nothing in it.',
+                    $source === null ? [] : array_slice(ThemeFiles::linkedFolders($dir), 0, self::MOST_ROWS),
+                ),
+            ])),
             'conflicts' => self::rows($conflicts, static fn (OverrideConflict $conflict): array => [
                 'workspace' => self::workspace($conflict->workspace),
                 'file' => $conflict->problem->file,

@@ -22,6 +22,7 @@ final class ThemeRecord
      * @param ?string $previous the same, or null when there is nothing to go back to
      * @param array<string,string> $revisions revision => version id or FOLDER, oldest first
      * @param array<string,int> $retired version id => when it was retired
+     * @param ?int $folderReplaced when an installed version first took the place of the hand-copied folder
      */
     private function __construct(
         public readonly string $name,
@@ -31,6 +32,7 @@ final class ThemeRecord
         public readonly array $revisions,
         public readonly array $retired,
         public readonly bool $deleted,
+        public readonly ?int $folderReplaced = null,
     ) {
     }
 
@@ -46,24 +48,25 @@ final class ThemeRecord
     }
 
     /**
-     * @param bool $isCurrentUseless whether nobody would go back to the version served until now, such as one
-     *        that is no longer on the disk: the one before stays the previous one
+     * @param bool $isCurrentGone whether the version served until now is no longer on the disk, and the one
+     *        before it is ({@see ThemeResolver::previousAfterReplacing()}): that one stays the previous one
      */
-    public function replacedBy(string $version, bool $isCurrentUseless = false): self
+    public function replacedBy(string $version, bool $isCurrentGone = false): self
     {
         $this->refuseIfDeleted();
         self::refuseUnlessServable($version);
         if (in_array($version, $this->revisions, true)) {
             throw new \LogicException("Theme '{$this->name}' already has version {$version}.");
         }
-        [$previous, $leaves] = $isCurrentUseless
+        [$previous, $leaves] = $isCurrentGone
             ? [$this->previous, $this->current]
             : [$this->current, $this->previous];
         $retired = $this->retired;
         if ($leaves !== null && $leaves !== self::FOLDER) {
             $retired[$leaves] = time();
         }
-        return $this->serving($version, $previous, $retired);
+        $folderReplaced = $this->folderReplaced ?? ($this->current === self::FOLDER ? time() : null);
+        return $this->serving($version, $previous, $retired, $folderReplaced);
     }
 
     public function restored(): self
@@ -72,7 +75,7 @@ final class ThemeRecord
         if ($this->previous === null) {
             throw new \LogicException("Theme '{$this->name}' has no previous version.");
         }
-        return $this->serving($this->previous, $this->current, $this->retired);
+        return $this->serving($this->previous, $this->current, $this->retired, $this->folderReplaced);
     }
 
     /** The last one that a version it has was served under. */
@@ -103,6 +106,7 @@ final class ThemeRecord
             array_filter($this->revisions, static fn (string $of): bool => $of !== $version),
             $retired,
             $this->deleted,
+            $this->folderReplaced,
         );
     }
 
@@ -140,6 +144,7 @@ final class ThemeRecord
             'revisions' => (object) $this->revisions,
             'retired' => (object) $this->retired,
             'deleted' => $this->deleted,
+            'folder_replaced' => $this->folderReplaced,
         ];
     }
 
@@ -152,7 +157,8 @@ final class ThemeRecord
     public static function fromArray(mixed $data): self
     {
         $data = is_array($data) ? $data : throw new \InvalidArgumentException('it is not a JSON object');
-        foreach (['name', 'current', 'previous', 'revision', 'revisions', 'retired', 'deleted'] as $key) {
+        $keys = ['name', 'current', 'previous', 'revision', 'revisions', 'retired', 'deleted', 'folder_replaced'];
+        foreach ($keys as $key) {
             if (!array_key_exists($key, $data)) {
                 throw new \InvalidArgumentException("it has no \"{$key}\"");
             }
@@ -160,6 +166,7 @@ final class ThemeRecord
         [
             'name' => $name, 'current' => $current, 'previous' => $previous, 'revision' => $revision,
             'revisions' => $revisions, 'retired' => $retired, 'deleted' => $deleted,
+            'folder_replaced' => $folderReplaced,
         ] = $data;
         $right = [
             'name' => is_string($name) && self::isName($name),
@@ -171,6 +178,7 @@ final class ThemeRecord
             'retired' => is_array($retired) && self::everyKeyIsAnId($retired)
                 && array_filter($retired, is_int(...)) === $retired,
             'deleted' => is_bool($deleted),
+            'folder_replaced' => $folderReplaced === null || is_int($folderReplaced),
         ];
         foreach ($right as $key => $isRight) {
             if (!$isRight) {
@@ -186,17 +194,26 @@ final class ThemeRecord
         if (!$deleted && ($current === null || ($revisions[$revision] ?? null) !== $current)) {
             throw new \InvalidArgumentException('its "current" and its "revision" do not agree');
         }
-        return new self($name, $current, $previous, $revision, $revisions, $retired, $deleted);
+        return new self($name, $current, $previous, $revision, $revisions, $retired, $deleted, $folderReplaced);
     }
 
     /** @param array<string,int> $retired */
-    private function serving(string $current, ?string $previous, array $retired): self
+    private function serving(string $current, ?string $previous, array $retired, ?int $folderReplaced): self
     {
         unset($retired[$current], $retired[(string) $previous]);
         $revision = $this->unusedId();
         $revisions = $this->revisions;
         $revisions[$revision] = $current;
-        return new self($this->name, $current, $previous, $revision, $revisions, $retired, false);
+        return new self(
+            $this->name,
+            $current,
+            $previous,
+            $revision,
+            $revisions,
+            $retired,
+            false,
+            $folderReplaced,
+        );
     }
 
     private function unusedId(): string
