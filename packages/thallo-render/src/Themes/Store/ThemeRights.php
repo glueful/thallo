@@ -5,111 +5,76 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes\Store;
 
 /**
- * Who may use what Thallo makes in themes/, whatever the umask is. The site and a terminal may run as two
- * users who share themes/ through its group: where that may write to themes/, it may write to each folder
- * made in it as well, so that neither user shuts the other out. Nobody else gets a right from that.
+ * Who may use what is installed, themes/.installed, whatever the umask is. The site reads all of it. The
+ * site and a terminal may run as two users who share themes/ through its group: where that may write to
+ * themes/, it may write to each folder in here as well, so that neither user shuts the other out. Nobody
+ * else gets a right from that.
  *
- * Each thing goes by the folder it is made in, so what themes/ says holds all the way down. A folder that
- * a group may write to also hands that group on (setgid).
+ * With a sticky bit on themes/ each user there only changes what is their own, so nothing is shared.
  *
- * Where everybody may write to a folder, and may also put another thing in the place of one that is there,
- * closing what is in it keeps nobody out but the site's other user. So there what waits ({@see CLOSED}) is
- * for everybody as well. What is installed is not: that keeps the rights it has anywhere.
- *
- * What a mount does not let anybody change stays as it is, where that is good enough for this user.
+ * Each folder goes by the one it is in, and hands its group on (setgid). What a mount does not let anybody
+ * change stays as it is, where that is good enough for this user.
  */
 final class ThemeRights
 {
-    /** Of a folder: for its owner alone, or open to whoever reads the site's files. */
-    public const CLOSED = 0700;
-    public const OPEN = 0755;
-
-    private const GROUP = 02070;
+    private const OPEN = 0755;
+    private const SHARED = 02775;
 
     /**
-     * @param ?int $rights without those of the group; null: as the folder it is made in
-     * @throws \RuntimeException also when it is there already
-     */
-    public static function makeFolder(string $dir, ?int $rights = null): void
-    {
-        [$rights, $group] = self::ofFolderIn(dirname($dir), $rights);
-        // Right from its first moment. Changing it later would take a group's setgid from a user who is
-        // not in that group.
-        $umask = umask(0777 & ~$rights);
-        $made = @mkdir($dir, $rights & 0777);
-        umask($umask);
-        if (!$made || !self::give($dir, $rights, $group)) {
-            throw new \RuntimeException("Cannot create {$dir}.");
-        }
-    }
-
-    /**
-     * The folder, made if it is not there. One of this user's that is closed to those who may write to the
-     * folder it is in, as it was made before they could or by hand, is opened to them; never what a link
-     * leads to, which may be anything of this user's.
+     * Makes the folder if it is not there. One of this user's that is closed to the group it should be shared
+     * with, as it was made before there was one or by hand, is opened to it; where that cannot be done it
+     * stays as it is. Never what a link leads to, which may be anything of this user's.
      *
      * @return bool whether it was made just now
      * @throws \RuntimeException
      */
-    public static function haveFolder(string $dir, int $rights): bool
+    public static function haveFolder(string $dir): bool
     {
+        $group = self::groupFor(dirname($dir));
+        $rights = $group === null ? self::OPEN : self::SHARED;
         clearstatcache(true, $dir);
         if (!is_dir($dir)) {
-            try {
-                self::makeFolder($dir, $rights);
-                return true;
-            } catch (\RuntimeException $e) {
-                clearstatcache(true, $dir);
-                return is_dir($dir) ? false : throw $e; // another made it in the meantime
+            // Right from its first moment. Changing it later would take a group's setgid from a user who is
+            // not in that group.
+            $umask = umask(0777 & ~$rights);
+            $made = @mkdir($dir, $rights & 0777);
+            umask($umask);
+            clearstatcache(true, $dir);
+            if ($made ? !self::give($dir, $rights, $group) : !is_dir($dir)) {
+                throw new \RuntimeException("Cannot create {$dir}.");
             }
+            return $made; // or another made it in the meantime
         }
-        [$rights, $group] = self::ofFolderIn(dirname($dir), $rights);
         $is = @lstat($dir);
-        $isOwn = $is !== false && function_exists('posix_geteuid') && $is['uid'] === posix_geteuid();
-        // With neither, it has what its owner gave it.
-        if ($isOwn && ($group !== null || ($rights & 0002) !== 0)) {
-            $isOpen = ($group ?? $is['gid']) === $is['gid'] && ($is['mode'] & $rights & 0777) === ($rights & 0777);
-            $isOpen || self::give($dir, ($is['mode'] & 07777) | $rights, $group);
+        if ($group !== null && $is !== false && !is_link($dir) && $is['uid'] === ThemeIncoming::user()) {
+            $isTheirs = $is['gid'] === $group || self::giveTo($dir, $group);
+            if ($isTheirs && ($is['mode'] & 0070) !== 0070) {
+                @chmod($dir, ($is['mode'] & 07777) | self::SHARED);
+            }
         }
         return false;
     }
 
     /**
-     * @param ?int $rights as {@see makeFolder()} has them
-     * @return array{int, ?int} all of its rights, and the group it has to have for them
+     * Gives a version the rights it has in its place. It is never written again, but whoever may change the
+     * folder it is in may clear it away.
+     *
+     * @param string $in the folder it goes to
+     * @throws \RuntimeException
      */
-    private static function ofFolderIn(string $parent, ?int $rights): array
+    public static function giveVersion(string $version, string $in): void
     {
-        [$in, $group] = self::of($parent);
-        if ($rights !== self::OPEN && self::isForEverybody($in)) {
-            return [0777 | ($in & 02000), null];
-        }
-        return [($rights ?? (0700 | ($in & 0055))) | ($group === null ? 0 : self::GROUP), $group];
-    }
-
-    /** With a sticky bit nobody can move or remove what is another's, so there closing something helps. */
-    private static function isForEverybody(int $rights): bool
-    {
-        return ($rights & 01002) === 0002;
-    }
-
-    /** To a file that this user has just made. @return bool false: it cannot even be read */
-    public static function giveFile(string $file, ?int $rights = null): bool
-    {
-        [$in, $group] = self::of(dirname($file));
-        return match (true) {
-            $rights !== null => self::give($file, $rights, null),
-            self::isForEverybody($in) => self::give($file, 0666, null),
-            default => self::give($file, 0600 | ($in & 0044) | ($group === null ? 0 : 0060), $group),
-        };
+        $group = self::groupFor($in);
+        ThemeFiles::give($version, $group === null ? self::OPEN : self::SHARED, 0644, $group);
     }
 
     /**
-     * Whether it has these rights now, or cannot get them and can be used all the same.
+     * To something that this user has just made.
      *
      * @param ?int $group the one they are for; without it they are not given to another. null: as it is
+     * @return bool whether it has these rights now, or cannot get them and can be used all the same
      */
-    public static function give(string $path, int $rights, ?int $group): bool
+    public static function give(string $path, int $rights, ?int $group = null): bool
     {
         clearstatcache(true, $path);
         $is = @lstat($path);
@@ -117,24 +82,12 @@ final class ThemeRights
             return false;
         }
         if ($group !== null && $is['gid'] !== $group && !self::giveTo($path, $group)) {
-            $rights &= ($rights & 0007) === 0 ? 05700 : 05755;
+            $rights &= 0755;
         }
         if (($is['mode'] & 07777) === $rights || @chmod($path, $rights)) {
             return true;
         }
         return is_readable($path) && (!is_dir($path) || is_executable($path));
-    }
-
-    /**
-     * The rights of a folder, and its group where that may write there.
-     *
-     * @return array{int, ?int}
-     */
-    public static function of(string $dir): array
-    {
-        clearstatcache(true, $dir);
-        $is = @stat($dir);
-        return $is === false ? [0, null] : [$is['mode'] & 07777, ($is['mode'] & 0020) !== 0 ? $is['gid'] : null];
     }
 
     /**
@@ -148,6 +101,14 @@ final class ThemeRights
             @lchown($dir, $owner['uid']);
             self::giveTo($dir, $owner['gid']);
         }
+    }
+
+    /** @return ?int the group that what is made in this folder is shared with; null: none */
+    private static function groupFor(string $dir): ?int
+    {
+        clearstatcache(true, $dir);
+        $is = @stat($dir);
+        return $is !== false && ($is['mode'] & 01020) === 0020 ? $is['gid'] : null;
     }
 
     private static function giveTo(string $path, int $group): bool

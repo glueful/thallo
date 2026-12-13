@@ -121,7 +121,10 @@ final class ThemeResolverTest extends TestCase
         yield 'one by a way round' => ['aurora/../.installed/aurora/' . self::A];
         yield 'by a longer way' => ['../themes/./.installed//aurora/' . self::A . '/'];
         yield 'through a link' => ['linked'];
-        yield 'what waits to be installed' => ['.incoming/1/theme'];
+        yield 'what waits to be installed' => ['.incoming-33/1/theme'];
+        yield 'of another system user' => ['.incoming-1000/1/theme'];
+        yield 'in other letters' => ['.Incoming-33/1/theme'];
+        yield 'on its way there' => ['.incoming-33-0123456789abcdef'];
         yield 'out of it again' => ['.installed/../aurora'];
         yield 'out of it by a link' => ['.installed/out'];
         yield 'through a link to a link out of it' => ['via'];
@@ -133,12 +136,21 @@ final class ThemeResolverTest extends TestCase
     {
         symlink($this->version('aurora', self::A), $this->themes . '/linked');
         $this->file('themes/aurora/theme.json');
-        $this->file('themes/.incoming/1/theme/theme.json');
+        $this->file('themes/.incoming-33/1/theme/theme.json');
+        $this->file('themes/.incoming-1000/1/theme/theme.json');
+        $this->file('themes/.incoming-33-0123456789abcdef/theme.json');
         $this->file('elsewhere/theme.json');
         symlink($this->base . '/elsewhere', $this->themes . '/.installed/out');
         symlink('.installed/out', $this->themes . '/via');
-        symlink('.incoming/../../elsewhere', $this->themes . '/round');
+        symlink('.incoming-33/../../elsewhere', $this->themes . '/round');
         self::assertNull($this->resolver()->resolve($name));
+    }
+
+    /** Only in themes/ does the name mean anything. */
+    public function testAFolderElsewhereMayBeCalledThat(): void
+    {
+        $this->file('.incoming-2025/aurora/theme.json');
+        self::assertNotNull($this->resolver()->resolve('../.incoming-2025/aurora'));
     }
 
     /** The folders may themselves be links to storage elsewhere, and are closed by that way too. */

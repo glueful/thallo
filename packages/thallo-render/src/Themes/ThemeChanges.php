@@ -496,9 +496,9 @@ final class ThemeChanges
         try {
             $records = new ThemeRecords($this->themesDir);
             $records->makeFolder();
-            ThemeRights::haveFolder(dirname($dir), ThemeRights::OPEN);
+            ThemeRights::haveFolder(dirname($dir));
             $file = ThemeLease::file($dir);
-            if (@file_put_contents($file, '') === false || !ThemeRights::giveFile($file, 0644)) {
+            if (@file_put_contents($file, '') === false || !ThemeRights::give($file, 0644)) {
                 throw new \RuntimeException("Cannot write {$file}.");
             }
             $lease = ThemeLease::hold($dir);
@@ -525,17 +525,17 @@ final class ThemeChanges
     }
 
     /**
-     * Where .installed is on another disk than .incoming it is copied, which no reader can see. That copy
-     * has the rights of the folder it is made in.
+     * Where .installed is on another disk it is copied, which no reader can see.
      */
     private function putVersion(ThemeCopy $copy, string $dir): void
     {
-        $copy->makeReadable(dirname($dir));
+        ThemeRights::giveVersion($copy->dir, dirname($dir));
         try {
             $copy->moveTo($dir);
             return;
         } catch (\RuntimeException) {
             ThemeFiles::copy($copy->dir, $dir);
+            ThemeRights::giveVersion($dir, dirname($dir));
         }
         if (!$copy->isSameAs($dir)) {
             throw new \RuntimeException("{$dir} is not what was copied to it.");
@@ -547,11 +547,6 @@ final class ThemeChanges
     {
         $name = $review->destination;
         $dir = $this->themesDir . '/' . $name;
-        try {
-            $copy->makeReadable($this->themesDir);
-        } catch (\RuntimeException $e) {
-            throw $this->unwritable($review, $e);
-        }
         $assertHeld();
         try {
             $copy->moveTo($dir);
@@ -567,9 +562,8 @@ final class ThemeChanges
                 : $this->unwritable(
                     $review,
                     $e,
-                    'The finished copy could not be moved from the folder "themes/.incoming" on the server to '
-                        . '"themes". Nothing was changed. The first is probably on another disk: delete it, since it '
-                        . 'only has what waits for a decision, and try again.',
+                    'The finished copy could not be moved to the folder "themes" on the server, so nothing was '
+                        . 'changed. Something else may have moved or removed it at that moment. Try again.',
                 );
         }
         return new ResolvedTheme($name, $dir, null, null, 'folder');

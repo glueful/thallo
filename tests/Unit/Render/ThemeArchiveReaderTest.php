@@ -451,7 +451,7 @@ final class ThemeArchiveReaderTest extends TestCase
                 umask($umask);
             }
             clearstatcache();
-            $rights = ['theme.json' => 0644, 'assets/js/a.js' => 0644, 'assets' => 0755, 'assets/js' => 0755];
+            $rights = ['theme.json' => 0600, 'assets/js/a.js' => 0600, 'assets' => 0700, 'assets/js' => 0700];
             foreach ($rights as $path => $mode) {
                 self::assertSame(decoct($mode), decoct(fileperms($this->into . '/' . $path) & 07777), $path);
             }

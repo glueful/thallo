@@ -39,6 +39,9 @@ bootstrap/cache/
 /storage/framework/*
 !/storage/framework/.gitkeep
 
+# Theme uploads and copies that wait, a folder for each system user. The themes themselves are kept.
+/themes/.incoming-*/
+
 # Updating from the admin: installed by thallo:provision from core/resources/updater (never edited here).
 /bin/thallo-updater
 /bootstrap/update-guard.php

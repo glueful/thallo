@@ -52,11 +52,11 @@ final class ThemeUploadsTest extends TestCase
         $uploads = $this->uploads();
         $real = $uploads->stage($this->zip(), 'ada');
         // As an upload would be at the place such an id leads to.
-        $about = (string) file_get_contents("{$this->themes}/.incoming/{$real}/upload.json");
+        $about = (string) file_get_contents("{$this->themes}/" . self::incoming() . "/{$real}/upload.json");
         $this->file('themes/upload.json', $about);
         $this->file('themes/theme/theme.json', '{}');
-        $this->file('themes/.incoming/upload.json', $about);
-        $this->file('themes/.incoming/theme/theme.json', '{}');
+        $this->file('themes/' . self::incoming() . '/upload.json', $about);
+        $this->file('themes/' . self::incoming() . '/theme/theme.json', '{}');
 
         self::assertNull($uploads->dir($id, 'ada'));
         $uploads->discard($id, 'ada');
@@ -70,7 +70,7 @@ final class ThemeUploadsTest extends TestCase
         yield 'nothing' => [''];
         yield 'the folder itself' => ['.'];
         yield 'out of it' => ['..'];
-        yield 'a path' => ['../.incoming'];
+        yield 'a path' => ['../' . self::incoming()];
         yield 'capitals' => [str_repeat('A', 32)];
         yield 'too short' => [str_repeat('a', 31)];
         yield 'a line break after it' => [str_repeat('a', 32) . "\n"];
@@ -102,7 +102,7 @@ final class ThemeUploadsTest extends TestCase
         $uploads = $this->uploads();
         $uploads->stage($this->zip(), 'ada');
         $before = $this->waiting();
-        $this->forbid("{$this->themes}/.incoming", 0500, is_writable(...));
+        $this->forbid("{$this->themes}/" . self::incoming(), 0500, is_writable(...));
         try {
             $uploads->stage($this->zip(), 'ada');
             self::fail('It should not have been kept.');
@@ -118,7 +118,7 @@ final class ThemeUploadsTest extends TestCase
     {
         $uploads = $this->uploads();
         $id = $uploads->stage($this->zip(), 'ada');
-        $about = "{$this->themes}/.incoming/{$id}/upload.json";
+        $about = "{$this->themes}/" . self::incoming() . "/{$id}/upload.json";
         $json = (string) file_get_contents($about);
         foreach ([substr($json, 0, 20), '', '[]', 'null'] as $half) {
             file_put_contents($about, $half);
@@ -134,7 +134,7 @@ final class ThemeUploadsTest extends TestCase
     {
         $uploads = $this->uploads();
         $id = $uploads->stage($this->zip(), 'ada');
-        $folder = "{$this->themes}/.incoming/{$id}";
+        $folder = "{$this->themes}/" . self::incoming() . "/{$id}";
         $about = json_decode((string) file_get_contents("{$folder}/upload.json"), true);
         $storedAt = static fn (int $when): int|false => file_put_contents(
             "{$folder}/upload.json",
@@ -174,10 +174,10 @@ final class ThemeUploadsTest extends TestCase
         $outside = $this->file('outside/upload.json', 'kept');
         $incoming = new ThemeIncoming($this->themes);
         $incoming->make();
-        $this->file('themes/.incoming/notes.txt');
-        $this->file('themes/.incoming/backup/theme.json');
-        $this->file('themes/.incoming/reviews/notes.json');
-        $this->file('themes/.incoming/reviews/' . str_repeat('b', 32) . '.json');
+        $this->file('themes/' . self::incoming() . '/notes.txt');
+        $this->file('themes/' . self::incoming() . '/backup/theme.json');
+        $this->file('themes/' . self::incoming() . '/reviews/notes.json');
+        $this->file('themes/' . self::incoming() . '/reviews/' . str_repeat('b', 32) . '.json');
         symlink(dirname($outside), $incoming->path() . '/' . str_repeat('c', 32));
         $incoming->sweep(time() + 3700);
 
@@ -196,7 +196,7 @@ final class ThemeUploadsTest extends TestCase
         for ($i = 0; $i < 7; $i++) {
             $ids[] = $id = $uploads->stage($zip, 'ada');
             // A second apart.
-            $file = "{$this->themes}/.incoming/{$id}/upload.json";
+            $file = "{$this->themes}/" . self::incoming() . "/{$id}/upload.json";
             $about = json_decode((string) file_get_contents($file), true);
             file_put_contents($file, json_encode(['created' => time() - 100 + $i] + $about));
         }
@@ -214,11 +214,24 @@ final class ThemeUploadsTest extends TestCase
         } finally {
             umask($umask);
         }
-        $incoming = "{$this->themes}/.incoming";
+        $incoming = "{$this->themes}/" . self::incoming();
         foreach ([$incoming, "{$incoming}/reviews", "{$incoming}/{$id}", "{$incoming}/{$id}/theme"] as $dir) {
             self::assertSame(0700, fileperms($dir) & 0777, $dir);
         }
-        self::assertSame(0600, fileperms("{$incoming}/{$id}/upload.json") & 0777);
+        foreach (['upload.json', 'theme/theme.json'] as $file) {
+            self::assertSame(0600, fileperms("{$incoming}/{$id}/{$file}") & 0777, $file);
+        }
+    }
+
+    /** Whoever can put a link there would decide what was uploaded. */
+    public function testNothingIsFoundThroughALink(): void
+    {
+        $uploads = $this->uploads();
+        $id = $uploads->stage($this->zip(), 'ada');
+        self::assertNotNull($uploads->dir($id, 'ada'));
+        rename("{$this->themes}/" . self::incoming(), $this->base . '/elsewhere');
+        symlink($this->base . '/elsewhere', "{$this->themes}/" . self::incoming());
+        self::assertNull($uploads->dir($id, 'ada'));
     }
 
     /** By its name, a path, another spelling or a link: no service of the site takes it for a theme. */
@@ -226,8 +239,8 @@ final class ThemeUploadsTest extends TestCase
     {
         $uploads = $this->uploads();
         $id = $uploads->stage($this->zip(['templates/index.twig' => 'mine']), 'ada');
-        symlink(".incoming/{$id}/theme", "{$this->themes}/sly");
-        symlink('.incoming', "{$this->themes}/shelf");
+        symlink(self::incoming() . "/{$id}/theme", "{$this->themes}/sly");
+        symlink(self::incoming(), "{$this->themes}/shelf");
         $pack = dirname(__DIR__, 3) . '/packages/thallo-render/themes';
         $themes = new ThemeResolver($this->themes, $pack);
         $all = new class implements PreviewThemeValidator {
@@ -237,14 +250,15 @@ final class ThemeUploadsTest extends TestCase
             }
         };
         $gallery = new ThemeGallery($this->themes, $pack, $all, $themes);
+        $in = self::incoming();
 
         self::assertSame(['default'], $themes->names());
         self::assertCount(1, $gallery->cards());
         foreach (
             [
-                ".incoming/{$id}/theme", "./.incoming/{$id}/theme", "../themes/.incoming/{$id}/theme",
-                ".INCOMING/{$id}/theme", 'sly', "shelf/{$id}/theme", '.incoming',
-                "{$this->themes}/.incoming/{$id}/theme",
+                "{$in}/{$id}/theme", "./{$in}/{$id}/theme", "../themes/{$in}/{$id}/theme",
+                strtoupper($in) . "/{$id}/theme", 'sly', "shelf/{$id}/theme", $in,
+                "{$this->themes}/{$in}/{$id}/theme",
             ] as $name
         ) {
             self::assertNull($themes->resolve($name), $name);
@@ -298,7 +312,7 @@ final class ThemeUploadsTest extends TestCase
     /** @return list<string> */
     private function waiting(): array
     {
-        return array_values(array_diff(self::entries("{$this->themes}/.incoming"), ['reviews']));
+        return array_values(array_diff(self::entries("{$this->themes}/" . self::incoming()), ['reviews']));
     }
 
     /** @return list<string> */

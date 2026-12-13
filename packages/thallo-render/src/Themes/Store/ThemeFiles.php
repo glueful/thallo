@@ -96,8 +96,7 @@ final class ThemeFiles
     }
 
     /**
-     * Copies it to a folder that does not exist yet, with the rights of the folder that is made in
-     * ({@see ThemeRights}). One that fails leaves nothing there.
+     * Copies it to a folder that does not exist yet. One that fails leaves nothing there.
      *
      * @param bool $links copy a linked file by its contents and a linked folder as an empty one, so the
      *        copy holds no link; a broken one fails. False refuses a link.
@@ -105,29 +104,28 @@ final class ThemeFiles
      */
     public static function copy(string $from, string $to, bool $links = false): void
     {
-        $from = rtrim($from, '/');
         $to = rtrim($to, '/');
-        ['folders' => $folders, 'files' => $files, 'links' => $linked] = self::contents($from, $links);
-        foreach ($linked as $path) {
-            is_dir($from . '/' . $path) ? $folders[] = $path : $files[] = $path;
-        }
         if (!is_dir(dirname($to))) {
             @mkdir(dirname($to), 0755, true);
         }
-        ThemeRights::makeFolder($to);
+        if (!@mkdir($to, 0755)) {
+            throw new \RuntimeException("Cannot create {$to}.");
+        }
+        self::copyInto($from, $to, $links);
+    }
+
+    /**
+     * As {@see copy()}, to an empty folder that is there. What it makes has the rights and the group that
+     * anything made there has: those come from the umask, and from the folder where that hands some on.
+     *
+     * @throws \RuntimeException the folder is gone as well then
+     */
+    public static function copyInto(string $from, string $to, bool $links = false): void
+    {
+        $from = rtrim($from, '/');
+        $to = rtrim($to, '/');
         try {
-            foreach ($folders as $path) {
-                ThemeRights::makeFolder($to . '/' . $path);
-            }
-            foreach ($files as $path) {
-                if (
-                    !is_file($from . '/' . $path)
-                    || !@copy($from . '/' . $path, $to . '/' . $path)
-                    || !ThemeRights::giveFile($to . '/' . $path)
-                ) {
-                    throw new \RuntimeException("Cannot copy {$from}/{$path} to {$to}/{$path}.");
-                }
-            }
+            self::copyAll($from, $to, $links);
         } catch (\RuntimeException $e) {
             try {
                 self::remove($to);
@@ -135,6 +133,24 @@ final class ThemeFiles
                 // What stopped the copy is what matters; the rest is for cleanup.
             }
             throw $e;
+        }
+    }
+
+    private static function copyAll(string $from, string $to, bool $links): void
+    {
+        ['folders' => $folders, 'files' => $files, 'links' => $linked] = self::contents($from, $links);
+        foreach ($linked as $path) {
+            is_dir($from . '/' . $path) ? $folders[] = $path : $files[] = $path;
+        }
+        foreach ($folders as $path) {
+            if (!@mkdir($to . '/' . $path, 0755)) {
+                throw new \RuntimeException("Cannot create {$to}/{$path}.");
+            }
+        }
+        foreach ($files as $path) {
+            if (!is_file($from . '/' . $path) || !@copy($from . '/' . $path, $to . '/' . $path)) {
+                throw new \RuntimeException("Cannot copy {$from}/{$path} to {$to}/{$path}.");
+            }
         }
     }
 

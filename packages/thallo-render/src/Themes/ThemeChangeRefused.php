@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes;
 
+use Thallo\Render\Themes\Store\ThemeIncoming;
+
 /** A change to the themes was not made, and everything is as it was. The message is for the owner. */
 final class ThemeChangeRefused extends \RuntimeException
 {
@@ -20,8 +22,14 @@ final class ThemeChangeRefused extends \RuntimeException
     /** The server's disk does not take it. */
     public const UNWRITABLE = 'unwritable';
 
-    private const NOT_WRITTEN = 'The server could not write the theme to its disk, which may be full. Nothing was '
+    private const NOT_WRITTEN = 'The server could not write the theme to its disk. Nothing was changed. Something else '
+        . 'may have changed the same files at that moment, so try again. If it happens again, the server\'s log says '
+        . 'more.';
+    private const FULL = 'The server could not write the theme to its disk, which is full or nearly full. Nothing was '
         . 'changed.';
+
+    /** With less than this many bytes left, that is the likely reason. */
+    private const NEARLY_FULL = 10 * 1024 * 1024;
 
     /**
      * @param self::* $reason
@@ -58,19 +66,49 @@ final class ThemeChangeRefused extends \RuntimeException
     ): self {
         $waiting = ' Or delete it: it only has what waits for a decision.';
         $installed = ' Everything in it has to stay: the installed themes are there.';
-        $folders = ['' => '', '/.incoming' => $waiting, '/.incoming/reviews' => $waiting]
+        $incoming = new ThemeIncoming($themesDir);
+        $mine = '/' . basename($incoming->path());
+        $folders = ['' => '', $mine => $waiting, "{$mine}/reviews" => $waiting]
             + ($name === null ? [] : ['/.installed' => $installed, "/.installed/{$name}" => $installed]);
         clearstatcache(true);
-        $message = $otherwise ?? self::NOT_WRITTEN;
+        $message = self::isFull($themesDir) ? self::FULL : $otherwise ?? self::NOT_WRITTEN;
         foreach ($folders as $folder => $more) {
             $path = rtrim($themesDir, '/') . $folder;
             $isThere = file_exists($path) || is_link($path);
+            if ($isThere && $folder === $mine && !$incoming->isUsable()) {
+                $message = self::aboutAnothers("themes{$folder}", $path, $isCommand);
+                break;
+            }
             if ($isThere && !(is_dir($path) && is_readable($path) && is_writable($path) && is_executable($path))) {
                 $message = self::aboutFolder("themes{$folder}", $path, $isCommand) . $more;
                 break;
             }
         }
         return new self(self::UNWRITABLE, $message, [], $review, $why);
+    }
+
+    /** It has the name of this user's own folder for what waits, and is not that. */
+    private static function aboutAnothers(string $name, string $path, bool $isCommand): string
+    {
+        $who = $isCommand ? 'this command' : 'the site';
+        $what = match (true) {
+            is_link($path) => ['is a link', 'the link'],
+            !is_dir($path) => ['is a file', 'the file'],
+            default => ['belongs to the user "' . self::userName((int) @fileowner($path)) . "\", and {$who} runs as \""
+                . self::userName(ThemeIncoming::user()) . '"', 'the folder'],
+        };
+        return "\"{$name}\" on the server is where {$who} keeps what waits for a decision. It {$what[0]}, so it was "
+            . "not used and nothing was changed. Delete {$what[1]} and try again: a new folder is made then.";
+    }
+
+    private static function isFull(string $themesDir): bool
+    {
+        // PHP says this of each write that failed, also of one whose warning was kept back.
+        if (preg_match('/no space left|quota exceeded/i', error_get_last()['message'] ?? '') === 1) {
+            return true;
+        }
+        $free = function_exists('disk_free_space') ? @disk_free_space($themesDir) : false;
+        return $free !== false && $free < self::NEARLY_FULL;
     }
 
     private static function aboutFolder(string $folder, string $path, bool $isCommand): string

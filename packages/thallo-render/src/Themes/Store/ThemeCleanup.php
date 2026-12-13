@@ -10,9 +10,10 @@ use Thallo\Contracts\Themes\ThemeChangeLockLost;
 use Thallo\Render\ThemeConfigError;
 
 /**
- * Removes what theme changes leave behind: what waited in .incoming for an hour, versions that were
- * retired an hour ago, version folders that no record has named for an hour, what is left of a theme that was being
- * deleted, and the compiled templates of revisions that are gone.
+ * Removes what theme changes leave behind: what this system user had waiting for an hour
+ * ({@see ThemeIncoming}), versions that were retired an hour ago, version folders that no record has named
+ * for an hour, what is left of a theme that was being deleted, and the compiled templates of revisions that
+ * are gone.
  *
  * It runs inside the lock on theme changes, so no version can be on its way into a record meanwhile.
  * A version goes only while its lease is held alone, from before the record is written without it until

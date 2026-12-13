@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes\Store;
 
 /**
- * A copy of a theme's files in themes/.incoming, with its own name in its theme.json, for an operation to
- * look at and then put in its place in one step. Making one takes as long as the theme is large, so it is
- * made before the lock on theme changes is taken, and compared under it ({@see isTrueTo()}).
+ * A copy of a theme's files, with its own name in its theme.json, for an operation to look at and then put
+ * in its place in one step. It is made where things wait ({@see ThemeIncoming}). That takes as long as the
+ * theme is large, so it is made before the lock on theme changes is taken, and compared under it
+ * ({@see isTrueTo()}).
  */
 final class ThemeCopy
 {
@@ -20,7 +21,6 @@ final class ThemeCopy
     private function __construct(
         public readonly string $dir,
         private readonly \Closure $manifest,
-        private readonly bool $links,
     ) {
     }
 
@@ -53,10 +53,9 @@ final class ThemeCopy
     /** @param \Closure(string): string $manifest */
     private static function make(ThemeIncoming $incoming, string $from, \Closure $manifest, bool $links): self
     {
-        $incoming->make();
-        $copy = new self($incoming->path() . '/' . ThemeRecord::newId(), $manifest, $links);
+        $copy = new self($incoming->newCopy(), $manifest);
         try {
-            ThemeFiles::copy($from, $copy->dir, $links);
+            ThemeFiles::copyInto($from, $copy->dir, $links);
             $file = $copy->dir . '/' . self::MANIFEST;
             $json = $manifest((string) @file_get_contents($file));
             if (@file_put_contents($file, $json) !== strlen($json)) {
@@ -103,34 +102,6 @@ final class ThemeCopy
         } catch (\RuntimeException) {
             return false;
         }
-    }
-
-    /**
-     * Gives it the rights that it has in its place, before it gets there: everybody can read it, whatever
-     * the umask is.
-     *
-     * A version is never written again, and whoever may change the folder it is in may clear it away. A
-     * folder in themes/ is for whoever edits it. It has the rights and the group it would have if it had
-     * been made there, so a server whose users share a group by their umask keeps that.
-     *
-     * @param string $in the folder it goes to
-     * @throws \RuntimeException
-     */
-    public function makeReadable(string $in): void
-    {
-        [$rights, $group] = ThemeRights::of($in);
-        if (!$this->links) {
-            ThemeFiles::give($this->dir, 0755 | ($group === null ? 0 : 02020), 0644, $group);
-            return;
-        }
-        $handsOn = ($rights & 02000) !== 0;
-        // Elsewhere than on Linux a new folder always has the group of the one it is in, as this has.
-        $group = match (true) {
-            PHP_OS_FAMILY !== 'Linux' => null,
-            $handsOn => @filegroup($in) ?: null,
-            default => function_exists('posix_getegid') ? posix_getegid() : null,
-        };
-        ThemeFiles::give($this->dir, 0755 | ($handsOn ? 02000 : 0), 0644 | (~umask() & 0020), $group);
     }
 
     /**
