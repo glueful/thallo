@@ -47,6 +47,30 @@ final class TemplateLimitsTest extends TestCase
             $tags,
         ];
         yield '6,000 nested ifs with no end' => ['str_repeat("{% if a %}", 6000)', $tags];
+        // Only the end of the tag that is open closes it, or else this would not count up.
+        yield 'ifs with a value whose name starts like an end tag' => [
+            'str_repeat("{%if a%}{{end}}", 6000) . "x" . str_repeat("{%endif%}", 6000)',
+            $tags,
+        ];
+        yield 'ifs with names that end nothing' => [
+            'str_repeat("{%if a%}{{ ending }}{{ endif }}", 6000)',
+            $tags,
+        ];
+        foreach (
+            [
+                'of another tag' => '{%endfor%}',
+                'of no tag' => '{%end%}',
+                'of verbatim' => '{%endverbatim%}',
+                'of a block with a value' => '{%block a b%}{%endblock%}',
+                'of a set with a value' => '{%set a=b%}{%endset%}',
+            ] as $of => $end
+        ) {
+            yield "an end tag {$of} in each if" => ["str_repeat('{%if a%}{$end}', 6000)", $tags];
+        }
+        yield 'end tags before the first if' => [
+            'str_repeat("{%endif%}", 6000) . str_repeat("{%if a%}", 6000)',
+            $tags,
+        ];
         yield 'embeds inside each other' => [
             'str_repeat("{% embed \"a\" %}{% block b %}", 3000)'
                 . ' . str_repeat("{% endblock %}{% endembed %}", 3000)',
@@ -79,6 +103,16 @@ final class TemplateLimitsTest extends TestCase
         ];
         yield '?: in ?:' => ['"{{ " . str_repeat("(", 25) . "a" . str_repeat("?:a)", 25) . " }}"', $parts];
         yield 'small tags under 512 KB' => ['str_repeat("{{a??a}}", 60_000)', $parts];
+        // These two pass the linter, and then the PHP that Twig makes of them is too much for PHP.
+        yield 'keys in keys, many times' => [
+            'str_repeat("{{" . str_repeat("a[", 496) . "a" . str_repeat("]", 496) . "}}", 80)',
+            $parts,
+        ];
+        yield 'a long name around many values' => [
+            '"{%block " . str_repeat("n", 20_000) . "%}" . str_repeat("{%set q%}{{a}}{%endset%}", 7000)'
+                . ' . "{%endblock%}"',
+            'a name of more than 500 characters',
+        ];
         yield 'opening signs only' => ['str_repeat("{{", 250_000)', 'more than 100,000 times'];
     }
 
@@ -92,6 +126,40 @@ final class TemplateLimitsTest extends TestCase
         $process->run();
 
         self::assertSame('00 survived', $process->getOutput(), substr($process->getErrorOutput(), 0, 300));
+    }
+
+    /**
+     * Each name is in the template once, and what is kept of it must be too: these took 1 GB and more.
+     *
+     * @param string $source PHP that makes the template
+     */
+    #[DataProvider('manyNamesAndManySteps')]
+    public function testABlocksNameIsNotKeptForEveryStep(string $source): void
+    {
+        $process = self::child("\$source = {$source};"
+            . 'echo count(TemplateLimits::problems($source));'
+            . '$templates = ["a.twig" => "x", "page.twig" => $source];'
+            . 'echo count($graph->problems(new TemplateLayers(null, [], "/nowhere", $templates))), " survived";');
+        $process->run();
+
+        self::assertSame('00 survived', $process->getOutput(), substr($process->getErrorOutput(), 0, 300));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function manyNamesAndManySteps(): iterable
+    {
+        yield 'blocks and uses' => [
+            'implode("", array_map(fn ($i) => "{%block a$i%}{%endblock%}", range(1, 6000)))'
+                . ' . str_repeat("{%use\"a.twig\"%}\n", 9000)',
+        ];
+        yield 'includes in a block with a long name' => [
+            '"{%block " . str_repeat("n", 500) . "%}" . str_repeat("{%include\"a.twig\"%}\n", 12_000)'
+                . ' . "{%endblock%}"',
+        ];
+        yield 'embeds in a block with a long name' => [
+            '"{%block " . str_repeat("n", 500) . "%}"'
+                . ' . str_repeat("{%embed\"a.twig\"%}{%endembed%}\n", 4000) . "{%endblock%}"',
+        ];
     }
 
     /** With the memory that many servers give PHP. */
@@ -152,6 +220,7 @@ final class TemplateLimitsTest extends TestCase
     {
         yield 'set with a value' => [str_repeat('{% set a = b %}', 3000)];
         yield 'a block with a value' => [str_repeat('{% block a b %}', 3000)];
+        yield 'values with the name of a tag' => [str_repeat('{{ block }}{{ embed.html }}{{ if }}', 600)];
         yield 'include' => [str_repeat('{% include "a" %}', 3000)];
         yield 'a comment' => ['{# ' . str_repeat('{% if a %}', 6000) . ' #}'];
         yield 'verbatim' => ['{% verbatim %}' . str_repeat('{% if a %}', 6000) . '{% endverbatim %}'];

@@ -88,6 +88,21 @@ final class TemplateLayers
         return $this->switchedOff !== [];
     }
 
+    /**
+     * Whether the site may draw it by its name, and not only where another template asks for it. Such
+     * names are in a folder (`entry/post.twig`, `shop/cart.twig`, `blocks/hero.twig`), or the packs or
+     * the default theme have them too, for else the page would fail under a theme that has not.
+     */
+    public function mayBeDrawn(string $name): bool
+    {
+        $path = self::path($name);
+        if (str_contains($path, '/')) {
+            return !str_starts_with($path, 'partials/');
+        }
+        return $path !== 'layout.twig'
+            && ($this->loaders['package']->exists($path) || $this->loaders['default']->exists($path));
+    }
+
     /** The pack that would supply it if it were on; null when none would. */
     public function switchedOffPackWith(string $name): ?string
     {

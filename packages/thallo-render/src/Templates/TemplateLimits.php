@@ -37,6 +37,9 @@ final class TemplateLimits
      */
     public const MAX_PARTS = 80_000;
 
+    /** The longest name. PHP has that of a block again in the name of each value set in it. */
+    private const MAX_NAME = 500;
+
     /** The most `{{`, or any other opening sign, for Twig to make a list of. */
     private const MAX_SIGNS = 100_000;
 
@@ -92,16 +95,18 @@ final class TemplateLimits
      */
     public static function ofTokens(TokenStream $tokens): array
     {
-        $tags = 0;
+        // Each open tag's end. Any other end tag closes nothing here, and Twig refuses it.
+        $ends = [];
         $parts = 0;
         $tag = '';
         $inTag = 0;
         $assigns = false;
         $expression = new ExpressionSize();
         for ($i = 0; !($token = $tokens->look($i))->test(Token::EOF_TYPE); $i++) {
-            if ($token->test(Token::BLOCK_START_TYPE) || $token->test(Token::VAR_START_TYPE)) {
+            $isTag = $token->test(Token::BLOCK_START_TYPE);
+            if ($isTag || $token->test(Token::VAR_START_TYPE)) {
                 $expression = new ExpressionSize();
-                $tag = '';
+                $tag = $isTag ? null : '';
                 $inTag = 0;
                 $assigns = false;
             } elseif ($token->test(Token::BLOCK_END_TYPE) || $token->test(Token::VAR_END_TYPE)) {
@@ -119,12 +124,12 @@ final class TemplateLimits
                         self::MAX_DEPTH,
                     ))];
                 }
-                if (str_starts_with($tag, 'end')) {
-                    $tags = max(0, $tags - 1);
+                if ($ends !== [] && $tag === end($ends)) {
+                    array_pop($ends);
                 } elseif (
                     in_array($tag, self::WITH_BODY, true)
                     && !($tag === 'set' && $assigns) && !($tag === 'block' && $inTag > 2)
-                    && ++$tags > self::MAX_DEPTH
+                    && array_push($ends, 'end' . $tag) > self::MAX_DEPTH
                 ) {
                     return [self::problem($token->getLine(), sprintf(
                         'The template has more than %d tags inside each other.',
@@ -132,9 +137,14 @@ final class TemplateLimits
                     ))];
                 }
             } elseif (!$token->test(Token::TEXT_TYPE)) {
-                if (++$inTag === 1 && $token->test(Token::NAME_TYPE)) {
-                    $tag = (string) $token->getValue();
+                if ($token->test(Token::NAME_TYPE) && strlen((string) $token->getValue()) > self::MAX_NAME) {
+                    return [self::problem($token->getLine(), sprintf(
+                        'The template has a name of more than %d characters.',
+                        self::MAX_NAME,
+                    ))];
                 }
+                $inTag++;
+                $tag ??= $token->test(Token::NAME_TYPE) ? (string) $token->getValue() : '';
                 $assigns = $assigns || $token->test(Token::OPERATOR_TYPE, '=');
                 $expression->add($token);
             }

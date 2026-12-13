@@ -54,7 +54,7 @@ use Twig\Source;
  * @phpstan-type Dependency array{
  *   kind:'extends'|'include'|'block'|'use'|'embed'|'has block'|'import',
  *   target:?string, line:int, optional:bool, conditional:bool, inBlock:bool, block:?string,
- *   replaces:list<string>
+ *   replaces:array<string, true>
  * }
  */
 final class TemplateDependencies
@@ -78,6 +78,9 @@ final class TemplateDependencies
     /** The template itself, when an embed in it is walked. */
     private ?ModuleNode $template = null;
 
+    /** @var array<string, int> a number for each block, whose name may be long */
+    private array $blockNumbers = [];
+
     /** @var \WeakMap<ModuleNode, array<int, ModuleNode>> the templates each has in place, by index */
     private static \WeakMap $embedded;
 
@@ -92,11 +95,12 @@ final class TemplateDependencies
      */
     public function of(ModuleNode $module): array
     {
-        $this->found = [];
+        $this->found = $this->blockNumbers = [];
         $this->template = $module;
         $this->module($module, false, false, null);
-        $this->template = null; // a large one is not kept
         $found = array_values($this->found);
+        $this->template = null; // a large one is not kept
+        $this->found = $this->blockNumbers = [];
         usort($found, static fn (array $a, array $b): int => $a['line'] <=> $b['line']);
         return $found;
     }
@@ -133,7 +137,16 @@ final class TemplateDependencies
         if ($module->hasNode('parent')) {
             $optional = $embed !== null && $embed->getAttribute('ignore_missing') === true;
             $kind = $embed === null ? 'extends' : 'embed';
-            $this->add($kind, $module->getNode('parent'), $optional, $conditional, $inBlock, $block, $replaces);
+            $this->add(
+                $kind,
+                $module->getNode('parent'),
+                $optional,
+                $conditional,
+                $inBlock,
+                $block,
+                $replaces,
+                $embed?->getAttribute('index'),
+            );
         }
         foreach ($module->getNode('traits') as $trait) {
             $this->add('use', $trait->getNode('template'), false, $conditional, $inBlock, $block, $replaces);
@@ -214,7 +227,7 @@ final class TemplateDependencies
         }
     }
 
-    /** @return list<string> the blocks a template has in place of its parent's, all of them */
+    /** @return array<string, true> the blocks a template has in place of its parent's, all of them */
     private static function replacedBy(ModuleNode $module): array
     {
         if (!$module->hasNode('parent') && count($module->getNode('traits')) === 0) {
@@ -223,7 +236,7 @@ final class TemplateDependencies
         $names = [];
         foreach ($module->getNode('blocks') as $name => $block) {
             if (!self::callsParent($block)) {
-                $names[] = (string) $name;
+                $names[$name] = true;
             }
         }
         return $names;
@@ -294,7 +307,8 @@ final class TemplateDependencies
      * or in one and outside any, stay apart.
      *
      * @param 'extends'|'include'|'block'|'use'|'embed'|'has block'|'import' $kind
-     * @param list<string> $replaces
+     * @param array<string, true> $replaces
+     * @param ?int $embed which of the template's embeds it is
      */
     private function add(
         string $kind,
@@ -304,10 +318,13 @@ final class TemplateDependencies
         bool $inBlock,
         ?string $block,
         array $replaces = [],
+        ?int $embed = null,
     ): void {
         $name = StyleCalls::constant($target);
         $line = self::lineOf($target);
-        $key = serialize([$kind, $name, $line, $optional, $inBlock, $block, $replaces]);
+        // With numbers for what is the same in many steps, and may be large.
+        $number = $block === null ? null : $this->blockNumbers[$block] ??= count($this->blockNumbers);
+        $key = serialize([$kind, $name, $line, $optional, $inBlock, $number, $embed]);
         $this->found[$key] = [
             'kind' => $kind,
             'target' => $name,

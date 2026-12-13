@@ -119,8 +119,10 @@ final class TemplateGraph
                     continue;
                 }
                 $steps[$name][$target] ??= $line;
-                $into[$target][] = [$name, $kind, $needs['replaces']];
-                $blocksOf[$name][$target][] = $needs['block'];
+                // Each embed replaces blocks of its own; the rest of the template does so once for all.
+                $as = $kind === 'embed' ? count($into[$target] ?? []) : "{$kind} {$name}";
+                $into[$target][$as] = [$name, $kind, $needs['replaces']];
+                $blocksOf[$name][$target][$needs['block'] ?? ''] = true;
                 if ($needs['conditional']) {
                     continue;
                 }
@@ -148,7 +150,7 @@ final class TemplateGraph
         $named = [];
         $mayEnd = [];
         foreach (TemplateCircles::groups($replacingNothing) as $group) {
-            if (self::isOnlyReplaced($group, $into, $blocksOf)) {
+            if (self::isOnlyReplaced($group, $into, $blocksOf, $layers)) {
                 $mayEnd += array_fill_keys($group, true);
             }
         }
@@ -174,23 +176,26 @@ final class TemplateGraph
     /**
      * Whether some template leads to a group that all lead to each other, and each that does replaces
      * every block that leads on inside the group. One that leaves such a block counts only for the
-     * templates that replace it in turn, if nothing else draws it. A group with a page that the site
-     * draws by itself is never one.
+     * templates that replace it in turn, if nothing else draws it. A group with a template that the site
+     * may draw by its name is never one ({@see TemplateLayers::mayBeDrawn()}).
      *
      * @param non-empty-list<string> $group
-     * @param array<string, list<array{string, string, list<string>}>> $into target => from, kind, replaces
-     * @param array<string, array<string, list<?string>>> $blocksOf from => target => the block of each step
+     * @param array<string, array<array{string, string, array<string, true>}>> $into target => from, kind, replaces
+     * @param array<string, array<string, array<string, true>>> $blocksOf from => target => the blocks its
+     *        steps are in, '' for none
      */
-    private static function isOnlyReplaced(array $group, array $into, array $blocksOf): bool
+    private static function isOnlyReplaced(array $group, array $into, array $blocksOf, TemplateLayers $layers): bool
     {
         $members = array_fill_keys($group, true);
-        $pages = array_fill_keys(DrawnTemplates::PAGES, true);
         $reached = false;
         foreach ($group as $member) {
-            if (isset($pages[$member])) {
+            if ($layers->mayBeDrawn($member)) {
                 return false;
             }
-            $blocks = array_merge(...array_values(array_intersect_key($blocksOf[$member] ?? [], $members)));
+            $blocks = [];
+            foreach (array_intersect_key($blocksOf[$member] ?? [], $members) as $inBlocks) {
+                $blocks += $inBlocks;
+            }
             $seen = [$member => true];
             $queue = [$member];
             for ($i = 0; $i < count($queue); $i++) {
@@ -204,11 +209,11 @@ final class TemplateGraph
                     if (!in_array($kind, ['extends', 'embed', 'use'], true)) {
                         return false;
                     }
-                    if (array_diff(array_map(self::orNone(...), $blocks), $replaces) === []) {
+                    if (self::holdsAll($replaces, $blocks)) {
                         continue;
                     }
                     // Only a template can be replaced in turn, not what it embeds.
-                    if ($kind !== 'extends' || isset($pages[$from])) {
+                    if ($kind !== 'extends' || $layers->mayBeDrawn($from)) {
                         return false;
                     }
                     if (!isset($seen[$from])) {
@@ -224,10 +229,18 @@ final class TemplateGraph
         return $reached;
     }
 
-    /** No block has this name. */
-    private static function orNone(?string $block): string
+    /**
+     * @param array<string, true> $set
+     * @param array<string, true> $names
+     */
+    private static function holdsAll(array $set, array $names): bool
     {
-        return $block ?? '';
+        foreach ($names as $name => $true) {
+            if (!isset($set[$name])) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** @param non-empty-list<string> $circle */

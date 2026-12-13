@@ -989,6 +989,7 @@ final class TemplateGraphTest extends TestCase
             'layout.twig' => "{% block h %}{% include 'part.twig' %}{% endblock %}",
             'part.twig' => "{% include 'layout.twig' %}",
         ];
+        $this->write('default', ['index.twig' => 'x']);
         $this->write('theme', $templates);
 
         $problems = $this->problems();
@@ -1039,6 +1040,22 @@ final class TemplateGraphTest extends TestCase
             ],
             'page.twig',
         ];
+        yield 'the circle holds a page in a folder' => [
+            [
+                'account/login.twig' => "{% block h %}{% include 'part.twig' %}{% endblock %}",
+                'part.twig' => "{% include 'account/login.twig' %}",
+                'layout.twig' => 'x',
+                'page.twig' => "{% extends 'account/login.twig' %}{% block h %}x{% endblock %}",
+            ],
+            'account/login.twig',
+        ];
+        yield 'a page in a folder is a layout too' => [
+            [
+                'entry/post.twig' => "{% extends 'layout.twig' %}",
+                'page.twig' => "{% extends 'entry/post.twig' %}{% block h %}x{% endblock %}",
+            ],
+            'entry/post.twig',
+        ];
         yield 'the circle holds a page of the site' => [
             [
                 'index.twig' => "{% block h %}{% include 'part.twig' %}{% endblock %}",
@@ -1054,6 +1071,46 @@ final class TemplateGraphTest extends TestCase
             ],
             'page.twig',
         ];
+    }
+
+    /** A new page that the site draws by its name must be one the graph takes for one. */
+    public function testWhateverTheSiteDrawsByNameMayBeDrawn(): void
+    {
+        $packages = self::REPO . '/packages';
+        $layers = new TemplateLayers(
+            null,
+            array_map(static fn (string $pack): string => "{$packages}/thallo-{$pack}/templates", [
+                'account', 'commerce', 'search',
+            ]),
+            $packages . '/thallo-render/themes/default/templates',
+        );
+        $names = [];
+        foreach (glob($packages . '/*/src') ?: [] as $src) {
+            $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($src));
+            foreach ($files as $file) {
+                if (!$file->isFile() || $file->getExtension() !== 'php') {
+                    continue;
+                }
+                foreach (token_get_all((string) file_get_contents($file->getPathname())) as $token) {
+                    if (
+                        is_array($token) && $token[0] === T_CONSTANT_ENCAPSED_STRING
+                        && preg_match('~\A[\'"]([\w/-]+\.twig)[\'"]\z~', $token[1], $m) === 1
+                    ) {
+                        $names[$m[1]] = $file->getFilename();
+                    }
+                }
+            }
+        }
+        // What the linter calls a source that has no name, and the layout, which only pages extend.
+        unset($names['template.twig'], $names['layout.twig']);
+
+        self::assertGreaterThan(30, count($names));
+        foreach ($names + ['entry/x.twig' => '', 'listing/x.twig' => '', 'blocks/x.twig' => ''] as $name => $file) {
+            self::assertTrue($layers->mayBeDrawn((string) $name), "{$name} in {$file}");
+        }
+        foreach (['layout.twig', 'part.twig', 'partials/part.twig', './@part.twig'] as $name) {
+            self::assertFalse($layers->mayBeDrawn($name), $name);
+        }
     }
 
     /** Twig takes `@` at the start of a name for something else, so the site reaches these by `./@…`. */
