@@ -120,8 +120,7 @@ final class TemplateGraph
                 }
                 $steps[$name][$target] ??= $line;
                 // Each embed replaces blocks of its own; the rest of the template does so once for all.
-                $as = $kind === 'embed' ? count($into[$target] ?? []) : "{$kind} {$name}";
-                $into[$target][$as] = [$name, $kind, $needs['replaces']];
+                $into[$target]["{$kind} {$needs['embed']} {$name}"] = [$name, $kind, $needs['replaces']];
                 $blocksOf[$name][$target][$needs['block'] ?? ''] = true;
                 if ($needs['conditional']) {
                     continue;
