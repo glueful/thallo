@@ -51,6 +51,8 @@ as the next release, never a mutated tag.
   uses the same themes. The API reference lists them, and the answers that saving a template or the
   settings gives while a theme is being changed. `GET /v1/admin/render/themes` now also says whether
   you may upload themes, whether the server can take one, and where each theme comes from.
+- **The audit log's filters know themes.** There is a Themes category, and an action each for a theme
+  that was installed and one that was duplicated.
 
 ### Changed
 - **Duplicating a theme over the API takes two requests.** `POST /v1/admin/render/themes` took a

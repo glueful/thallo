@@ -173,6 +173,9 @@ const ACTION_META: Record<string, AuditActionMeta> = {
   unpublished: { label: 'Unpublished', color: 'warning', icon: 'i-lucide-eye-off' },
   attached: { label: 'Attached', color: 'info', icon: 'i-lucide-paperclip' },
   detached: { label: 'Detached', color: 'neutral', icon: 'i-lucide-unlink' },
+  // The themes every workspace uses (Thallo's ThemeAuditEvent)
+  'theme.installed': { label: 'Theme installed', color: 'success', icon: 'i-lucide-palette' },
+  'theme.duplicated': { label: 'Theme duplicated', color: 'success', icon: 'i-lucide-copy-plus' },
 }
 
 export function auditActionMeta(action: string): AuditActionMeta {
@@ -198,6 +201,7 @@ export const AUDIT_CATEGORIES = [
   'media',
   'security',
   'data',
+  'themes',
 ] as const
 
 /** Known actions, for the action filter dropdown. */
