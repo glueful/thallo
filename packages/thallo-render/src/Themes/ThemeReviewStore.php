@@ -64,8 +64,10 @@ final class ThemeReviewStore
                 continue;
             }
             $user = (string) json_decode($found[1]);
-            if ($this->find(basename($entry, '.json'), $user, 'install')?->installable() === true) {
-                return true;
+            foreach (['install', 'replace'] as $action) {
+                if ($this->find(basename($entry, '.json'), $user, $action)?->installable() === true) {
+                    return true;
+                }
             }
         }
         return false;

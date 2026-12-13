@@ -74,7 +74,11 @@ final class ThemeReviewFacts
                 'action' => $action,
                 'destination' => $name,
                 'upload' => $upload === null ? null : $this->uploadNow($upload, $userUuid),
-                'source' => $source === null ? null : $this->sourceNow($source),
+                'source' => match (true) {
+                    $action === 'restore' => $this->previousNow($name),
+                    $source === null => null,
+                    default => $this->sourceNow($source),
+                },
                 'there' => $this->thereNow($name, $action === 'duplicate'),
                 'render_theme' => $this->usage->isRenderTheme($name),
                 'workspaces' => $bound,
@@ -127,6 +131,54 @@ final class ThemeReviewFacts
             'revision' => $theme?->revision,
             'files' => $theme === null ? null : self::filesOf($theme->dir),
         ];
+    }
+
+    /**
+     * What a theme would go back to: a version by its id, or the hand-copied folder.
+     *
+     * @return array{name: string, revision: null, files: ?string} no name: there is none; no files: it is gone,
+     *         or cannot be read
+     */
+    private function previousNow(string $name): array
+    {
+        try {
+            $previous = (new ThemeRecords($this->themesDir))->read($name)?->previous;
+            $dir = $this->themes->previous($name)?->dir;
+        } catch (ThemeConfigError) {
+            $previous = $dir = null;
+        }
+        return ['name' => $previous ?? '', 'revision' => null, 'files' => $dir === null ? null : self::filesOf($dir)];
+    }
+
+    /**
+     * Why there is nothing that could be replaced, or put back.
+     *
+     * @param array<string,mixed> $binding
+     * @return ?string null: there is
+     */
+    public function whyNotThere(string $action, string $name, array $binding): ?string
+    {
+        ['revision' => $revision, 'folders' => $there] = $binding['there'];
+        if ($revision === 'broken') {
+            return "The file \"themes/.installed/{$name}.json\" on the server, which says what versions \"{$name}\" "
+                . 'has, cannot be read. Put it back from a backup first.';
+        }
+        if ($revision === 'absent') {
+            $folders = array_keys(array_filter($there, static fn (string $files): bool => $files !== 'no folder'));
+            // Nor is one that was deleted and is still being cleared away.
+            if ($folders === [] || $this->sourceOf((string) $folders[0]) === null) {
+                return "There is no theme called \"{$name}\".";
+            }
+            if (count($folders) > 1) {
+                return "The themes folder has \"{$folders[0]}\" and \"{$folders[1]}\", which differ only in capitals. "
+                    . 'A theme that is replaced would hide both. Rename one of them first.';
+            }
+        }
+        return match (true) {
+            $action !== 'restore' || $binding['source']['files'] !== null => null,
+            $binding['source']['name'] === '' => "\"{$name}\" has no previous version to go back to.",
+            default => "The previous version of \"{$name}\" is not on the server any more, or cannot be read.",
+        };
     }
 
     /** By its plain name, as a theme is chosen. */
@@ -219,7 +271,7 @@ final class ThemeReviewFacts
                 ? 'The upload is no longer there. Upload the theme again.'
                 : 'The files of the upload are not the ones you reviewed. Upload the theme again.';
         }
-        if ($was['source'] !== $is['source']) {
+        if ($review->source !== null && $was['source'] !== $is['source']) {
             return match (true) {
                 $is['source']['files'] === null
                     => "\"{$review->source}\" is no longer there, or cannot be read.",
@@ -233,6 +285,8 @@ final class ThemeReviewFacts
             $had = $was['there']['revision'] !== 'absent' || $was['there']['folders'] !== [];
             $has = $is['there']['revision'] !== 'absent' || $is['there']['folders'] !== [];
             return match (true) {
+                $is['there']['revision'] === 'broken'
+                    => "The record that the server keeps of \"{$name}\" cannot be read any more.",
                 !$had && $has => "Someone else made a theme called \"{$name}\" after you opened this review.",
                 $had && !$has => "\"{$name}\" was deleted after you opened this review.",
                 $was['there']['revision'] !== $is['there']['revision']
@@ -242,6 +296,10 @@ final class ThemeReviewFacts
                 default => "The links in the themes folder that lead to \"{$name}\" were changed after you opened "
                     . 'this review.',
             };
+        }
+        if ($was['source'] !== $is['source']) {
+            return "The previous version of \"{$name}\" is no longer there, or was changed after you opened this "
+                . 'review.';
         }
         $before = array_column($was['workspaces'], null, 'uuid');
         $after = array_column($is['workspaces'], null, 'uuid');

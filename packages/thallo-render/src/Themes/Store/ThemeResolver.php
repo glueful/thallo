@@ -89,6 +89,36 @@ final class ThemeResolver
     }
 
     /**
+     * The version that the theme would go back to.
+     *
+     * @return ?ResolvedTheme null when its record names none, or it is no longer on the disk
+     * @throws ThemeConfigError when its record is broken
+     */
+    public function previous(string $name): ?ResolvedTheme
+    {
+        $record = $this->records->read($this->recordName($name));
+        $revision = $record?->previous === null ? null : $record->revisionOf($record->previous);
+        return $revision === null ? null : $this->resolveRevision($record->name, $revision);
+    }
+
+    /**
+     * The hand-copied folder that an installed version has taken the place of. Until then it was served with
+     * no revision, and pages made from it are still open somewhere.
+     */
+    public function replacedFolder(string $name): ?string
+    {
+        try {
+            $record = $this->records->read($this->recordName($name));
+        } catch (ThemeConfigError) {
+            return null;
+        }
+        return $record === null || $record->deleted || $record->current === ThemeRecord::FOLDER
+            || !in_array(ThemeRecord::FOLDER, $record->revisions, true)
+            ? null
+            : $this->folderInAnyCase($record->name);
+    }
+
+    /**
      * Every theme there is: the pack's first, then the site's. One whose record is broken is among
      * them, and resolving it says so. One with a folder in themes/ goes by the folder's spelling, as
      * the choices and overrides saved before it had a record do.

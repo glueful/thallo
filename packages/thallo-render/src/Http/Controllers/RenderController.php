@@ -987,6 +987,9 @@ final class RenderController
         }
         $assets = $version['assets'] ?? $this->themes?->activePaths()['assets'] ?? null;
         $file = $assets !== null ? $assets . '/' . $path : null;
+        if ($version === null) {
+            $file = $this->fileBeforeReplacing($request, $path, $file !== null && is_file($file)) ?? $file;
+        }
         if ($file === null || !is_file($file)) {
             return ApiResponse::error('Not Found', 404);
         }
@@ -996,6 +999,27 @@ final class RenderController
             'Content-Type' => $mime,
             'Cache-Control' => 'public, max-age=86400',
         ]);
+    }
+
+    /**
+     * What a page links that was made before its hand-copied theme was replaced. Such a page names no version,
+     * only the theme and when the file was changed; what its files link has not even that, and is found only
+     * where the theme that replaced it has no such file.
+     *
+     * @return ?string null: it is of no such page, as far as can be told
+     */
+    private function fileBeforeReplacing(Request $request, string $path, bool $isThere): ?string
+    {
+        $theme = $request->query->all()['t'] ?? ($isThere ? null : $this->themes?->activePaths()['name'] ?? null);
+        if (!is_string($theme) || $this->themeResolver === null) {
+            return null;
+        }
+        $folder = $this->themeResolver->replacedFolder($theme);
+        $file = $folder === null ? null : "{$folder}/assets/{$path}";
+        return $file !== null && is_file($file)
+            && (!$isThere || (string) filemtime($file) === ($request->query->all()['v'] ?? null))
+            ? $file
+            : null;
     }
 
     /** Whether a path could lead out of the folder it is looked for in, or is no path at all. */
