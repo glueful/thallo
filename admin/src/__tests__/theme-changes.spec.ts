@@ -11,6 +11,7 @@ import {
   workspace,
 } from './helpers/themeServer'
 import ThemeUploadDialog from '@/pages/appearance/components/ThemeUploadDialog.vue'
+import ThemeDownloadDialog from '@/pages/appearance/components/ThemeDownloadDialog.vue'
 import ThemeActionDialog from '@/pages/appearance/components/ThemeActionDialog.vue'
 import type { ThemeReview } from '@/queries/themes'
 import type { ThemeCard } from '@/queries/templates'
@@ -50,6 +51,13 @@ const said = () => document.querySelector('[role="dialog"]')?.textContent ?? ''
 const press = async (name: string) => {
   q(name)!.click()
   await flushPromises()
+}
+/** What was asked for is so, by somebody else: said as news, with nothing left to press. */
+const expectDone = (words: string) => {
+  expect(q('theme-confirm-message')!.textContent).toContain(words)
+  expect(q('theme-confirm-message')!.getAttribute('role')).toBe('status')
+  expect(document.querySelector('[role="alert"]')).toBeNull()
+  expect(q('theme-action')).toBeNull()
 }
 const isOff = (name: string) => (q(name) as HTMLButtonElement).disabled
 
@@ -332,6 +340,20 @@ describe('Replace', () => {
     }
   })
 
+  it('the same files put there by somebody else are no failure, and the themes are read', async () => {
+    themeServer({
+      [REPLACE_REVIEW]: () => ok({ review: replacement() }),
+      [REPLACE]: () => refusal(422, 'taken', '"aurora" is there already, with exactly the files.'),
+    })
+    await reviewing()
+    await press('theme-trust')
+    await press('theme-install')
+    expectDone('is there already')
+    expect(q('theme-install')).toBeNull()
+    expect(q('theme-upload-cancel')!.textContent).toContain('Close')
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
   it('closing while the review is made throws the upload away', async () => {
     const server = themeServer({ [REPLACE_REVIEW]: () => new Promise(() => {}) })
     const w = await reviewing()
@@ -459,16 +481,39 @@ describe('Restore previous', () => {
     ])
   })
 
-  it('when somebody else did it already there is nothing to press', async () => {
+  it('when somebody else did it first it is done, and no failure', async () => {
     themeServer({
       [RESTORE_REVIEW]: () => ok({ review: previous() }),
-      [RESTORE]: () => refusal(422, 'taken', 'There is nothing left to do.'),
+      [RESTORE]: () =>
+        refusal(422, 'taken', '"aurora" is there already. There is nothing left to do.'),
     })
     await openAction('restore')
     await press('theme-action')
-    expect(q('theme-confirm-message')!.textContent).toContain('nothing left to do')
-    expect(q('theme-action')).toBeNull()
+    expectDone('nothing left to do')
     expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('the list that is read again after that does not start the dialog afresh', async () => {
+    const server = themeServer({
+      [RESTORE_REVIEW]: () => ok({ review: previous() }),
+      [RESTORE]: () => refusal(422, 'taken', 'There is nothing left to do.'),
+    })
+    const w = await openAction('restore')
+    await press('theme-action')
+    await w.setProps({ card: { ...card, version: '3.0.0' } }) // the same theme, read again
+    await flushPromises()
+    expectDone('nothing left to do')
+    expect(server.to(RESTORE_REVIEW)).toHaveLength(1)
+  })
+
+  it('a previous version that cannot be used says why, though the menu offered it', async () => {
+    const why = 'The previous version of "aurora" is not on the server any more, or cannot be read.'
+    themeServer({ [RESTORE_REVIEW]: () => refusal(422, 'invalid', why) })
+    expect(card.has_previous).toBe(true)
+    await openAction('restore')
+    expect(q('theme-action-error')!.textContent).toContain(why)
+    expect(q('theme-action')).toBeNull()
+    expect(q('theme-action-cancel')!.textContent).toContain('Close')
   })
 
   it('a lost answer can be sent again; closing then reads the themes', async () => {
@@ -576,6 +621,19 @@ describe('Delete', () => {
     expect(q('theme-action')).not.toBeNull()
   })
 
+  it('a download goes on when the list is read again', async () => {
+    const CHECK = 'GET /themes/aurora/download/check?overrides=1'
+    const server = themeServer({
+      [CHECK]: () => ok({ left_out: [], problems: [], more: { left_out: 0, problems: 0 } }),
+    })
+    const w = mount(ThemeDownloadDialog, { props: { open: true, card }, attachTo: document.body })
+    await flushPromises()
+    await w.setProps({ card: { ...card, version: '3.0.0' } })
+    await flushPromises()
+    expect(server.to(CHECK)).toHaveLength(1)
+    w.unmount()
+  })
+
   it('a theme in use has no button, only what keeps it', async () => {
     themeServer({
       [DELETE_REVIEW]: () =>
@@ -600,7 +658,9 @@ describe('Delete', () => {
   })
 
   it('what stays on the server is said until it is closed', async () => {
-    const left = 'Some of its files are still on the server: a page or a job is reading them.'
+    const left =
+      'Some of its files are still on the server: a page or a job is reading them, or they cannot be ' +
+      'removed. A later change of a theme tries again.'
     themeServer({
       [DELETE_REVIEW]: () => ok({ review: deleteReview() }),
       [DELETE]: () => ok({ theme: 'aurora', themes: ['default'], left_behind: left }),
@@ -633,6 +693,20 @@ describe('Delete', () => {
     expect(q('theme-confirm-message')!.textContent).toContain('now uses')
     expect(q('theme-in-use')).not.toBeNull()
     expect(q('theme-action')).toBeNull()
+  })
+
+  it('when somebody else deleted it first it is done, and no failure', async () => {
+    themeServer({
+      [DELETE_REVIEW]: () => ok({ review: deleteReview() }),
+      [DELETE]: () =>
+        refusal(422, 'taken', '"aurora" is deleted already. There is nothing left to do.'),
+    })
+    reload.mockResolvedValue([])
+    await openAction('delete')
+    await press('theme-action')
+    expectDone('is deleted already')
+    expect(said()).not.toContain('This deletes the theme')
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('deleted after all, though its answer was lost: it says so', async () => {

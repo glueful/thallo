@@ -53,7 +53,8 @@ async function look(): Promise<void> {
   }
 }
 watch(
-  () => [props.open, props.card.name, withChanges.value] as const,
+  // By their values: the card is another object whenever the list was read again.
+  [() => props.open, () => props.card.name, withChanges] as const,
   ([open]) => (open ? void look() : stop()),
   { immediate: true },
 )

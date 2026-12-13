@@ -139,7 +139,8 @@ const downloading = ref(false)
 const downloadButton = useTemplateRef<{ $el: HTMLElement }>('downloadButton')
 
 watch(
-  () => [props.open, props.action, props.card.name] as const,
+  // By their values: the card is another object whenever the list was read again.
+  [() => props.open, () => props.action, () => props.card.name] as const,
   ([open]) => {
     clear()
     if (open) void look()
@@ -198,6 +199,8 @@ const label = computed(() =>
           @click="() => void look()"
         />
       </div>
+      <!-- What the review said would happen has happened. -->
+      <ThemeConfirmMessage v-else-if="isDone" :message="message" :list="list" done />
       <ThemeReviewPanel v-else-if="review" ref="panel" v-model:live="live" :review="review">
         <div v-if="isDelete && !isRefused(review)" class="space-y-3">
           <p class="text-sm text-default">
@@ -232,7 +235,7 @@ const label = computed(() =>
 
     <template #footer>
       <div class="w-full space-y-3">
-        <ThemeConfirmMessage :message="message" :list="list" />
+        <ThemeConfirmMessage v-if="!isDone" :message="message" :list="list" />
         <p v-if="missing" id="theme-action-why-not" class="text-right text-sm text-muted">
           {{ missing }}
         </p>

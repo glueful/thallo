@@ -48,7 +48,7 @@ export function review(more: Partial<ThemeReview> = {}): ThemeReview {
 }
 
 export const workspace = (name: string | null, more: Record<string, unknown> = {}) => ({
-  uuid: name ?? '',
+  uuid: name, // null for the site itself, as its name
   name,
   active: true,
   chose: true,
