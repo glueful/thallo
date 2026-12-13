@@ -49,12 +49,13 @@ use Twig\Source;
  * `{% block %}`, which a template that extends, embeds or uses this one may replace, and `block` is
  * that block's name; null when it is only a block of an embed, which nothing else replaces.
  * `replaces` are the target's blocks that `extends`, `use` or `embed` draws something else for, if it
- * has them: those this template, or the embed, has too and does not call `parent()` in.
+ * has them: those this template, or the embed, has too and does not call `parent()` in. `embed` is the
+ * number of the embed the step is, or uses for its own blocks; null for the template's own steps.
  *
  * @phpstan-type Dependency array{
  *   kind:'extends'|'include'|'block'|'use'|'embed'|'has block'|'import',
  *   target:?string, line:int, optional:bool, conditional:bool, inBlock:bool, block:?string,
- *   replaces:array<string, true>
+ *   replaces:array<string, true>, embed:?int
  * }
  */
 final class TemplateDependencies
@@ -134,6 +135,7 @@ final class TemplateDependencies
         ?EmbedNode $embed = null,
     ): void {
         $replaces = self::replacedBy($module);
+        $index = $embed?->getAttribute('index');
         if ($module->hasNode('parent')) {
             $optional = $embed !== null && $embed->getAttribute('ignore_missing') === true;
             $kind = $embed === null ? 'extends' : 'embed';
@@ -145,11 +147,11 @@ final class TemplateDependencies
                 $inBlock,
                 $block,
                 $replaces,
-                $embed?->getAttribute('index'),
+                $index,
             );
         }
         foreach ($module->getNode('traits') as $trait) {
-            $this->add('use', $trait->getNode('template'), false, $conditional, $inBlock, $block, $replaces);
+            $this->add('use', $trait->getNode('template'), false, $conditional, $inBlock, $block, $replaces, $index);
         }
         $drawn = [];
         foreach (['parent', 'body', 'macros'] as $part) {
@@ -308,7 +310,7 @@ final class TemplateDependencies
      *
      * @param 'extends'|'include'|'block'|'use'|'embed'|'has block'|'import' $kind
      * @param array<string, true> $replaces
-     * @param ?int $embed which of the template's embeds it is
+     * @param ?int $embed which of the template's embeds it is, or is in
      */
     private function add(
         string $kind,
@@ -334,6 +336,7 @@ final class TemplateDependencies
             'inBlock' => $inBlock,
             'block' => $block,
             'replaces' => $replaces,
+            'embed' => $embed,
         ];
     }
 }

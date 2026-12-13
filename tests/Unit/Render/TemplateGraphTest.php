@@ -1056,6 +1056,20 @@ final class TemplateGraphTest extends TestCase
             ],
             'entry/post.twig',
         ];
+        yield 'a page that uses it, and an embed that replaces the block, on one line' => [
+            [
+                'other.twig' => "{% use 'layout.twig' %}{{ block('h') }}"
+                    . "{% embed 'plain.twig' %}{% use 'layout.twig' %}{% block h %}x{% endblock %}{% endembed %}",
+                'plain.twig' => 'x',
+            ],
+        ];
+        yield 'a page that uses it, and an embed that replaces the block, on two lines' => [
+            [
+                'other.twig' => "{% use 'layout.twig' %}{{ block('h') }}" . "\n"
+                    . "{% embed 'plain.twig' %}{% use 'layout.twig' %}{% block h %}x{% endblock %}{% endembed %}",
+                'plain.twig' => 'x',
+            ],
+        ];
         yield 'the circle holds a page of the site' => [
             [
                 'index.twig' => "{% block h %}{% include 'part.twig' %}{% endblock %}",
