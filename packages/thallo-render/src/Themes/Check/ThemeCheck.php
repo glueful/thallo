@@ -63,8 +63,8 @@ final class ThemeCheck
             $found[] = new ThemeProblem(rtrim(self::TEMPLATES, '/'), 1, $tooMuch);
         }
         foreach ($templates as $file) {
-            $name = substr($file, strlen(self::TEMPLATES));
-            if (isset(TemplatePolicy::DISK_ONLY_TEMPLATES[$name])) {
+            $template = substr($file, strlen(self::TEMPLATES));
+            if (isset(TemplatePolicy::DISK_ONLY_TEMPLATES[$template])) {
                 $diskOnly[] = $file;
                 continue;
             }
@@ -72,7 +72,7 @@ final class ThemeCheck
                 continue;
             }
             $violations = is_readable($dir . '/' . $file)
-                ? $this->violations((string) file_get_contents($dir . '/' . $file), $name)
+                ? $this->violations((string) file_get_contents($dir . '/' . $file), $template)
                 : [['line' => 1, 'message' => 'cannot be read.']];
             foreach ($violations as ['line' => $line, 'message' => $message]) {
                 $found["{$file}:{$line}:{$message}"] = new ThemeProblem($file, $line, $message);
