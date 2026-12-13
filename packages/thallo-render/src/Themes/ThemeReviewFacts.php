@@ -7,6 +7,7 @@ namespace Thallo\Render\Themes;
 use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeFiles;
+use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\ThemeResolver;
 
@@ -79,6 +80,7 @@ final class ThemeReviewFacts
                     $source === null => null,
                     default => $this->sourceNow($source),
                 },
+                'previous' => $action === 'replace' ? $this->previousThen($name) : null,
                 'there' => $this->thereNow($name, $action === 'duplicate'),
                 'render_theme' => $this->usage->isRenderTheme($name),
                 'workspaces' => $bound,
@@ -148,6 +150,37 @@ final class ThemeReviewFacts
             $previous = $dir = null;
         }
         return ['name' => $previous ?? '', 'revision' => null, 'files' => $dir === null ? null : self::filesOf($dir)];
+    }
+
+    /** The version that Restore would go back to once the theme is replaced; null when nobody can say. */
+    private function previousThen(string $name): ?string
+    {
+        try {
+            $record = (new ThemeRecords($this->themesDir))->read($name);
+            return $record?->deleted === true
+                ? null
+                : $this->themes->previousAfterReplacing($record ?? ThemeRecord::installed($name, ThemeRecord::FOLDER));
+        } catch (ThemeConfigError) {
+            return null;
+        }
+    }
+
+    /**
+     * Where the theme's current version is gone from the server, what that means for who replaces it.
+     *
+     * @param array<string,mixed> $binding
+     */
+    public function noticeOfPrevious(string $name, array $binding): ?string
+    {
+        $record = (new ThemeRecords($this->themesDir))->read($name);
+        if ($record === null || $binding['previous'] === $record->current) {
+            return null;
+        }
+        $dir = $this->themes->previous($name)?->dir;
+        $version = $dir === null ? null : ThemeCard::fromDir($name, $dir)->toArray()['version'];
+        return "The version of \"{$name}\" that was in use is no longer on the server, so it cannot be had back. "
+            . 'After this, "Restore previous" goes back to the one before it'
+            . ($version === null ? '.' : ", version {$version}.");
     }
 
     /**
@@ -300,6 +333,10 @@ final class ThemeReviewFacts
         if ($was['source'] !== $is['source']) {
             return "The previous version of \"{$name}\" is no longer there, or was changed after you opened this "
                 . 'review.';
+        }
+        if ($was['previous'] !== $is['previous']) {
+            return "The version of \"{$name}\" that you could go back to afterwards is not the one it was when you "
+                . 'opened this review: its files were removed from the server, or put back.';
         }
         $before = array_column($was['workspaces'], null, 'uuid');
         $after = array_column($is['workspaces'], null, 'uuid');

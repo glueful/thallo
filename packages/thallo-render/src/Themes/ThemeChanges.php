@@ -648,17 +648,11 @@ final class ThemeChanges
         }
     }
 
-    /** One that does not work, where the version before it does, is not what anybody would go back to. */
+    /** What can be gone back to is what the review said, which {@see recordAsReviewed()} has just compared. */
     private function replacedBy(ThemeReview $review, string $version): ThemeRecord
     {
-        $name = $review->destination;
         $record = $this->recordAsReviewed($review);
-        // A hand-copied folder that is there can still be mended, so it stays what can be gone back to.
-        $isUseless = $record->previous !== null && $this->themes->previous($name) !== null
-            && ($record->current === ThemeRecord::FOLDER
-                ? $this->themes->resolve($name) === null
-                : $this->usage->inEffect($name) !== $name);
-        return $record->replacedBy($version, $isUseless);
+        return $record->replacedBy($version, $review->binding()['previous'] !== $record->current);
     }
 
     /**

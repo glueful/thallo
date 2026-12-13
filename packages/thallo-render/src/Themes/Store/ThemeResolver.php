@@ -102,10 +102,39 @@ final class ThemeResolver
     }
 
     /**
-     * The hand-copied folder that an installed version has taken the place of. Until then it was served with
-     * no revision, and pages made from it are still open somewhere.
+     * The version that the theme could go back to if its current one was replaced now: the current one. Only
+     * where its folder has certainly gone, and that of the one before is certainly there, it is the one before.
+     * One that cannot be read or is broken has not gone: it is mended sooner or later.
      */
-    public function replacedFolder(string $name): ?string
+    public function previousAfterReplacing(ThemeRecord $record): ?string
+    {
+        return $record->previous !== null
+            && $this->isOnDisk($record->name, (string) $record->current) === false
+            && $this->isOnDisk($record->name, $record->previous) === true
+            ? $record->previous
+            : $record->current;
+    }
+
+    /** @return ?bool null: it cannot be told */
+    private function isOnDisk(string $name, string $version): ?bool
+    {
+        $isFolder = $version === ThemeRecord::FOLDER;
+        $entries = @scandir($isFolder ? $this->themesDir : dirname($this->versionDir($name, $version)));
+        if ($entries === false) {
+            return null;
+        }
+        return $isFolder
+            ? in_array($name, array_map(strtolower(...), $entries), true)
+            : in_array($version, $entries, true);
+    }
+
+    /**
+     * The hand-copied folder that an installed version has taken the place of. Until then it was served with
+     * no revision, and for a while pages made from it are still open or kept somewhere.
+     *
+     * @param ?int $within only where that was less than so many seconds ago
+     */
+    public function replacedFolder(string $name, ?int $within = null): ?string
     {
         try {
             $record = $this->records->read($this->recordName($name));
@@ -113,7 +142,8 @@ final class ThemeResolver
             return null;
         }
         return $record === null || $record->deleted || $record->current === ThemeRecord::FOLDER
-            || !in_array(ThemeRecord::FOLDER, $record->revisions, true)
+            || $record->folderReplaced === null
+            || ($within !== null && abs(time() - $record->folderReplaced) >= $within)
             ? null
             : $this->folderInAnyCase($record->name);
     }

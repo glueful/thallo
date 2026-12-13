@@ -342,20 +342,126 @@ final class ThemeReplaceTest extends AppTestCase
         self::assertSame('one', $this->homeOf($name));
     }
 
-    /** A folder that somebody removed on the server can be gone back to by nobody, so what could be stays. */
-    public function testReplacingAVersionThatIsGoneKeepsThePreviousOne(): void
+    /** Somebody removed its folder on the server. Nobody can go back to it, so what could be had back stays. */
+    public function testReplacingAVersionThatIsGoneKeepsThePreviousOneAndSaysSo(): void
     {
         $one = $this->installNamed('one');
         $name = $one->name;
         $two = $this->replaceWith($name, 'two');
+        self::assertSame([], $this->replaceReview($name, 'three')->toArray()['notices']);
         exec('rm -rf ' . escapeshellarg($two->dir));
         $this->nextRequest();
-        $this->replaceWith($name, 'three');
+        $review = $this->replaceReview($name, 'three');
+        self::assertCount(1, $review->toArray()['notices']);
+        self::assertStringContainsString('no longer on the server', $review->toArray()['notices'][0]);
+        self::assertStringContainsString('version 1.0.0', $review->toArray()['notices'][0]);
+        $this->services()->changes()->replace($review->token, self::ADA, true);
         self::assertSame('three', $this->homeOf($name));
         self::assertSame($one->version, $this->recordOf($name)?->previous);
         $this->cleanUpLater();
         $this->putBack($name);
         self::assertSame('one', $this->homeOf($name));
+    }
+
+    /** Wrong rights after a deploy, say. It is the owner's version, and is whole again once they are mended. */
+    #[DataProvider('unusable')]
+    public function testAVersionThatCannotBeUsedNowIsStillThePreviousOne(string $at, \Closure $spoil): void
+    {
+        $name = $this->installNamed('one')->name;
+        $two = $this->replaceWith($name, 'two');
+        if ($at === '') {
+            $this->choose($name);
+            $spoil($two->dir);
+        } // else a live site falls back at that moment, which is refused as a change
+        $this->nextRequest();
+        $review = $this->replaceReview($name, 'three');
+        self::assertSame([], $review->toArray()['notices']);
+        $this->services()->changes(static function (string $step) use ($at, $spoil, $two): void {
+            if ($step === $at) {
+                $spoil($two->dir);
+            }
+        })->replace($review->token, self::ADA, true);
+        chmod($two->dir, 0755);
+        chmod($two->dir . '/theme.json', 0644);
+
+        self::assertSame('three', $this->homeOf($name));
+        $record = $this->recordOf($name);
+        self::assertSame($two->version, $record?->previous);
+        self::assertNotContains($two->version, array_keys($record->retired));
+        $this->cleanUpLater();
+        self::assertStringEqualsFile($two->dir . '/templates/index.twig', 'two');
+        if ((string) file_get_contents($two->dir . '/theme.json') !== '{') {
+            $this->putBack($name);
+            self::assertSame('two', $this->homeOf($name));
+        }
+    }
+
+    /** @return iterable<string, array{string, \Closure(string): mixed}> the first: at which step; '' = before */
+    public static function unusable(): iterable
+    {
+        $json = static fn (string $dir): bool => chmod("{$dir}/theme.json", 0);
+        $folder = static fn (string $dir): bool => chmod($dir, 0);
+        yield 'its theme.json cannot be read' => ['', $json];
+        yield 'its folder cannot be read' => ['', $folder];
+        yield 'its theme.json for a moment only' => ['placed', $json];
+        yield 'its folder for a moment only' => ['placed', $folder];
+        yield 'its theme.json is broken' => ['', static fn (string $dir): mixed
+            => file_put_contents("{$dir}/theme.json", '{')];
+    }
+
+    /** There is nothing to be gained by naming the older one. */
+    public function testWhereBothAreGoneTheLastOneIsThePrevious(): void
+    {
+        $one = $this->installNamed('one');
+        $name = $one->name;
+        $two = $this->replaceWith($name, 'two');
+        exec('rm -rf ' . escapeshellarg($one->dir) . ' ' . escapeshellarg($two->dir));
+        $this->nextRequest();
+        $review = $this->replaceReview($name, 'three');
+        self::assertSame([], $review->toArray()['notices']);
+        $this->services()->changes()->replace($review->token, self::ADA, true);
+        self::assertSame($two->version, $this->recordOf($name)?->previous);
+        self::assertSame('three', $this->homeOf($name));
+    }
+
+    /** The first version of all has none before it. */
+    public function testAGoneFirstVersionCanBeReplaced(): void
+    {
+        $one = $this->installNamed('one');
+        exec('rm -rf ' . escapeshellarg($one->dir));
+        $this->nextRequest();
+        $this->replaceWith($one->name, 'two');
+        self::assertSame('two', $this->homeOf($one->name));
+        self::assertSame($one->version, $this->recordOf($one->name)?->previous);
+    }
+
+    /** Which one can be had back is part of what was confirmed. */
+    public function testAVersionThatGoesAfterTheReviewAsksAgain(): void
+    {
+        $name = $this->installNamed('one')->name;
+        $two = $this->replaceWith($name, 'two');
+        $review = $this->replaceReview($name, 'three');
+        $changes = $this->services()->changes(static function (string $step) use ($two): void {
+            $step !== 'checked' ?: exec('rm -rf ' . escapeshellarg($two->dir));
+        });
+        $e = $this->refusal(
+            ThemeChangeRefused::CHANGED,
+            fn () => $changes->replace($review->token, self::ADA, true),
+        );
+        self::assertStringContainsString('go back to', $e->getMessage());
+        self::assertSame($two->version, $this->recordOf($name)?->current);
+    }
+
+    /** It was put back, and then removed by hand: the version that it had replaced is what there is. */
+    public function testAHandCopiedFolderThatIsGoneIsNotThePreviousOne(): void
+    {
+        $name = $this->copiedByHand('by hand');
+        $two = $this->replaceWith($name, 'two');
+        $this->putBack($name);
+        exec('rm -rf ' . escapeshellarg($this->themeDir($name)));
+        $this->nextRequest();
+        $this->replaceWith($name, 'three');
+        self::assertSame($two->version, $this->recordOf($name)?->previous);
     }
 
     /** Somebody removed the folder that had been put back. The other version is what there is. */
@@ -897,6 +1003,96 @@ final class ThemeReplaceTest extends AppTestCase
         $theme = $changes->$action($review->token, self::ADA, true);
         self::assertEquals($theme, $this->now($name));
         self::assertSame('one', $this->homeOf($name));
+    }
+
+    /** Nor can a log that cannot be written, as on a full disk. */
+    #[DataProvider('afterwards')]
+    public function testALogThatFailsChangesNothing(string $action, string $at): void
+    {
+        $name = $this->free();
+        $this->choose($name);
+        if ($action !== 'install') {
+            $upload = $this->upload();
+            $first = $this->services()->reviews()->install($upload, self::ADA, $name);
+            $this->services()->changes()->install($first->token, self::ADA, true);
+            $this->replaceWith($name, 'two');
+        }
+        $this->connection()->table('audit_logs')->where(['target_label' => $name])->delete();
+        $reviews = $this->services()->reviews();
+        $upload = $action === 'restore' ? null : $this->upload();
+        $review = match ($action) {
+            'install' => $reviews->install((string) $upload, self::ADA, $name),
+            'replace' => $reviews->replace((string) $upload, self::ADA, $name),
+            default => $reviews->restore($name, self::ADA),
+        };
+        $told = [];
+        $this->container()->get(EventService::class)->addListener(
+            ThemeChanged::class,
+            static function (ThemeChanged $e) use (&$told): void {
+                $told[] = $e->theme;
+            },
+        );
+        $log = $this->createMock(LoggerInterface::class);
+        $log->expects(self::once())->method('error')->willThrowException(new \RuntimeException('no room'));
+        $changes = $this->services()->changes(logger: $log, step: static function (string $step) use ($at): void {
+            $step !== $at ?: throw new \LogicException('failed');
+        });
+        $theme = $changes->$action($review->token, self::ADA, true);
+
+        self::assertEquals($theme, $this->now($name));
+        self::assertNull($reviews->find($review->token, self::ADA, $action), 'the token is spent');
+        $left = $upload === null ? null : $this->container()->get(ThemeUploads::class)->dir($upload, self::ADA);
+        self::assertNull($left);
+        self::assertSame([$name], $told);
+        $this->assertAudited($name, "theme.{$action}" . ($action === 'install' ? 'ed' : 'd'), ['live_at_once' => true]);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function afterwards(): iterable
+    {
+        foreach (['install', 'replace', 'restore'] as $action) {
+            yield "{$action}, kept" => [$action, 'kept'];
+            yield "{$action}, let go" => [$action, 'let go'];
+        }
+    }
+
+    /** Whoever is told of it looks at the theme as it is now. */
+    #[DataProvider('actions')]
+    public function testWhoeverIsToldGetsTheNewVersion(string $action): void
+    {
+        $name = $this->installNamed('one')->name;
+        $this->replaceWith($name, 'two');
+        $this->choose($name);
+        $review = $action === 'replace'
+            ? $this->replaceReview($name, 'three')
+            : $this->services()->reviews()->restore($name, self::ADA);
+        $seen = null;
+        $this->container()->get(EventService::class)->addListener(
+            ThemeFilesChanged::class,
+            function (ThemeFilesChanged $e) use (&$seen): void {
+                $seen = $this->container()->get(ThemeResolver::class)->resolve($e->theme);
+            },
+        );
+        self::assertEquals($this->services()->changes()->$action($review->token, self::ADA, true), $seen);
+    }
+
+    /** What stood in its way then was confirmed by nobody, also where nothing is found now. */
+    #[DataProvider('actions')]
+    public function testOneThatCouldNotBeCheckedAtTheReviewAsksAgain(string $action): void
+    {
+        $name = $this->installNamed('one')->name;
+        $this->replaceWith($name, 'two');
+        $reviews = $this->services(seconds: 0.0)->reviews();
+        $review = $action === 'replace'
+            ? $reviews->replace($this->upload(), self::ADA, $name)
+            : $reviews->restore($name, self::ADA);
+        self::assertFalse($review->installable());
+        $e = $this->refusal(
+            ThemeChangeRefused::CHANGED,
+            fn () => $this->services()->changes()->$action($review->token, self::ADA, true),
+        );
+        self::assertStringContainsString('could not be used when you opened this review', $e->getMessage());
+        self::assertSame('two', $this->homeOf($name));
     }
 
     public function testBothAreInTheAuditLog(): void
