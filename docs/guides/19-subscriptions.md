@@ -56,7 +56,7 @@ payment page activates anything.
 
 The provider is also told where to send the buyer back, so the admin's own address has to be
 resolvable. Set `BASE_URL` to the install's real HTTPS origin —
-[install](../getting-started/02-install.md#why-base-url-matters) covers what else it governs. Leave
+[install](../getting-started/02-install.md#why-baseurl-matters) covers what else it governs. Leave
 **Admin URL** in **Settings › General** empty, which means the admin on this site, unless you host
 the admin elsewhere. With neither set, checkout is refused before it starts.
 

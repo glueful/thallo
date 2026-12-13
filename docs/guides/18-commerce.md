@@ -110,7 +110,7 @@ Payment links refuse to work on a misconfigured origin. A link's landing URL is 
 install's canonical public origin — `BASE_URL` on a single-store install, never the request's Host
 header. If that origin is not `https://`, or carries a non-default port, no link is minted at all.
 Set `BASE_URL` to the real HTTPS origin first;
-[install](../getting-started/02-install.md#why-base-url-matters) covers the rest of what it
+[install](../getting-started/02-install.md#why-baseurl-matters) covers the rest of what it
 governs.
 
 ## Add a product

@@ -124,18 +124,23 @@ workspace it does not belong to. Each escalation that is granted is written to t
 ## Who may change the themes
 
 Every workspace chooses from the same themes, and a new theme can go live in a workspace whose setting
-already names it. So with workspaces on, uploading, installing and duplicating a theme each take two
+already names it. So with workspaces on, uploading, installing, duplicating, replacing, restoring and
+deleting a theme each take two
 permissions: `templates.manage`, and `tenancy.access_any`, which opens every workspace. Of the roles a
 new install has, only **Superuser** holds both. The `owner` and `admin` roles of a workspace bring only
-the first, and without the second there is no **Upload theme** on the Appearance page, and no button
-that duplicates a theme in the Theme editor.
+the first, and without the second there is no **Upload theme** on the Appearance page, only
+**Download…** in the menu of a theme's card, and no button that duplicates a theme in the Theme editor.
 
 What touches one workspace takes no more than a role in it: choosing its theme, editing the theme's
 templates for it, and downloading a theme. A download has the changes of the workspace you are working
 in, and of no other.
 
 Before a theme goes live anywhere without a **Save**, the dialog lists the workspaces where it would,
-suspended ones and those in the trash included, and asks for a separate yes.
+suspended ones and those in the trash included, and asks for a separate yes. The same goes for replacing
+a live theme or going back to its previous version.
+
+A theme that an active workspace uses cannot be deleted. A suspended workspace does not stop it: once
+active again, it shows the `RENDER_THEME` theme, or the default one.
 
 ## Turning workspaces on is a change, not a switch
 

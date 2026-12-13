@@ -207,12 +207,13 @@ While a theme waits for your answer it has no address on the site and cannot be 
 preview would run its scripts. It waits for an hour, in a folder that only the system user PHP runs as
 can open.
 
-Installing and duplicating take the **Manage templates** permission, and with workspaces on
-[one more](../concepts/08-workspaces.md#who-may-change-the-themes). Each theme that is installed or
-duplicated is written to the audit log, with who did it, or that it came from a terminal, and whether
-it went live at once. If the site
+Installing, duplicating, replacing, restoring and deleting a theme take the **Manage templates** permission, and with workspaces on
+[one more](../concepts/08-workspaces.md#who-may-change-the-themes). Each of these is
+written to the audit log, with who did it, or that it came from a terminal, and whether it changed a
+live site at once. A new version of a theme is checked and reviewed like a new theme, and you are asked
+again whether you trust it. If the site
 should never change its own themes, do not let the user PHP runs as write to `themes/`: **Upload
-theme** is then off, and you install
+theme** is then off, as are the changes in the menu of a card, and you make them
 [from a terminal](../guides/13-make-a-theme.md#install-a-theme-in-a-terminal).
 
 ## What an upload has to satisfy

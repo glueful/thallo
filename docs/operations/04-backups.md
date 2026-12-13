@@ -17,7 +17,7 @@ how to carry content alone to another install.
 |---|---|---|
 | The database | The PostgreSQL database named by `DB_PGSQL_DATABASE` in `.env` | Content types, entries and their drafts, versions, publications and routes; block types; style classes; the header and footer; navigation menus; site settings; redirects; form submissions; users and roles; the media library's records |
 | Uploaded files | `storage/uploads` | Every file in the media library. The records are in the database; the bytes are here |
-| Themes | `themes/` | The themes installed or duplicated on the server, which are nowhere else. Installed ones are in the hidden folder `themes/.installed/` |
+| Themes | `themes/` | The themes installed or duplicated on the server, which are nowhere else. Installed ones are in the hidden folder `themes/.installed/`, each with the version before it |
 | Keys and configuration | `.env` | `APP_KEY`, `TOKEN_SALT`, `JWT_KEY`, `SETUP_TOKEN`, the database connection, and everything else the install is configured with |
 
 Your own code — `app/`, `routes/`, `config/`, the themes you write and `database/migrations/` —
@@ -53,7 +53,7 @@ $ tar -czf /path/to/backups/my_site-themes-2026-09-22.tar.gz --exclude='themes/.
 $ cp /path/to/my-site/.env /path/to/backups/my_site-env-2026-09-22
 ```
 
-Install and duplicate no theme while the themes are copied, or the copy may have half of one. The
+Change no theme while the themes are copied, or the copy may have half of one. The
 `themes/.incoming-*` folders hold uploads that wait for an answer; leave them out.
 
 Keep the four together and treat them as one secret: the `.env` copy carries every key the site
@@ -116,7 +116,7 @@ copy `storage/backups` somewhere else as well.
    $ tar -xzf /path/to/backups/my_site-uploads-2026-09-22.tar.gz -C /path/to/my-site
    ```
 
-5. **Restore the themes.** Let nobody install or duplicate a theme until this is done. Unpack the copy
+5. **Restore the themes.** Let nobody install, replace or delete a theme until this is done. Unpack the copy
    somewhere else first:
 
    ```bash

@@ -911,6 +911,71 @@ $ php glueful render:theme:install my-theme.zip --name=my-theme
 [Install a theme in a terminal](../guides/13-make-a-theme.md#install-a-theme-in-a-terminal) says when
 to use it.
 
+### render:theme:replace
+
+Put another version of a theme, from a zip, in the place of the one you have. **Writes** files into
+`themes/.installed/`, and nothing until you agree. It shows what `render:theme:install` shows, and the
+Theme editor changes that stay. The version you had is kept, and `render:theme:restore` goes back to it.
+It refuses a theme with a problem, the default theme, and a version that a live site's Theme editor
+changes cannot work with. It also repairs an installed theme whose files were removed. Exits 1 when
+nothing was changed.
+
+| Argument | What it is |
+|---|---|
+| `name` | The theme to replace |
+| `zip` | The zip of the new version |
+
+| Option | What it does |
+|---|---|
+| `--live` | Allow it where the theme is live: visitors get the new version at once |
+| `--yes` | Do not ask. Without a terminal to ask in, nothing is changed unless you add it |
+
+`--yes` does not stand in for `--live`.
+
+```bash
+$ php glueful render:theme:replace my-theme my-theme-2.zip
+```
+
+### render:theme:restore
+
+Go back to the version a theme had before it was last replaced. **Writes** to `themes/.installed/`. It
+swaps the two versions, so the same command again undoes it. Shows a review and asks. Exits 1 when
+nothing was changed.
+
+| Argument | What it is |
+|---|---|
+| `name` | The theme to put back |
+
+| Option | What it does |
+|---|---|
+| `--live` | Allow it where the theme is live: visitors get the previous version at once |
+| `--yes` | Do not ask. Without a terminal to ask in, nothing is changed unless you add it |
+
+```bash
+$ php glueful render:theme:restore my-theme
+```
+
+### render:theme:delete
+
+Delete a theme that nobody uses, **for good**: every version of it, and its folder in `themes/`. Shows
+what goes and asks. A theme in use is refused, and the command says what uses it. There is no `--live`.
+Exits 1 when nothing was deleted.
+
+| Argument | What it is |
+|---|---|
+| `name` | The theme to delete |
+
+| Option | What it does |
+|---|---|
+| `--yes` | Do not ask. Without a terminal to ask in, nothing is deleted unless you add it |
+
+```bash
+$ php glueful render:theme:delete my-theme
+```
+
+[Replace, go back and delete](../guides/01-appearance.md#replace-a-theme-with-a-newer-version) says what
+each keeps and removes.
+
 ### render:theme:check
 
 Check a theme on disk, or in a zip, and list every problem in it, as file, line and message. What stops the site
