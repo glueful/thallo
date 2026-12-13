@@ -3,7 +3,7 @@
 // site icon (appearance tabs spec). These are general settings and share that endpoint with
 // Settings › General, which owns how the site behaves; each page edits and saves only its own keys
 // (useSettingsForm), and one Save saves every tab.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQueryCache } from '@pinia/colada'
 import { useGeneralSettings, useGeneralSettingsMutations } from '@/queries/generalSettings'
@@ -13,7 +13,11 @@ import FaviconPreview from './components/FaviconPreview.vue'
 import AppearancePreview from './components/AppearancePreview.vue'
 import { blobDisplayUrl } from '@/queries/media'
 import { fetchRenderThemes, type ThemeCard } from '@/queries/templates'
+import type { ThemeManagement } from '@/queries/themes'
 import ThemeGallery from './components/ThemeGallery.vue'
+import ThemeUploadDialog from './components/ThemeUploadDialog.vue'
+import ThemeDownloadDialog from './components/ThemeDownloadDialog.vue'
+import CopyButton from '@/components/CopyButton.vue'
 import BrandColorField from './components/BrandColorField.vue'
 import TypefacesCard from './components/TypefacesCard.vue'
 import FontFamilyPicker from './components/FontFamilyPicker.vue'
@@ -209,6 +213,8 @@ function onBrandCleared(id: number, written: string | null): void {
 const brandLimit = computed(() => styleSchema.value?.palette?.limit ?? 3)
 /** The message a refused list came back with, shown under the rows until the next save. */
 const brandError = ref<string | null>(null)
+/** Why the chosen theme was refused; it can name many files, so it stays until the next save. */
+const themeError = ref<string | null>(null)
 
 // The family the form had before Custom: Custom's first values come from it, and Reset returns to it.
 const lastFamily = ref(form.theme_neutral === 'custom' ? '' : form.theme_neutral)
@@ -387,17 +393,66 @@ const pendingLook = computed(() => ({
 // it is pending the tab stays, so a page opened on Theme never jumps there from Colours.
 const themeCards = ref<ThemeCard[]>([])
 const themesLoaded = ref(false)
+/** What this user may do to the themes; null where nothing of it is shown. */
+const manage = ref<ThemeManagement | null>(null)
+async function loadThemes(): Promise<ThemeCard[]> {
+  const answer = await fetchRenderThemes()
+  // A body without the list must not be assigned — the template reads its length.
+  const cards: unknown = answer.cards
+  themeCards.value = Array.isArray(cards) ? (cards as ThemeCard[]) : []
+  manage.value = answer.manage?.allowed === true ? answer.manage : null
+  return themeCards.value
+}
 onMounted(async () => {
   try {
-    // A body without the list must not be assigned — the template reads its length.
-    const cards: unknown = (await fetchRenderThemes()).cards
-    themeCards.value = Array.isArray(cards) ? (cards as ThemeCard[]) : []
+    await loadThemes()
   } catch {
     themeCards.value = []
   } finally {
     themesLoaded.value = true
   }
 })
+
+// ── Uploading and downloading themes ──────────────────────────────────────────────────────────
+const uploading = ref(false)
+const isWritable = computed(() => manage.value?.writable !== false)
+function openUpload(): void {
+  uploading.value = true
+}
+/** Counts the themes that went live without Save: the preview shows the live site again. */
+const madeLive = ref(0)
+async function onInstalled(theme: { name: string; title: string; live: boolean }): Promise<void> {
+  // The list that is shown stays when it cannot be read again.
+  const isListed = await loadThemes().then(
+    (cards) => cards.some((card) => card.name === theme.name),
+    () => false,
+  )
+  if (theme.live) {
+    // The stored choice named it already, so only what hangs on the theme is read again.
+    madeLive.value++
+    for (const key of [['settings', 'general'], qk.styleSchema()]) {
+      // What is shown stays when it cannot be read again.
+      queryCache.invalidateQueries({ key }).catch(() => undefined)
+    }
+    appearanceChanges.notify('appearance')
+  }
+  success(
+    theme.live ? `${theme.title} is installed and live` : `${theme.title} is installed`,
+    !isListed
+      ? 'Reload this page to see it in the list.'
+      : theme.live
+        ? 'Visitors see it on the next page view.'
+        : 'Choose it to see it in the preview. Save makes it live.',
+  )
+}
+const downloading = ref(false)
+const downloadOf = ref<ThemeCard | null>(null)
+const downloadFrom = shallowRef<HTMLElement | null>(null)
+function openDownload(card: ThemeCard, from: HTMLElement | null): void {
+  downloadOf.value = card
+  downloadFrom.value = from
+  downloading.value = true
+}
 
 // ── The tabs (appearance tabs spec §2–§3) ─────────────────────────────────────────────────────
 // The open tab is the URL's ?tab= — the default leaves it out — so a refresh, a shared link, and
@@ -489,6 +544,7 @@ const appearanceChanges = useAppearanceChanges()
 async function onSave() {
   errorTabs.value = new Set()
   brandError.value = null
+  themeError.value = null
   const sent = payload() // the form as it was when Save was pressed
   const brands = submission(brandRows.value, storedBrands.value)
   try {
@@ -512,10 +568,10 @@ async function onSave() {
     appearanceChanges.notify('appearance')
     success('Appearance saved', 'Changes apply on the next page view.')
   } catch (e) {
-    brandError.value =
-      (e as { fieldErrors?: Record<string, string> }).fieldErrors?.theme_brand_colors ?? null
-    // A refused save opens the first tab, in tab order, holding a field it names (spec §3).
     const fields = (e as { fieldErrors?: Record<string, string> }).fieldErrors ?? {}
+    brandError.value = fields.theme_brand_colors ?? null
+    themeError.value = fields.theme ?? null
+    // A refused save opens the first tab, in tab order, holding a field it names (spec §3).
     const holding = tabsHolding(Object.keys(fields))
     errorTabs.value = holding
     const first = tabs.value.find((t) => holding.has(t))
@@ -596,18 +652,73 @@ async function onSave() {
                   <USkeleton v-if="!themesLoaded" class="h-40" />
                   <UCard v-else-if="themeCards.length > 0" data-test="theme-card">
                     <template #header>
-                      <p class="text-sm text-muted">
-                        Choose one to see it in the preview; Save makes it live on the next page
-                        view. To make your own, duplicate a theme in the
-                        <RouterLink to="/templates" class="text-primary hover:underline"
-                          >Theme editor</RouterLink
-                        >.
-                      </p>
+                      <div class="space-y-3">
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                          <p class="min-w-0 flex-1 basis-60 text-sm text-muted">
+                            Choose one to see it in the preview; Save makes it live on the next page
+                            view. To make your own, duplicate a theme in the
+                            <RouterLink to="/templates" class="text-primary hover:underline"
+                              >Theme editor</RouterLink
+                            >.
+                          </p>
+                          <UButton
+                            v-if="manage"
+                            icon="i-lucide-upload"
+                            color="neutral"
+                            variant="outline"
+                            label="Upload theme"
+                            :disabled="!isWritable"
+                            :aria-describedby="isWritable ? undefined : 'theme-upload-why-not'"
+                            data-test="theme-upload"
+                            @click="openUpload"
+                          />
+                        </div>
+                        <div
+                          v-if="manage && !isWritable"
+                          id="theme-upload-why-not"
+                          class="space-y-1 text-sm text-muted"
+                          data-test="theme-upload-why-not"
+                        >
+                          <p class="wrap-anywhere">{{ manage.reason }}</p>
+                          <p v-if="manage.command" class="flex flex-wrap items-center gap-1">
+                            <span>You can install a theme from a terminal:</span>
+                            <code
+                              class="rounded bg-elevated px-1.5 py-0.5 text-xs wrap-anywhere text-default"
+                              >{{ manage.command }}</code
+                            >
+                            <CopyButton :value="manage.command" label="Copy the command" />
+                          </p>
+                        </div>
+                      </div>
                     </template>
                     <ThemeGallery
                       v-model="form.theme"
                       :cards="themeCards"
                       :live="data?.theme ?? ''"
+                      :manageable="manage !== null"
+                      @download="openDownload"
+                    />
+                    <p
+                      v-if="themeError"
+                      role="alert"
+                      tabindex="0"
+                      class="mt-3 max-h-60 overflow-y-auto text-sm text-error wrap-anywhere"
+                      data-test="theme-error"
+                    >
+                      {{ themeError }}
+                    </p>
+                    <ThemeUploadDialog
+                      v-if="manage"
+                      v-model:open="uploading"
+                      :manage="manage"
+                      :reload="loadThemes"
+                      @installed="onInstalled"
+                    />
+                    <ThemeDownloadDialog
+                      v-if="downloadOf"
+                      v-model:open="downloading"
+                      :card="downloadOf"
+                      :from="downloadFrom"
                     />
                   </UCard>
                 </div>
@@ -861,6 +972,7 @@ async function onSave() {
           </div>
           <div class="order-1 xl:sticky xl:top-0 xl:order-2 xl:self-start">
             <AppearancePreview
+              :key="madeLive"
               :entry="data?.homepage_entry ?? ''"
               :locale="data?.default_locale ?? 'en'"
               :look="pendingLook"

@@ -327,6 +327,128 @@ describe('appearance page', () => {
     expect(preview.text()).toContain('Thallo')
   })
 
+  describe('managing themes', () => {
+    const manage = {
+      allowed: true,
+      writable: true,
+      reason: null,
+      max_bytes: 20971520,
+      command: 'php glueful render:theme:install theme.zip',
+    }
+    const themes = (more: Record<string, unknown> = {}, names = ['default']) => ({
+      themes: names,
+      active: 'default',
+      cards: names.map((name) => themeCard(name, name)),
+      ...more,
+    })
+    const Upload = {
+      name: 'ThemeUploadDialog',
+      props: ['open', 'manage', 'reload'],
+      emits: ['update:open', 'installed'],
+      template: '<div />',
+    }
+    const mountPage = () =>
+      mount(AppearancePage, { global: { stubs: { ThemeUploadDialog: Upload } } })
+
+    it('shows nothing of it to who may not, nor when the server says nothing of it', async () => {
+      for (const answer of [themes(), themes({ manage: { allowed: false } })]) {
+        fetchRenderThemesMock.mockResolvedValue(answer)
+        const w = mountPage()
+        await flushPromises()
+        expect(w.find('[data-test="theme-option-default"]').exists()).toBe(true)
+        expect(w.find('[data-test="theme-upload"]').exists()).toBe(false)
+        expect(w.find('[data-test="theme-menu-default"]').exists()).toBe(false)
+      }
+    })
+
+    it('a folder that cannot be written to turns Upload off, with the reason and the command', async () => {
+      const reason = 'The site cannot write to the folder "themes" on the server.'
+      fetchRenderThemesMock.mockResolvedValue(
+        themes({ manage: { ...manage, writable: false, reason } }),
+      )
+      const w = mountPage()
+      await flushPromises()
+      const button = w.find('[data-test="theme-upload"]')
+      expect(button.attributes('disabled')).toBeDefined()
+      const why = w.find(`#${button.attributes('aria-describedby')}`)
+      expect(why.text()).toContain(reason)
+      expect(why.text()).toContain(manage.command)
+      expect(w.find('[aria-label="Copy the command"]').exists()).toBe(true)
+      // A theme can be downloaded all the same.
+      expect(w.find('[data-test="theme-menu-default"]').exists()).toBe(true)
+    })
+
+    it('an installed theme is there to be chosen, and only Save makes it live', async () => {
+      fetchRenderThemesMock.mockResolvedValue(themes({ manage }))
+      const w = mountPage()
+      await flushPromises()
+      await w.find('[data-test="theme-upload"]').trigger('click')
+      const dialog = w.findComponent({ name: 'ThemeUploadDialog' })
+      expect(dialog.props('open')).toBe(true)
+
+      fetchRenderThemesMock.mockResolvedValue(themes({ manage }, ['default', 'aurora']))
+      dialog.vm.$emit('installed', { name: 'aurora', title: 'Aurora', live: false })
+      await flushPromises()
+      const card = w.find('[data-test="theme-option-aurora"]')
+      expect(card.attributes('aria-checked')).toBe('false')
+      expect(String(notify.success.mock.calls[0])).toContain('Aurora')
+      expect(String(notify.success.mock.calls[0])).toContain('Save')
+      expect(told).not.toHaveBeenCalled()
+      await card.trigger('click')
+      expect(await save(w)).toMatchObject({ theme: 'aurora' })
+    })
+
+    it('what is still on the page stays when the list cannot be read again', async () => {
+      fetchRenderThemesMock.mockResolvedValue(themes({ manage }))
+      const w = mountPage()
+      await flushPromises()
+      fetchRenderThemesMock.mockRejectedValue(new Error('offline'))
+      w.findComponent({ name: 'ThemeUploadDialog' }).vm.$emit('installed', {
+        name: 'aurora',
+        title: 'Aurora',
+        live: false,
+      })
+      await flushPromises()
+      expect(w.find('[data-test="theme-option-default"]').exists()).toBe(true)
+      expect(String(notify.success.mock.calls[0])).toContain('Reload')
+    })
+
+    it('one that went live at once is said to be, and open stages hear of it', async () => {
+      fetchRenderThemesMock.mockResolvedValue(themes({ manage }))
+      const w = mountPage()
+      await flushPromises()
+      told.mockClear()
+      w.findComponent({ name: 'ThemeUploadDialog' }).vm.$emit('installed', {
+        name: 'aurora',
+        title: 'Aurora',
+        live: true,
+      })
+      await flushPromises()
+      expect(String(notify.success.mock.calls[0])).toContain('live')
+      expect(told).toHaveBeenCalledWith('appearance')
+    })
+
+    it('a refused theme says why under the gallery, all of it, until the next save', async () => {
+      const files = Array.from({ length: 20 }, (_, i) => `partials/<b>${i}</b>.twig: is missing`)
+      const why = `The theme "corporate" does not work with changes saved for it: ${files.join('; ')}.`
+      const { ApiError } = await import('@/api/errors')
+      saveMock.mockRejectedValueOnce(new ApiError(why, 422, { theme: why }, null))
+      const w = mount(AppearancePage)
+      await flushPromises()
+      await w.find('[data-test="theme-option-corporate"]').trigger('click')
+      await save(w)
+      const error = w.find('[data-test="theme-error"]')
+      expect(error.attributes('role')).toBe('alert')
+      expect(error.text()).toBe(why)
+      expect(notify.error).toHaveBeenCalled()
+      // Choosing another does not take it away: it is about what was sent.
+      await w.find('[data-test="theme-option-default"]').trigger('click')
+      expect(w.find('[data-test="theme-error"]').exists()).toBe(true)
+      await save(w)
+      expect(w.find('[data-test="theme-error"]').exists()).toBe(false)
+    })
+  })
+
   describe('the live preview', () => {
     const withHomepage = () => ({
       ...settings(),

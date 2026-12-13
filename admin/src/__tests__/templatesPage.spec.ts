@@ -10,7 +10,8 @@ const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 const fetchTemplatesMock = vi.hoisted(() => vi.fn())
 const fetchTemplateMock = vi.hoisted(() => vi.fn())
 const saveTemplateMock = vi.hoisted(() => vi.fn())
-const cloneThemeMock = vi.hoisted(() => vi.fn())
+const reviewCopyMock = vi.hoisted(() => vi.fn())
+const copyThemeMock = vi.hoisted(() => vi.fn())
 const routeState = vi.hoisted(() => ({
   path: '/templates',
   params: {},
@@ -23,8 +24,12 @@ vi.mock('@/queries/templates', async (importOriginal) => ({
   fetchTemplates: fetchTemplatesMock,
   fetchTemplate: fetchTemplateMock,
   saveTemplate: saveTemplateMock,
-  cloneTheme: cloneThemeMock,
   deleteTemplate: vi.fn(),
+}))
+vi.mock('@/queries/themes', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/queries/themes')>()),
+  reviewThemeCopy: reviewCopyMock,
+  copyTheme: copyThemeMock,
 }))
 vi.mock('@/composables/useNotify', () => ({
   useNotify: () => ({ success: notify.success, error: notify.error }),
@@ -35,7 +40,13 @@ vi.mock('vue-router/auto', () => ({
   useRouter: () => ({ push: vi.fn(), resolve: vi.fn() }),
 }))
 
+import { liveReview, review } from './helpers/themeServer'
 import TemplatesPage from '@/pages/templates/index.vue'
+
+const liveOnShop = () => {
+  const { reserved, goes_live_on } = liveReview('Shop')
+  return { reserved, goes_live_on }
+}
 
 const rows = (): TemplateRow[] => [
   { path: 'entry.twig', origin: 'default', overridden: false, updated_at: null },
@@ -65,7 +76,8 @@ describe('templates page', () => {
       .mockResolvedValue({ theme: 'default', themes: ['default'], templates: rows() })
     fetchTemplateMock.mockReset().mockResolvedValue(detail())
     saveTemplateMock.mockReset()
-    cloneThemeMock.mockReset()
+    reviewCopyMock.mockReset()
+    copyThemeMock.mockReset()
     routeState.query = {}
     document.body.innerHTML = ''
   })
@@ -166,36 +178,156 @@ describe('templates page', () => {
     expect(wrapper.text()).toContain('No templates match')
   })
 
-  it('duplicating clones the CURRENT theme and switches editing to the clone', async () => {
-    cloneThemeMock.mockResolvedValue({ theme: 'corporate', themes: ['default', 'corporate'] })
-    const wrapper = mount(TemplatesPage, {
-      global: { stubs: { TemplateEditor: true, HistoryPanel: true } },
-      attachTo: document.body,
+  describe('Duplicate', () => {
+    const copyReview = (more: Parameters<typeof review>[0] = {}) =>
+      review({ action: 'duplicate', destination: 'corporate', source: 'default', ...more })
+    const at = (name: string) => document.querySelector<HTMLElement>(`[data-test="${name}"]`)
+    const click = async (name: string) => {
+      at(name)!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await flushPromises()
+    }
+    const type = async (name: string) => {
+      const input = document.querySelector(
+        'input[data-test="clone-theme-name"]',
+      ) as HTMLInputElement
+      input.value = name
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushPromises()
+      return input
+    }
+    async function openDialog() {
+      const wrapper = mount(TemplatesPage, {
+        global: { stubs: { TemplateEditor: true, HistoryPanel: true } },
+        attachTo: document.body,
+      })
+      await flushPromises()
+      // The modal teleports — reach it through the document (house rules).
+      await wrapper.find('[data-test="clone-theme-open"]').trigger('click')
+      await flushPromises()
+      return wrapper
+    }
+    const copied = { theme: 'corporate', themes: ['default', 'corporate'] }
+
+    it('copies the CURRENT theme in one step and switches editing to the copy', async () => {
+      reviewCopyMock.mockResolvedValue(copyReview())
+      copyThemeMock.mockResolvedValue(copied)
+      await openDialog()
+      await type('corporate')
+      await click('clone-theme-submit')
+      expect(reviewCopyMock).toHaveBeenCalledWith('default', 'corporate')
+      expect(copyThemeMock).toHaveBeenCalledWith('token-1', false)
+      expect(notify.success).toHaveBeenCalled()
+      // Switching to the copy reloads the listing under ?theme=corporate.
+      expect(fetchTemplatesMock).toHaveBeenLastCalledWith('corporate')
     })
-    await flushPromises()
 
-    await wrapper.find('[data-test="clone-theme-open"]').trigger('click')
-    await flushPromises()
+    it('Enter does the same, and only once', async () => {
+      reviewCopyMock.mockResolvedValue(copyReview())
+      copyThemeMock.mockResolvedValue(copied)
+      await openDialog()
+      const input = await type('corporate')
+      for (let i = 0; i < 2; i++) {
+        input.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }))
+      }
+      await flushPromises()
+      expect(reviewCopyMock).toHaveBeenCalledTimes(1)
+      expect(copyThemeMock).toHaveBeenCalledTimes(1)
+    })
 
-    // The modal teleports — reach it through the document (house rules).
-    const input = document.querySelector(
-      '[data-test="clone-theme-name"] input, input[data-test="clone-theme-name"]',
-    ) as HTMLInputElement
-    expect(input).toBeTruthy()
-    input.value = 'corporate'
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-    await flushPromises()
+    it('a name in use is said first, and takes its own tick', async () => {
+      reviewCopyMock.mockResolvedValue(copyReview(liveOnShop()))
+      copyThemeMock.mockResolvedValue(copied)
+      await openDialog()
+      await type('corporate')
+      await click('clone-theme-submit')
+      expect(copyThemeMock).not.toHaveBeenCalled()
+      expect(at('theme-live-box')!.textContent).toContain('Make it live on: Shop')
+      expect(at('theme-trust')).toBeNull() // it is here already
+      const button = at('clone-theme-submit') as HTMLButtonElement
+      expect(button.textContent).toContain('live')
+      expect(button.disabled).toBe(true)
+      await click('theme-live-tick')
+      await click('clone-theme-submit')
+      expect(reviewCopyMock).toHaveBeenCalledTimes(1)
+      expect(copyThemeMock).toHaveBeenCalledWith('token-1', true)
+    })
 
-    document
-      .querySelector('[data-test="clone-theme-submit"]')!
-      .dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await flushPromises()
+    it('another name starts over: what was reviewed is not for it', async () => {
+      reviewCopyMock.mockResolvedValueOnce(copyReview({ taken: 'Is taken.', installable: false }))
+      reviewCopyMock.mockResolvedValueOnce(copyReview({ token: 'token-2', destination: 'other' }))
+      copyThemeMock.mockResolvedValue({ theme: 'other', themes: ['default', 'other'] })
+      await openDialog()
+      await type('corporate')
+      await click('clone-theme-submit')
+      expect(document.body.textContent).toContain('Is taken.')
+      await type('other')
+      expect(document.body.textContent).not.toContain('Is taken.')
+      await click('clone-theme-submit')
+      expect(copyThemeMock).toHaveBeenCalledWith('token-2', false)
+    })
 
-    expect(cloneThemeMock).toHaveBeenCalledWith('corporate', 'default')
-    expect(notify.success).toHaveBeenCalled()
-    // Switching to the clone reloads the listing under ?theme=corporate.
-    expect(fetchTemplatesMock).toHaveBeenLastCalledWith('corporate')
-    wrapper.unmount()
+    it('what else is in the way is shown before anything is made', async () => {
+      reviewCopyMock.mockResolvedValue(
+        copyReview({ notices: ['"img" is a link to a folder. The copy gets it empty.'] }),
+      )
+      copyThemeMock.mockResolvedValue(copied)
+      await openDialog()
+      await type('corporate')
+      await click('clone-theme-submit')
+      expect(copyThemeMock).not.toHaveBeenCalled()
+      expect(at('theme-copy-notices')!.textContent).toContain('link to a folder')
+      await click('clone-theme-submit')
+      expect(copyThemeMock).toHaveBeenCalledWith('token-1', false)
+    })
+
+    it('what changed meanwhile is shown with its new review', async () => {
+      const changed = (next: unknown) =>
+        new ApiError(
+          'Changed.',
+          409,
+          {},
+          {
+            error: { details: { reason: 'changed', message: 'Changed.', list: [], review: next } },
+          },
+        )
+      reviewCopyMock.mockResolvedValue(copyReview({ token: 'token-8' }))
+      copyThemeMock
+        .mockRejectedValueOnce(changed(copyReview({ token: 'token-7' })))
+        .mockRejectedValueOnce(changed(null))
+        .mockResolvedValue(copied)
+      await openDialog()
+      await type('corporate')
+      await click('clone-theme-submit')
+      expect(document.body.textContent).toContain('Changed.')
+      await click('clone-theme-submit') // the one it came with; refused with none
+      expect(copyThemeMock).toHaveBeenLastCalledWith('token-7', false)
+      expect(reviewCopyMock).toHaveBeenCalledTimes(2)
+      await click('clone-theme-submit')
+      expect(copyThemeMock).toHaveBeenLastCalledWith('token-8', false)
+    })
+
+    it('a refused name is said in the dialog, which stays open', async () => {
+      reviewCopyMock.mockRejectedValue(new ApiError('Small letters only.', 422, {}, null))
+      await openDialog()
+      await type('Über')
+      await click('clone-theme-submit')
+      expect(document.querySelector('[role="dialog"]')!.textContent).toContain(
+        'Small letters only.',
+      )
+      expect(copyThemeMock).not.toHaveBeenCalled()
+    })
+
+    it('closed while it is looked at, nothing is made', async () => {
+      let answer: (r: unknown) => void = () => {}
+      reviewCopyMock.mockReturnValue(new Promise((yes) => (answer = yes)))
+      await openDialog()
+      await type('corporate')
+      await click('clone-theme-submit')
+      await click('clone-theme-cancel')
+      answer(copyReview())
+      await flushPromises()
+      expect(copyThemeMock).not.toHaveBeenCalled()
+    })
   })
 
   it('the theme switcher is always visible and carries the active theme', async () => {

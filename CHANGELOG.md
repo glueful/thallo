@@ -8,6 +8,17 @@ as the next release, never a mutated tag.
 ## [Unreleased]
 
 ### Added
+- **Upload a theme in the admin.** Site › Appearance has an Upload theme button. Choose the zip of a
+  theme, and Thallo checks it and shows what it is: its picture, its author, and what in it runs in your
+  visitors' browsers. A theme with problems is not installed, and each problem is listed with its file
+  and line. Otherwise you say that you trust where it came from, and install it. It then has a card
+  like the others: choose it to see it in the preview, and Save makes it live. Where its name is
+  already chosen on your site, it would be live at once, so the page says where and asks you for that
+  as well. If the server does not let the site add themes, the button is off, and beside it are the
+  reason and the command that installs a theme in a terminal.
+- **Download a theme from its card.** The menu on each card has Download, with or without what you
+  changed in the Theme editor. It says first what is left out of the zip, and what another site would
+  refuse.
 - **Check a theme before you use it.** `php glueful render:theme:check <name>` lists every problem in
   a theme on disk, with the file and line. What stops the site using the theme comes first, apart
   from what the template rules refuse and templates that name a missing one or go round for ever. It
@@ -52,7 +63,8 @@ as the next release, never a mutated tag.
   need a file that the theme no longer has, and choosing that theme made the pages that use the
   template fail. Site › Appearance now refuses the choice and names the templates and what each is
   missing, so you can correct them or remove your changes first. With more than five problems it
-  names the first five and says how many more there are. Nothing else in that save is stored. A
+  names the first five and says how many more there are, and the message stays under the themes until
+  you save again. Nothing else in that save is stored. A
   problem the theme has without your changes, and changes made for the theme the site is already
   using, do not stop a save. While Commerce or Accounts is switched off, a template that needs one of
   theirs stops it only if it is always part of the front page, the general page for entries or an
@@ -63,11 +75,12 @@ as the next release, never a mutated tag.
 - **Duplicating a theme never changes the live site unasked.** A copy whose name the site, or any
   workspace, had already chosen, or that `RENDER_THEME` names, went live the moment it was made.
   Duplicate, and `render:theme:clone`, now say where such a name is chosen, also for a workspace
-  that is not active now, and make the copy only when you say that it may be live there: over the
-  API with `live`, in a terminal with `--live` and a yes to the question, or `--yes`. They refuse a
-  name that differs only in capitals from a theme you have, and one that a link in the `themes`
-  folder leads to. A copy that fails halfway, on a full disk for example, leaves no folder behind.
-  When the server cannot write to one of its folders, the message names it and says what to do.
+  that is not active now, and make the copy only when you say that it may be live there: with a tick
+  in the Theme editor, over the API with `live`, in a terminal with `--live` and a yes to the
+  question, or `--yes`. They refuse a name that differs only in capitals from a theme you have, and
+  one that a link in the `themes` folder leads to. A copy that fails halfway, on a full disk for
+  example, leaves no folder behind. When the server cannot write to one of its folders, the message
+  names it and says what to do.
 - **The Theme editor names what a template may not use.** It said, for example, that `Template
   construct "Twig\Node\Expression\Filter\RawFilter"` is not allowed. It now says `Filter "raw" is not
   allowed.`, and names a tag, an operator or a test the same way. `render:theme:check` says the same.

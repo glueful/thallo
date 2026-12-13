@@ -373,7 +373,12 @@ export async function routeWorld(page: Page, world: World = {}): Promise<Recorde
  * rather than by failing the proof on the app's startup race. Three attempts: past that it is not
  * a race any more.
  */
-async function signInAndOpen(page: Page, path: string, ready: string, what: string): Promise<void> {
+export async function signInAndOpen(
+  page: Page,
+  path: string,
+  ready: string,
+  what: string,
+): Promise<void> {
   async function signIn(): Promise<void> {
     await page.goto('/admin/login')
     await page.locator('input[type="email"]').fill('proofs@thallo.test')
