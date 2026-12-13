@@ -102,6 +102,22 @@ final class ThemeRecordsTest extends TestCase
         self::assertContains(ThemeRecord::FOLDER, $second->revisions, 'it is still on disk');
     }
 
+    public function testWhenTheFolderWasFirstReplacedIsKept(): void
+    {
+        self::assertNull(ThemeRecord::installed('aurora', self::A)->replacedBy(self::B)->folderReplaced);
+        $record = ThemeRecord::installed('aurora', ThemeRecord::FOLDER);
+        self::assertNull($record->folderReplaced);
+        $first = $record->replacedBy(self::A);
+        self::assertEqualsWithDelta(time(), $first->folderReplaced, 2);
+        $json = $first->toArray();
+        $first = ThemeRecord::fromArray(
+            ['folder_replaced' => 1000, 'revisions' => (array) $json['revisions'], 'retired' => []] + $json,
+        );
+        $later = $first->restored()->replacedBy(self::B)->restored()->restored();
+        self::assertSame(1000, $later->folderReplaced);
+        self::assertSame(1000, $later->without(self::A)->folderReplaced);
+    }
+
     public function testEveryRevisionOfAKeptVersionIsKnown(): void
     {
         $one = ThemeRecord::installed('aurora', self::A);
@@ -296,6 +312,7 @@ final class ThemeRecordsTest extends TestCase
         yield 'a previous that is the current' => [['previous' => self::A]];
         yield 'deleted with a current' => [['deleted' => true]];
         yield 'deleted with a previous' => [['deleted' => true, 'current' => null, 'previous' => self::A]];
+        yield 'a time of the folder that is none' => [['folder_replaced' => 'yesterday']];
         yield 'nothing current' => [['current' => null]];
     }
 
@@ -306,6 +323,7 @@ final class ThemeRecordsTest extends TestCase
         $good = [
             'name' => 'aurora', 'current' => self::A, 'previous' => null, 'revision' => '1111111111111111',
             'revisions' => ['1111111111111111' => self::A], 'retired' => [], 'deleted' => false,
+            'folder_replaced' => null,
         ];
         $this->put('aurora', $good);
         self::assertNotNull($this->records()->read('aurora'), 'the record these are made from is whole');
