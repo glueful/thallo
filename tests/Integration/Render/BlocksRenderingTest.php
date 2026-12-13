@@ -191,7 +191,7 @@ final class BlocksRenderingTest extends AppTestCase
         // 31 = fonts_stylesheet_url() joined the allowlist (block typeface: the fonts stylesheet)
         // 32 = parent_style_classes() joined the allowlist (a Social link draws Social links' Icon section)
         // 33 = style_element() joined the allowlist (custom style values: classes and variables together)
-        self::assertSame(33, TemplatePolicy::CACHE_VERSION);
+        self::assertSame(34, TemplatePolicy::CACHE_VERSION);
 
         // DB templates calling the allowlisted functions lint clean.
         $linter = $this->container()->get(TemplateLinter::class);

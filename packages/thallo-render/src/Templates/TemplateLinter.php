@@ -323,6 +323,12 @@ final class TemplateLinter
             if (!in_array($filterName, TemplatePolicy::FILTERS, true)) {
                 $deny(sprintf('Filter "%s" is not allowed.', $filterName));
             }
+            if (
+                in_array($filterName, TemplatePolicy::FILTERS_WITHOUT_ARGUMENT, true)
+                && count($node->getNode('arguments')) > 0
+            ) {
+                $deny(sprintf('Filter "%s" takes no argument here.', $filterName));
+            }
         }
 
         if ($node instanceof FunctionExpression) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Render;
 
+use Psr\Log\AbstractLogger;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Render\RenderContextExtension;
 use Thallo\Render\Templates\DatabaseTemplateLoader;
@@ -123,6 +124,61 @@ final class DbTemplateLoaderTest extends AppTestCase
         $env = $this->env();
         $this->expectException(LoaderError::class);
         $env->render('evil.twig');
+    }
+
+    /** An edit saved under older rules: the theme's own file is drawn until the edit is corrected. */
+    public function testAnEditThatNoLongerPassesGivesWayToTheThemesFile(): void
+    {
+        $context = ['entry' => ['fields' => ['title' => 'T']], 'names' => ['b', 'a']];
+        $fromFile = $this->env()->render('entry.twig', $context);
+
+        $this->repo()->save('default', 'entry.twig', "EDIT:{{ names|sort('strcmp')|join }}", null);
+        $env = $this->env();
+        self::assertSame($fromFile, $env->render('entry.twig', $context));
+        // Compiled already: the file is still what counts, and a newer file is read again.
+        self::assertSame($fromFile, $this->env()->render('entry.twig', $context));
+        self::assertFalse($env->getLoader()->isFresh('entry.twig', 0));
+
+        $this->repo()->save('default', 'entry.twig', 'EDIT:{{ names|sort|join }}', null);
+        $loader = $env->getLoader();
+        self::assertInstanceOf(RenderTemplateLoader::class, $loader);
+        $loader->resetForRender();
+        self::assertSame('EDIT:ab', $env->render('entry.twig', $context));
+    }
+
+    /** With no file to take its place, it is as if the template were not there. */
+    public function testAnEditThatNoLongerPassesAndHasNoFileIsNotFound(): void
+    {
+        $this->repo()->save('default', 'entry/interview.twig', "{{ names|sort('strcmp')|join }}", null);
+        $this->repo()->save('default', 'entry/report.twig', '{{ names|sort|join }}', null);
+        $loader = $this->env()->getLoader();
+        self::assertFalse($loader->exists('entry/interview.twig'));
+        self::assertTrue($loader->exists('entry/report.twig'));
+    }
+
+    public function testTheLogNamesAnEditThatIsNotUsedOnce(): void
+    {
+        $this->repo()->save('default', 'entry.twig', "{{ names|sort('strcmp')|join }}", null);
+        $logger = new class extends AbstractLogger {
+            /** @var list<array{string, string}> */
+            public array $said = [];
+
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                $this->said[] = [$context['template'], $context['error']];
+            }
+        };
+        $db = new DatabaseTemplateLoader(
+            $this->repo(),
+            $this->container()->get(TemplateLinter::class),
+            'default',
+        );
+        $db->logTo($logger);
+        self::assertFalse($db->passes('entry.twig'));
+        self::assertFalse($db->passes('entry.twig'));
+        self::assertCount(1, $logger->said);
+        self::assertSame('entry.twig', $logger->said[0][0]);
+        self::assertStringContainsString('line 1: Filter "sort" takes no argument here.', $logger->said[0][1]);
     }
 
     public function testNewlyAllowlistedStateFunctionsExecuteThroughDbOverride(): void

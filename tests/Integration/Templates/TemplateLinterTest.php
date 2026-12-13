@@ -128,6 +128,24 @@ final class TemplateLinterTest extends AppTestCase
         }
     }
 
+    /** Twig's optional argument of `sort` is a function to call, and a template here names none. */
+    public function testSortTakesNoArgument(): void
+    {
+        $refused = [['line' => 2, 'message' => 'Filter "sort" takes no argument here.']];
+        foreach (["'strcmp'", "arrow: 'strcmp'", "arrow='strcmp'", 'by', 'null', "by ? 'strcmp' : null"] as $argument) {
+            self::assertSame($refused, $this->linter()->lint("<p>\n{{ names|sort({$argument})|join }}"), $argument);
+            self::assertSame(
+                $refused,
+                $this->linter()->lint("<p>\n{% for n in names|sort({$argument}) %}{{ n }}{% endfor %}"),
+                $argument,
+            );
+        }
+        $messages = array_column($this->linter()->lint('{{ names|sort((a, b) => a <=> b)|join }}'), 'message');
+        self::assertContains('Filter "sort" takes no argument here.', $messages);
+
+        self::assertSame([], $this->linter()->lint('{{ names|sort|join }}{{ names|sort()|join }}'));
+    }
+
     public function testNewlyAllowlistedFunctionsLintClean(): void
     {
         $source = <<<'TWIG'
