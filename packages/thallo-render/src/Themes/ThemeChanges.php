@@ -19,6 +19,7 @@ use Thallo\Render\Themes\Store\ThemeCleanup;
 use Thallo\Render\Themes\Store\ThemeCopy;
 use Thallo\Render\Themes\Store\ThemeFiles;
 use Thallo\Render\Themes\Store\ThemeIncoming;
+use Thallo\Render\Themes\Store\ThemeLog;
 use Thallo\Render\Themes\Store\ThemePlacement;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeRecords;
@@ -732,7 +733,7 @@ final class ThemeChanges
                 $do();
                 $this->step($step);
             } catch (\Throwable $e) {
-                $this->logger?->error("[Thallo] The theme {$name} was {$action}, but not everything after it was "
+                ThemeLog::error($this->logger, "The theme {$name} was {$action}, but not everything after it was "
                     . "done: {$e->getMessage()}");
             }
         }
@@ -786,7 +787,7 @@ final class ThemeChanges
 
     private function unwritable(ThemeReview $review, \Throwable $e, ?string $otherwise = null): ThemeChangeRefused
     {
-        $this->logger?->error("[Thallo] The theme {$review->destination} could not be written: {$e->getMessage()}");
+        ThemeLog::error($this->logger, "The theme {$review->destination} could not be written: {$e->getMessage()}");
         $name = $review->action === 'duplicate' ? null : $review->destination;
         $isCommand = $review->userUuid === self::TERMINAL;
         return ThemeChangeRefused::unwritable($this->themesDir, $e, $isCommand, $name, $review, $otherwise);

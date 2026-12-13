@@ -467,6 +467,32 @@ final class ThemeLockTest extends AppTestCase
         self::assertSame([true], $ended->fetchAll(\PDO::FETCH_COLUMN));
     }
 
+    /** Nor does it say that the work failed, when it is done. */
+    public function testALogThatCannotBeWrittenChangesNoAnswer(): void
+    {
+        $log = new class extends AbstractLogger {
+            public int $asked = 0;
+
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                $this->asked++;
+                throw new \RuntimeException('no room');
+            }
+        };
+        $done = $this->lock(2.0, $log)->exclusive(function (): string {
+            $this->endTheLocksSession();
+            return 'done';
+        });
+        self::assertSame('done', $done);
+        try {
+            $this->lockOver(static fn (): \PDO => throw new \PDOException('too many'), $log)
+                ->shared(static fn () => null);
+            self::fail('it ran without the lock');
+        } catch (ThemeChangeLockUnavailable) {
+        }
+        self::assertSame(2, $log->asked);
+    }
+
     /** One that keeps what it is told. */
     private function log(): AbstractLogger
     {

@@ -288,7 +288,7 @@ final class ThemeIncoming
     {
         $entries = @scandir($dir);
         if ($entries === false) {
-            $this->logger?->warning("[Thallo] {$dir} cannot be read, so nothing old in it was removed.");
+            ThemeLog::warning($this->logger, "{$dir} cannot be read, so nothing old in it was removed.");
             return;
         }
         foreach ($entries as $entry) {
@@ -303,7 +303,7 @@ final class ThemeIncoming
             try {
                 self::remove($path);
             } catch (\RuntimeException $e) {
-                $this->logger?->warning("[Thallo] An old theme upload or review stays: {$e->getMessage()}");
+                ThemeLog::warning($this->logger, "An old theme upload or review stays: {$e->getMessage()}");
             }
         }
     }

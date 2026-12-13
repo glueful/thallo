@@ -10,6 +10,7 @@ use Thallo\Contracts\Themes\ThemeChangeBusy;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockLost;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
+use Thallo\Render\Themes\Store\ThemeLog;
 use Thallo\Render\Themes\Store\ThemeResolver;
 
 /**
@@ -121,8 +122,9 @@ final class ThemeLock implements ThemeChangeLock
         } catch (\PDOException $e) {
             // The host's limit on connections, say, or a pooler that refuses one of these statements.
             // Some of the callers can do without the lock, but not once another is known to hold it.
-            $this->logger?->warning(
-                '[Thallo] The database did not answer for the lock on theme changes: ' . $e->getMessage(),
+            ThemeLog::warning(
+                $this->logger,
+                'The database did not answer for the lock on theme changes: ' . $e->getMessage(),
             );
             throw $isTaken ? new ThemeChangeBusy() : new ThemeChangeLockUnavailable($e);
         }
@@ -152,8 +154,9 @@ final class ThemeLock implements ThemeChangeLock
             // The connection is gone, and the lock with it.
         }
         if (!$wasHeld) {
-            $this->logger?->error(
-                '[Thallo] The lock on theme changes was lost while one was running, so another may have run'
+            ThemeLog::error(
+                $this->logger,
+                'The lock on theme changes was lost while one was running, so another may have run'
                     . ' at the same time. Check the themes on the Appearance page.',
             );
         }
