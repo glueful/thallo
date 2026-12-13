@@ -185,7 +185,7 @@ final class ThemeScriptsTest extends TestCase
         }
     }
 
-    public function testManyScriptsAreFoundQuicklyAndTheListIsCut(): void
+    public function testManyScriptsAreFoundInTimeThatGrowsWithTheFileAndTheListIsCut(): void
     {
         $shapes = [
             'a.twig' => [
@@ -201,14 +201,34 @@ final class ThemeScriptsTest extends TestCase
         ];
         foreach ($shapes as $file => $texts) {
             foreach ($texts as $text) {
-                file_put_contents("{$this->dir}/{$file}", str_repeat($text, intdiv(2_000_000, strlen($text))));
-                $start = hrtime(true);
-                $rows = ThemeScripts::in($this->dir, [$file]);
-
-                self::assertLessThan(5.0, (hrtime(true) - $start) / 1e9, $text);
-                self::assertLessThanOrEqual(ThemeScripts::MAX_ROWS + 1, count($rows), $text);
+                // Twice as much takes twice as long, where a pattern that looks back over all of it takes four
+                // times. Measured again before it counts: a busy machine makes a run slower, not two in a row.
+                for ($try = 1; $try <= 3; $try++) {
+                    $once = $this->secondsFor($file, $text, 500_000);
+                    $twice = $this->secondsFor($file, $text, 1_000_000);
+                    if ($twice < 3 * $once + 0.1) {
+                        break;
+                    }
+                }
+                self::assertLessThan(3 * $once + 0.1, $twice, $text);
             }
         }
+    }
+
+    /** The processor's time, which goes on only while this process has it: what else is running does not count. */
+    private function secondsFor(string $file, string $text, int $bytes): float
+    {
+        file_put_contents("{$this->dir}/{$file}", str_repeat($text, intdiv($bytes, strlen($text))));
+        $now = static function (): float {
+            $used = getrusage();
+            return $used['ru_utime.tv_sec'] + $used['ru_utime.tv_usec'] / 1e6
+                + $used['ru_stime.tv_sec'] + $used['ru_stime.tv_usec'] / 1e6;
+        };
+        $start = $now();
+        $rows = ThemeScripts::in($this->dir, [$file]);
+        $seconds = $now() - $start;
+        self::assertLessThanOrEqual(ThemeScripts::MAX_ROWS + 1, count($rows), $text);
+        return $seconds;
     }
 
     public function testACutListKeepsTheFirstRowsAndSaysThereAreMore(): void
