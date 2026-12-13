@@ -6,6 +6,7 @@ import { useNotify } from '@/composables/useNotify'
 import StyleClassEditor from './components/StyleClassEditor.vue'
 import StyleClassSaveErrors from './components/StyleClassSaveErrors.vue'
 import { ApiError } from '@/api/errors'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
@@ -16,6 +17,7 @@ const { create } = useStyleClassMutations()
 const name = ref('')
 const description = ref('')
 const style = ref<Record<string, unknown>>({})
+useUnsavedForm('New style class', () => [name.value, description.value, style.value]).kept()
 
 /** The fields the server refused (spec §12.5): what was typed stays; this says what to fix. */
 const saveErrors = ref<Record<string, string>>({})

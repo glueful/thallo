@@ -184,7 +184,7 @@ describe('a workspace that is lost', () => {
     await lose(B)
     expect(text()).toBe('mine')
     expect(inBody('workspace-lost')!.textContent).toContain('Beta')
-    expect(inBody('workspace-lost')!.textContent).toContain('cannot be saved')
+    expect(inBody('workspace-lost')!.textContent).toContain('can be saved any more')
     expect(writes()).toEqual([])
   })
 
@@ -200,7 +200,7 @@ describe('a workspace that is lost', () => {
     expect(writes()).toMatchObject([{ tenant: B }])
   })
 
-  it('a save that got through all the same: nothing is unsaved, so it starts afresh', async () => {
+  it('a save that got through all the same: the page stays until the user goes on', async () => {
     await start(B)
     await openIndex()
     await type('mine')
@@ -211,7 +211,9 @@ describe('a workspace that is lost', () => {
     expect(world.restarts).toEqual([])
     world.members = [A, B]
     await arrive()
-    expect(world.restarts).toMatchObject([{ workspace: A }])
+    expect(text()).toBe('mine')
+    expect(inBody('workspace-lost')).not.toBeNull()
+    expect(world.restarts).toEqual([])
     expect(writes().map((w) => w.tenant)).toEqual([B])
   })
 

@@ -19,6 +19,8 @@ import StyleClassEditor from './components/StyleClassEditor.vue'
 import StyleClassSaveDialog from './components/StyleClassSaveDialog.vue'
 import StyleClassSaveErrors from './components/StyleClassSaveErrors.vue'
 
+import { useUnsavedForm } from '@/composables/useUnsaved'
+
 definePage({ meta: { requiresAuth: true } })
 
 const route = useRoute()
@@ -33,6 +35,10 @@ const { data: usage, refetch: refetchUsage } = useStyleClassUsage(() => id.value
 const name = ref('')
 const description = ref('')
 const style = ref<Record<string, unknown>>({})
+const edits = useUnsavedForm(
+  () => styleClass.value?.name ?? 'This style class',
+  () => [name.value, description.value, style.value],
+)
 /** The version the form loaded: a save names it, a conflict reloads it (spec §4.3). */
 const loadedVersion = ref(0)
 
@@ -45,7 +51,10 @@ const palette = createPaletteReconciler({
   history: null,
   currentFields: () => ({ style: style.value }),
   replaceFields: (next) => {
+    const isEdited = edits.isEdited()
     style.value = next.style as Record<string, unknown>
+    // The same was replaced in what is stored: that is no edit.
+    if (!isEdited) edits.kept()
   },
   ledger: paletteLedger,
   fetchRange: fetchPaletteReplacements,
@@ -66,6 +75,7 @@ watch(
     loadedVersion.value = c.version
     paletteLedger.reset(list.value?.paletteGeneration ?? 0)
     hydrated = true
+    edits.kept()
     // The schema may have arrived first: its batch applies against the new baseline.
     const batch = styleSchema.value?.palette?.replacements
     if (batch) void palette.applyBatch(batch)
@@ -156,6 +166,7 @@ const saveErrors = ref<Record<string, string>>({})
 
 async function onSave() {
   saveErrors.value = {} // a refusal is not shown over the attempt that follows it
+  const edited = edits.now()
   try {
     const saved = await update.mutateAsync({
       id: id.value,
@@ -166,6 +177,7 @@ async function onSave() {
       palette_through: paletteLedger.through,
     })
     loadedVersion.value = saved.version
+    edits.kept(edited)
     // What the palette changed in the stored style, and the replacements not yet seen.
     await palette.adoptPaletteResult(saved.palette ?? {})
     confirming.value = false

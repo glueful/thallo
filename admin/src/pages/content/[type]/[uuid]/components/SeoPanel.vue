@@ -149,7 +149,12 @@ async function onSave() {
       </UCollapsible>
 
       <div class="flex justify-end">
-        <UButton :loading="save.isLoading.value" data-test="seo-save" @click="onSave">
+        <UButton
+          :loading="save.isLoading.value"
+          :disabled="!data"
+          data-test="seo-save"
+          @click="onSave"
+        >
           Save SEO
         </UButton>
       </div>

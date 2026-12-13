@@ -7,6 +7,7 @@ import { ApiError } from '@/api/errors'
 import { useSaveDocsSource, type DocsSource } from '@/queries/docsSync'
 import { useSetupDocs } from '@/queries/docs'
 import { useNotify } from '@/composables/useNotify'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 import { pageTypes, type TypeLike } from '@/pages/settings/import-export/markdownFolder'
 
 const props = defineProps<{ source: DocsSource | null; contentTypes: TypeLike[] }>()
@@ -26,6 +27,8 @@ const form = reactive({
   publish: props.source?.publish ?? true,
   exclude: (props.source?.exclude ?? []).join(', '),
 })
+const edits = useUnsavedForm('The docs source', () => form)
+edits.kept()
 const errors = ref<Record<string, string>>({})
 const hasDocs = computed(() => props.contentTypes.some((t) => t.slug === 'docs'))
 const typeItems = computed(() => {
@@ -39,6 +42,7 @@ const followItems = [
 
 async function onSubmit() {
   errors.value = {}
+  const edited = edits.now()
   try {
     await save.mutateAsync({
       repo: form.repo.trim(),
@@ -53,6 +57,7 @@ async function onSubmit() {
         .map((s) => s.trim())
         .filter(Boolean),
     })
+    edits.kept(edited)
     success('Docs source saved', 'Press Sync now to bring the pages in.')
     emit('saved')
   } catch (e) {

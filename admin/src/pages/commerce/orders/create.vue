@@ -29,6 +29,7 @@ import { useCommerceMeta } from '@/queries/commerceMeta'
 import { invalidateStockHistory } from '@/queries/stockHistoryCache'
 import { useDraftEditQueue } from '@/composables/useDraftEditQueue'
 import { useMoney } from '@/composables/useMoney'
+import { useUnsaved } from '@/composables/useUnsaved'
 import { toApiError, apiErrorDetails } from '@/api/errors'
 import DraftCustomerCard from './components/DraftCustomerCard.vue'
 import DraftFulfillmentCard from './components/DraftFulfillmentCard.vue'
@@ -96,6 +97,10 @@ watch(
     discountCode.value = draft.value?.discount_code ?? ''
   },
   { immediate: true },
+)
+useUnsaved(
+  'The discount code',
+  () => discountCode.value.trim() !== (draft.value?.discount_code ?? ''),
 )
 const discountError = ref<string | null>(null)
 

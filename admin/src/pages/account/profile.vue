@@ -68,6 +68,7 @@ async function onSave(): Promise<void> {
             <UButton
               icon="i-lucide-save"
               :loading="saving"
+              :disabled="!me"
               data-test="profile-save"
               @click="onSave"
             >

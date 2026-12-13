@@ -1,7 +1,7 @@
 // A page of the admin on a site with several workspaces: the page, the switcher, the question, the store and
 // the requests are the real ones. Made up are the server, which notes for which workspace it was asked, and
 // the browser's loading: `restarts` says where the admin would be loaded again, and start() does it.
-import { defineComponent, h, type Component } from 'vue'
+import { createApp, defineComponent, h, type Component } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
@@ -36,6 +36,8 @@ export const world = {
   restarts: [] as { workspace: string | null; path: string | undefined }[],
   answers: (() => undefined) as Answers,
   held: [] as { match: string; go: Promise<void> }[],
+  /** The answer to which workspaces there are, if not `members`. */
+  listed: null as (() => Response) | null,
   session: { accessToken: 'token', isAuthenticated: true, refresh: vi.fn(), clear: vi.fn() },
   notify: { success: vi.fn(), warning: vi.fn(), info: vi.fn(), error: vi.fn() },
 }
@@ -64,9 +66,11 @@ async function server(input: string | Request, init: RequestInit = {}): Promise<
   const isRequest = typeof input !== 'string'
   const headers = new Headers(isRequest ? input.headers : init.headers)
   const at = new URL(isRequest ? input.url : input, 'http://localhost')
-  if (!at.pathname.startsWith('/v1/')) return new Response(null, { status: 404 }) // an icon
+  const method = (isRequest ? input.method : init.method) ?? 'GET'
+  if (method === 'GET' && !at.pathname.startsWith('/v1/'))
+    return new Response(null, { status: 404 }) // an icon
   const request: Asked = {
-    method: (isRequest ? input.method : init.method) ?? 'GET',
+    method,
     path: at.pathname.replace('/v1/admin', '') + at.search,
     tenant: headers.get('X-Tenant-Id'),
     operator: headers.get('X-Tenant-Operator-Mode') === '1',
@@ -76,9 +80,12 @@ async function server(input: string | Request, init: RequestInit = {}): Promise<
   const waits = world.held.findIndex((w) => `${request.method} ${request.path}`.includes(w.match))
   if (waits >= 0) await world.held.splice(waits, 1)[0]!.go
   if (request.path === '/tenancy/my-tenants')
-    return answer({
-      tenants: world.members.map((uuid) => ({ uuid, slug: uuid, name: NAMES[uuid] })),
-    })
+    return (
+      world.listed?.() ??
+      answer({
+        tenants: world.members.map((uuid) => ({ uuid, slug: uuid, name: NAMES[uuid] })),
+      })
+    )
   // As the server binds them: by the header alone, and refused where the user is no member.
   if (request.tenant !== null && !world.members.includes(request.tenant)) return answer(null, 403)
   const given = world.answers(request)
@@ -87,7 +94,7 @@ async function server(input: string | Request, init: RequestInit = {}): Promise<
 
 /** For beforeEach. */
 export function reset(answers: Answers, members = [A, B]): void {
-  Object.assign(world, { members, asked: [], restarts: [], held: [], answers })
+  Object.assign(world, { members, asked: [], restarts: [], held: [], listed: null, answers })
   world.session.refresh.mockReset().mockResolvedValue(true)
   localStorage.clear()
   sessionStorage.clear()
@@ -130,20 +137,25 @@ export async function start(
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: at, component: Page },
+      { path: at, component: Page, meta: { requiresAuth: true } },
       { path: '/:rest(.*)*', component: { template: '<p />' } },
     ],
   })
-  await router.push(path)
   const pinia = createPinia()
   pinia.use(persist)
+  // main.ts installs it before the router; the first address is guarded with it.
+  createApp({}).use(pinia)
+  setActivePinia(pinia)
+  const { runtimeConfig } = await import('@/runtime/config')
+  runtimeConfig.installed = true
+  router.beforeEach((await import('@/router/guard')).installAndAuthGuard)
+  await router.push(path)
   current = mount(
     defineComponent({
       setup: () => () => [h(TenantSwitcher), h(WorkspaceNotices), h(Page)],
     }),
     { attachTo: document.body, global: { plugins: [pinia, router], stubs } },
   )
-  setActivePinia(pinia)
   const tenant = useTenantStore(pinia)
   await tenant.ensureLoaded()
   await settle()

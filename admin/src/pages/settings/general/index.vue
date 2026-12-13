@@ -114,7 +114,12 @@ async function onSave() {
       <UDashboardNavbar title="General">
         <template #right>
           <UChip :show="dirty" color="warning" size="sm">
-            <UButton icon="i-lucide-save" :loading="save.isLoading.value" @click="onSave">
+            <UButton
+              icon="i-lucide-save"
+              :loading="save.isLoading.value"
+              :disabled="!data"
+              @click="onSave"
+            >
               Save
             </UButton>
           </UChip>

@@ -337,6 +337,10 @@ const PAGES: Record<string, Case> = {
     edited: (page) => expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('mine'),
     lands: `/content/${entry.type}`,
   },
+  'a new style class': {
+    path: '/settings/style-classes/new',
+    ...filled('[data-test="style-class-name"] input, input[data-test="style-class-name"]'),
+  },
   'the design of an entry': {
     path: designPath.replace('/admin', ''),
     ready: '[data-test="canvas-iframe"]',
@@ -456,14 +460,13 @@ for (const [name, shown] of Object.entries(PAGES)) {
       await landsIn(page, shown, world)
     })
 
-    await test.step('lost, untouched: starts afresh, and says why', async () => {
+    await test.step('lost, untouched: says why, and starts afresh when the user goes on', async () => {
       await openIn(page, shown)
-      await lose(page, world).catch(() => undefined) // the page may be gone before it ends
-      await expect(
-        page.getByText('You no longer have access to the workspace “Beta”').first(),
-      ).toBeVisible()
+      await lose(page, world)
+      await expect(banner(page)).toContainText('“Beta”')
       world.asked = []
-      await landsIn(page, shown, { ...world, asked: ['Alpha'] })
+      await page.locator('[data-test="workspace-go-on"]').click()
+      await landsIn(page, shown, world)
       world.members = [ALPHA, BETA]
     })
 
@@ -594,4 +597,64 @@ test('a site with one workspace notices nothing', async ({ page }) => {
   expect(await page.evaluate(() => 'isOld' in window)).toBe(true)
   await expect(question(page)).toBeHidden()
   await expect(banner(page)).toBeHidden()
+})
+
+// PHP sends a draft without fields as a list, and need not keep the order in which they were typed.
+for (const [name, path] of [
+  ['the entry editor', `/content/${entry.type}/${entry.uuid}`],
+  ['Design', designPath.replace('/admin', '')],
+])
+  for (const fields of [[], { body: [], title: 'x' }])
+    test(`${name} with ${JSON.stringify(fields)} does not ask when nothing was changed`, async ({
+      page,
+    }) => {
+      const shown: Case = {
+        ...general,
+        path: path!,
+        ready: '[data-testid="tenant-switcher"]',
+        lands: `/content/${entry.type}`,
+        data: (_, path, method) =>
+          method === 'GET' && /\/draft\/\w+$/.test(path)
+            ? { draft: { fields, lock_version: 1 } }
+            : undefined,
+      }
+      const world = await signIn(page, shown)
+      await openIn(page, shown)
+      await page.waitForTimeout(1_000)
+      world.asked = []
+      await pick(page, 'Alpha')
+      await expect(question(page)).toBeHidden()
+      await landsIn(page, shown, world)
+    })
+
+test('opened by signing in, a page asks for its data once the workspace is known', async ({
+  page,
+}) => {
+  const world = await signIn(page, {
+    ...general,
+    open: async (page) => {
+      await routeWorld(page)
+    },
+  })
+  await page.goto('/admin/settings/general')
+  await page.locator('input[type="email"]').fill('proofs@thallo.test')
+  await page.locator('input[type="password"]').fill('builder-proofs')
+  await page.locator('button[type="submit"]').click()
+  await expect(page.locator(general.ready).first()).toHaveValue('Site of Alpha')
+  expect(page.url()).toContain('/admin/settings/general')
+  expect(world.asked.filter((of) => of !== 'Alpha')).toEqual([])
+})
+
+test('a workspace that refuses its operator opens the switcher', async ({ page }) => {
+  await signIn(page, general)
+  await page.route('**/v1/admin/settings/general', (route) =>
+    route.fulfill({
+      status: 403,
+      contentType: 'application/json',
+      body: JSON.stringify({ message: 'You do not have access to the selected workspace.' }),
+    }),
+  )
+  await openIn(page, { ...general, ready: '[data-testid="tenant-switcher"]' })
+  await page.getByRole('option', { name: 'Alpha' }).click()
+  await loadedAgain(page)
 })

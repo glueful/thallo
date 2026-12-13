@@ -1,5 +1,7 @@
 // After a 403 the workspaces of the user are read again: the selected one may be lost. The theme routes also
 // answer 403 to somebody who may not change the themes all workspaces share: their workspace is fine.
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeUpload, refusal } from './helpers/themeServer'
 
@@ -9,6 +11,7 @@ const stores = vi.hoisted(() => ({
     selectedUuid: 'tenant00000b' as string | null,
     operatorMode: false,
     ensureLoaded: vi.fn(),
+    refuse: vi.fn(),
   },
 }))
 vi.mock('@/stores/session', () => ({ useSessionStore: () => stores.session }))
@@ -75,5 +78,37 @@ describe.each(ways)('a 403 to %s', (_, send) => {
     await send(answer()).catch(() => undefined)
     expect(stores.tenant.ensureLoaded).toHaveBeenCalledWith(true)
     expect(stores.tenant.selectedUuid).toBe('tenant00000b')
+  })
+})
+
+describe('a 403 for the workspace itself', () => {
+  // As the server words it. It has no code for it, so a new wording has to be known here.
+  const php = readFileSync(
+    join(__dirname, '../../../core/src/Http/Middleware/AdminTenantBindingMiddleware.php'),
+    'utf8',
+  )
+  const said = [...php.matchAll(/forbidden\('([^']+ selected workspace[^']*)'\)/g)].map(
+    (m) => m[1]!,
+  )
+
+  it('is known by what the server says', async () => {
+    expect(said).toContain('You do not have access to the selected workspace.')
+    expect(php).toContain("forbidden('The selected workspace is unavailable.')")
+    const all = [
+      ...said,
+      'The selected workspace is unavailable.',
+      'Access to this tenant is denied',
+    ]
+    for (const message of all) {
+      stores.tenant.refuse.mockClear()
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          async () => new Response(JSON.stringify({ success: false, message }), { status: 403 }),
+        ),
+      )
+      await authFetch('/v1/admin/x').catch(() => undefined)
+      expect(stores.tenant.refuse, message).toHaveBeenCalledTimes(1)
+    }
   })
 })

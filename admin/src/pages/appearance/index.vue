@@ -595,6 +595,7 @@ async function onSave() {
             <UButton
               icon="i-lucide-save"
               :loading="save.isLoading.value"
+              :disabled="!data"
               data-test="appearance-save"
               @click="onSave"
             >

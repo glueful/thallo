@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // What the user is asked and told about the selected workspace, on whichever page they are: the question
-// before unsaved edits are left for another one, and why edits cannot be saved once theirs is lost.
+// before unsaved edits are left for another one, and why nothing can be saved once theirs is lost.
 import { computed, onMounted, watch } from 'vue'
 import UnsavedChangesModal from '@/components/UnsavedChangesModal.vue'
 import { useNotify } from '@/composables/useNotify'
@@ -18,7 +18,7 @@ const next = computed(() => tenant.tenants[0]?.name)
 const why = computed(
   () =>
     `You no longer have access to ${tenant.lost?.name ? `the workspace “${tenant.lost.name}”` : 'this workspace'}, ` +
-    'so what you changed here cannot be saved: copy what you need before you go on.',
+    'so nothing on this page can be saved any more. Copy what you need before you go on.',
 )
 // An open dialog covers the page, and with it the banner; a toast shows above it.
 watch(

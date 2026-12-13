@@ -8,6 +8,7 @@ import {
   type Role,
 } from '@/queries/rbac'
 import { useNotify } from '@/composables/useNotify'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 const props = defineProps<{ role: Role }>()
 
@@ -32,6 +33,13 @@ watch(
     if (c) assignedIds.value = new Set(c)
   },
   { immediate: true },
+)
+
+// As they are stored, in whatever order.
+const listed = (slugs: Iterable<string>) => [...slugs].sort().join()
+useUnsaved(
+  () => props.role.name,
+  () => current.value !== undefined && listed(assignedIds.value) !== listed(current.value),
 )
 
 function permLabel(p: Permission): string {
@@ -286,6 +294,7 @@ async function onSave() {
           icon="i-lucide-check"
           label="Save permissions"
           :loading="replace.isLoading.value"
+          :disabled="!current"
           @click="onSave"
         />
       </div>

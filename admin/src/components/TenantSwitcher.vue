@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useTenantStore } from '@/stores/tenant'
 
@@ -31,6 +31,14 @@ const selected = computed({
     if (value) void store.switchTo(value)
   },
 })
+// Where the server refuses the selected workspace, picking another one is all the user can do.
+watch(
+  () => store.isRefused,
+  (isRefused) => {
+    if (isRefused) switcherOpen.value = true
+  },
+  { immediate: true },
+)
 </script>
 
 <template>

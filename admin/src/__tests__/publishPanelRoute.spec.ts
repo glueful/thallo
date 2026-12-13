@@ -3,7 +3,7 @@ import { setActivePinia, createPinia } from 'pinia'
 import { mount, flushPromises } from '@vue/test-utils'
 import { ref } from 'vue'
 
-const routes = ref<{ locale: string; slug: string }[]>([])
+const routes = ref<{ locale: string; slug: string }[] | undefined>([])
 const saveRoute = vi.hoisted(() => vi.fn())
 
 vi.mock('@/queries/routes', () => ({
@@ -85,6 +85,20 @@ describe('PublishPanel.saveRouteIfDirty', () => {
 
     expect(await (wrapper.vm as unknown as Exposed).saveRouteIfDirty()).toBe(true)
     expect(saveRoute).not.toHaveBeenCalled()
+  })
+
+  it('does not put the title over an address that was not loaded', async () => {
+    routes.value = undefined
+    const wrapper = mountPanel('home')
+    await flushPromises()
+    expect(await (wrapper.vm as unknown as Exposed).saveRouteIfDirty()).toBe(true)
+    expect(saveRoute).not.toHaveBeenCalled()
+
+    // Loaded after all, and there is none: the title is suggested.
+    routes.value = []
+    await flushPromises()
+    await (wrapper.vm as unknown as Exposed).saveRouteIfDirty()
+    expect(saveRoute).toHaveBeenCalledWith('home')
   })
 
   it('does nothing when the slug is empty', async () => {

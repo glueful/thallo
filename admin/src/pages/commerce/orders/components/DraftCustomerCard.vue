@@ -8,6 +8,7 @@ import { ref, watch } from 'vue'
 import { useCommerceDraftMutations, type CommerceDraft } from '@/queries/commerceDrafts'
 import { useDraftEditQueue } from '@/composables/useDraftEditQueue'
 import { toApiError } from '@/api/errors'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 import DraftUserPicker from './DraftUserPicker.vue'
 
 const props = defineProps<{
@@ -30,6 +31,13 @@ const fieldErrors = ref<Record<string, string>>({})
 const saveError = ref<string | null>(null)
 const saved = ref(false)
 
+const edits = useUnsavedForm('The customer', () => [
+  email.value,
+  phone.value,
+  name.value,
+  userUuid.value,
+])
+
 function syncFromDraft() {
   email.value = props.draft.email ?? ''
   // `phone_display` is the operator's own preserved formatting — the natural seed for re-editing,
@@ -40,6 +48,7 @@ function syncFromDraft() {
   fieldErrors.value = {}
   saveError.value = null
   saved.value = false
+  edits.kept()
 }
 
 // Re-seed ONLY when switching to a genuinely different draft — a revision-driven refetch of the
@@ -54,8 +63,10 @@ async function save() {
   try {
     const uuid = props.draft.uuid
     const fallback = props.draft.draft_revision
-    await queue.run(() =>
-      update.mutateAsync({
+    let edited = ''
+    await queue.run(() => {
+      edited = edits.now()
+      return update.mutateAsync({
         uuid,
         input: {
           email: email.value.trim() === '' ? null : email.value.trim(),
@@ -66,8 +77,9 @@ async function save() {
           user_uuid: userUuid.value,
           expected_revision: queue.revision(fallback),
         },
-      }),
-    )
+      })
+    })
+    edits.kept(edited)
     saved.value = true
   } catch (e) {
     const err = toApiError(e)
