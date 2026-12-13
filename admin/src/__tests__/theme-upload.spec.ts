@@ -531,6 +531,42 @@ describe('a confirmation that is refused', () => {
     expect(server.to(`DELETE /themes/uploads/${ID}`)).toHaveLength(0)
   })
 
+  it('an answer cut short is a lost one', async () => {
+    themeServer({ [INSTALL]: () => new Response('{"success":tr', { status: 200 }) })
+    const w = await reviewing()
+    await tick('theme-trust')
+    await press('theme-install')
+    expect(said()).toContain('It is safe to press')
+    expect(isOff('theme-install')).toBe(false)
+    expect(w.emitted('installed')).toBeUndefined()
+  })
+
+  it('a name that was taken meanwhile has the list read again, so the theme is seen there', async () => {
+    const taken = () => review({ installable: false, taken: 'There is already a theme.' })
+    for (const answer of [
+      refusal(422, 'taken', 'There is already a theme.'),
+      refusal(409, 'changed', 'Something changed.', { review: taken() }),
+    ]) {
+      reload.mockClear()
+      themeServer({ [INSTALL]: () => answer })
+      const w = await reviewing()
+      await tick('theme-trust')
+      await press('theme-install')
+      expect(reload).toHaveBeenCalledTimes(1)
+      w.unmount()
+    }
+  })
+
+  it('leaving the page while it installs does not take the upload away from it', async () => {
+    const server = themeServer({ [INSTALL]: () => new Promise<Response>(() => {}) })
+    const w = await reviewing()
+    await tick('theme-trust')
+    await press('theme-install')
+    w.unmount()
+    await flushPromises()
+    expect(server.calls.filter((c) => c.method === 'DELETE')).toHaveLength(0)
+  })
+
   it('any other refusal is said with its list', async () => {
     themeServer({
       [INSTALL]: () =>
@@ -605,6 +641,18 @@ describe('a download', () => {
     expect(saved).toEqual(['aurora-1.2.0.zip'])
     expect(w.emitted('update:open')).toEqual([[false]])
     click.mockRestore()
+  })
+
+  it('a check cut short is one that failed', async () => {
+    themeServer({
+      'GET /themes/aurora/download/check?overrides=1': () => new Response('{', { status: 200 }),
+    })
+    mount(ThemeDownloadDialog, {
+      props: { open: true, card: { name: 'aurora', title: 'Aurora' } as ThemeCard },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    expect(said()).toContain('could not be checked')
   })
 
   it('a check that fails does not keep the owner from their theme', async () => {

@@ -2,6 +2,7 @@ import createClient, { type Middleware } from 'openapi-fetch'
 import type { paths } from './schema'
 import type { paths as corePaths } from './core-schema'
 import { runtimeConfig } from '@/runtime/config'
+import { letGoOfLostWorkspace } from './lostWorkspace'
 
 // Admin client: the bulk of the app. baseUrl = apiBase (/v1/admin), schema paths are relative
 // (client.GET('/content-types')). Full auth: Bearer + refresh-on-401.
@@ -33,14 +34,7 @@ const authMiddleware: Middleware = {
     return request
   },
   async onResponse({ request, response }) {
-    if (response.status !== 403 || !request.headers.has('X-Tenant-Id')) return response
-    const { getActivePinia } = await import('pinia')
-    if (!getActivePinia()) return response
-    const { useTenantStore } = await import('@/stores/tenant')
-    const tenant = useTenantStore()
-    tenant.clearSelection()
-    await tenant.ensureLoaded(true)
-    window.dispatchEvent(new CustomEvent('tenant-switch-required'))
+    if (request.headers.has('X-Tenant-Id')) await letGoOfLostWorkspace(response)
     return response
   },
 }

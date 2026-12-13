@@ -4,7 +4,8 @@ import { computed, ref, shallowRef } from 'vue'
 import { themeRefusal, type ChangedThemes, type ThemeReview } from '@/queries/themes'
 import { isLost, liveOn } from '@/utils/themeReview'
 
-export function useThemeConfirmation() {
+/** @param onTaken the name went to another theme meanwhile: the list of themes is out of date */
+export function useThemeConfirmation(onTaken: () => void) {
   const review = shallowRef<ThemeReview | null>(null)
   /** "Make it live on: …": for the name it was ticked for, so a new review clears it. */
   const live = ref(false)
@@ -28,6 +29,8 @@ export function useThemeConfirmation() {
     review.value = next
     live.value = false
     say(why)
+    // With a reason, it takes the place of one whose name was free.
+    if (why !== '' && next !== null && next.taken !== null) onTaken()
   }
 
   /**
@@ -57,6 +60,7 @@ export function useThemeConfirmation() {
         )
       } else {
         say(refused.message || 'It did not work, and nothing was changed.', refused.list)
+        if (refused.reason === 'taken') onTaken()
       }
       return null
     } finally {

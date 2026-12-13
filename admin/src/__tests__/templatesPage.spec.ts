@@ -221,6 +221,46 @@ describe('templates page', () => {
       expect(fetchTemplatesMock).toHaveBeenLastCalledWith('corporate')
     })
 
+    it('is not there for whoever may not change themes, and waits until the theme is known', async () => {
+      const listing = { theme: 'default', themes: ['default'], templates: [] }
+      const mountPage = () =>
+        mount(TemplatesPage, { global: { stubs: { TemplateEditor: true, HistoryPanel: true } } })
+      let answer: (listing: unknown) => void = () => {}
+      fetchTemplatesMock.mockReturnValueOnce(new Promise((yes) => (answer = yes)))
+      const w = mountPage()
+      await flushPromises()
+      expect(w.find('[data-test="clone-theme-open"]').attributes('disabled')).toBeDefined()
+      answer(listing) // from before `manage` was there
+      await flushPromises()
+      expect(w.find('[data-test="clone-theme-open"]').attributes('disabled')).toBeUndefined()
+
+      fetchTemplatesMock.mockResolvedValueOnce({
+        ...listing,
+        manage: { allowed: false, download: true },
+      })
+      const other = mountPage()
+      await flushPromises()
+      expect(other.find('[data-test="clone-theme-open"]').exists()).toBe(false)
+    })
+
+    it('a name taken meanwhile has the list of themes read again', async () => {
+      reviewCopyMock.mockResolvedValue(copyReview())
+      copyThemeMock.mockRejectedValue(
+        new ApiError(
+          'Is taken.',
+          422,
+          {},
+          { error: { details: { reason: 'taken', message: 'Is taken.', list: [], review: null } } },
+        ),
+      )
+      await openDialog()
+      await type('corporate')
+      fetchTemplatesMock.mockClear()
+      await click('clone-theme-submit')
+      expect(fetchTemplatesMock).toHaveBeenCalledTimes(1)
+      expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Is taken.')
+    })
+
     it('Enter does the same, and only once', async () => {
       reviewCopyMock.mockResolvedValue(copyReview())
       copyThemeMock.mockResolvedValue(copied)

@@ -97,6 +97,8 @@ async function switchTheme(next: string) {
 
 // Duplicate: a server-side copy of the CURRENT theme into themes/{name}/, which is edited next.
 const cloneOpen = ref(false)
+/** Not for whoever may not change the themes that every workspace uses; an older answer does not say. */
+const mayDuplicate = ref(true)
 
 async function onDuplicated(made: { theme: string; themes: string[]; live: boolean }) {
   themes.value = made.themes
@@ -113,6 +115,7 @@ async function loadList() {
     theme.value = result.theme
     themes.value = result.themes ?? []
     templates.value = result.templates
+    mayDuplicate.value = result.manage?.allowed !== false
   } catch (err) {
     notify.error(err, "Couldn't load templates")
   }
@@ -232,6 +235,8 @@ onMounted(async () => {
               @update:model-value="switchTheme($event as string)"
             />
             <UButton
+              v-if="mayDuplicate"
+              :disabled="theme === ''"
               size="sm"
               variant="ghost"
               color="neutral"
@@ -462,7 +467,7 @@ onMounted(async () => {
           v-model:open="cloneOpen"
           :from="theme"
           @created="onDuplicated"
-          @unsure="loadList"
+          @stale="loadList"
         />
       </div>
     </template>

@@ -45,11 +45,17 @@ const base = () => `${runtimeConfig.apiBase}/render/templates`
 
 const themeQs = (theme: string) => (theme === '' ? '' : `?${new URLSearchParams({ theme })}`)
 
-export async function fetchTemplates(
-  theme = '',
-): Promise<{ theme: string; themes: string[]; templates: TemplateRow[] }> {
+export interface TemplateListing {
+  theme: string
+  themes: string[]
+  templates: TemplateRow[]
+  /** As in RenderThemes. */
+  manage?: ThemeManagement
+}
+
+export async function fetchTemplates(theme = ''): Promise<TemplateListing> {
   const json = await authFetch(`${base()}${themeQs(theme)}`)
-  return (json.data ?? json) as { theme: string; themes: string[]; templates: TemplateRow[] }
+  return (json.data ?? json) as TemplateListing
 }
 
 export async function fetchTemplate(path: string, theme = ''): Promise<TemplateDetail> {

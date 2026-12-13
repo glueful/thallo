@@ -1,4 +1,5 @@
 import { authFetch, authHeaders, authRequest } from '@/api/authFetch'
+import { letGoOfLostWorkspace } from '@/api/lostWorkspace'
 import { ApiError, apiErrorDetails, responseError } from '@/api/errors'
 import { runtimeConfig } from '@/runtime/config'
 import { useSessionStore } from '@/stores/session'
@@ -11,7 +12,10 @@ import type { ThemeCard } from './templates'
 
 /** What the server says about taking a theme from this user (`GET /render/themes`, `manage`). */
 export interface ThemeManagement {
+  /** Whether they may upload, duplicate and change themes. The rest but `download` is there only then. */
   allowed: boolean
+  /** Whether they may download one; an older answer does not say. */
+  download?: boolean
   writable?: boolean
   /** Why it is not writable, for the owner. */
   reason?: string | null
@@ -114,6 +118,12 @@ async function signedIn<T>(ask: () => Promise<T>): Promise<T> {
   }
 }
 
+/** authFetch makes `{}` of an answer that was cut short. That is none: what was asked may have been done. */
+function dataOf(json: Record<string, unknown>): unknown {
+  if (json.data === undefined || json.data === null) throw new TypeError('The answer is not whole.')
+  return json.data
+}
+
 const post = (path: string, body: unknown, signal?: AbortSignal) =>
   signedIn(async () => {
     const json = await authFetch(`${base()}${path}`, {
@@ -121,7 +131,7 @@ const post = (path: string, body: unknown, signal?: AbortSignal) =>
       body: JSON.stringify(body),
       signal,
     })
-    return json.data as never
+    return dataOf(json) as never
   })
 
 export interface ThemeUpload {
@@ -159,6 +169,7 @@ export function uploadTheme(file: File, onProgress: (percent: number) => void): 
       form.append('file', file)
       xhr.send(form)
     })
+    if ('X-Tenant-Id' in headers) await letGoOfLostWorkspace(answer)
     if (!answer.ok) throw await responseError(answer, '')
     const { data } = (await answer.json().catch(() => ({}))) as {
       data?: { upload: string; review: ThemeReview }
@@ -229,7 +240,7 @@ export async function checkThemeDownload(
   const json = await signedIn(() =>
     authFetch(downloadUrl(name, withOverrides, '/check'), { signal }),
   )
-  return json.data as ThemeDownloadCheck
+  return dataOf(json) as ThemeDownloadCheck
 }
 
 /** Fetched with the session's token, which a plain link cannot carry, and saved under the server's name. */

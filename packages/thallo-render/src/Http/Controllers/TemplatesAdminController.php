@@ -60,9 +60,9 @@ final class TemplatesAdminController
         summary: 'List selectable themes (validator-accepted) and the active one',
         description: 'Each card also says where its theme comes from (`source`: pack, folder or installed), its '
             . '`revision`, whether it `has_previous`, and whether a hand-copied `hidden_folder` of its name is not '
-            . 'used. `manage` says whether themes can be uploaded: `{allowed: false}` to somebody who may not, and '
-            . 'otherwise also `writable`, the `reason` why not, `max_bytes` of a zip, and the `command` that '
-            . 'installs one from a terminal.',
+            . 'used. `manage` says what you may do with the themes: whether changing them is `allowed` and '
+            . 'whether you may `download` one. Where it is allowed, it also has `writable`, the `reason` why not, '
+            . '`max_bytes` of a zip, and the `command` that installs one from a terminal.',
         tags: ['Thallo Templates'],
     )]
     #[ApiResponse(200, description: 'Selectable themes + the currently active theme.')]
@@ -77,24 +77,32 @@ final class TemplatesAdminController
                 $about = $card->toArray();
                 return $about + $this->gallery->about($about['name']);
             }, $cards),
-            'manage' => $this->mayManageThemes($request)
-                ? ['allowed' => true] + $this->management->toArray()
-                : ['allowed' => false],
+            'manage' => $this->manage($request),
         ]);
     }
 
-    /** As the routes that change themes ask, {@see ThemesAdminController}: this one asks for less. */
-    private function mayManageThemes(?Request $request): bool
+    /**
+     * What somebody may do with the themes, asked as the routes do that do it, {@see ThemesAdminController}:
+     * a theme is downloaded by whoever manages templates, and changed by whoever may do that for everybody.
+     *
+     * @return array<string,mixed>
+     */
+    private function manage(?Request $request): array
     {
-        return $request !== null && $this->management !== null
-            && $this->permissions?->allows($request, ['templates.manage']) === true
-            && $this->themeAuthority?->allows($request) === true;
+        $download = $request !== null && $this->permissions?->allows($request, ['templates.manage']) === true;
+        return $download && $this->management !== null && $this->themeAuthority?->allows($request) === true
+            ? ['allowed' => true, 'download' => true] + $this->management->toArray()
+            : ['allowed' => false, 'download' => $download];
     }
 
     /**
      * @queryParam theme:string="Theme name; defaults to the active theme."
      */
-    #[ApiOperation(summary: 'List resolvable templates (filesystem + DB) for a theme', tags: ['Thallo Templates'])]
+    #[ApiOperation(
+        summary: 'List resolvable templates (filesystem + DB) for a theme',
+        description: '`manage` says what you may do with the themes, as `GET /v1/admin/render/themes` does.',
+        tags: ['Thallo Templates'],
+    )]
     #[ApiResponse(200, description: 'Merged listing with per-path origin (db|theme|package|default).')]
     public function index(Request $request): Response
     {
@@ -136,6 +144,7 @@ final class TemplatesAdminController
             'theme' => $theme,
             'themes' => $this->gallery->names(),
             'templates' => [...$templates, ...$readonly],
+            'manage' => $this->manage($request),
         ]);
     }
 
