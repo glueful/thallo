@@ -226,6 +226,39 @@ final class TemplatesAdminApiTest extends AppTestCase
         self::assertSame(422, $this->api()->save($bad, 'entry.twig')->getStatusCode());
     }
 
+    /** An edit saved under older rules: what is wrong with it is said where it is corrected. */
+    public function testShowSaysWhyAnEditIsNotUsed(): void
+    {
+        $show = fn (string $path): array
+            => $this->json($this->api()->show(Request::create('/x', 'GET'), $path))['data'];
+        self::assertSame([], $show('entry.twig')['violations']);
+
+        $repo = $this->container()->get(TemplateRepository::class);
+        $repo->save('default', 'entry.twig', "A\n{{ names|sort('strcmp')|join }}", null);
+        $shown = $show('entry.twig');
+        self::assertSame("A\n{{ names|sort('strcmp')|join }}", $shown['source']);
+        self::assertSame(
+            [['line' => 2, 'message' => 'Filter "sort" takes no argument here.']],
+            $shown['violations'],
+        );
+
+        // This one is used: a save would ask for more, the site does not.
+        $this->container()->get(\Thallo\Core\Content\Blocks\BlockTypeRepository::class)->create([
+            'slug' => 'notice_board', 'label' => 'Notice board', 'schema' => [['name' => 'notes', 'type' => 'blocks']],
+        ]);
+        $this->container()->get(\Thallo\Contracts\Style\BlockStyleRegistry::class)->reset();
+        $repo->save('default', 'blocks/notice_board.twig', '<p>plain</p>', null);
+        self::assertNotSame([], $this->container()->get(\Thallo\Render\Templates\TemplateLinter::class)
+            ->lint('<p>plain</p>', 'blocks/notice_board.twig'));
+        self::assertSame([], $show('blocks/notice_board.twig')['violations']);
+
+        $repo->save('default', 'custom.css', 'a{} {% nope %}', null);
+        self::assertSame([], $show('custom.css')['violations']);
+        foreach (['assets/site.css', 'index.twig', 'blocks/html.twig'] as $file) {
+            self::assertSame([], $show($file)['violations'] ?? null, $file);
+        }
+    }
+
     public function testReadOnlyThemeFilesListAndShowButNeverSave(): void
     {
         // Assets + theme.json join the listing flagged readonly.

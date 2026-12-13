@@ -152,7 +152,9 @@ final class TemplatesAdminController
      * @queryParam theme:string="Theme name; defaults to the active theme."
      */
     #[ApiOperation(summary: 'Current template source (DB override or filesystem)', tags: ['Thallo Templates'])]
-    #[ApiResponse(200, description: 'Source + origin; filesystem sources are the copy-from-disk start.')]
+    #[ApiResponse(200, description: 'Source + origin; filesystem sources are the copy-from-disk start. '
+        . '`violations`, `[{line, message}]`, says why the site does not use a stored override that breaks the '
+        . 'template rules; empty otherwise.')]
     #[ApiResponse(404, description: 'Unknown theme, invalid path, or nothing at this path.')]
     public function show(Request $request, string $path): Response
     {
@@ -173,6 +175,7 @@ final class TemplatesAdminController
                 'origin' => $file['origin'],
                 'source' => $file['source'],
                 'version_uuid' => null,
+                'violations' => [],
                 'readonly' => true,
             ]);
         }
@@ -190,6 +193,7 @@ final class TemplatesAdminController
                 'origin' => $file['origin'],
                 'source' => $file['source'],
                 'version_uuid' => null,
+                'violations' => [],
                 'readonly' => true,
                 'readonly_reason' => TemplatePolicy::DISK_ONLY_TEMPLATES[$path],
             ]);
@@ -205,6 +209,7 @@ final class TemplatesAdminController
                 'origin' => 'db',
                 'source' => $db['source'],
                 'version_uuid' => $db['version_uuid'],
+                'violations' => $this->whyNotUsed($db['source'], $path),
             ]);
         }
         // custom.css is DB-only by contract (spec §1): never fall through to the
@@ -226,6 +231,7 @@ final class TemplatesAdminController
                 'origin' => 'starter',
                 'source' => $starter,
                 'version_uuid' => null,
+                'violations' => [],
             ]);
         }
         return Response::success([
@@ -234,6 +240,7 @@ final class TemplatesAdminController
             'origin' => $file['origin'],
             'source' => $file['source'],
             'version_uuid' => null,
+            'violations' => [],
         ]);
     }
 
@@ -437,6 +444,19 @@ final class TemplatesAdminController
             'theme' => $theme,
             'version_uuid' => $ids['version_uuid'],
         ], 'Version restored.');
+    }
+
+    /**
+     * What keeps a stored override off the site: the policy alone, as when it is drawn.
+     *
+     * @return list<array{line:int,message:string}>
+     */
+    private function whyNotUsed(string $source, string $path): array
+    {
+        // One over the limits is not read here, as reading it could end PHP, and then nobody could open it.
+        return $this->isCustomCss($path) || TemplateLimits::problems($source) !== []
+            ? []
+            : $this->linter->lintPolicy($source, $path);
     }
 
     /**
