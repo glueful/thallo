@@ -636,7 +636,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             self::workspace($container, 'theme activation'),
             (bool) config($context, 'render.db_templates', true),
             $container->get(RenderContributionRegistry::class)->switchedOffTemplatePaths(),
-            $container->get(TemplateLinter::class),
+            new TemplateLinter(self::functionNames($container)),
         );
     }
 
