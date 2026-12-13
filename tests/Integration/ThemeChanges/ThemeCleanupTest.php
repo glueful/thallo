@@ -12,8 +12,8 @@ use Thallo\Core\Tests\Support\ChildProcess;
 use Thallo\Core\Tests\Support\ChildProcesses;
 use Thallo\Core\Tests\Support\HeldThemeLock;
 use Thallo\Core\Tests\Support\ThemeStoreFolder;
+use Thallo\Render\Themes\Store\DeletedFolder;
 use Thallo\Render\Themes\Store\ThemeCleanup;
-use Thallo\Render\Themes\Store\ThemeFiles;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeLease;
 use Thallo\Render\Themes\Store\ThemeRecord;
@@ -248,20 +248,59 @@ final class ThemeCleanupTest extends TestCase
     public function testWhatWasTakenAwayStaysAsLongAsTheRecordSaysItIsDeleted(): void
     {
         $this->file('themes/aurora/theme.json');
-        $is = ThemeFiles::identity("{$this->themes}/aurora");
-        $record = ThemeRecord::installed('aurora', ThemeRecord::FOLDER)->markDeleted(['name' => 'aurora', 'is' => $is]);
-        $this->records()->write($record);
+        $record = $this->deletedFolder('aurora');
         $this->forbid("{$this->themes}/.installed", 0555, is_writable(...));
         $this->clean();
         self::assertFileDoesNotExist("{$this->themes}/aurora");
         $left = glob("{$this->themes}/.incoming-*-deleted-{$record->revision}-aurora") ?: [];
         self::assertCount(1, $left);
-        $this->file('themes/aurora/theme.json'); // a deploy brings back the very same
+        exec('cp -R ' . escapeshellarg($left[0]) . ' ' . escapeshellarg("{$this->themes}/aurora"));
         chmod("{$this->themes}/.installed", 0755);
         $this->clean();
         self::assertNull($this->records()->read('aurora'));
         self::assertFileExists("{$this->themes}/aurora/theme.json");
         self::assertDirectoryDoesNotExist($left[0]);
+    }
+
+    /** A site may have them on another disk. What a link leads to is not for Thallo to remove. */
+    public function testTheVersionsBehindALinkedFolderStay(): void
+    {
+        $this->records()->write($this->threeVersions('aurora')->markDeleted());
+        rename("{$this->themes}/.installed/aurora", "{$this->base}/elsewhere");
+        symlink("{$this->base}/elsewhere", "{$this->themes}/.installed/aurora");
+        $was = self::entries("{$this->base}/elsewhere");
+        $this->clean();
+        self::assertNull($this->records()->read('aurora'));
+        self::assertCount(6, $was);
+        self::assertSame($was, self::entries("{$this->base}/elsewhere"));
+        self::assertFileExists("{$this->base}/elsewhere/" . self::A . '/theme.json');
+    }
+
+    /** Copied from a theme whose own Delete was ended before its mark. */
+    public function testAFolderWithTheMarkOfAnotherDeleteIsALaterTheme(): void
+    {
+        $this->file('themes/aurora/theme.json');
+        $this->deletedFolder('aurora');
+        (new DeletedFolder($this->themes, 'aurora'))->mark(self::A);
+        $this->clean();
+        self::assertNull($this->records()->read('aurora'));
+        self::assertFileExists("{$this->themes}/aurora/theme.json");
+    }
+
+    /** It is of an earlier Delete of that name, and says nothing of this one. */
+    public function testWhatAnotherDeleteTookAwayGoesWhileThisOneWaits(): void
+    {
+        $this->file('themes/aurora/templates/a.twig');
+        $this->file('themes/birch/theme.json');
+        symlink('../aurora/templates', "{$this->themes}/birch/templates");
+        $this->deletedFolder('aurora');
+        $left = "{$this->themes}/.incoming-7-deleted-" . self::A . '-aurora';
+        mkdir($left);
+        $this->clean();
+        self::assertNotNull($this->records()->read('aurora'));
+        self::assertFileExists("{$this->themes}/aurora/templates/a.twig");
+        self::assertStringContainsString('"birch" has a link', implode($this->logged));
+        self::assertDirectoryDoesNotExist($left);
     }
 
     /** @return iterable<string, array{string}> */
@@ -573,6 +612,16 @@ final class ThemeCleanupTest extends TestCase
             $lock ?? new HeldThemeLock(),
             $logger,
         ))->run($now ?? time() + 3700);
+    }
+
+    /** As a Delete leaves it once it is marked. */
+    private function deletedFolder(string $name): ThemeRecord
+    {
+        $folder = ['name' => $name, 'link' => null];
+        $record = ThemeRecord::installed($name, ThemeRecord::FOLDER)->markDeleted($folder);
+        (new DeletedFolder($this->themes, $name))->mark($record->revision);
+        $this->records()->write($record);
+        return $record;
     }
 
     /** C is served, B was before it, and A is retired. */

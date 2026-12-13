@@ -7,6 +7,7 @@ namespace Thallo\Core\Tests\Integration\ThemeDeletion;
 use Glueful\Events\EventService;
 use Psr\Log\AbstractLogger;
 use Thallo\Contracts\Settings\ThemeChanged;
+use Thallo\Contracts\Tenancy\WriteBarrier;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockLost;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
@@ -14,7 +15,11 @@ use Thallo\Contracts\Themes\ThemeFilesChanged;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\HeldThemeLock;
 use Thallo\Core\Tests\Support\ThemeFixture;
+use Thallo\Render\Themes\OverrideSwitch;
+use Thallo\Render\Themes\Store\DeletedFolder;
+use Thallo\Render\Themes\Store\ThemeCleanup;
 use Thallo\Render\Themes\Store\ThemeFiles;
+use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\ThemeChangeRefused;
 use Thallo\Render\Themes\ThemeChanges;
@@ -207,6 +212,17 @@ final class ThemeDeleteTest extends AppTestCase
             $review->toArray()['in_use'],
         );
         self::assertTrue($this->deleteReview($name)->installable());
+
+        // One that comes in the last moment.
+        unlink("{$outside}/assets");
+        $review = $this->deleteReview($name, $given);
+        $changes = $this->services($given)->changes(fn (string $at) => $at !== 'recorded'
+            ?: symlink($this->themeDir($name) . '/assets', "{$outside}/assets"));
+        $changes->delete($review->token, self::ADA);
+        self::assertDirectoryExists("{$outside}/assets/");
+        unlink("{$outside}/assets");
+        $this->nextOperation();
+        $this->assertNothingLeft($name);
     }
 
     public function testDeletingALinkLeavesWhatItLeadsTo(): void
@@ -224,6 +240,24 @@ final class ThemeDeleteTest extends AppTestCase
             $this->assertNothingLeft($name);
         }
         self::assertSame($was, [self::allOf($outside), self::allOf($this->themeDir($theme))]);
+    }
+
+    /** Once the disk is back it would be the theme again, which an installed version had hidden. */
+    public function testALinkThatLeadsNowhereNowGoesWithTheTheme(): void
+    {
+        $outside = $this->outside(['templates/index.twig' => 'outside']);
+        $name = $this->free();
+        symlink($outside, $this->themeDir($name));
+        $this->replaceWith($name, 'two');
+        rename($outside, "{$outside}-away");
+        $this->outside[] = "{$outside}-away";
+        $this->nextRequest();
+        $review = $this->deleteReview($name);
+        self::assertStringContainsString('Only the link is deleted', $review->toArray()['notices'][0] ?? '');
+        $this->services()->changes()->delete($review->token, self::ADA);
+        rename("{$outside}-away", $outside);
+        $this->assertNothingLeft($name);
+        self::assertStringEqualsFile("{$outside}/templates/index.twig", 'outside');
     }
 
     public function testALinkInTheThemeGoesAndWhatItLeadsToStays(): void
@@ -318,6 +352,13 @@ final class ThemeDeleteTest extends AppTestCase
         self::assertStringContainsString('"themes/.installed"', $e->getMessage());
         chmod($installed, 0755);
         self::assertSame('one', $this->homeOf($name));
+
+        $name = $this->copiedByHand('by hand');
+        $review = $this->deleteReview($name);
+        $this->refusal(ThemeChangeRefused::UNWRITABLE, fn () => $changes->delete($review->token, self::ADA));
+        chmod($installed, 0755);
+        self::assertSame('by hand', $this->homeOf($name));
+        self::assertFileDoesNotExist($this->themeDir($name) . '/' . DeletedFolder::MARK);
     }
 
     public function testItsOverridesAreSwitchedOffAndKeepTheirHistory(): void
@@ -474,16 +515,19 @@ final class ThemeDeleteTest extends AppTestCase
         $name = $this->installNamed('one')->name;
         $lock = new HeldThemeLock();
         $review = $this->deleteReview($name);
-        $changes = $this->services()->changes(
-            static fn (string $at) => $at !== 'checked' ?: $lock->lostAfter = 0,
-            $lock,
-        );
-        try {
-            $changes->delete($review->token, self::ADA);
-            self::fail('it went on');
-        } catch (ThemeChangeLockLost) {
+        foreach (['checked', 'named'] as $step) {
+            $lock->lostAfter = null;
+            $changes = $this->services()->changes(
+                static fn (string $at) => $at !== $step ?: $lock->lostAfter = 0,
+                $lock,
+            );
+            try {
+                $changes->delete($review->token, self::ADA);
+                self::fail('it went on');
+            } catch (ThemeChangeLockLost) {
+            }
+            self::assertSame('one', $this->homeOf($name));
         }
-        self::assertSame('one', $this->homeOf($name));
 
         $lock->lostAfter = null;
         $changes = $this->services()->changes(
@@ -529,6 +573,30 @@ final class ThemeDeleteTest extends AppTestCase
         $this->nextOperation();
         $this->assertNothingLeft($name);
         self::assertSame(['index.twig' => false], $this->editsOf($name));
+    }
+
+    /** While a workspace is moved, say. Other themes are cleared away all the same. */
+    public function testEditsThatMayNotBeWrittenNowKeepOnlyTheirOwnTheme(): void
+    {
+        $names = [$this->free(), $this->free()];
+        sort($names);
+        [$first, $second] = $names;
+        $this->edit($first, 'index.twig', 'edited');
+        foreach ($names as $name) {
+            $this->record(ThemeRecord::installed($name, ThemeRecord::FOLDER)->markDeleted());
+        }
+        $barrier = $this->createStub(WriteBarrier::class);
+        $barrier->method('runWritable')->willThrowException(new \Exception('not now'));
+        $overrides = new OverrideSwitch($this->connection(), $this->services()->usage(), null, $barrier);
+        $incoming = $this->container()->get(ThemeIncoming::class);
+        $lock = new HeldThemeLock();
+        (new ThemeCleanup($this->themesDir(), '', $incoming, $lock, null, $overrides))->run();
+        self::assertSame(['index.twig' => true], $this->editsOf($first));
+        self::assertTrue($this->recordOf($first)?->deleted);
+        self::assertNull($this->recordOf($second));
+        $this->nextOperation();
+        self::assertSame(['index.twig' => false], $this->editsOf($first));
+        self::assertNull($this->recordOf($first));
     }
 
     /** As the container makes it, edits and all. */

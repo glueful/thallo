@@ -209,7 +209,9 @@ final class ThemeRecordsTest extends TestCase
                     ThemeRecord::installed('aurora', self::A)->replacedBy(self::B)->replacedBy(self::C),
                     ThemeRecord::installed('aurora', self::A)->markDeleted(),
                     ThemeRecord::installed('aurora', self::A)
-                        ->markDeleted(['name' => 'Aurora', 'is' => str_repeat('a', 64)])->without(self::A),
+                        ->markDeleted(['name' => 'Aurora', 'link' => null])->without(self::A),
+                    ThemeRecord::installed('aurora', ThemeRecord::FOLDER)
+                        ->markDeleted(['name' => 'aurora', 'link' => str_repeat('a', 64)]),
                 ] as $record
             ) {
                 $records->write($record);
@@ -316,11 +318,10 @@ final class ThemeRecordsTest extends TestCase
         yield 'deleted with a previous' => [['deleted' => true, 'current' => null, 'previous' => self::A]];
         yield 'a time of the folder that is none' => [['folder_replaced' => 'yesterday']];
         $gone = ['deleted' => true, 'current' => null];
-        $is = str_repeat('a', 64);
-        yield 'the folder of one that is not deleted' => [['deleted_folder' => ['name' => 'aurora', 'is' => $is]]];
-        yield 'the folder of another' => [$gone + ['deleted_folder' => ['name' => 'birch', 'is' => $is]]];
-        yield 'a folder that climbs' => [$gone + ['deleted_folder' => ['name' => '../aurora', 'is' => $is]]];
-        yield 'a folder nobody can tell' => [$gone + ['deleted_folder' => ['name' => 'aurora', 'is' => 'x']]];
+        yield 'the folder of one that is not deleted' => [['deleted_folder' => ['name' => 'aurora', 'link' => null]]];
+        yield 'the folder of another' => [$gone + ['deleted_folder' => ['name' => 'birch', 'link' => null]]];
+        yield 'a folder that climbs' => [$gone + ['deleted_folder' => ['name' => '../aurora', 'link' => null]]];
+        yield 'a folder nobody can tell' => [$gone + ['deleted_folder' => ['name' => 'aurora', 'link' => 'x']]];
         yield 'half a folder' => [$gone + ['deleted_folder' => ['name' => 'aurora']]];
         yield 'nothing current' => [['current' => null]];
     }

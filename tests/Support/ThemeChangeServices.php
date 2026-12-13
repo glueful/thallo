@@ -110,6 +110,7 @@ final class ThemeChangeServices
                 $has(TenantContextRunner::class) ? $this->container->get(TenantContextRunner::class) : null,
                 $has(WriteBarrier::class) ? $this->container->get(WriteBarrier::class) : null,
             ),
+            $this->usage()->renderTheme,
         );
     }
 

@@ -17,6 +17,7 @@
  *   blinks     the record cannot be read at the moment a review asks what Restore would go back to
  *   dies       the process is killed at the fourth file that it removes below themes/
  *   stuck      no folder can be renamed to be taken away
+ *   stuck, dies  both
  *   reads      nothing; each file that is opened by its name in $themeDiskCounts is printed
  */
 
@@ -30,14 +31,15 @@ namespace Thallo\Render\Themes\Store {
     {
         $isElsewhere = in_array($GLOBALS['themeDisk'], ['no-move', 'altered'], true)
             && is_dir($from) && !str_contains($to, '/.incoming');
-        $isStuck = $GLOBALS['themeDisk'] === 'stuck' && str_contains($to, '-deleted-');
+        $isStuck = str_starts_with($GLOBALS['themeDisk'], 'stuck') && str_contains($to, '-deleted-');
         return !$isElsewhere && !$isStuck && \rename($from, $to);
     }
 
     function unlink(string $file): bool
     {
         static $count = 0;
-        if ($GLOBALS['themeDisk'] === 'dies' && preg_match('~/(assets|templates)/~', $file) === 1 && ++$count === 4) {
+        $isCounted = str_ends_with($GLOBALS['themeDisk'], 'dies') && preg_match('~/(assets|templates)/~', $file) === 1;
+        if ($isCounted && ++$count === 4) {
             posix_kill(getmypid(), SIGKILL);
         }
         return \unlink($file);

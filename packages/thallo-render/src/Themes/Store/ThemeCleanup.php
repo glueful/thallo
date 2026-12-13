@@ -44,7 +44,10 @@ final class ThemeCleanup
     private readonly string $dir;
     private readonly ThemeRecords $records;
 
-    /** @param string $twigCacheDir where each revision's compiled templates have a folder, `{theme}@{revision}` */
+    /**
+     * @param string $twigCacheDir where each revision's compiled templates have a folder, `{theme}@{revision}`
+     * @param string $renderTheme what RENDER_THEME says, which may need the folder of a deleted theme
+     */
     public function __construct(
         private readonly string $themesDir,
         private readonly string $twigCacheDir,
@@ -52,6 +55,7 @@ final class ThemeCleanup
         private readonly ThemeChangeLock $lock,
         private readonly ?LoggerInterface $logger = null,
         private readonly ?OverrideSwitch $overrides = null,
+        private readonly string $renderTheme = 'default',
     ) {
         $this->dir = rtrim($themesDir, '/') . '/.installed';
         $this->records = new ThemeRecords($themesDir);
@@ -99,8 +103,11 @@ final class ThemeCleanup
      * taken. A version that somebody reads, or that cannot be removed, keeps neither: without a record it goes
      * like any that no record names, and is in nobody's way until then.
      *
-     * A folder that is not the one the theme had is a later theme, which somebody has put there since: it
-     * stays. So is one that comes after the theme's own was taken away, also with the very same files.
+     * Where another theme needs the folder or a version by now, which somebody may have put there since, all of
+     * it stays until that has changed.
+     *
+     * A folder that is not the one the theme had ({@see DeletedFolder}) is a later theme, which somebody has put
+     * there since: it stays.
      *
      * Only inside {@see ThemeChangeLock::exclusive()}.
      *
@@ -117,11 +124,19 @@ final class ThemeCleanup
         $this->lock->assertHeld();
         $this->overrides?->off($name);
         $step('switched off');
-        $this->takeFolderAway($record);
+        $isThere = $this->isFolderThere($record);
+        // Where a link has the versions elsewhere, they stay there.
+        $versions = is_link("{$this->dir}/{$name}") ? [] : $this->versionsOf($name);
+        if ($isThere || $versions !== []) {
+            $needed = (new ThemeLinks($this->themesDir))->into($name, $this->renderTheme, $isThere);
+            if ($needed !== []) {
+                throw new \RuntimeException("The files of {$name} may still be needed. " . implode(' ', $needed));
+            }
+        }
+        !$isThere ?: $this->takeFolderAway($record);
         $step('taken away');
         $record->deletedFolder === null ?: $this->removeCompiledTemplatesOf($name);
-        // Where a link has the versions elsewhere, they stay there.
-        foreach (is_link("{$this->dir}/{$name}") ? [] : $this->versionsOf($name) as $version) {
+        foreach ($versions as $version) {
             $this->drop($name, $record, $version);
         }
         @rmdir("{$this->dir}/{$name}"); // empty, or it stays
@@ -133,27 +148,41 @@ final class ThemeCleanup
         $step('files gone');
     }
 
-    /** @throws \RuntimeException it is still there, or nobody can tell */
-    private function takeFolderAway(ThemeRecord $record): void
+    /**
+     * Whether the folder that the theme had is in themes/ still.
+     *
+     * @throws \RuntimeException nobody can tell
+     */
+    private function isFolderThere(ThemeRecord $record): bool
     {
         $folder = $record->deletedFolder;
         if ($folder === null || in_array([$record->revision, $record->name], $this->incoming->takenAway(), true)) {
-            return;
+            return false;
         }
+        $isThere = (new DeletedFolder($this->themesDir, $folder['name']))
+            ->isStillThere($record->revision, $folder['link']);
         $path = rtrim($this->themesDir, '/') . '/' . $folder['name'];
-        clearstatcache(true);
-        if (@lstat($path) === false) {
-            return;
+        if (!$isThere && @lstat($path) !== false) {
+            ThemeLog::warning($this->logger, "{$path} is another than the one that was deleted, so it stays.");
         }
-        if (ThemeFiles::identity($path) !== $folder['is']) {
-            ThemeLog::warning(
-                $this->logger,
-                "{$path} is not as it was when the theme was deleted, so it stays, and is a theme again.",
-            );
-            return;
-        }
+        return $isThere;
+    }
+
+    /**
+     * In one step, and where the disk does not do that, such as that of an image in a container, file by file:
+     * the theme is gone for everybody already, and its name is not to stay taken for that.
+     *
+     * @throws \RuntimeException some of it is still there
+     */
+    private function takeFolderAway(ThemeRecord $record): void
+    {
+        $name = $record->deletedFolder['name'] ?? $record->name;
         $this->lock->assertHeld();
-        $this->incoming->takeAway($folder['name'], $record->revision);
+        try {
+            $this->incoming->takeAway($name, $record->revision);
+        } catch (\RuntimeException) {
+            (new DeletedFolder($this->themesDir, $name))->remove();
+        }
     }
 
     /** As long as the record is there they say that the folder was taken away, so they go after it. */

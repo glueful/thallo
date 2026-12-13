@@ -733,6 +733,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 $container->has(TenantContextRunner::class) ? $container->get(TenantContextRunner::class) : null,
                 $container->has(WriteBarrier::class) ? $container->get(WriteBarrier::class) : null,
             ),
+            $container->get(ThemeUsage::class)->renderTheme,
         );
     }
 

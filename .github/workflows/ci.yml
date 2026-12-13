@@ -94,7 +94,7 @@ env:
   # ~150s alone (2026-12-13). The theme tests, split from G before theme upload adds more to them.
   INTEGRATION_SHARD_J: >-
     tests/Integration/Themes
-  # ~58s alone (2026-12-13). What changes a theme: uploads, reviews, installing, cleaning up. Split
+  # ~150s alone (2026-12-13). What changes a theme: uploads, reviews, installing, cleaning up. Split
   # from J, which had reached 188s with them.
   INTEGRATION_SHARD_K: >-
     tests/Integration/ThemeChanges
@@ -102,8 +102,8 @@ env:
   # version. Its real processes would take K over the guideline; the tests of revisions came from J.
   INTEGRATION_SHARD_L: >-
     tests/Integration/ThemeReplacement
-  # ~40s alone (2026-12-13). Deleting a theme, with real processes that are killed. K took 162s that day,
-  # so the two together would be over the guideline.
+  # ~55s alone (2026-12-13). Deleting a theme, with real processes that are killed. With K the two would be
+  # over the guideline.
   INTEGRATION_SHARD_M: >-
     tests/Integration/ThemeDeletion
 

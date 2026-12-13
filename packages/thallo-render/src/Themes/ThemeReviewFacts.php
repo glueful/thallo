@@ -258,7 +258,8 @@ final class ThemeReviewFacts
         $folders = array_keys(self::foldersIn($binding));
         if ($revision === 'absent') {
             // Nor is one that was deleted and is still being cleared away.
-            if ($folders === [] || $this->sourceOf((string) $folders[0]) === null) {
+            $isThere = fn (int|string $folder): bool => $this->sourceOf((string) $folder) !== null;
+            if (array_filter($folders, $isThere) === []) {
                 return "There is no theme called \"{$name}\".";
             }
             if (count($folders) > 1 && $action !== 'delete') {
@@ -306,7 +307,7 @@ final class ThemeReviewFacts
         return 'The theme to copy is not there, or cannot be read.';
     }
 
-    /** Nobody could say afterwards whether it is still the folder that was deleted. */
+    /** Nobody could say whether it is still what was reviewed. */
     private function whyNotDeletable(string $folder): string
     {
         $why = 'It was changed just now.';
@@ -341,8 +342,12 @@ final class ThemeReviewFacts
         foreach (@scandir($this->themesDir) ?: [] as $entry) {
             $path = "{$this->themesDir}/{$entry}";
             if (strtolower($entry) === $name) {
-                $files = is_dir($path) ? self::filesOf($path, $action === 'delete') ?? 'unreadable' : 'no folder';
-                $folders[$entry] = $files;
+                // Also a link that leads nowhere now, as to a disk that is away: it goes with the theme, or the
+                // theme would be back with the disk.
+                $isEntry = is_dir($path) || ($action === 'delete' && is_link($path) && !file_exists($path));
+                $folders[$entry] = $isEntry
+                    ? self::filesOf($path, $action === 'delete') ?? 'unreadable'
+                    : 'no folder';
             } elseif ($action === 'duplicate' && $this->leadsTo($path, $name)) {
                 $leading[] = mb_scrub($entry, 'UTF-8');
             }

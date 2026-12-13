@@ -303,6 +303,8 @@ final class ResolverAdoptionTest extends AppTestCase
             'packages/thallo-render/src/Themes/Store/ThemeIncoming.php',
             // Removes versions that no record names, which the resolver cannot find. It serves nothing.
             'packages/thallo-render/src/Themes/Store/ThemeCleanup.php',
+            // Says which folder is the one that was deleted, which the resolver gives nobody.
+            'packages/thallo-render/src/Themes/Store/DeletedFolder.php',
             // Looks at what is in every folder there, for links, and serves nothing.
             'packages/thallo-render/src/Themes/Store/ThemeLinks.php',
             // Puts a copy in its place as themes/{name}, where there is nothing to resolve yet.
