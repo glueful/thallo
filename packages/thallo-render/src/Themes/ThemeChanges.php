@@ -513,11 +513,14 @@ final class ThemeChanges
         try {
             $records = new ThemeRecords($this->themesDir);
             $records->makeFolder();
-            ThemeRights::haveFolder(dirname($dir));
+            if (ThemeRights::haveFolder(dirname($dir))) {
+                ThemeRights::handOver(dirname($dir), $this->themesDir);
+            }
             $file = ThemeLease::file($dir);
             if (@file_put_contents($file, '') === false || !ThemeRights::give($file, 0644)) {
                 throw new \RuntimeException("Cannot write {$file}.");
             }
+            ThemeRights::handOver($file, $this->themesDir);
             $lease = ThemeLease::hold($dir);
             $this->step('leased');
             $this->putVersion($copy, $dir);
@@ -547,6 +550,7 @@ final class ThemeChanges
     private function putVersion(ThemeCopy $copy, string $dir): void
     {
         ThemeRights::giveVersion($copy->dir, dirname($dir));
+        ThemeRights::handOver($copy->dir, $this->themesDir);
         try {
             $copy->moveTo($dir);
             return;
@@ -557,6 +561,7 @@ final class ThemeChanges
         if (!$copy->isSameAs($dir)) {
             throw new \RuntimeException("{$dir} is not what was copied to it.");
         }
+        ThemeRights::handOver($dir, $this->themesDir);
     }
 
     /** @param \Closure(): mixed $assertHeld */
@@ -566,6 +571,7 @@ final class ThemeChanges
         $dir = $this->themesDir . '/' . $name;
         $assertHeld();
         try {
+            ThemeRights::handOver($copy->dir, $this->themesDir);
             $copy->moveTo($dir);
         } catch (\RuntimeException $e) {
             clearstatcache(true);

@@ -65,6 +65,7 @@ final class ThemeRecords
         // Closed whatever happened before it, and 0644 under any umask: the web user and the
         // terminal user both read it.
         $written = fclose($handle) && $written && ThemeRights::give($tmp, 0644);
+        ThemeRights::handOver($tmp, dirname($this->dir));
         if (!$written || !@rename($tmp, $file)) {
             @unlink($tmp);
             throw new \RuntimeException("Cannot write {$file}.");

@@ -91,16 +91,61 @@ final class ThemeRights
     }
 
     /**
-     * Where a command runs as the administrator of the server, a folder it made just now goes to whoever
-     * has themes/. Never what a link leads to, so that nobody else's files can be given away.
+     * Where a command runs as the administrator of the server, what it made just now goes to whoever has
+     * themes/, with everything in it, so that the site can replace and delete it.
+     *
+     * Whoever has themes/ could put something else in its place meanwhile, and must get nothing by that. So
+     * every folder is entered, and only then looked at and left by what it is on the disk, and not by a path;
+     * and neither a link, nor what it leads to, nor a file that is not the administrator's or that has a
+     * second name, is given away.
+     *
+     * @throws \RuntimeException when a folder was moved while it was handed over
      */
-    public static function handOver(string $dir, string $themesDir): void
+    public static function handOver(string $path, string $themesDir): void
     {
         $owner = function_exists('posix_geteuid') && posix_geteuid() === 0 ? @stat($themesDir) : false;
-        if ($owner !== false && function_exists('lchown')) {
-            @lchown($dir, $owner['uid']);
-            self::giveTo($dir, $owner['gid']);
+        $from = getcwd();
+        if ($owner === false || $from === false || !function_exists('lchown') || !@chdir(dirname($path))) {
+            return;
         }
+        try {
+            self::handOverHere(basename($path), $owner['uid'], $owner['gid']);
+        } finally {
+            chdir($from);
+        }
+    }
+
+    /** @param string $name of something in the folder that the process is in */
+    private static function handOverHere(string $name, int $user, int $group): void
+    {
+        clearstatcache(true);
+        $is = @lstat($name);
+        if ($is === false || $is['uid'] !== 0 || is_link($name) || (!is_dir($name) && $is['nlink'] > 1)) {
+            return;
+        }
+        if (is_dir($name)) {
+            $here = self::identity('.');
+            if (!@chdir($name) || self::identity('.') !== [$is['dev'], $is['ino']]) {
+                throw new \RuntimeException("{$name} was moved while it was handed over.");
+            }
+            foreach (@scandir('.') ?: [] as $entry) {
+                $entry === '.' || $entry === '..' ?: self::handOverHere($entry, $user, $group);
+            }
+            if (!@chdir('..') || self::identity('.') !== $here) {
+                throw new \RuntimeException("{$name} was moved while it was handed over.");
+            }
+        }
+        // Last, so that nobody else could change what is in it until now.
+        @lchown($name, $user);
+        self::giveTo($name, $group);
+    }
+
+    /** @return ?array{int, int} */
+    private static function identity(string $dir): ?array
+    {
+        clearstatcache(true);
+        $is = @stat($dir);
+        return $is === false ? null : [$is['dev'], $is['ino']];
     }
 
     /** @return ?int the group that what is made in this folder is shared with; null: none */
