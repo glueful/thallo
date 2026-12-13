@@ -335,7 +335,7 @@ final class ThemeChanges
             $this->cleanup->finishDeleting($name, $this->step(...));
             $left = !$this->cleanup->hasFilesOf($name) ? null
                 : 'Some of its files are still on the server: a page or a job is reading them, or they cannot be '
-                    . 'removed. A later change of a theme removes them.';
+                    . 'removed. A later change of a theme tries again.';
         } catch (\Throwable $e) {
             ThemeLog::error($this->logger, "The theme {$name} was deleted, and what is left of it is removed at the "
                 . "next change of a theme: {$e->getMessage()}");

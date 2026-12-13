@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\ThemeOperations;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Console\Tester\CommandTester;
 use Thallo\Core\Tests\Integration\ThemeReplacement\ReplacedThemes;
 use Thallo\Core\Tests\Support\AppTestCase;
@@ -50,7 +51,7 @@ final class ThemeOperationsCommandsTest extends AppTestCase
         $shown = "/by Grace, in the place of \"{$name}\".*b\\.twig:1 <script> tag.*Do you trust.*replace \"{$name}\"/s";
         self::assertMatchesRegularExpression($shown, $said);
         self::assertStringContainsString("Theme '{$name}' was replaced.", $said);
-        self::assertStringContainsString("render:theme:restore {$name}", $said);
+        self::assertStringContainsString("\n  php glueful render:theme:restore {$name}\n", $said);
         self::assertSame('new', $this->homeOf($name));
         $this->assertNothingWaits();
         $this->assertAudited($name, 'theme.replaced', ['live_at_once' => false, 'from' => 'cli']);
@@ -144,8 +145,11 @@ final class ThemeOperationsCommandsTest extends AppTestCase
             self::assertStringContainsString('add --yes', $said);
             self::assertSame(1, $command(self::LIVE, ['no'])[0]);
             self::assertSame($before, $this->homeOf($name));
-            self::assertSame(0, $command(self::LIVE + self::YES)[0]);
+            [$exit, $said] = $command(self::LIVE + self::YES);
+            self::assertSame(0, $exit);
             self::assertSame($after, $this->homeOf($name));
+            $back = "\n  php glueful render:theme:restore {$name} --live\n";
+            self::assertSame($after === 'new', str_contains($said, $back), $said);
         }
         $this->assertNothingWaits();
     }
@@ -197,6 +201,91 @@ final class ThemeOperationsCommandsTest extends AppTestCase
         self::assertStringContainsString('in the Theme editor does not work with this theme', $said);
         self::assertSame('old', $this->homeOf($name));
         $this->assertNothingWaits();
+    }
+
+    public function testAPreviousVersionWithProblemsIsNotPutBack(): void
+    {
+        $theme = $this->installNamed('old');
+        $this->replaceWith($theme->name, 'new');
+        file_put_contents("{$theme->dir}/templates/index.twig", '{{ a|raw }}');
+        [$exit, $said] = $this->restore($theme->name, self::YES);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('Template rules (a theme that breaks one cannot be installed):', $said);
+        self::assertStringContainsString('templates/index.twig:1', $said);
+        self::assertStringContainsString('has problems, listed above, so it cannot be put back.', $said);
+        self::assertSame('new', $this->homeOf($theme->name));
+        $this->assertNothingWaits();
+    }
+
+    public function testAPreviousVersionThatAnEditDoesNotWorkWithIsNotPutBack(): void
+    {
+        $name = $this->installNamed('old')->name;
+        $this->replaceWith($name, 'new', ['templates/part.twig' => 'part']);
+        $this->choose($name);
+        $this->edit($name, 'index.twig', "{% include 'part.twig' %}");
+        [$exit, $said] = $this->restore($name, self::YES + self::LIVE);
+        self::assertSame(1, $exit);
+        self::assertMatchesRegularExpression('/index\.twig:1 .*part\.twig.*\(in this site\)/', $said);
+        self::assertStringContainsString('does not work with the previous version, as listed above.', $said);
+        self::assertStringNotContainsString('has problems', $said);
+        self::assertSame('new', $this->homeOf($name));
+        $this->assertNothingWaits();
+    }
+
+    /** Cron and `</dev/null`: nothing says before the question that nobody is there. */
+    public function testWithItsInputClosedItSaysWhatToAdd(): void
+    {
+        $name = $this->installNamed('old')->name;
+        $this->replaceWith($name, 'new');
+        $zip = $this->zip('x');
+        foreach ([['replace', $name, $zip], ['restore', $name], ['delete', $name], ['install', $zip]] as $args) {
+            [$exit, , $said] = $this->inTerminal('', ['file', '/dev/null', 'r'], ...$args);
+            self::assertSame(1, $exit);
+            $said = (string) preg_replace('/\s+/', ' ', $said);
+            self::assertStringContainsString('there was nobody to ask. Run it in a terminal, or add --yes.', $said);
+            $this->assertNothingWaits();
+        }
+        self::assertSame('new', $this->homeOf($name));
+    }
+
+    /** @return iterable<string, array{string, int}> */
+    public static function stops(): iterable
+    {
+        if (function_exists('pcntl_signal')) {
+            yield 'Install, Ctrl-C' => ['install', \SIGINT];
+            yield 'Replace, Ctrl-C' => ['replace', \SIGINT];
+            yield 'Replace, a stop' => ['replace', \SIGTERM];
+            yield 'Restore, Ctrl-C' => ['restore', \SIGINT];
+        }
+    }
+
+    #[DataProvider('stops')]
+    public function testStoppedAtTheQuestionNothingWaits(string $command, int $signal): void
+    {
+        $name = $this->installNamed('old')->name;
+        $this->replaceWith($name, 'new');
+        $zip = $this->zip('x');
+        $args = ['install' => [$zip], 'replace' => [$name, $zip], 'restore' => [$name]][$command];
+        $this->nextRequest();
+        $ends = $this->inTerminal('', ['pty'], $command, ...$args, signal: $signal, waits: true);
+        self::assertSame([128 + $signal, false], array_slice($ends, 0, 2), $ends[2]);
+        self::assertSame('new', $this->homeOf($name));
+        $this->assertNothingWaits();
+    }
+
+    /** The next change finishes it, or takes it back, as after any other end. */
+    public function testAStopWhileItChangesEndsItAsBefore(): void
+    {
+        if (!function_exists('pcntl_signal')) {
+            self::markTestSkipped('PHP has no signals here.');
+        }
+        $name = $this->installNamed('old')->name;
+        $this->nextRequest();
+        [, $signalled, $said] = $this->inTerminal('signal', ['pty'], 'replace', $name, $this->zip('new'), '--yes');
+        self::assertTrue($signalled, $said);
+        self::assertStringEndsWith("recorded\n", $said);
+        self::assertSame('new', $this->homeOf($name));
+        self::assertDirectoryExists($this->incoming(), 'what waits is left to the sweep');
     }
 
     public function testOnlyAThemeThatIsThereAndNeverDefault(): void
@@ -293,6 +382,52 @@ final class ThemeOperationsCommandsTest extends AppTestCase
         self::assertStringNotContainsString($this->themesDir(), $tester->getDisplay());
         // A block is broken into lines where the terminal ends.
         return [$exit, (string) preg_replace('/ *\n {9}/', ' ', $tester->getDisplay())];
+    }
+
+    /**
+     * Runs it in a process of its own.
+     *
+     * @param list<string> $input what its input is, as proc_open() has it
+     * @param bool $waits whether it is sent the signal at its question, as Ctrl-C does
+     * @return array{int, bool, string} its exit code, whether the signal itself ended it, and what it said
+     */
+    private function inTerminal(
+        string $wait,
+        array $input,
+        string $command,
+        string $of,
+        string $zip = '',
+        string $option = '',
+        int $signal = 0,
+        bool $waits = false,
+    ): array {
+        $args = array_filter([$of, $zip, $option], static fn (string $arg): bool => $arg !== '');
+        $child = dirname(__DIR__, 2) . '/fixtures/theme_change_child.php';
+        $process = proc_open(
+            [PHP_BINARY, $child, 'command', $wait, "render:theme:{$command}", ...$args],
+            [$input, ['pipe', 'w'], ['redirect', 1]],
+            $pipes,
+        );
+        self::assertIsResource($process);
+        stream_set_blocking($pipes[1], false);
+        $said = '';
+        $isSent = !$waits;
+        $until = microtime(true) + 30;
+        do {
+            usleep(20_000);
+            $status = proc_get_status($process);
+            $said .= stream_get_contents($pipes[1]);
+            if (!$isSent && str_contains($said, "(yes/no) [no]:\n > ")) {
+                usleep(200_000); // it reads by then
+                $isSent = proc_terminate($process, $signal);
+            }
+        } while ($status['running'] && microtime(true) < $until);
+        if ($status['running']) {
+            proc_terminate($process, 9);
+            self::fail("It did not end. It said: {$said}");
+        }
+        proc_close($process);
+        return [$status['exitcode'], $status['signaled'], $said];
     }
 
     /**

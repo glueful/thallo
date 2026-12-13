@@ -82088,6 +82088,21 @@
                     }
                 ],
                 "description": "The body is `{review}`, the review's token. The theme goes with every version of it and its hand-copied folder. Its changes in the Theme editor are switched off, and their history stays.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "review": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
                 "responses": {
                     "200": {
                         "description": "`{theme, themes, left_behind}`: its name, every theme that can be chosen, and where some of its files are on the server still, a sentence that says why; otherwise null."
