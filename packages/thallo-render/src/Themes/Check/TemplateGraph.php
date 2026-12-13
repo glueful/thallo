@@ -28,12 +28,35 @@ final class TemplateGraph
     /** The most names a circle is written with. */
     private const NAMED = 8;
 
+    /** The most blocks and needs that are remembered, so that a hostile theme does not take the memory. */
+    private const MOST_REMEMBERED = 20_000;
+
+    /** @var ?array<string, array{list<mixed>, ?array<string, mixed>}> by name and contents; null = none is kept */
+    private ?array $read = null;
+
+    private int $remembered = 0;
+
     public function __construct(private readonly TemplateDependencies $dependencies)
     {
     }
 
-    /** @return list<ThemeProblem> by file, then line */
-    public function problems(TemplateLayers $layers): array
+    /**
+     * One that keeps what it finds in each template, for asking about one theme many times, under other
+     * edits each time: taking the templates apart is nearly all of the work. It is for that alone, and
+     * not to be kept.
+     */
+    public function remembering(): self
+    {
+        $graph = new self($this->dependencies);
+        $graph->read = [];
+        return $graph;
+    }
+
+    /**
+     * @return list<ThemeProblem> by file, then line
+     * @throws CheckTookTooLong
+     */
+    public function problems(TemplateLayers $layers, ?CheckTime $time = null): array
     {
         $problems = [];
         $ofPacks = [];
@@ -65,6 +88,7 @@ final class TemplateGraph
             if (isset($steps[$name]) || !$layers->exists($name)) {
                 continue;
             }
+            $time?->look();
             $steps[$name] = [];
             $template = $layers->get($name);
             if ($template === null) {
@@ -75,15 +99,11 @@ final class TemplateGraph
             if (isset(TemplatePolicy::DISK_ONLY_TEMPLATES[$name])) {
                 continue;
             }
-            $module = null; // the last one can be large, and two may be more than PHP has
-            $module = $this->dependencies->parse($template['source'], $name);
-            if ($module === null) {
-                continue;
+            [$ofTemplate, $outline] = $this->read($template['source'], $name, $layers->hasSwitchedOffPacks());
+            if ($outline !== null) {
+                $outlines[$name] = $outline;
             }
-            if ($layers->hasSwitchedOffPacks()) {
-                $outlines[$name] = DrawnTemplates::outline($module, $name);
-            }
-            foreach ($this->dependencies->of($module) as $needs) {
+            foreach ($ofTemplate as $needs) {
                 ['kind' => $kind, 'target' => $target, 'line' => $line] = $needs;
                 $says = $kind === 'has block' ? 'block' : $kind;
                 if ($target === null) {
@@ -145,6 +165,7 @@ final class TemplateGraph
                 pack: $pack,
             );
         }
+        $time?->look();
         // The certain ones first, each set on its own, so that none is hidden by one that may end.
         $named = [];
         $mayEnd = [];
@@ -170,6 +191,30 @@ final class TemplateGraph
         usort($problems, static fn (ThemeProblem $a, ThemeProblem $b): int
             => [$a->file, $a->line] <=> [$b->file, $b->line]);
         return $problems;
+    }
+
+    /**
+     * What a template needs, and its outline ({@see DrawnTemplates::outline()}) if that is asked for;
+     * nothing, and null, for one that does not parse. The template itself is let go: it can be large, and
+     * two may be more than PHP has.
+     *
+     * @return array{list<mixed>, ?array<string, mixed>}
+     */
+    private function read(string $source, string $name, bool $outlined): array
+    {
+        $key = $this->read === null ? '' : "{$outlined}\0{$name}\0" . hash('xxh128', $source);
+        if (isset($this->read[$key])) {
+            return $this->read[$key];
+        }
+        $module = $this->dependencies->parse($source, $name);
+        $read = $module === null
+            ? [[], null]
+            : [$this->dependencies->of($module), $outlined ? DrawnTemplates::outline($module, $name) : null];
+        if ($this->read !== null && $this->remembered < self::MOST_REMEMBERED) {
+            $this->remembered += 1 + count($read[0]) + count($read[1]['sections'] ?? []);
+            $this->read[$key] = $read;
+        }
+        return $read;
     }
 
     /**

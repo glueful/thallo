@@ -40,10 +40,23 @@ final class ThemeCheck
     /**
      * @param string $dir the theme's folder, the one that holds theme.json
      * @param ?string $name what the messages call the theme; null = as its folder and theme.json do
+     * @param ?CheckTime $time past it, that it takes too long is the one problem; null = no limit
      */
-    public function check(string $dir, ?string $name = null): ThemeCheckResult
+    public function check(string $dir, ?string $name = null, ?CheckTime $time = null): ThemeCheckResult
     {
-        $dir = rtrim($dir, '/');
+        try {
+            return $this->whole(rtrim($dir, '/'), $name, $time);
+        } catch (CheckTookTooLong) {
+            return ThemeCheckResult::tookTooLong();
+        }
+    }
+
+    /** @throws CheckTookTooLong */
+    private function whole(string $dir, ?string $name, ?CheckTime $time): ThemeCheckResult
+    {
+        if ($time !== null && self::sizeOfStylesheets($dir) > CheckTime::MOST_STYLES) {
+            throw new CheckTookTooLong();
+        }
         [$assets, $closedAssets] = self::files($dir, 'assets');
         [$inTemplates, , $links] = self::files($dir, 'templates');
         $files = [...$assets, ...$inTemplates];
@@ -63,6 +76,7 @@ final class ThemeCheck
             $found[] = new ThemeProblem(rtrim(self::TEMPLATES, '/'), 1, $tooMuch);
         }
         foreach ($templates as $file) {
+            $time?->look();
             $template = substr($file, strlen(self::TEMPLATES));
             if (isset(TemplatePolicy::DISK_ONLY_TEMPLATES[$template])) {
                 $diskOnly[] = $file;
@@ -78,7 +92,7 @@ final class ThemeCheck
                 $found["{$file}:{$line}:{$message}"] = new ThemeProblem($file, $line, $message);
             }
         }
-        foreach ($tooMuch === null ? $this->dependencies($dir) : [] as $problem) {
+        foreach ($tooMuch === null ? $this->dependencies($dir, $time) : [] as $problem) {
             $found["{$problem->file}:{$problem->line}:{$problem->message}"] ??= $problem;
         }
         $found = [...array_values($found), ...$links];
@@ -86,10 +100,13 @@ final class ThemeCheck
             => [$a->file, $a->line] <=> [$b->file, $b->line]);
 
         $extensions = array_count_values(array_map(self::extension(...), $files));
+        $time?->look();
         $load = $this->load->problems($dir, name: $name);
         // The same list without its last part, the styles.
         $always = $this->pageCache ? count($load) : count($this->load->problems($dir, false, $name));
         $unread = ThemeLoadCheck::unreadable($dir);
+        $scripts = ThemeScripts::in($dir, $files, $closedAssets, $time);
+        $time?->look();
         return new ThemeCheckResult(
             [
                 ...$load,
@@ -97,7 +114,7 @@ final class ThemeCheck
                 ...array_values(array_filter($found, static fn (ThemeProblem $p): bool => $p->refuses)),
             ],
             array_values(array_filter($found, static fn (ThemeProblem $p): bool => !$p->refuses)),
-            ThemeScripts::in($dir, $files, $closedAssets),
+            $scripts,
             $diskOnly,
             [
                 'templates' => count($templates),
@@ -109,6 +126,14 @@ final class ThemeCheck
             self::styleWarnings($dir),
             $unread,
         );
+    }
+
+    private static function sizeOfStylesheets(string $dir): int
+    {
+        return array_sum(array_map(
+            static fn (string $sheet): int => (int) @filesize($dir . '/' . $sheet),
+            ThemeLoadCheck::stylesheetsOf($dir),
+        ));
     }
 
     /** @return list<array{line:int,message:string}> */
@@ -137,7 +162,7 @@ final class ThemeCheck
     }
 
     /** @return list<ThemeProblem> over the theme, the packs and the default theme, as the site looks */
-    private function dependencies(string $dir): array
+    private function dependencies(string $dir, ?CheckTime $time): array
     {
         $isDefault = realpath($dir) === realpath($this->defaultThemeDir);
         $layers = new TemplateLayers(
@@ -147,7 +172,7 @@ final class ThemeCheck
             switchedOff: $this->switchedOff,
         );
         $problems = [];
-        foreach ($this->graph->problems($layers) as $problem) {
+        foreach ($this->graph->problems($layers, $time) as $problem) {
             // The walk reads the files under the theme too, and the theme can break one of them.
             $whose = match ($layers->get($problem->file)['layer'] ?? null) {
                 'package' => " (a pack's file)",
