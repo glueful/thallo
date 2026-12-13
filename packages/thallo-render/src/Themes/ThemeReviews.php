@@ -155,6 +155,7 @@ final class ThemeReviews
         if ($file !== null) {
             // If it stays, the change itself keeps it from being used again: the destination is not as it was.
             @unlink($file);
+            $this->incoming->tidy();
         }
     }
 
@@ -567,14 +568,16 @@ final class ThemeReviews
 
     private function keep(ThemeReview $review): ThemeReview
     {
-        $this->incoming->make();
         $this->incoming->sweep();
         $this->makeRoom($review->userUuid);
         $stored = self::encode($review->toStored());
-        $file = (string) $this->file($review->token);
-        $handle = @fopen($file, 'x');
-        $written = $handle !== false && ThemeIncoming::close($file) && @fwrite($handle, $stored) === strlen($stored);
-        if ($handle === false || !fclose($handle) || !$written) {
+        [$file, $handle] = $this->incoming->in(static function (string $dir) use ($review): ?array {
+            $file = "{$dir}/reviews/{$review->token}.json";
+            $handle = @fopen($file, 'x');
+            return $handle === false ? null : [$file, $handle];
+        });
+        $written = ThemeIncoming::close($file) && @fwrite($handle, $stored) === strlen($stored);
+        if (!fclose($handle) || !$written) {
             @unlink($file);
             throw new \RuntimeException("Cannot write {$file}.");
         }

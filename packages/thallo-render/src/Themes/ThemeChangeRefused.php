@@ -87,7 +87,7 @@ final class ThemeChangeRefused extends \RuntimeException
         return new self(self::UNWRITABLE, $message, [], $review, $why);
     }
 
-    /** It has the name of this user's own folder for what waits, and is not that. */
+    /** Every name that this user's own folder for what waits could have is taken, and this is the first. */
     private static function aboutAnothers(string $name, string $path, bool $isCommand): string
     {
         $who = $isCommand ? 'this command' : 'the site';
@@ -98,7 +98,8 @@ final class ThemeChangeRefused extends \RuntimeException
                 . self::userName(ThemeIncoming::user()) . '"', 'the folder'],
         };
         return "\"{$name}\" on the server is where {$who} keeps what waits for a decision. It {$what[0]}, so it was "
-            . "not used and nothing was changed. Delete {$what[1]} and try again: a new folder is made then.";
+            . "not used and nothing was changed. Every other name {$who} could take for it is taken as well. "
+            . "Delete {$what[1]}, and what else has a name that starts the same, and try again.";
     }
 
     private static function isFull(string $themesDir): bool

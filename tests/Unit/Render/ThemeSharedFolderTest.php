@@ -6,7 +6,6 @@ namespace Thallo\Core\Tests\Unit\Render;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\AbstractLogger;
 use Thallo\Core\Tests\Support\ThemeStoreFolder;
 use Thallo\Render\Themes\Store\ThemeCopy;
 use Thallo\Render\Themes\Store\ThemeFiles;
@@ -48,38 +47,139 @@ final class ThemeSharedFolderTest extends TestCase
         self::assertSame('700', $this->rights(self::incoming() . '/reviews'));
     }
 
-    public function testALinkIsNotUsed(): void
+    /** Whatever else has the name is passed over, as it is, and the next name is free. */
+    public function testALinkOrAFileIsPassedOver(): void
     {
         $old = str_repeat('a', 32);
         $this->file("private/{$old}/theme.json");
         chmod($this->base . '/private', 0755);
         symlink($this->base . '/private', $this->themes . '/' . self::incoming());
+        $this->file('themes/' . self::incoming() . '-2');
         $incoming = new ThemeIncoming($this->themes);
         self::assertFalse($incoming->isUsable());
         $incoming->sweep(time() + 7200);
-        try {
-            $incoming->make();
-            self::fail('it was used');
-        } catch (\RuntimeException) {
-            self::assertSame(['.', '..', $old], scandir($this->base . '/private'));
-            self::assertSame('755', $this->rights('../private'));
+        $incoming->make();
+        self::assertSame($this->themes . '/' . self::incoming() . '-3', $incoming->path());
+        self::assertTrue($incoming->isUsable());
+        self::assertSame(['.', '..', $old], scandir($this->base . '/private'));
+        self::assertSame('755', $this->rights('../private'));
+    }
+
+    /** The one with something in it, whatever has become of the names before it. */
+    public function testOneThatIsInUseStaysInUse(): void
+    {
+        $first = $this->file('themes/' . self::incoming());
+        $incoming = new ThemeIncoming($this->themes);
+        $incoming->make();
+        unlink($first);
+        self::assertSame($this->themes . '/' . self::incoming() . '-2', $incoming->path());
+    }
+
+    public function testWhereEveryNameIsTakenItSaysWhatToDo(): void
+    {
+        $this->file('themes/' . self::incoming());
+        for ($i = 2; $i <= ThemeIncoming::MOST; $i++) {
+            $this->file('themes/' . self::incoming() . "-{$i}");
         }
         self::assertSame(
             '"themes/' . self::incoming() . '" on the server is where the site keeps what waits for a decision. It is '
-                . 'a link, so it was not used and nothing was changed. Delete the link and try again: a new folder '
-                . 'is made then.',
+                . 'a file, so it was not used and nothing was changed. Every other name the site could take for it is '
+                . 'taken as well. Delete the file, and what else has a name that starts the same, and try again.',
             $this->child('wait', ''),
         );
+    }
+
+    /** What a killed process left, or looks like it, is never taken for a folder in use, nor the other way. */
+    public function testNamesAreNotMistaken(): void
+    {
+        $new = self::incoming() . '-new-0123456789abcdef';
+        mkdir("{$this->themes}/{$new}");
+        $this->file('themes/' . self::incoming());
+        $incoming = new ThemeIncoming($this->themes);
+        $copy = $incoming->newCopy();
+        self::assertSame($this->themes . '/' . self::incoming() . '-2', dirname($copy));
+        $incoming->sweep();
+        self::assertDirectoryExists("{$this->themes}/{$new}");
+        $incoming->sweep(time() + 7200);
+        self::assertDirectoryDoesNotExist("{$this->themes}/{$new}");
+    }
+
+    /** As a deploy that gives the whole site to one user leaves them. */
+    public function testWhatWasHandedToThisUserIsSweptAndGoesOnceItIsEmpty(): void
+    {
+        $name = str_repeat('a', 32);
+        foreach (['.incoming-4711', '.incoming-4711-2', self::incoming() . '-2'] as $dir) {
+            $this->file("themes/{$dir}/{$name}/theme.json");
+            $this->file("themes/{$dir}/reviews/{$name}.json");
+        }
+        $notes = $this->file('themes/.incoming-4712/notes.txt');
+        // In one that was somebody else's anything may be a link.
+        $private = $this->file("private/{$name}.json");
+        $this->file('themes/.incoming-4713/x');
+        unlink($this->themes . '/.incoming-4713/x');
+        symlink($this->base . '/private', $this->themes . '/.incoming-4713/reviews');
+        $not = $this->file("themes/.incoming-backup/{$name}/theme.json");
+        $incoming = new ThemeIncoming($this->themes);
+        $incoming->sweep();
+        self::assertFileExists("{$this->themes}/.incoming-4711/{$name}/theme.json");
+        $incoming->sweep(time() + 7200);
+        self::assertEqualsCanonicalizing(
+            ['.incoming-4712', '.incoming-4713', '.incoming-backup'],
+            array_values(preg_grep('/^\.in/', scandir($this->themes) ?: []) ?: []),
+        );
+        self::assertFileExists($notes);
+        self::assertFileExists($private);
+        self::assertFileExists($not);
+    }
+
+    public function testOneWithNothingLeftInItIsRemoved(): void
+    {
+        $incoming = new ThemeIncoming($this->themes);
+        $incoming->tidy();
+        $copy = $incoming->newCopy();
+        $incoming->tidy();
+        self::assertDirectoryExists($copy);
+        rmdir($copy);
+        $review = $this->file('themes/' . self::incoming() . '/reviews/' . str_repeat('a', 32) . '.json');
+        $incoming->tidy();
+        self::assertFileExists($review);
+        unlink($review);
+        $incoming->tidy();
+        self::assertSame(['.', '..'], scandir($this->themes));
+    }
+
+    /** Another process of this user may find the folder empty and remove it at any moment. */
+    public function testWhatIsMadeInItIsMadeAgainWhereItWentMeanwhile(): void
+    {
+        $incoming = new ThemeIncoming($this->themes);
+        $times = 0;
+        $made = $incoming->in(static function (string $dir) use (&$times, $incoming): ?string {
+            $times++ > 0 ?: $incoming->tidy();
+            return @mkdir($dir . '/made') ? $dir . '/made' : null;
+        });
+        self::assertSame(2, $times);
+        self::assertDirectoryExists($made);
+        $this->expectException(\RuntimeException::class);
+        $incoming->in(static fn (string $dir) => null);
+    }
+
+    public function testProcessesOfOneUserDoNotGetInEachOthersWay(): void
+    {
+        $children = [];
+        foreach ([1, 2, 3, 4] as $i) {
+            $children[$i] = popen($this->command('busy', ''), 'r');
+        }
+        $said = array_map(static fn ($child): string => (string) stream_get_contents($child), $children);
+        array_map(pclose(...), $children);
+        self::assertSame(array_fill_keys([1, 2, 3, 4], "300 made, 0 failed\n"), $said);
+        self::assertSame(['.', '..'], scandir($this->themes));
     }
 
     /** @return iterable<string, array{string, string}> */
     public static function disks(): iterable
     {
         $mine = '.incoming-' . posix_geteuid();
-        yield 'somebody else\'s' => [
-            'others',
-            '"themes/' . $mine . '" on the server is where the site keeps what waits for a decision. It belongs to ',
-        ];
+        yield 'somebody else\'s' => ['others', "{$mine}-2\n"];
         yield 'where everything belongs to one user' => ['one-owner', ".incoming-4712\n"];
         yield 'where PHP does not know the user' => ['no-posix', "{$mine}\n"];
     }
@@ -87,6 +187,9 @@ final class ThemeSharedFolderTest extends TestCase
     #[DataProvider('disks')]
     public function testWhoseAFolderIs(string $disk, string $expected): void
     {
+        if ($disk === 'others') {
+            mkdir($this->themes . '/' . self::incoming());
+        }
         // The second time it is there already.
         foreach ([1, 2] as $time) {
             self::assertStringStartsWith($expected, $this->child('wait', $disk) . "\n", "time {$time}");
@@ -97,31 +200,12 @@ final class ThemeSharedFolderTest extends TestCase
     {
         $name = str_repeat('a', 32);
         $theirs = $this->file("themes/.incoming-4711/{$name}/theme.json");
-        $mine = $this->file('themes/' . self::incoming() . "/{$name}/theme.json");
-        // What one that was killed while it made a copy leaves.
-        mkdir($this->themes . '/' . self::incoming() . '-0123456789abcdef');
-        mkdir($this->themes . '/.incoming-4711-0123456789abcdef');
-        $this->forbid("{$this->themes}/.incoming-4711", 0, is_readable(...));
-        $log = new class extends AbstractLogger {
-            public int $lines = 0;
-
-            public function log($level, string|\Stringable $message, array $context = []): void
-            {
-                $this->lines++;
-            }
-        };
-        $incoming = new ThemeIncoming($this->themes, $log);
-        $incoming->sweep();
-        self::assertFileExists($mine);
-        $incoming->sweep(time() + 7200);
-        self::assertFileDoesNotExist($mine);
-        self::assertSame(0, $log->lines);
-        chmod("{$this->themes}/.incoming-4711", 0755);
+        $this->file('themes/' . self::incoming() . "-2/{$name}/theme.json");
+        // Nothing is lost with one that is empty.
+        mkdir($this->themes . '/.incoming-4712/reviews', 0755, true);
+        self::assertSame('', $this->child('sweep', 'others'));
         self::assertFileExists($theirs);
-        self::assertEqualsCanonicalizing(
-            [self::incoming(), '.incoming-4711', '.incoming-4711-0123456789abcdef'],
-            array_values(preg_grep('/^\.in/', scandir($this->themes) ?: []) ?: []),
-        );
+        self::assertSame(['.', '..', '.incoming-4711'], scandir($this->themes));
     }
 
     /** With a sticky bit each user of the group only changes what is their own in themes/. */
@@ -311,8 +395,13 @@ final class ThemeSharedFolderTest extends TestCase
     /** A process of its own, which finds another disk than this one. */
     private function child(string $do, string $disk): string
     {
+        return trim((string) shell_exec($this->command($do, $disk)));
+    }
+
+    private function command(string $do, string $disk): string
+    {
         $command = [PHP_BINARY, dirname(__DIR__, 2) . '/fixtures/theme_folder_child.php', $do, $this->themes, $disk];
-        return trim((string) shell_exec(implode(' ', array_map(escapeshellarg(...), $command)) . ' 2>&1'));
+        return implode(' ', array_map(escapeshellarg(...), $command)) . ' 2>&1';
     }
 
     private function rights(string $path): string

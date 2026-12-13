@@ -9,7 +9,7 @@
  *   altered    so too, and what is copied there instead is not what it was
  *   no-copy    no file can be copied
  *   full       so too, and there is no room left
- *   others     the folder for what waits belongs to somebody else
+ *   others     each user's first folder for what waits belongs to somebody else
  *   one-owner  everything belongs to one user, whoever makes it, and this process is another
  *   no-posix   PHP cannot say who the user is
  *   no-group   nothing belongs to the group of themes/, and nothing can be given to it
@@ -45,7 +45,8 @@ namespace Thallo\Render\Themes\Store {
     function lstat(string $path): array|false
     {
         $is = \lstat($path);
-        if ($is !== false && $GLOBALS['themeDisk'] === 'others' && preg_match('~/\.incoming-\d+\z~', $path) === 1) {
+        $isTheirs = preg_match('~/\.incoming-\d+(/reviews)?\z~', $path) === 1;
+        if ($is !== false && $isTheirs && $GLOBALS['themeDisk'] === 'others') {
             $is['uid'] = 4711;
         }
         if ($is !== false && $GLOBALS['themeDisk'] === 'no-group') {
