@@ -1,4 +1,4 @@
-import { responseError } from './errors'
+import { ApiError, responseError } from './errors'
 import { letGoOfLostWorkspace } from './lostWorkspace'
 import { useSessionStore } from '@/stores/session'
 
@@ -27,9 +27,26 @@ export async function authHeaders(): Promise<Record<string, string>> {
   return headers
 }
 
+export interface AuthRequestInit extends RequestInit {
+  /**
+   * The workspace that what is sent came from; null: a site that has none. With another one selected by
+   * now it is not sent. Left out, a request is for whichever workspace is selected.
+   */
+  workspace?: string | null
+}
+
 /** authFetch for an answer that is not JSON (a file): the Response itself, or an ApiError. */
-export async function authRequest(path: string, init: RequestInit = {}): Promise<Response> {
-  const headers = { 'content-type': 'application/json', ...(await authHeaders()) }
+export async function authRequest(
+  path: string,
+  { workspace, ...init }: AuthRequestInit = {},
+): Promise<Response> {
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    ...(await authHeaders()),
+  }
+  if (workspace !== undefined && workspace !== (headers['X-Tenant-Id'] ?? null)) {
+    throw new ApiError('The workspace changed, so nothing was sent.', 409, {}, null)
+  }
   const res = await fetch(path, {
     ...init,
     headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
@@ -48,7 +65,7 @@ export async function authRequest(path: string, init: RequestInit = {}): Promise
 // the spec to move these onto the typed client later.
 export async function authFetch(
   path: string,
-  init: RequestInit = {},
+  init: AuthRequestInit = {},
 ): Promise<Record<string, unknown>> {
   const res = await authRequest(path, init)
   return (await res.json().catch(() => ({}))) as Record<string, unknown>

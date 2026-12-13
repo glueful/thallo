@@ -80,8 +80,9 @@ neither resolves to no workspace and is not served.
 
 The admin does not go by host. It names the workspace it is working in on every request, with the
 `X-Tenant-Id` header, and the server checks that you are a member of the workspace you asked for.
-When you belong to more than one, a **Workspace** picker appears at the bottom of the sidebar and
-switching it re-points the whole admin.
+When you belong to more than one, a **Workspace** picker appears at the top of the sidebar and
+switching it re-points the whole admin. With unsaved edits in the Theme editor you are asked first.
+On other pages, save before you switch.
 
 Adding a host is a proof of ownership, not a claim. **Workspaces › Domains** takes a host and
 answers with a **TXT name** and a **TXT value**; you publish that record in your DNS and press

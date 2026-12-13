@@ -6,7 +6,14 @@
 // safe default).
 import type { LeaveConfirm } from '@/composables/useSectionState'
 
-defineProps<{ state: LeaveConfirm }>()
+withDefaults(
+  defineProps<{
+    state: LeaveConfirm
+    /** What would discard them, as the start of a sentence. */
+    leaving?: string
+  }>(),
+  { leaving: 'Leaving this page' },
+)
 const emit = defineEmits<{ resolve: [leave: boolean] }>()
 </script>
 
@@ -24,7 +31,7 @@ const emit = defineEmits<{ resolve: [leave: boolean] }>()
       <p class="text-sm text-muted" data-test="unsaved-modal-body">
         You have unsaved changes in
         <span class="font-medium text-default">{{ state.sections.join(', ') }}</span
-        >. Leaving this page will discard them.
+        >. {{ leaving }} will discard them.
       </p>
     </template>
     <template #footer>

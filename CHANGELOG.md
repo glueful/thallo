@@ -83,6 +83,12 @@ as the next release, never a mutated tag.
   one that a link in the `themes` folder leads to. A copy that fails halfway, on a full disk for
   example, leaves no folder behind. When the server cannot write to one of its folders, the message
   names it and says what to do.
+- **The Theme editor never saves a template to another workspace.** A template stayed open when another
+  workspace was selected, and Save then wrote it to that one, live. It now closes, and the list of the
+  new workspace shows. With unsaved edits you are asked first, and can stay. If you lose access to a
+  workspace while you edit, your text stays on the screen so that you can copy it, with the reason why
+  it cannot be saved. It can be saved again once its own workspace is selected. Restoring a version,
+  removing a change and duplicating a theme are held to the same.
 - **The Theme editor names what a template may not use.** It said, for example, that `Template
   construct "Twig\Node\Expression\Filter\RawFilter"` is not allowed. It now says `Filter "raw" is not
   allowed.`, and names a tag, an operator or a test the same way. `render:theme:check` says the same.
