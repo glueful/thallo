@@ -176,12 +176,17 @@ final class ThemeCleanup
      */
     private function takeFolderAway(ThemeRecord $record): void
     {
-        $name = $record->deletedFolder['name'] ?? $record->name;
+        ['name' => $name, 'link' => $link] = $record->deletedFolder ?? ['name' => $record->name, 'link' => null];
+        $folder = new DeletedFolder($this->themesDir, $name);
         $this->lock->assertHeld();
+        if ($link === null && !$folder->isMarked($record->revision)) {
+            $folder->removeEmpty(); // nothing else is taken that does not say whose it is
+            return;
+        }
         try {
             $this->incoming->takeAway($name, $record->revision);
         } catch (\RuntimeException) {
-            (new DeletedFolder($this->themesDir, $name))->remove();
+            $folder->remove();
         }
     }
 

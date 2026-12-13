@@ -80,7 +80,7 @@ final class DeletedFolder
 
     /**
      * Whether what is there now is what was deleted. An empty folder counts as such: it may be all that is left
-     * of it ({@see remove()}), and is no theme.
+     * of it ({@see remove()}), and is no theme. It goes only by {@see removeEmpty()}.
      *
      * @param string $id {@see mark()}
      * @param ?string $link what {@see link()} said then
@@ -92,18 +92,40 @@ final class DeletedFolder
         if ($link !== null || is_link($this->path) || !is_dir($this->path)) {
             return $link !== null && $this->link() === $link;
         }
-        if (!is_executable($this->path)) {
+        return $this->isMarked($id) || $this->isEmpty();
+    }
+
+    /**
+     * Whether the folder has what says that it is the one that was deleted.
+     *
+     * @param string $id {@see mark()}
+     * @throws \RuntimeException when nobody can tell
+     */
+    public function isMarked(string $id): bool
+    {
+        clearstatcache(true);
+        if (is_dir($this->path) && !is_executable($this->path)) {
             throw new \RuntimeException("Cannot read {$this->path}.");
         }
         $file = $this->file();
-        if (@lstat($file) === false) {
-            return @scandir($this->path) === ['.', '..'];
-        }
         if (is_link($file) || !is_file($file)) {
             return false;
         }
         $says = @file_get_contents($file);
         return $says === false ? throw new \RuntimeException("Cannot read {$file}.") : $says === $id;
+    }
+
+    /**
+     * Removes it only while nothing is in it. What arrives there at any moment before makes it a later theme, and
+     * keeps it.
+     *
+     * @throws \RuntimeException it is empty, and cannot be removed
+     */
+    public function removeEmpty(): void
+    {
+        if (!@rmdir($this->path) && $this->isEmpty()) {
+            throw new \RuntimeException("Cannot remove {$this->path}.");
+        }
     }
 
     /**
@@ -115,6 +137,11 @@ final class DeletedFolder
     public function remove(): void
     {
         ThemeFiles::remove($this->path, ['theme.json', self::MARK]);
+    }
+
+    private function isEmpty(): bool
+    {
+        return @scandir($this->path) === ['.', '..'];
     }
 
     private function file(): string
