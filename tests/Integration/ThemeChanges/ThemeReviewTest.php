@@ -5,47 +5,25 @@ declare(strict_types=1);
 namespace Thallo\Core\Tests\Integration\ThemeChanges;
 
 use PHPUnit\Framework\Attributes\DataProvider;
-use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Contracts\Themes\ThemeChangeLock;
-use Thallo\Core\Settings\SettingsStore;
-use Thallo\Core\Tests\Integration\Themes\InstalledThemes;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\ThemeFixture;
-use Thallo\Render\RenderContextExtension;
-use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\Templates\ThemeCloner;
-use Thallo\Render\Themes\Check\TemplateGraph;
-use Thallo\Render\Themes\Check\ThemeCheck;
-use Thallo\Render\Themes\Check\ThemeLoadCheck;
-use Thallo\Render\Themes\OverrideCheck;
 use Thallo\Render\Themes\Store\ThemeCleanup;
-use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeRecord;
-use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeReview;
 use Thallo\Render\Themes\ThemeReviews;
 use Thallo\Render\Themes\ThemeUploads;
-use Thallo\Render\Themes\ThemeUsage;
-use Thallo\Render\Themes\WorkspaceUse;
-use Thallo\Tenancy\System\SystemFlags;
 
 /** What an owner is shown before a theme is installed or copied, and what their confirmation is tied to. */
 final class ThemeReviewTest extends AppTestCase
 {
-    use InstalledThemes;
-
-    private const ADA = 'ada-uuid';
-
-    /** A small theme in place of the shipped one, which takes a moment to read. */
-    private ?string $default = null;
+    use ReviewedThemes;
 
     protected function tearDown(): void
     {
-        exec('chmod -R u+rwX ' . escapeshellarg($this->themesDir()) . ' && rm -rf '
-            . escapeshellarg($this->themesDir() . '/.incoming'));
-        $this->removeInstalledThemes();
-        $this->container()->get(SettingsStore::class)->clearCache();
+        $this->removeReviewedThemes();
         parent::tearDown();
     }
 
@@ -763,83 +741,7 @@ final class ThemeReviewTest extends AppTestCase
         float $seconds = 20.0,
         ?\Closure $during = null,
     ): ThemeReviews {
-        $default = $this->themeDir($this->default ??= $this->theme(['templates/layout.twig' => 'x']));
-        $themes = $this->container()->get(ThemeResolver::class);
-        $usage = new ThemeUsage(
-            $this->connection(),
-            $this->container()->get(SystemFlags::class),
-            $this->container()->get(PreviewThemeValidator::class),
-            $themes,
-            $renderTheme,
-        );
-        $graph = fn (): TemplateGraph => $this->container()->get(TemplateGraph::class);
-        $graphOfEdits = static function () use ($graph, $during): TemplateGraph {
-            $during === null ?: $during();
-            return $graph();
-        };
-        return new ThemeReviews(
-            $this->themesDir(),
-            $this->container()->get(ThemeIncoming::class),
-            $this->container()->get(ThemeUploads::class),
-            $themes,
-            $usage,
-            new ThemeCheck(
-                $this->container()->get(ThemeLoadCheck::class),
-                new TemplateLinter($this->container()->get(RenderContextExtension::class)),
-                $graph(),
-                [],
-                $default,
-            ),
-            new OverrideCheck($usage, $themes, $graphOfEdits, [], $default, static fn (): string => ''),
-            $seconds,
-        );
-    }
-
-    /**
-     * @param array<string,string> $files
-     * @param array<string,mixed> $json
-     */
-    private function upload(array $files = [], array $json = []): string
-    {
-        $path = tempnam(sys_get_temp_dir(), 'theme');
-        self::assertIsString($path);
-        $zip = new \ZipArchive();
-        $zip->open($path, \ZipArchive::OVERWRITE);
-        $files += [
-            'theme.json' => ThemeFixture::json('whatever', $json),
-            'templates/a.twig' => 'a',
-            'assets/site.css' => '.a {}',
-        ];
-        foreach ($files as $file => $contents) {
-            $zip->addFromString($file, $contents);
-        }
-        $zip->close();
-        try {
-            return $this->container()->get(ThemeUploads::class)->stage($path, self::ADA);
-        } finally {
-            unlink($path);
-        }
-    }
-
-    /** A name nothing has. */
-    private function free(): string
-    {
-        return 'free' . bin2hex(random_bytes(4));
-    }
-
-    private function choose(?string $theme): void
-    {
-        $this->container()->get(SettingsStore::class)->putMany(['theme' => $theme]);
-    }
-
-    private function edit(string $theme, string $path, string $source): void
-    {
-        (new TemplateRepository($this->connection()))->save($theme, $path, $source, null);
-    }
-
-    private function fileOf(ThemeReview $review): string
-    {
-        return "{$this->themesDir()}/.incoming/reviews/{$review->token}.json";
+        return $this->services($renderTheme, $seconds)->reviews($during);
     }
 
     /** A copy of a stored review that another user has, or had some time ago. */

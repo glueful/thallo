@@ -85,7 +85,9 @@ final class TemplatesAdminController
         $name = is_string($body['name'] ?? null) ? $body['name'] : '';
         $from = is_string($body['from'] ?? null) && $body['from'] !== '' ? $body['from'] : 'default';
         try {
-            $created = $this->themeCloner->clone($name, $from);
+            $created = $this->themeCloner->clone($name, $from, $this->userUuid($request) ?? 'api');
+        } catch (\PDOException $e) {
+            throw $e; // not for the owner, and not about the theme
         } catch (\InvalidArgumentException | \RuntimeException $e) {
             return Response::error($e->getMessage(), 422);
         }

@@ -31,7 +31,9 @@ use Thallo\Render\ThemeLocator;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeCard;
+use Thallo\Render\Themes\ThemeChanges;
 use Thallo\Render\Themes\ThemeGallery;
+use Thallo\Render\Themes\ThemeReviews;
 
 /**
  * Whatever shows, serves, lists, copies or checks a theme finds one that only a record names, and one
@@ -145,6 +147,12 @@ final class ResolverAdoptionTest extends AppTestCase
 
         $answer = $container->get(TemplatesAdminController::class)
             ->createTheme(Request::create('/x', 'POST', content: (string) json_encode(['name' => $name])));
+        self::assertSame(422, $answer->getStatusCode(), 'nobody makes a theme live by giving it a name');
+        self::assertDirectoryDoesNotExist($this->themeDir($name));
+
+        $review = $container->get(ThemeReviews::class)->duplicate('default', 'ada', $name);
+        $container->get(ThemeChanges::class)->duplicate($review->token, 'ada', true);
+        $answer = $container->get(TemplatesAdminController::class)->index(Request::create('/x'));
         $data = json_decode((string) $answer->getContent(), true)['data'];
         self::assertSame($name, $data['theme']);
         self::assertContains($name, $data['themes']);
@@ -156,22 +164,27 @@ final class ResolverAdoptionTest extends AppTestCase
         return ['RENDER_THEME' => [false], 'the stored choice' => [true]];
     }
 
-    /** The folder would be hidden by the record, whatever the record says. */
+    /** The folder would be hidden by the record. A deleted theme's is cleared away first. */
     public function testACopyIsNotMadeUnderANameThatHasARecord(): void
     {
         $cloner = $this->container()->get(ThemeCloner::class);
         $theme = $this->installed();
-        foreach ([$theme, $theme->markDeleted()] as $record) {
-            $this->record($record);
-            $this->nextRequest();
-            try {
-                $cloner->clone($theme->name);
-                self::fail('it made a folder nobody would see');
-            } catch (\RuntimeException $e) {
-                self::assertStringContainsString($theme->name, $e->getMessage());
-            }
-            self::assertDirectoryDoesNotExist($this->themeDir($theme->name));
+        $this->nextRequest();
+        try {
+            $cloner->clone($theme->name);
+            self::fail('it made a folder nobody would see');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString($theme->name, $e->getMessage());
         }
+        self::assertDirectoryDoesNotExist($this->themeDir($theme->name));
+
+        $this->record($theme->markDeleted());
+        $this->nextRequest();
+        $this->themeDirs[] = $this->themeDir($theme->name);
+        $cloner->clone($theme->name);
+        $this->nextRequest();
+        $resolved = $this->container()->get(ThemeResolver::class)->resolve($theme->name);
+        self::assertSame($this->themeDir($theme->name), $resolved?->dir, 'the copy is seen');
     }
 
     public function testTheDoctorFindsIt(): void
@@ -288,6 +301,10 @@ final class ResolverAdoptionTest extends AppTestCase
             'packages/thallo-render/src/Themes/Store/ThemeIncoming.php',
             // Removes versions that no record names, which the resolver cannot find. It serves nothing.
             'packages/thallo-render/src/Themes/Store/ThemeCleanup.php',
+            // Puts a copy in its place as themes/{name}, where there is nothing to resolve yet.
+            'packages/thallo-render/src/Themes/ThemeChanges.php',
+            // Says which of the folders cannot be written to.
+            'packages/thallo-render/src/Themes/ThemeChangeRefused.php',
         ];
         $found = [];
         $dirs = [...(glob($root . '/packages/*/src') ?: []), $root . '/core/src'];

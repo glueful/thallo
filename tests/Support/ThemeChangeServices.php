@@ -1,0 +1,121 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Core\Tests\Support;
+
+use Glueful\Database\Connection;
+use Glueful\Events\EventService;
+use Psr\Container\ContainerInterface;
+use Psr\Log\LoggerInterface;
+use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\Themes\ThemeChangeLock;
+use Thallo\Render\RenderContextExtension;
+use Thallo\Render\Templates\TemplateLinter;
+use Thallo\Render\Themes\Check\TemplateGraph;
+use Thallo\Render\Themes\Check\ThemeCheck;
+use Thallo\Render\Themes\Check\ThemeLoadCheck;
+use Thallo\Render\Themes\OverrideCheck;
+use Thallo\Render\Themes\Store\ThemeCleanup;
+use Thallo\Render\Themes\Store\ThemeIncoming;
+use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\ThemeChanges;
+use Thallo\Render\Themes\ThemeReviews;
+use Thallo\Render\Themes\ThemeUploads;
+use Thallo\Render\Themes\ThemeUsage;
+use Thallo\Tenancy\System\SystemFlags;
+
+/**
+ * The site's own services for changing a theme, with a small theme in place of the shipped one, which takes
+ * a moment to read, and with what a test wants to be different.
+ */
+final class ThemeChangeServices
+{
+    /**
+     * @param string $default the folder of the small theme
+     * @param float $seconds for the checks of one operation
+     */
+    public function __construct(
+        private readonly ContainerInterface $container,
+        private readonly string $themesDir,
+        private readonly string $default,
+        private readonly string $renderTheme = 'default',
+        private readonly float $seconds = 20.0,
+    ) {
+    }
+
+    /** @param ?\Closure(): mixed $during what happens once the edits are checked */
+    public function reviews(?\Closure $during = null): ThemeReviews
+    {
+        return new ThemeReviews(
+            $this->themesDir,
+            $this->container->get(ThemeIncoming::class),
+            $this->container->get(ThemeUploads::class),
+            $this->container->get(ThemeResolver::class),
+            $this->usage(),
+            $this->check(),
+            $this->overrides($during),
+            $this->seconds,
+        );
+    }
+
+    /** @param ?callable(string): void $step */
+    public function changes(
+        ?callable $step = null,
+        ?ThemeChangeLock $lock = null,
+        ?EventService $events = null,
+        ?LoggerInterface $logger = null,
+    ): ThemeChanges {
+        $lock ??= $this->container->get(ThemeChangeLock::class);
+        $incoming = $this->container->get(ThemeIncoming::class);
+        return new ThemeChanges(
+            $this->themesDir,
+            $incoming,
+            $this->container->get(ThemeUploads::class),
+            $this->reviews(),
+            $this->container->get(ThemeResolver::class),
+            $this->usage(),
+            $this->check(),
+            $this->overrides(),
+            new ThemeCleanup($this->themesDir, dirname($this->themesDir) . '/storage/cache/twig', $incoming, $lock),
+            $lock,
+            $events ?? $this->container->get(EventService::class),
+            $logger,
+            $this->seconds,
+            $step,
+        );
+    }
+
+    public function usage(): ThemeUsage
+    {
+        return new ThemeUsage(
+            $this->container->get(Connection::class),
+            $this->container->get(SystemFlags::class),
+            $this->container->get(PreviewThemeValidator::class),
+            $this->container->get(ThemeResolver::class),
+            $this->renderTheme,
+        );
+    }
+
+    private function check(): ThemeCheck
+    {
+        return new ThemeCheck(
+            $this->container->get(ThemeLoadCheck::class),
+            new TemplateLinter($this->container->get(RenderContextExtension::class)),
+            $this->container->get(TemplateGraph::class),
+            [],
+            $this->default,
+        );
+    }
+
+    /** @param ?\Closure(): mixed $during */
+    private function overrides(?\Closure $during = null): OverrideCheck
+    {
+        $graph = function () use ($during): TemplateGraph {
+            $during === null ?: $during();
+            return $this->container->get(TemplateGraph::class);
+        };
+        $themes = $this->container->get(ThemeResolver::class);
+        return new OverrideCheck($this->usage(), $themes, $graph, [], $this->default, static fn (): string => '');
+    }
+}

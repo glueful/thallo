@@ -40,13 +40,8 @@ final class ThemeReviews
     /** How a stored review starts ({@see ThemeReview::toStored()}): whose it is, and since when. */
     private const HEAD = '/\A\{"token":"[0-9a-f]{32}","user":("(?:[^"\\\\]|\\\\.)*"),"created":(\d{1,12}),/';
 
-    /** The most rows of one list, and the most characters of one text, that are shown. */
+    /** The most rows of one list that are shown. */
     private const MOST_ROWS = 500;
-    private const LONGEST_TEXT = 500;
-
-    /** Signs that a reader does not see, or that change the order or the place of those around them. */
-    private const UNSEEN = '/[\p{Cc}\p{Zl}\p{Zp}\x{061C}\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}'
-        . '\x{2060}-\x{206F}\x{FEFF}\x{FFF9}-\x{FFFB}\x{E0000}-\x{E007F}]+/u';
 
     private readonly string $themesDir;
 
@@ -187,7 +182,15 @@ final class ThemeReviews
             ? 'The upload is no longer there. Upload the theme again.'
             : 'The theme to copy is not there, or cannot be read.');
 
-        $check = $this->check->check($dir, $source ?? $name, $time);
+        try {
+            $check = $this->check->check($dir, $source ?? $name, $time);
+        } catch (\PDOException $e) {
+            // It asks for the site's block types. Before there are any, a copy goes by what stops one, below.
+            if ($source === null || !$this->usage->isBeforeSetup()) {
+                throw $e;
+            }
+            $check = ThemeCheckResult::tookTooLong([], []);
+        }
         // Out of time, one that refuses where the theme would go live: a Duplicate that is only slow to check
         // is copied all the same, but nobody puts edits on the live site that could not be checked.
         $conflicts = $this->overrides->against($dir, $name, $effects, $time);
@@ -241,7 +244,7 @@ final class ThemeReviews
             ], $effects),
         ];
         $file = $card->screenshotFile();
-        $shown = self::asText($shown, $this->pathsToLeaveOut($dir))
+        $shown = ThemeText::plain($shown, [$dir, $this->themesDir])
             + ['screenshot' => $file === null ? null : ThemeScreenshot::dataUri($file)];
         $token = bin2hex(random_bytes(16));
         return $this->keep(new ThemeReview(
@@ -471,7 +474,7 @@ final class ThemeReviews
             $names[(string) $workspace['uuid']] = $workspace['name'];
         }
         foreach ($uses as $use) {
-            $names[(string) $use->uuid] = $use->name === null ? null : self::asText($use->name);
+            $names[(string) $use->uuid] = $use->name === null ? null : ThemeText::plain($use->name);
         }
         foreach ($before + $after as $uuid => $either) {
             $one = $before[$uuid] ?? null;
@@ -544,40 +547,6 @@ final class ThemeReviews
             }
         }
         return $check + ['more' => $more];
-    }
-
-    /** A pattern for the place of the theme on the server's disk, in case a message names it. */
-    private function pathsToLeaveOut(string $dir): string
-    {
-        $paths = array_filter([$dir, realpath($dir), $this->themesDir, realpath($this->themesDir)]);
-        return '~(?<![\w.-])(?:' . implode('|', array_map(
-            static fn (string $path): string => preg_quote($path, '~'),
-            $paths,
-        )) . ')(?:/|(?![\w.-]))~';
-    }
-
-    /**
-     * Every text in it on one line and without what cannot be seen: a theme, or a workspace, may have
-     * anything in its name.
-     *
-     * @template T
-     * @param T $shown
-     * @param ?string $paths a pattern for what is left out
-     * @return T
-     */
-    private static function asText(mixed $shown, ?string $paths = null): mixed
-    {
-        if (is_array($shown)) {
-            return array_map(static fn (mixed $value): mixed => self::asText($value, $paths), $shown);
-        }
-        if (!is_string($shown)) {
-            return $shown;
-        }
-        $text = $paths === null ? $shown : (string) preg_replace($paths, '', $shown);
-        $text = trim((string) preg_replace([self::UNSEEN, '/ {2,}/'], ' ', mb_scrub($text, 'UTF-8')));
-        return mb_strlen($text, 'UTF-8') > self::LONGEST_TEXT
-            ? mb_substr($text, 0, self::LONGEST_TEXT - 1, 'UTF-8') . '…'
-            : $text;
     }
 
     private function keep(ThemeReview $review): ThemeReview
