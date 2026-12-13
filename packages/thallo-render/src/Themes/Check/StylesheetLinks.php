@@ -50,7 +50,12 @@ final class StylesheetLinks
                 . 'from the top of assets/, not from its own folder. ';
             if (str_starts_with($beside, self::ASSETS)) {
                 $works = implode('/', array_map('rawurlencode', explode('/', substr($beside, strlen(self::ASSETS)))));
-                $message .= "Write url(\"{$works}{$m[2]}\").";
+                // A browser asks for `%22` where a link has a quote, and leaves a line break out.
+                $rest = strtr(
+                    mb_scrub($m[2], 'UTF-8'),
+                    ['"' => '%22', '\\' => '\\\\', "\n" => '', "\r" => '', "\f" => '%0C'],
+                );
+                $message .= "Write url(\"{$works}{$rest}\").";
             } else {
                 $message .= 'Put the file in assets/ and link it from there.';
             }
