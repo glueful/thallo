@@ -28,6 +28,8 @@ vi.mock('vue-router', async (importOriginal) => ({
   useRoute: () => routeState,
 }))
 
+import { undo } from '@codemirror/commands'
+import { EditorView } from '@codemirror/view'
 import TemplatesPage from '@/pages/templates/index.vue'
 import TenantSwitcher from '@/components/TenantSwitcher.vue'
 import { useTenantStore } from '@/stores/tenant'
@@ -110,7 +112,12 @@ async function server(url: string, init: RequestInit = {}): Promise<Response> {
     return answer({ review: review({ action: 'duplicate', destination: 'copy', source: theme }) })
   if (path === 'themes') return answer({ theme: 'copy', themes: ['copy'] })
   if (request.method === 'GET')
-    return answer({ path: path.slice(10), theme, origin: 'db', source: `text of ${tenant}` })
+    return answer({
+      path: path.slice(10),
+      theme,
+      origin: 'db',
+      source: `text of ${tenant}${path.endsWith('/index.twig') ? '' : ` in ${path.slice(10)}`}`,
+    })
   return answer({ version_uuid: 'v2', warnings: ['a warning'] })
 }
 
@@ -474,6 +481,56 @@ describe('a workspace that is lost', () => {
     const ended = await copyTheme('token-1', false, B).catch((error: unknown) => error)
     expect(ended).toBeInstanceOf(ApiError)
     expect(writes()).toEqual([])
+  })
+})
+
+describe('undo in the text of a template', () => {
+  const view = () => EditorView.findFromDOM(at('template-editor').element as HTMLElement)!
+  const typeAtTheStart = (what: string) => view().dispatch({ changes: { from: 0, insert: what } })
+  async function startForReal() {
+    await start(null, [])
+    page.unmount()
+    page = mount(TemplatesPage, { attachTo: document.body })
+    await flushPromises()
+    await openIndex()
+  }
+
+  it('goes back within it, also after it was saved, and never to the template before it', async () => {
+    await startForReal()
+    typeAtTheStart('mine ')
+    await at('save-template').trigger('click')
+    await flushPromises()
+    const first = view()
+    undo(first)
+    expect(first.state.doc.toString()).toBe('text of null')
+    typeAtTheStart('mine ')
+
+    await at('template-item-only-in-null.twig').trigger('click')
+    await flushPromises()
+    expect(view().state.doc.toString()).toBe('text of null in only-in-null.twig')
+    undo(view())
+    await flushPromises()
+    expect(view().state.doc.toString()).toBe('text of null in only-in-null.twig')
+    await at('save-template').trigger('click')
+    await flushPromises()
+    expect(writes()[1]).toMatchObject({
+      path: expect.stringContaining('only-in-null.twig'),
+      body: JSON.stringify({ source: 'text of null in only-in-null.twig' }),
+    })
+  })
+
+  it('still undoes a restored version, which is the same template', async () => {
+    await startForReal()
+    typeAtTheStart('mine ')
+    await new Promise((later) => setTimeout(later, 600)) // what follows sooner is the same undo step
+    const before = view()
+    await at('history-button').trigger('click')
+    await flushPromises()
+    await click('restore-v1-null')
+    expect(view()).toBe(before)
+    expect(view().state.doc.toString()).toBe('text of null')
+    undo(view())
+    expect(view().state.doc.toString()).toBe('mine text of null')
   })
 })
 

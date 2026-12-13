@@ -89,6 +89,9 @@ as the next release, never a mutated tag.
   workspace while you edit, your text stays on the screen so that you can copy it, with the reason why
   it cannot be saved. It can be saved again once its own workspace is selected. Restoring a version,
   removing a change and duplicating a theme are held to the same.
+- **Undo in the Theme editor stays in the template you have open.** After you opened a second template,
+  Undo brought back the text of the first, and Save then put it into the second. Each template you open
+  now has its own history.
 - **The Theme editor names what a template may not use.** It said, for example, that `Template
   construct "Twig\Node\Expression\Filter\RawFilter"` is not allowed. It now says `Filter "raw" is not
   allowed.`, and names a tag, an operator or a test the same way. `render:theme:check` says the same.
