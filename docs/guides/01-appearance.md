@@ -108,11 +108,12 @@ upload takes: the **Manage templates** permission, and with workspaces also acce
    another folder name with **Upload theme**.
 4. Press **Replace theme**, or **Replace live theme**.
 
-**What stays.** The version you had is kept, so that you can go back to it. Only one is kept: after the
-next replacement, the one before that goes, about an hour later. What you changed in the Theme editor
-stays too, and is used in place of the new version's own templates. The dialog lists those files. If one
-of them cannot work with the new version, and a live site needs it, the theme is not replaced, and the
-dialog names the file. Correct it in the Theme editor, or remove your change, and replace again.
+**What stays.** The version you had is kept, so that you can go back to it. Only one is kept: an
+older one goes about an hour after it was replaced, at the next theme change. What you changed in the
+Theme editor stays too, and is used in place of the new version's own templates. The dialog lists those
+files. If one of them cannot work with the new version, and a live site needs it, the theme is not
+replaced, and the dialog names the file. Correct it in the Theme editor, or remove your change, and
+replace again.
 
 **A folder you copied to the server yourself** is not changed. It stays in `themes/`, but the site uses
 the new version instead, and the card says so.

@@ -26,7 +26,7 @@ The default theme ships inside the `glueful/thallo-render` pack. You never edit 
    ```
 
    The name must start with a lower-case letter or digit and hold only lower-case letters,
-   digits, dashes and underscores, 200 at most. `default` is refused, and so is a name that a theme
+   digits, dashes and underscores, 64 at most. `default` is refused, and so is a name that a theme
    already has. `--from=<theme>` copies one of your own themes instead of the default.
 
    A copy never goes live by itself. If the site, a workspace or `RENDER_THEME` is already set to use

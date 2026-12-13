@@ -311,7 +311,8 @@ else updates from the terminal.
   and **Reopen the site** (typed confirmation).
 
 While an installed theme is live, a version from before theme uploads (1.0.0-beta.121 or older) shows
-the `RENDER_THEME` theme, or the default one, until you update again; the choice of theme is kept.
+the `RENDER_THEME` theme, or the default one, until you update again; the choice of theme is kept. A
+theme you copied to the server yourself and then replaced shows its old folder, not the new version.
 
 The database is never restored by Thallo. If an update changed it and you roll the code back,
 restore it yourself first, as the code owner (only that user can read the backup), into an empty
