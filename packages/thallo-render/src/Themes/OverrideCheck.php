@@ -82,14 +82,13 @@ final class OverrideCheck implements ThemeActivationCheck
      * has some for it.
      *
      * With a limit, the workspaces that end on the theme come first, because only what is found there can
-     * refuse the change. Any other that there is no time for is one warning: choosing the theme there
-     * checks its edits again.
+     * refuse the change. One of them that there is no time for refuses it as well: nobody can say that it
+     * works. Any other is one warning: choosing the theme there checks its edits again.
      *
      * @param string $dir the folder that holds theme.json
      * @param list<WorkspaceEffect> $effects what the change does ({@see ThemeUsage::effects()})
      * @param ?CheckTime $time null = no limit
      * @return list<OverrideConflict>
-     * @throws CheckTookTooLong when there is no time for a workspace that ends on the theme
      */
     public function against(string $dir, string $name, array $effects, ?CheckTime $time = null): array
     {
@@ -115,13 +114,16 @@ final class OverrideCheck implements ThemeActivationCheck
             $graph ??= ($this->graph)()->remembering();
             try {
                 $problems = $this->added($graph, $layers, $edits, $without, $time);
-            } catch (CheckTookTooLong $e) {
-                $problems = isset($endsOnIt[$uuid]) ? throw $e : [new ThemeProblem(
+            } catch (CheckTookTooLong) {
+                $problems = [new ThemeProblem(
                     (string) array_key_first($edits),
                     1,
-                    'was not checked, nor was any other edit here, because the check ran out of time. They are '
-                        . 'checked when the theme is chosen.',
-                    false,
+                    isset($endsOnIt[$uuid])
+                        ? 'could not be checked, nor could every other edit here, because the check ran out of '
+                            . 'time. The theme would go live with them at once.'
+                        : 'was not checked, nor was any other edit here, because the check ran out of time. '
+                            . 'They are checked when the theme is chosen.',
+                    isset($endsOnIt[$uuid]),
                 )];
             }
             foreach ($problems as $problem) {

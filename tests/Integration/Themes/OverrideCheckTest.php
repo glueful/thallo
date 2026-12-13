@@ -11,7 +11,6 @@ use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\Themes\Check\CheckTime;
-use Thallo\Render\Themes\Check\CheckTookTooLong;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\OverrideCheck;
 use Thallo\Render\Themes\OverrideConflict;
@@ -158,8 +157,10 @@ final class OverrideCheckTest extends AppTestCase
 
         $this->container()->get(SettingsStore::class)->putMany(['theme' => $theme]);
         $effects = $this->usage('default')->effects($theme, true);
-        $this->expectException(CheckTookTooLong::class);
-        $this->check()->against($this->themeDir($theme), $theme, $effects, new CheckTime(0.0));
+        $conflicts = $this->check()->against($this->themeDir($theme), $theme, $effects, new CheckTime(0.0));
+        self::assertSame(['entry/page.twig:1'], self::places($conflicts));
+        self::assertTrue($conflicts[0]->refuses);
+        self::assertStringContainsString('could not be checked', $conflicts[0]->problem->message);
     }
 
     /** The files are the ones given, not those the site has under the name. */

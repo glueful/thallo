@@ -6,7 +6,6 @@ namespace Thallo\Render\Themes;
 
 use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Check\CheckTime;
-use Thallo\Render\Themes\Check\CheckTookTooLong;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeCheckResult;
 use Thallo\Render\Themes\Store\ResolvedTheme;
@@ -189,14 +188,9 @@ final class ThemeReviews
             : 'The theme to copy is not there, or cannot be read.');
 
         $check = $this->check->check($dir, $source ?? $name, $time);
-        $tookTooLong = $check->tookTooLong;
-        $conflicts = [];
-        try {
-            $time->look();
-            $conflicts = $this->overrides->against($dir, $name, $effects, $time);
-        } catch (CheckTookTooLong) {
-            $tookTooLong = true;
-        }
+        // Out of time, one that refuses where the theme would go live: a Duplicate that is only slow to check
+        // is copied all the same, but nobody puts edits on the live site that could not be checked.
+        $conflicts = $this->overrides->against($dir, $name, $effects, $time);
         if ($source !== null) {
             // A theme that is here already is copied whenever it was before there were reviews: the rest of
             // the check is for what comes from outside. Nothing was ever asked of the shipped one.
@@ -204,9 +198,8 @@ final class ThemeReviews
                 ? ['stops' => [], 'unread' => []]
                 : $this->check->stops($dir, $source);
             $stops = [...$stopping['stops'], ...$stopping['unread']];
-            $check = $tookTooLong ? ThemeCheckResult::tookTooLong(...$stopping) : $check;
+            $check = $check->tookTooLong ? ThemeCheckResult::tookTooLong(...$stopping) : $check;
         } else {
-            $check = $tookTooLong ? ThemeCheckResult::tookTooLong() : $check;
             $stops = $check->problems;
         }
         $taken = $this->taken($action, $name, $binding['there']);
