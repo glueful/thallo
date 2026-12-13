@@ -23,7 +23,7 @@
 - All routes sit inside the existing `whenEnabled('render.db_templates')` group.
 - **`GET /themes` keeps `content.manage`**, which Appearance users hold without `templates.manage`.
 - **A review is never changed once written.** Every confirmation takes one review's token, and no operation takes a `name` or `action` of its own.
-- **No preview, no URL, no execution** of anything in `.incoming/`.
+- **No preview, no URL, no execution** of anything in a waiting folder. That is `themes/.incoming-{uid}/`, one for each system user (`ThemeIncoming`), since Task 10's review. Where this plan says `.incoming/`, it means that folder.
 - **Copy:** use the spec's wording for the warning ("A theme can run code in your visitors' browsers."), the tick box ("I trust where this theme came from."), "Make it live on: {workspaces}" and "Replace live theme".
 - **Tests:** new integration tests go in `tests/Integration/Themes/`, in their own `INTEGRATION_SHARD_J` since Task 9 (`INTEGRATION_SHARD_G` before) in `.github/workflows/ci.yml` (Task 3; the coverage guard fails otherwise). Time shard J after each part and keep it under three minutes.
 - **Repo rules:** MAMP PHP first on PATH (`export PATH=/Applications/MAMP/bin/php/php8.4.17/bin:$PATH`). Never run gates concurrently; judge by exit code, phpcs included. `composer test:reset-db && composer test:migrate` after DB use. Admin: `pnpm type-check`, `npx oxfmt` on touched files only. `vendor/bin/phpunit tests/Unit/Docs` after doc edits. No repo-file links in CHANGELOG. No commit trailers. Never push.
@@ -567,7 +567,7 @@ testTheShippedDefaultThemeSurvivesTheRoundTrip();
 | `GET /themes/{name}/download/check?overrides=1` | | 200 `{left_out, problems}` |
 
 - The OpenAPI document also gains the 409s Task 7 added: the settings save, and saving, restoring and removing a template.
-- `manage.writable` looks at `themes/`, `.incoming/` and `.installed/`, whichever exist, and `reason` names the one that cannot be written.
+- `manage.writable` looks at `themes/`, this user's waiting folder and `.installed/`, whichever exist, and `reason` names the one that cannot be written.
 - The first review takes the manifest's name when it may be used, or else a name made from it that may: never `default`, and no more than 200 characters.
 - `trust` must be `true` or 422. `GET /themes` **stays on `content.manage`** and gains `manage: {allowed, writable, reason, max_bytes, command}`, with only `allowed: false` for someone who may not change themes, and, per card, `source`, `revision`, `has_previous`, `hidden_folder`.
 - `POST /themes` no longer takes `{name, from}`: the changelog and `docs/upgrading.md` say so (Task 14). A confirmation whose token is unknown, used or expired answers 409 with no review and says to start again.
