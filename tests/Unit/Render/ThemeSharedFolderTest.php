@@ -6,6 +6,7 @@ namespace Thallo\Core\Tests\Unit\Render;
 
 use PHPUnit\Framework\TestCase;
 use Thallo\Core\Tests\Support\ThemeStoreFolder;
+use Thallo\Render\Themes\Store\ThemeCopy;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeRecords;
@@ -20,7 +21,10 @@ final class ThemeSharedFolderTest extends TestCase
 
     public function testOnlyAGroupThatMayWriteToThemesIsLetIn(): void
     {
-        foreach ([0755 => '700', 0750 => '700', 0775 => '770', 0770 => '770', 0707 => '700'] as $themes => $rights) {
+        $cases = [
+            0755 => '700', 0750 => '700', 0775 => '770', 0770 => '770', 01777 => '770', 01707 => '700',
+        ];
+        foreach ($cases as $themes => $rights) {
             exec('rm -rf ' . escapeshellarg($this->themes . '/.incoming'));
             chmod($this->themes, $themes);
             $umask = umask(0077);
@@ -30,6 +34,57 @@ final class ThemeSharedFolderTest extends TestCase
             self::assertSame($rights, $this->rights('.incoming'), $why);
             self::assertSame($rights, $this->rights('.incoming/reviews'), $why);
             self::assertSame(filegroup($this->themes), filegroup($this->themes . '/.incoming'), $why);
+        }
+    }
+
+    /**
+     * Where anybody may write to themes/ anybody can put another .incoming, or another theme, in the place of
+     * the one that is there: closing it keeps nobody out but the site's other user. What is installed stays
+     * its owner's, and its group's.
+     */
+    public function testWhereEverybodyMayWriteToThemesEverybodyCanUseWhatWaits(): void
+    {
+        foreach ([0777, 0707] as $themes) {
+            exec('rm -rf ' . escapeshellarg($this->themes) . '/.in*');
+            chmod($this->themes, $themes);
+            $umask = umask(0077);
+            try {
+                $incoming = new ThemeIncoming($this->themes);
+                $incoming->make();
+                $this->file('source/theme.json', '{}');
+                $this->file('source/assets/a.css');
+                $copy = ThemeCopy::ofTheme($incoming, $this->base . '/source', 'source', 'copy');
+                (new ThemeRecords($this->themes))->write(ThemeRecord::installed('aurora', ThemeRecord::newId()));
+                $dir = '.incoming/' . basename($copy->dir);
+                self::assertSame(
+                    ['777', '777', '777', '777', '666', $themes === 0777 ? '775' : '755', '644'],
+                    array_map($this->rights(...), [
+                        '.incoming', '.incoming/reviews', $dir, "{$dir}/assets", "{$dir}/assets/a.css",
+                        '.installed', '.installed/aurora.json',
+                    ]),
+                );
+                // In its place it has the rights that a copy always had.
+                $copy->makeReadable($this->themes);
+                self::assertSame(
+                    ['755', '755', '644'],
+                    array_map($this->rights(...), [$dir, "{$dir}/assets", "{$dir}/assets/a.css"]),
+                );
+            } finally {
+                umask($umask);
+            }
+        }
+    }
+
+    /** Made by hand, or by an earlier run. Its owner opens it by using it. */
+    public function testOneThatIsThereAlreadyIsOpenedToEverybody(): void
+    {
+        foreach ([0700, 0755] as $was) {
+            exec('rm -rf ' . escapeshellarg($this->themes . '/.incoming'));
+            mkdir($this->themes . '/.incoming/reviews', $was, true);
+            chmod($this->themes . '/.incoming', $was);
+            chmod($this->themes, 0777);
+            (new ThemeIncoming($this->themes))->make();
+            self::assertSame(['777', '777'], [$this->rights('.incoming'), $this->rights('.incoming/reviews')]);
         }
     }
 
