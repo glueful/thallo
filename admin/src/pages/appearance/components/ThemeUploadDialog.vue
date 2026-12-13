@@ -20,7 +20,7 @@ import {
 import type { ThemeCard } from '@/queries/templates'
 import { useThemeConfirmation } from '@/composables/useThemeConfirmation'
 import { isRefused, liveOn, megabytes, toTick } from '@/utils/themeReview'
-import { focusBack } from '../focusBack'
+import { focusBack, keepFocus } from '../focusBack'
 import CopyButton from '@/components/CopyButton.vue'
 import ThemeConfirmMessage from './ThemeConfirmMessage.vue'
 import ThemeReviewPanel from './ThemeReviewPanel.vue'
@@ -276,6 +276,7 @@ async function ask(why = ''): Promise<boolean> {
 // ── Installing ─────────────────────────────────────────────────────────────────────────────────
 /** The name that was confirmed last: the theme may be there under it. */
 let confirmed = ''
+const button = useTemplateRef<{ $el: HTMLElement }>('button')
 
 async function install(): Promise<void> {
   if (!mayInstall.value) return
@@ -302,7 +303,9 @@ async function install(): Promise<void> {
     if (replaces) emit('replaced', { live: isLive })
     else emit('installed', { name: made.theme, title: card.title, live: isLive })
     leave()
+    return
   }
+  await keepFocus(button.value?.$el)
 }
 
 /** There is nothing left to confirm: either it has been done, or the zip has to be sent again. */
@@ -456,7 +459,7 @@ const content = {
       >
         <!-- Where the version of now is not there any more, the review's notice says what is kept. -->
         <p
-          v-if="replaces && review.notices.length === 0"
+          v-if="replaces && review.installable && !isDone && review.notices.length === 0"
           class="text-sm text-default wrap-anywhere"
           data-test="theme-keeps"
         >
@@ -531,6 +534,7 @@ const content = {
           />
           <UButton
             v-if="review && !refused && !isDone"
+            ref="button"
             :icon="replaces ? 'i-lucide-replace' : 'i-lucide-download'"
             :label="label"
             :loading="confirming"

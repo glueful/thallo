@@ -6,7 +6,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { ApiError } from '@/api/errors'
 import type { TemplateDetail, TemplateRow } from '@/queries/templates'
 
-const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+const notify = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }))
 const fetchTemplatesMock = vi.hoisted(() => vi.fn())
 const fetchTemplateMock = vi.hoisted(() => vi.fn())
 const saveTemplateMock = vi.hoisted(() => vi.fn())
@@ -34,7 +34,7 @@ vi.mock('@/queries/themes', async (importOriginal) => ({
 // A single site: there are no workspaces.
 vi.mock('@/queries/tenants', () => ({ fetchMyTenants: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/composables/useNotify', () => ({
-  useNotify: () => ({ success: notify.success, error: notify.error }),
+  useNotify: () => notify,
 }))
 // Nuxt UI's Link override pulls useRoute from vue-router/auto (UButton renders through it).
 vi.mock('vue-router/auto', () => ({
@@ -43,10 +43,11 @@ vi.mock('vue-router/auto', () => ({
 }))
 
 // What another tab of the admin says.
+const told = vi.hoisted(() => vi.fn())
 const heard = vi.hoisted(() => ({ listeners: [] as ((change: { kind: string }) => void)[] }))
 vi.mock('@/composables/useAppearanceChanges', () => ({
   useAppearanceChanges: () => ({
-    notify: vi.fn(),
+    notify: told,
     onChange: (listener: (change: { kind: string }) => void) => heard.listeners.push(listener),
     dispose: vi.fn(),
   }),
@@ -369,6 +370,59 @@ describe('templates page', () => {
       expect(copyThemeMock).not.toHaveBeenCalled()
     })
 
+    it('left while it is made, how it ended is said; left while it is looked at, nothing is', async () => {
+      let answer: (made: unknown) => void = () => {}
+      copyThemeMock.mockReturnValue(new Promise((yes) => (answer = yes)))
+      reviewCopyMock.mockResolvedValue(copyReview())
+      let w = await openDialog()
+      await type('corporate')
+      await click('clone-theme-submit')
+      w.unmount()
+      told.mockClear()
+      answer({ theme: 'corporate', themes: ['default', 'corporate'] })
+      await flushPromises()
+      expect(String(notify.success.mock.calls[0])).toContain('Theme “corporate” was created')
+      expect(told.mock.calls).toEqual([['themes']])
+
+      copyThemeMock.mockClear()
+      let reviewed: (r: unknown) => void = () => {}
+      reviewCopyMock.mockReturnValue(new Promise((yes) => (reviewed = yes)))
+      w = await openDialog()
+      await type('corporate')
+      await click('clone-theme-submit')
+      w.unmount()
+      reviewed(copyReview())
+      await flushPromises()
+      expect(copyThemeMock).not.toHaveBeenCalled()
+    })
+
+    it('a lost answer leaves the focus in the dialog, and leaving then tells the other tabs', async () => {
+      reviewCopyMock.mockResolvedValue(copyReview())
+      copyThemeMock.mockImplementation(() => {
+        ;(document.activeElement as HTMLElement | null)?.blur()
+        return Promise.reject(new TypeError('Failed to fetch'))
+      })
+      const w = await openDialog()
+      await type('corporate')
+      await click('clone-theme-submit')
+      expect(document.activeElement).toBe(
+        document.querySelector('[data-test="clone-theme-submit"]'),
+      )
+      told.mockClear()
+      w.unmount()
+      expect(told.mock.calls).toEqual([['themes'], ['appearance']])
+    })
+
+    it('a copy is told to the lists of the other tabs', async () => {
+      reviewCopyMock.mockResolvedValue(copyReview())
+      copyThemeMock.mockResolvedValue({ theme: 'corporate', themes: ['default', 'corporate'] })
+      await openDialog()
+      told.mockClear()
+      await type('corporate')
+      await click('clone-theme-submit')
+      expect(told.mock.calls).toEqual([['themes']])
+    })
+
     it('closed while it is looked at, nothing is made', async () => {
       let answer: (r: unknown) => void = () => {}
       reviewCopyMock.mockReturnValue(new Promise((yes) => (answer = yes)))
@@ -414,8 +468,126 @@ describe('templates page', () => {
       expect(fetchTemplatesMock).not.toHaveBeenCalled()
       await change()
       expect(fetchTemplatesMock).toHaveBeenCalledWith('aurora')
-      expect(fetchTemplateMock).not.toHaveBeenCalled()
       expect(editor(w).props('modelValue')).toBe('typed')
+      expect(w.find('[data-test="template-changed"]').exists()).toBe(false)
+    })
+
+    it('show the text of now where nothing was typed, and Undo does not bring back the old', async () => {
+      const w = await opened()
+      const before = editor(w).vm
+      await change() // the same text: nothing moves
+      expect(editor(w).vm).toBe(before)
+      fetchTemplateMock.mockResolvedValue({ ...detail(), source: 'of 2.0.0' })
+      await change()
+      expect(editor(w).props('modelValue')).toBe('of 2.0.0')
+      expect(editor(w).vm).not.toBe(before) // another editor has another history
+      expect(w.find('[data-test="template-changed"]').exists()).toBe(false)
+    })
+
+    it('say so where something was typed, until it is the same again', async () => {
+      const w = await opened()
+      editor(w).vm.$emit('update:modelValue', 'typed')
+      fetchTemplateMock.mockResolvedValue({ ...detail(), source: 'of 2.0.0' })
+      await change()
+      expect(editor(w).props('modelValue')).toBe('typed')
+      expect(w.find('[data-test="template-changed"]').text()).toContain('earlier version')
+      fetchTemplateMock.mockResolvedValue(detail())
+      await change()
+      expect(w.find('[data-test="template-changed"]').exists()).toBe(false)
+    })
+
+    it('do not undo a Save that was made while they were read', async () => {
+      const w = await opened()
+      const save = () => w.find('[data-test="save-template"]').trigger('click')
+      const hold = () => {
+        let answer: (d: TemplateDetail) => void = () => {}
+        fetchTemplateMock.mockReturnValueOnce(new Promise((yes) => (answer = yes)))
+        return (source: string) => answer({ ...detail(), source })
+      }
+      // Saved, and then comes what was there before.
+      let late = hold()
+      editor(w).vm.$emit('update:modelValue', 'typed')
+      saveTemplateMock.mockResolvedValue({ version_uuid: 'v1' })
+      await change()
+      await save()
+      await flushPromises()
+      late(detail().source)
+      await flushPromises()
+      expect(editor(w).props('modelValue')).toBe('typed')
+
+      // Still being saved.
+      fetchTemplateMock.mockResolvedValue({ ...detail(), source: 'typed' })
+      late = hold()
+      await change()
+      let saved: (v: unknown) => void = () => {}
+      saveTemplateMock.mockReturnValueOnce(new Promise((yes) => (saved = yes)))
+      await save()
+      await flushPromises()
+      late('of 2.0.0')
+      await flushPromises()
+      expect(editor(w).props('modelValue')).toBe('typed')
+      saved({ version_uuid: 'v2' })
+      await flushPromises()
+    })
+
+    it('drop the list of a theme when another one was chosen since', async () => {
+      const w = await opened()
+      const page = w.vm as unknown as { switchTheme: (t: string) => Promise<void>; theme: string }
+      const held: { yes: (l: unknown) => void; no: (e: Error) => void }[] = []
+      fetchTemplatesMock.mockImplementation(() => new Promise((yes, no) => held.push({ yes, no })))
+      const list = (theme: string) => ({ theme, themes: ['default', 'aurora', 'x'], templates: [] })
+      for (const next of ['default', 'x', 'aurora']) void page.switchTheme(next)
+      held[0]!.yes(list('default'))
+      held[1]!.no(new Error('offline'))
+      await flushPromises()
+      expect(page.theme).toBe('aurora')
+      expect(notify.error).not.toHaveBeenCalled()
+      held[2]!.yes(list('aurora'))
+      await flushPromises()
+      expect(page.theme).toBe('aurora')
+    })
+
+    it('close a template that the theme does not have any more, unless something was typed', async () => {
+      for (const typed of [false, true]) {
+        const w = await opened()
+        if (typed) editor(w).vm.$emit('update:modelValue', 'typed')
+        fetchTemplateMock.mockRejectedValue(new ApiError('No such template.', 404, {}, null))
+        await change()
+        expect(editor(w).exists()).toBe(typed)
+        expect(w.find('[data-test="template-changed"]').exists()).toBe(typed)
+        fetchTemplateMock.mockReset().mockResolvedValue(detail())
+        w.unmount()
+      }
+    })
+
+    it('drop an answer that comes after another template was opened, or another theme', async () => {
+      const w = await opened()
+      let late: (d: TemplateDetail) => void = () => {}
+      fetchTemplateMock.mockReturnValueOnce(new Promise((yes) => (late = yes)))
+      await change()
+      fetchTemplateMock.mockResolvedValue({ ...detail(), path: 'entry/blog.twig', source: 'blog' })
+      await w.find('[data-test="template-item-entry/blog.twig"]').trigger('click')
+      await flushPromises()
+      late({ ...detail(), source: 'of 2.0.0' })
+      await flushPromises()
+      expect(editor(w).props('modelValue')).toBe('blog')
+
+      // The themes of now, after another one was chosen.
+      let lateList: (l: unknown) => void = () => {}
+      fetchTemplatesMock.mockReturnValueOnce(new Promise((yes) => (lateList = yes)))
+      await change()
+      fetchTemplatesMock.mockResolvedValue({
+        theme: 'default',
+        themes: ['default', 'aurora'],
+        templates: [],
+      })
+      await (w.vm as unknown as { switchTheme: (t: string) => Promise<void> }).switchTheme(
+        'default',
+      )
+      lateList({ theme: 'aurora', themes: ['aurora'], templates: rows() })
+      await flushPromises()
+      expect(w.find('[data-test="theme-select"]').text()).toContain('default')
+      expect((w.vm as unknown as { themeItems: string[] }).themeItems).toContain('default')
     })
 
     it('where this one was deleted, the text stays to be copied, and the others can be chosen', async () => {
@@ -436,6 +608,116 @@ describe('templates page', () => {
       expect(editor(w).exists()).toBe(false)
       expect(w.find('[data-test="theme-gone"]').exists()).toBe(false)
       expect(w.find('[data-test="theme-select"]').text()).toContain('default')
+    })
+  })
+
+  describe('a Save over something that was changed meanwhile', () => {
+    const at = (w: ReturnType<typeof mountPage>, name: string) => w.find(`[data-test="${name}"]`)
+    const editor = (w: ReturnType<typeof mountPage>) => w.findComponent({ name: 'TemplateEditor' })
+    const press = async (w: ReturnType<typeof mountPage>, name: string) => {
+      await at(w, name).trigger('click')
+      await flushPromises()
+    }
+    const typed = async (path = 'entry.twig') => {
+      routeState.query = { path }
+      saveTemplateMock.mockResolvedValue({ version_uuid: 'v1', warnings: [] })
+      const w = mountPage()
+      await flushPromises()
+      editor(w).vm.$emit('update:modelValue', 'typed')
+      await flushPromises()
+      return w
+    }
+
+    it('is not made; the text stays until one is chosen', async () => {
+      const w = await typed()
+      fetchTemplateMock.mockResolvedValue({ ...detail(), source: 'of 2.0.0' })
+      await press(w, 'save-template')
+      expect(saveTemplateMock).not.toHaveBeenCalled()
+      expect(at(w, 'template-changed').text()).toContain('not saved')
+      expect(editor(w).props('modelValue')).toBe('typed')
+      expect(at(w, 'save-template').attributes('disabled')).toBeUndefined()
+      await press(w, 'save-template') // pressed again, it says the same
+      expect(saveTemplateMock).not.toHaveBeenCalled()
+
+      await press(w, 'save-anyway')
+      expect(saveTemplateMock).toHaveBeenCalledExactlyOnceWith('entry.twig', 'typed', 'default')
+      expect(at(w, 'template-changed').exists()).toBe(false)
+    })
+
+    it('asks nothing where what is there now is what was typed', async () => {
+      const w = await typed()
+      fetchTemplateMock.mockResolvedValue({ ...detail(), source: 'typed' })
+      await press(w, 'save-template')
+      expect(saveTemplateMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('asks again where it was changed once more', async () => {
+      const w = await typed()
+      fetchTemplateMock.mockResolvedValue({ ...detail(), source: 'of 2.0.0' })
+      await press(w, 'save-template')
+      fetchTemplateMock.mockResolvedValue({ ...detail(), source: 'of 3.0.0' })
+      await press(w, 'save-anyway')
+      expect(saveTemplateMock).not.toHaveBeenCalled()
+      expect(at(w, 'template-changed').exists()).toBe(true)
+    })
+
+    it('the new one can be opened in its place', async () => {
+      const w = await typed()
+      const before = editor(w).vm
+      fetchTemplateMock.mockResolvedValue({ ...detail(), source: 'of 2.0.0' })
+      await press(w, 'save-template')
+      await press(w, 'open-new')
+      expect(editor(w).props('modelValue')).toBe('of 2.0.0')
+      expect(editor(w).vm).not.toBe(before)
+      expect(at(w, 'template-changed').exists()).toBe(false)
+      expect(saveTemplateMock).not.toHaveBeenCalled()
+      await press(w, 'save-template') // what is there now is what was opened
+      expect(saveTemplateMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('asks nothing where it is the same, or where it cannot be read', async () => {
+      const w = await typed()
+      await press(w, 'save-template')
+      expect(saveTemplateMock).toHaveBeenCalledTimes(1)
+      // Then it is what was just saved.
+      fetchTemplateMock.mockResolvedValue({ ...detail(), origin: 'db', source: 'typed' })
+      editor(w).vm.$emit('update:modelValue', 'typed more')
+      await press(w, 'save-template')
+      expect(saveTemplateMock).toHaveBeenCalledTimes(2)
+      fetchTemplateMock.mockRejectedValue(new TypeError('Failed to fetch'))
+      await press(w, 'save-template')
+      expect(saveTemplateMock).toHaveBeenCalledTimes(3)
+    })
+
+    it('custom.css that nobody saved is empty, and one that somebody saved is another', async () => {
+      const none = new ApiError('Not found.', 404, {}, null)
+      const w = await typed()
+      fetchTemplateMock.mockRejectedValue(none)
+      await press(w, 'template-item-custom.css')
+      editor(w).vm.$emit('update:modelValue', '.a {}')
+      await press(w, 'save-template')
+      expect(saveTemplateMock).toHaveBeenCalledExactlyOnceWith('custom.css', '.a {}', 'default')
+
+      await press(w, 'template-item-custom.css')
+      fetchTemplateMock.mockResolvedValue({ ...detail(), path: 'custom.css', source: '.b {}' })
+      editor(w).vm.$emit('update:modelValue', '.c {}')
+      await press(w, 'save-template')
+      expect(saveTemplateMock).toHaveBeenCalledTimes(1)
+      expect(at(w, 'template-changed').exists()).toBe(true)
+    })
+
+    it('is said to be not saved where another template was opened meanwhile', async () => {
+      const w = await typed()
+      let answer: (d: TemplateDetail) => void = () => {}
+      fetchTemplateMock.mockReturnValueOnce(new Promise((yes) => (answer = yes)))
+      await press(w, 'save-template')
+      fetchTemplateMock.mockResolvedValue({ ...detail(), path: 'entry/blog.twig', source: 'blog' })
+      await press(w, 'template-item-entry/blog.twig')
+      answer({ ...detail(), source: 'of 2.0.0' })
+      await flushPromises()
+      expect(saveTemplateMock).not.toHaveBeenCalled()
+      expect(notify.error.mock.calls[0]![1]).toContain('entry.twig was not saved')
+      expect(at(w, 'template-changed').exists()).toBe(false)
     })
   })
 

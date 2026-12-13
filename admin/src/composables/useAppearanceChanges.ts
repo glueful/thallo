@@ -25,6 +25,7 @@ function changeOf(value: unknown): AppearanceChange | null {
 }
 
 export function useAppearanceChanges() {
+  let isDisposed = false
   const listeners = new Set<(change: AppearanceChange) => void>()
   const emit = (value: unknown): void => {
     const change = changeOf(value)
@@ -46,7 +47,10 @@ export function useAppearanceChanges() {
   function notify(kind: AppearanceChangeKind): void {
     const change: AppearanceChange = { kind, at: Date.now() }
     if (channel !== null) {
-      channel.postMessage(change)
+      // What a page began can end after the page was left, when its own channel is closed.
+      const open = isDisposed ? new BroadcastChannel(CHANNEL) : channel
+      open.postMessage(change)
+      if (isDisposed) open.close()
       return
     }
     try {
@@ -63,6 +67,7 @@ export function useAppearanceChanges() {
   }
 
   function dispose(): void {
+    isDisposed = true
     listeners.clear()
     if (channel !== null) channel.close()
     else window.removeEventListener('storage', onStorage)

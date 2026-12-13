@@ -13,7 +13,7 @@ import {
 } from '@/queries/themes'
 import { useThemeConfirmation } from '@/composables/useThemeConfirmation'
 import { isRefused, liveOn, toTick } from '@/utils/themeReview'
-import { focusBack } from '../focusBack'
+import { focusBack, keepFocus } from '../focusBack'
 import ThemeConfirmMessage from './ThemeConfirmMessage.vue'
 import ThemeDownloadDialog from './ThemeDownloadDialog.vue'
 import ThemeReviewPanel from './ThemeReviewPanel.vue'
@@ -67,14 +67,13 @@ async function look(why = ''): Promise<void> {
   failure.value = null
   try {
     const next = await reviewThemeAction(props.action, props.card.name, mine.signal)
-    if (asked !== mine) return
     show(next, why)
     if (isFirst) {
       await nextTick()
       ;(panel.value?.$el as HTMLElement | undefined)?.focus()
     }
   } catch (error) {
-    if (asked !== mine) return
+    if (mine.signal.aborted) return
     const said = themeRefusal(error)
     show(null)
     failure.value = {
@@ -95,8 +94,12 @@ const missing = computed(() =>
 )
 /** Said for as long as the dialog is open: the theme is gone, and some of its files are not. */
 const left = ref('')
+/** It fades out, and its button is still there. */
+let isOver = false
+const button = useTemplateRef<{ $el: HTMLElement }>('button')
 
 async function submit(): Promise<void> {
+  if (isOver) return
   const wasLive = isLive.value
   const made = await confirm<ChangedThemes | DeletedTheme>((token, live) =>
     isDelete.value
@@ -111,22 +114,26 @@ async function submit(): Promise<void> {
     unsure.value = false
     left.value = ('left_behind' in made && made.left_behind) || ''
     emit('done', { live: wasLive, left: left.value || null })
-    if (left.value === '') close()
-    else show(null)
+    if (left.value === '') {
+      close()
+      return
+    }
+    show(null)
   }
+  await keepFocus(button.value?.$el)
 }
 
 // ── Closing ────────────────────────────────────────────────────────────────────────────────────
-function clear(): void {
+/** What it says stays until it is opened again: it can be read while it fades out. */
+function end(): void {
   stop()
   if (unsure.value) readAgain()
-  failure.value = null
-  left.value = ''
+  unsure.value = false
   downloading.value = false
-  reset()
 }
 function close(): void {
-  clear()
+  isOver = true
+  end()
   emit('update:open', false)
 }
 function onOpen(open: boolean): void {
@@ -142,12 +149,17 @@ watch(
   // By their values: the card is another object whenever the list was read again.
   [() => props.open, () => props.action, () => props.card.name] as const,
   ([open]) => {
-    clear()
-    if (open) void look()
+    end()
+    if (!open) return
+    isOver = false
+    failure.value = null
+    left.value = ''
+    reset()
+    void look()
   },
   { immediate: true },
 )
-onBeforeUnmount(clear)
+onBeforeUnmount(end)
 
 const title = computed(() =>
   left.value !== ''
@@ -217,7 +229,7 @@ const label = computed(() =>
             @click="downloading = true"
           />
         </div>
-        <p v-else-if="!isDelete" class="text-sm text-default wrap-anywhere">
+        <p v-else-if="!isDelete && review.installable" class="text-sm text-default wrap-anywhere">
           This is the version you had before{{ card.version ? ` ${card.version}` : '' }}. The one
           you have now is kept, so “Restore previous” can undo this as well.
         </p>
@@ -250,6 +262,7 @@ const label = computed(() =>
           />
           <UButton
             v-if="review && !isRefused(review) && !isDone"
+            ref="button"
             :icon="isDelete ? 'i-lucide-trash-2' : 'i-lucide-undo-2'"
             :color="isDelete ? 'error' : 'primary'"
             :label="label"

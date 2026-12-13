@@ -59,6 +59,8 @@ const WORDS = {
 const words = computed(() => WORDS[props.review.action])
 const check = computed(() => props.review.check)
 const refused = computed(() => isRefused(props.review))
+/** What a Delete does besides is not said of one that is refused: nothing of it happens. */
+const isKept = computed(() => props.review.in_use.length > 0)
 const liveNames = computed(() => liveOn(props.review))
 
 const picture = computed(() => {
@@ -163,7 +165,7 @@ const others = computed(() => [
     <slot v-if="!hasProblems(review)" />
 
     <div
-      v-if="review.in_use.length > 0"
+      v-if="isKept"
       class="space-y-2 rounded-lg border border-error/40 bg-error/5 p-3 text-default"
       data-test="theme-in-use"
     >
@@ -175,7 +177,7 @@ const others = computed(() => [
     </div>
 
     <ThemeFindings
-      v-if="review.notices.length > 0"
+      v-if="!isKept && review.notices.length > 0"
       :title="words.notices"
       :rows="texts(review.notices)"
       data-test="theme-notices"
@@ -262,7 +264,7 @@ const others = computed(() => [
       />
     </div>
 
-    <div v-if="overridden.length > 0" class="space-y-2" data-test="theme-overridden">
+    <div v-if="!isKept && overridden.length > 0" class="space-y-2" data-test="theme-overridden">
       <p class="text-sm text-default">{{ words.edited }}</p>
       <div class="max-h-72 space-y-2 overflow-y-auto">
         <ThemeFindings

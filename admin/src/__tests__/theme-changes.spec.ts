@@ -17,6 +17,13 @@ import type { ThemeReview } from '@/queries/themes'
 import type { ThemeCard } from '@/queries/templates'
 
 // Replace, Restore and Delete of one theme, against the routes as the server answers them.
+const notify = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }))
+vi.mock('@/composables/useNotify', () => ({ useNotify: () => notify }))
+const told = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/useAppearanceChanges', () => ({
+  useAppearanceChanges: () => ({ notify: told, onChange: () => () => {}, dispose: () => {} }),
+}))
+
 const ID = 'a'.repeat(32)
 const REPLACE_REVIEW = 'POST /themes/aurora/replace/review'
 const REPLACE = 'POST /themes/aurora/replace'
@@ -66,8 +73,20 @@ beforeEach(() => {
   setActivePinia(createPinia())
   document.body.innerHTML = ''
   reload.mockReset().mockResolvedValue([card])
+  for (const mock of [told, ...Object.values(notify)]) mock.mockReset()
 })
 afterEach(() => vi.unstubAllGlobals())
+
+/** An answer that comes when the spec says so, or never does. */
+function pending() {
+  let answer: (r: Response) => void = () => {}
+  let lose: (e: Error) => void = () => {}
+  const promise = new Promise<Response>((yes, no) => ((answer = yes), (lose = no)))
+  return { promise, answer: (r: Response) => answer(r), lose: () => lose(new TypeError('Failed')) }
+}
+/** A browser takes the focus from a button that is switched off; jsdom does not. */
+const loseFocus = () => (document.activeElement as HTMLElement | null)?.blur()
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!
 
 describe('Replace', () => {
   const replacement = (more: Partial<ThemeReview> = {}) =>
@@ -354,6 +373,100 @@ describe('Replace', () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps the focus in the dialog whatever comes of it', async () => {
+    const answers = [
+      () => {
+        throw new TypeError('Failed to fetch')
+      },
+      () => refusal(409, 'changed', 'It changed.', { review: replacement({ token: 'replace-2' }) }),
+    ]
+    themeServer({
+      [REPLACE_REVIEW]: () => ok({ review: replacement() }),
+      [REPLACE]: () => {
+        loseFocus()
+        return answers.shift()!()
+      },
+    })
+    await reviewing()
+    await press('theme-trust')
+    await press('theme-install')
+    expect(document.activeElement).toBe(q('theme-install'))
+    await press('theme-install')
+    expect(document.activeElement).toBe(dialog())
+  })
+
+  it('after that another zip can be chosen, and confirmed', async () => {
+    themeServer({
+      [REPLACE_REVIEW]: () => ok({ review: replacement() }),
+      [REPLACE]: () => refusal(422, 'taken', 'There is nothing left to do.'),
+    })
+    await reviewing()
+    await press('theme-trust')
+    await press('theme-install')
+    expect(q('theme-install')).toBeNull()
+    expect(q('theme-keeps')).toBeNull()
+    await press('theme-upload-another')
+    await send()
+    FakeUpload.last.arrived()
+    await FakeUpload.last.answer(ok({ upload: ID, review: review({ taken: 'Is taken.' }) }, 201))
+    await flushPromises()
+    expect(q('theme-install')).not.toBeNull()
+  })
+
+  it('promises a way back only for what can be confirmed', async () => {
+    themeServer({
+      [REPLACE_REVIEW]: () =>
+        ok({
+          review: replacement({
+            installable: false,
+            conflicts: [
+              {
+                workspace: workspace('Shop'),
+                file: 'a.twig',
+                line: 1,
+                message: 'No.',
+                refuses: true,
+              },
+            ] as never,
+          }),
+        }),
+    })
+    await reviewing()
+    expect(q('theme-conflicts')).not.toBeNull()
+    expect(q('theme-keeps')).toBeNull()
+  })
+
+  it('moves the focus to the review, and back to the menu at the end', async () => {
+    const from = document.body.appendChild(document.createElement('button'))
+    themeServer({ [REPLACE_REVIEW]: () => ok({ review: replacement() }) })
+    const w = await reviewing()
+    await w.setProps({ from })
+    expect(document.activeElement).toBe(q('theme-review'))
+    await w.setProps({ open: false })
+    await vi.waitFor(() => expect(document.activeElement).toBe(from))
+  })
+
+  it('left while it is made, how it ended is said all the same', async () => {
+    const answer = pending()
+    const server = themeServer({
+      [REPLACE_REVIEW]: () => ok({ review: replacement({ goes_live_on: going(['Shop']) }) }),
+      [REPLACE]: () => answer.promise,
+    })
+    const w = await reviewing()
+    await press('theme-trust')
+    await press('theme-live-tick')
+    await press('theme-install')
+    w.unmount()
+    expect(notify.success).not.toHaveBeenCalled()
+    answer.answer(changed())
+    await flushPromises()
+    expect(notify.success.mock.calls).toEqual([
+      ['Aurora was replaced', 'Visitors see it on the next page view.'],
+    ])
+    expect(told.mock.calls).toEqual([['themes'], ['appearance']])
+    expect(server.to(REPLACE)).toHaveLength(1)
+  })
+
   it('closing while the review is made throws the upload away', async () => {
     const server = themeServer({ [REPLACE_REVIEW]: () => new Promise(() => {}) })
     const w = await reviewing()
@@ -516,6 +629,95 @@ describe('Restore previous', () => {
     expect(q('theme-action-cancel')!.textContent).toContain('Close')
   })
 
+  it('moves the focus to the review, and keeps it in the dialog whatever comes of it', async () => {
+    const answers = [
+      () => {
+        throw new TypeError('Failed to fetch')
+      },
+      () =>
+        refusal(409, 'changed', '"Shop" would now use it.', {
+          review: previous({ token: 'restore-2', goes_live_on: going(['Shop']) }),
+        }),
+    ]
+    themeServer({
+      [RESTORE_REVIEW]: () => ok({ review: previous() }),
+      [RESTORE]: () => {
+        loseFocus()
+        return answers.shift()!()
+      },
+    })
+    await openAction('restore')
+    expect(document.activeElement).toBe(q('theme-review'))
+    q('theme-action')!.focus()
+    await press('theme-action') // lost: it can be pressed again
+    expect(document.activeElement).toBe(q('theme-action'))
+    await press('theme-action') // 409: there is something to tick first
+    expect(isOff('theme-action')).toBe(true)
+    expect(document.activeElement).toBe(dialog())
+  })
+
+  it('promises that it can be undone only where it can be done', async () => {
+    themeServer({
+      [RESTORE_REVIEW]: () =>
+        ok({
+          review: previous({
+            installable: false,
+            conflicts: [
+              {
+                workspace: workspace('Shop'),
+                file: 'a.twig',
+                line: 1,
+                message: 'No.',
+                refuses: true,
+              },
+            ] as never,
+          }),
+        }),
+    })
+    await openAction('restore')
+    expect(q('theme-conflicts')).not.toBeNull()
+    expect(said()).not.toContain('can undo this')
+  })
+
+  it('left while it is made: a refusal, a lost answer and what is done already are said', async () => {
+    for (const [end, kind, title, calls] of [
+      [
+        (a: ReturnType<typeof pending>) => a.answer(refusal(409, 'changed', 'It changed.')),
+        'error',
+        'Aurora was not restored',
+        [['themes']],
+      ],
+      [
+        (a: ReturnType<typeof pending>) => a.lose(),
+        'warning',
+        'It is not known whether Aurora was restored',
+        [['themes'], ['appearance']],
+      ],
+      [
+        (a: ReturnType<typeof pending>) => a.answer(refusal(422, 'taken', 'Nothing left to do.')),
+        'success',
+        'Nothing left to do.',
+        [['themes']],
+      ],
+    ] as const) {
+      for (const mock of [told, ...Object.values(notify)]) mock.mockReset()
+      const answer = pending()
+      const server = themeServer({
+        [RESTORE_REVIEW]: () => ok({ review: previous() }),
+        [RESTORE]: () => answer.promise,
+      })
+      const w = await openAction('restore')
+      await press('theme-action')
+      w.unmount()
+      end(answer)
+      await flushPromises()
+      expect(JSON.stringify(notify[kind].mock.calls)).toContain(title)
+      expect(Object.values(notify).flatMap((mock) => mock.mock.calls)).toHaveLength(1)
+      expect(told.mock.calls).toEqual(calls)
+      expect(server.to(RESTORE_REVIEW)).toHaveLength(1) // nobody is there to look at another
+    }
+  })
+
   it('a lost answer can be sent again; closing then reads the themes', async () => {
     const server = themeServer({
       [RESTORE_REVIEW]: () => ok({ review: previous() }),
@@ -529,8 +731,10 @@ describe('Restore previous', () => {
     await press('theme-action')
     expect(server.to(RESTORE).map((c) => c.body!.review)).toEqual(['restore-1', 'restore-1'])
     await press('theme-action-cancel')
-    expect(reload).toHaveBeenCalledTimes(1)
     expect(w.emitted('update:open')).toEqual([[false]])
+    await w.setProps({ open: false })
+    w.unmount()
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('stays open while it works, and drops the review of a closed dialog', async () => {
@@ -549,11 +753,13 @@ describe('Restore previous', () => {
     let late: (r: Response) => void = () => {}
     themeServer({ [RESTORE_REVIEW]: () => new Promise((yes) => (late = yes)) })
     const closed = await openAction('restore')
+    await press('theme-action-cancel')
+    expect(q('theme-action-error')).toBeNull() // it fades out: giving up is no failure
     await closed.setProps({ open: false })
-    late(ok({ review: previous() }))
-    await flushPromises()
+    const first = late
     themeServer({ [RESTORE_REVIEW]: () => new Promise(() => {}) })
     await closed.setProps({ open: true })
+    first(ok({ review: previous() }))
     await flushPromises()
     expect(q('theme-review')).toBeNull()
   })
@@ -619,6 +825,72 @@ describe('Delete', () => {
     expect(q('theme-download')).not.toBeNull()
     expect(server.to('GET /themes/aurora/download/check?overrides=1')).toHaveLength(1)
     expect(q('theme-action')).not.toBeNull()
+  })
+
+  it('says what it said until it is closed', async () => {
+    const server = themeServer({
+      [DELETE_REVIEW]: () => ok({ review: deleteReview() }),
+      [DELETE]: () => ok({ theme: 'aurora', themes: ['default'], left_behind: null }),
+    })
+    const w = await openAction('delete')
+    await press('theme-action')
+    expect(w.emitted('update:open')).toEqual([[false]])
+    // The page has not closed it yet, as while it fades out.
+    expect(said()).not.toContain('Looking where')
+    expect(said()).toContain('This deletes the theme for good')
+    await press('theme-action') // a second press, as it fades out
+    expect(server.to(DELETE)).toHaveLength(1)
+    await w.setProps({ open: false })
+    await w.setProps({ open: true })
+    await flushPromises()
+    expect(q('theme-action')).not.toBeNull()
+    expect(isOff('theme-action')).toBe(false)
+  })
+
+  it('left while it is made, what stayed on the server is said too', async () => {
+    const answer = pending()
+    themeServer({
+      [DELETE_REVIEW]: () => ok({ review: deleteReview() }),
+      [DELETE]: () => answer.promise,
+    })
+    const w = await openAction('delete')
+    await press('theme-action')
+    w.unmount()
+    answer.answer(ok({ theme: 'aurora', themes: ['default'], left_behind: 'Some files stay.' }))
+    await flushPromises()
+    expect(notify.success.mock.calls).toEqual([['Aurora was deleted', 'Some files stay.']])
+    expect(told.mock.calls).toEqual([['themes']])
+  })
+
+  it('refused, it does not say what would happen', async () => {
+    themeServer({
+      [DELETE_REVIEW]: () =>
+        ok({
+          review: deleteReview({
+            installable: false,
+            in_use: ['It is the chosen theme of "Shop".'],
+            notices: ['The folder "themes/aurora" on the server is deleted too.'],
+            overridden: [{ workspace: workspace('Shop'), files: ['a.twig'], more: 0 }] as never,
+          }),
+        }),
+    })
+    await openAction('delete')
+    expect(q('theme-in-use')).not.toBeNull()
+    expect(said()).not.toContain('switched off')
+    expect(said()).not.toContain('What else happens')
+    expect(said()).not.toContain('is deleted too')
+  })
+
+  it('the focus goes to the gallery where the menu is gone', async () => {
+    themeServer({ [DELETE_REVIEW]: () => ok({ review: deleteReview() }) })
+    const gallery = document.body.appendChild(document.createElement('div'))
+    gallery.innerHTML = '<button tabindex="-1"></button><button tabindex="0"></button>'
+    gallery.dataset.test = 'theme-gallery'
+    const from = document.body.appendChild(document.createElement('button'))
+    const w = await openAction('delete', { from })
+    from.remove()
+    await w.setProps({ open: false })
+    await vi.waitFor(() => expect(document.activeElement).toBe(gallery.lastElementChild))
   })
 
   it('a download goes on when the list is read again', async () => {
