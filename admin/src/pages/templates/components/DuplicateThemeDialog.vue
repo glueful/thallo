@@ -12,8 +12,6 @@ const props = defineProps<{
   open: boolean
   /** The theme that is copied. */
   from: string
-  /** Where it was picked; the copy is made for no other one. */
-  workspace: string | null
 }>()
 const emit = defineEmits<{
   'update:open': [open: boolean]
@@ -107,7 +105,7 @@ async function submit(): Promise<void> {
     }
   }
   const wasLive = isLive.value
-  const made = await confirm((token, live) => copyTheme(token, live, props.workspace))
+  const made = await confirm(copyTheme)
   if (made === 'changed') {
     isShown.value = true
   } else if (made === 'again') {

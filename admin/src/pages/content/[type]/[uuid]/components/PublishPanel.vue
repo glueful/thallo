@@ -11,6 +11,7 @@ import { useCapabilitiesStore } from '@/stores/capabilities'
 import { runtimeConfig } from '@/runtime/config'
 import { useNotify } from '@/composables/useNotify'
 import { localeStatus } from './localeStatus'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 const props = defineProps<{
   uuid: string
@@ -58,6 +59,8 @@ watch(
 // The save affordance only appears when the slug is actually dirty — routes are
 // otherwise not a separate "workflow" competing with Publish.
 const slugDirty = computed(() => slug.value !== savedSlug.value)
+// The suggestion is nobody's edit.
+useUnsaved('Slug', () => slugTouched.value && slugDirty.value)
 const saveRoute = useSaveRoute(props.uuid, props.locale)
 async function onSaveRoute() {
   try {

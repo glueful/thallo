@@ -8,7 +8,7 @@ import UserDetailPane from './components/UserDetailPane.vue'
 import UserCreateModal from './components/UserCreateModal.vue'
 import UserBulkImportModal from './components/UserBulkImportModal.vue'
 
-definePage({ meta: { requiresAuth: true } })
+definePage({ meta: { requiresAuth: true, installWide: true } })
 
 const caps = useCapabilitiesStore()
 caps.ensureLoaded()

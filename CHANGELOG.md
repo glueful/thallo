@@ -83,12 +83,16 @@ as the next release, never a mutated tag.
   one that a link in the `themes` folder leads to. A copy that fails halfway, on a full disk for
   example, leaves no folder behind. When the server cannot write to one of its folders, the message
   names it and says what to do.
-- **The Theme editor never saves a template to another workspace.** A template stayed open when another
-  workspace was selected, and Save then wrote it to that one, live. It now closes, and the list of the
-  new workspace shows. With unsaved edits you are asked first, and can stay. If you lose access to a
-  workspace while you edit, your text stays on the screen so that you can copy it, with the reason why
-  it cannot be saved. It can be saved again once its own workspace is selected. Restoring a version,
-  removing a change and duplicating a theme are held to the same.
+- **The admin never saves what belongs to one workspace into another.** On a site with several
+  workspaces, a page kept what it showed when another workspace was selected, and the next Save wrote
+  it to that one, live. This could happen on Settings › General, Accounts and Signup, Appearance,
+  Navigation, Header & footer, Layouts, Commerce › Settings, block types, content types, Collections
+  and the Theme editor. Now the admin loads again when you switch, and every page starts afresh. A
+  page about one thing, such as an order, leads to its list. With unsaved edits you are asked first on
+  these pages and in the entry editor, and can stay. A few smaller forms and dialogs cannot ask: save
+  those before you switch. If you lose access to a workspace while you edit, your text stays on the
+  screen so that you can copy it, with the reason why it cannot be saved, and you go on in another
+  workspace when you choose to.
 - **Undo in the Theme editor stays in the template you have open.** After you opened a second template,
   Undo brought back the text of the first, and Save then put it into the second. Each template you open
   now has its own history.

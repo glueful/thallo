@@ -20,6 +20,7 @@ import {
 import { useTenancyAccessStore } from '@/stores/tenancyAccess'
 import { useNotify } from '@/composables/useNotify'
 import { toApiError } from '@/api/errors'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
@@ -48,6 +49,7 @@ const baseline = ref<{ defaultGateway: string; enabled: Record<string, boolean> 
   enabled: {},
 })
 const dirty = ref(false)
+useUnsaved('Payments', () => dirty.value)
 let syncing = false
 
 function hydrate(): void {

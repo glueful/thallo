@@ -15,6 +15,7 @@ import { useNotify } from '@/composables/useNotify'
 import FieldCard from './FieldCard.vue'
 import DropConfirmModal from './DropConfirmModal.vue'
 import ScopesPanel from '../[name]/components/ScopesPanel.vue'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 
 const props = defineProps<{ open: boolean; name: string }>()
 const emit = defineEmits<{
@@ -71,6 +72,15 @@ const access = reactive<{ read: AccessLevel; write: AccessLevel; delete: AccessL
   delete: 'scoped',
 })
 
+// Only while it is open: closing it is how its edits are dropped.
+const edits = useUnsavedForm(
+  () => props.name,
+  () =>
+    props.open
+      ? [fields.value.map(({ open: _, ...field }) => field), droppedNames.value, access]
+      : null,
+)
+
 function buildFields(col: Collection): FieldRow[] {
   const rows: FieldRow[] = [
     ...SYSTEM_FIELDS.map((s) => ({
@@ -110,6 +120,7 @@ watch(
     access.read = col.accessPolicy.read
     access.write = col.accessPolicy.write
     access.delete = col.accessPolicy.delete
+    edits.kept()
   },
   { immediate: true },
 )

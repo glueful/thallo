@@ -2,6 +2,7 @@
 import { reactive, watch } from 'vue'
 import { useSeoMeta, useSaveSeoMeta, type SeoMeta } from '@/queries/seo'
 import { useNotify } from '@/composables/useNotify'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 
 const props = defineProps<{ uuid: string; locale: string; enabled: boolean }>()
 const { success, error: notifyError } = useNotify()
@@ -35,6 +36,8 @@ const { data } = useSeoMeta(
 )
 const save = useSaveSeoMeta(props.uuid, props.locale)
 
+const edits = useUnsavedForm('SEO', () => form)
+
 // Hydrate ONCE per mount (the parent keys us by `${uuid}-${locale}`, so a locale switch remounts and
 // resets this guard). A later background refetch must not overwrite in-progress edits.
 let hydrated = false
@@ -50,6 +53,7 @@ watch(
     form.twitter_card = d.twitter_card || TWITTER_NONE
     form.robots = d.robots ?? 'index'
     hydrated = true
+    edits.kept()
   },
   { immediate: true },
 )
@@ -67,8 +71,10 @@ async function onSave() {
     twitter_card: form.twitter_card === TWITTER_NONE ? null : form.twitter_card,
     robots: form.robots,
   }
+  const edited = edits.now()
   try {
     await save.mutateAsync(payload)
+    edits.kept(edited)
     success('SEO saved')
   } catch (e) {
     notifyError(e, 'Couldn’t save SEO')

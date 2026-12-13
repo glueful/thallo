@@ -2,9 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { encryptData, decryptData } from '@/plugins/pinia-persist-plugin'
 
-// The API client captures `fetch` when it is created: stub it before the store (and client) load.
 const fetch = vi.fn()
-vi.stubGlobal('fetch', fetch)
 const { SESSION_PERSIST_KEY, SESSION_PERSIST_SECRET, useSessionStore } =
   await import('@/stores/session')
 const realNavigator = globalThis.navigator
@@ -65,6 +63,7 @@ describe('session refresh across tabs', () => {
   beforeEach(() => {
     localStorage.clear()
     fetch.mockReset()
+    vi.stubGlobal('fetch', fetch)
   })
   afterEach(() => {
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: realNavigator })

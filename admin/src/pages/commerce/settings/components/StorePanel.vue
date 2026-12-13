@@ -15,6 +15,7 @@ import {
 import { useNotify } from '@/composables/useNotify'
 import { toApiError } from '@/api/errors'
 import { percentFromBps } from '@/queries/manualDiscounts'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 defineProps<{ canManage: boolean }>()
 
@@ -41,6 +42,7 @@ const form = reactive({
   sellerTaxId: '',
 })
 const dirty = ref(false)
+useUnsaved('Store', () => dirty.value)
 let syncing = false
 
 type DiscountLimitMode = 'default' | 'none' | 'limit'

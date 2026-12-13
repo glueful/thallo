@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryCache } from '@pinia/colada'
 import type { MaybeRefOrGetter } from 'vue'
 import { authFetch } from '@/api/authFetch'
+import { signedIn } from '@/api/signedIn'
 import { runtimeConfig } from '@/runtime/config'
 
 export interface TenantSummary {
@@ -20,7 +21,7 @@ export interface TenantSummary {
 export const qkMyTenants = () => ['tenancy', 'my-tenants'] as const
 
 export async function fetchMyTenants(): Promise<TenantSummary[]> {
-  const json = await authFetch(`${runtimeConfig.apiBase}/tenancy/my-tenants`)
+  const json = await signedIn(() => authFetch(`${runtimeConfig.apiBase}/tenancy/my-tenants`))
   const data = (json.data ?? json) as { tenants?: TenantSummary[] }
   return Array.isArray(data.tenants) ? data.tenants : []
 }

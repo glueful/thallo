@@ -15,6 +15,7 @@ import {
 import PartialRow from './components/PartialRow.vue'
 import TemplateRow from './components/TemplateRow.vue'
 import TestEmailModal from './components/TestEmailModal.vue'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
@@ -75,6 +76,7 @@ const transportItems = computed(() =>
 const mailerTransports = ref<Record<string, string>>({})
 
 const dirty = ref(false)
+useUnsaved('Email', () => dirty.value)
 let syncing = false
 watch(form, () => {
   if (!syncing) dirty.value = true

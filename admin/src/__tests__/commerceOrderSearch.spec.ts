@@ -416,7 +416,7 @@ describe('downloadOrdersCsv', () => {
     await downloadOrdersCsv(ORDER_SEARCH_DEFAULTS)
 
     const [, init] = fetchMock.mock.calls[0]!
-    expect((init as RequestInit).headers).toEqual({})
+    expect((init as RequestInit).headers).not.toHaveProperty('authorization')
   })
 
   it('throws a generic error for a non-422 failure, via the shared responseError path', async () => {

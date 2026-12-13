@@ -11,6 +11,7 @@ import {
 import { toApiError } from '@/api/errors'
 import { slugify } from '@/utils/slugify'
 import { useNotify } from '@/composables/useNotify'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
@@ -39,6 +40,7 @@ const state = reactive({
 const fields = ref<ContentTypeField[]>([])
 const previewOpen = ref(false)
 const createForm = useTemplateRef<Form<Schema>>('createForm')
+useUnsavedForm('New content type', () => [state, fields.value]).kept()
 
 // Auto-derive the slug from the name until the user edits the slug directly.
 const slugTouched = ref(false)

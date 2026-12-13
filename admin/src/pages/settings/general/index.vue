@@ -8,6 +8,7 @@ import { useContentTypes } from '@/queries/contentTypes'
 import ReferencePicker from '@/fields/components/ReferencePicker.vue'
 import { useNotify } from '@/composables/useNotify'
 import { client } from '@/api/client'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
@@ -32,6 +33,7 @@ const { form, dirty, payload, saved } = useSettingsForm(data, {
   admin_url: '',
   listing_types: [] as string[],
 })
+useUnsaved('General', () => dirty.value)
 
 // Homepage picker (homepage-setting spec §1): the entries query is
 // type-scoped, so picking = choose a type, then search its entries.

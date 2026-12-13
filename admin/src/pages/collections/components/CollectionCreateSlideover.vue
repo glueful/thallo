@@ -14,6 +14,7 @@ import { toApiError } from '@/api/errors'
 import { useNotify } from '@/composables/useNotify'
 import FieldCard from './FieldCard.vue'
 import { VueDraggable } from 'vue-draggable-plus'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 
 // `prefill` opens the form pre-populated from an existing collection (the Duplicate action); the
 // user reviews and clicks Create — nothing is created until then.
@@ -142,6 +143,15 @@ watch(
     access.write = 'scoped'
     access.delete = 'scoped'
   },
+)
+
+const edits = useUnsavedForm('New collection', () =>
+  props.open ? [state, fields.value.map(({ open: _, ...field }) => field), access] : null,
+)
+watch(
+  () => props.open,
+  (open) => open && edits.kept(),
+  { immediate: true },
 )
 
 function addField(type: CollectionFieldType) {

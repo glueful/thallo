@@ -53,6 +53,11 @@ What is proven, in Chromium:
   downloads the default theme with a change made in the Theme editor, uploads the zip, installs it
   under a free name, chooses it, sees it in the preview and saves; the site then shows it.
 
+- `workspace-switch` — a site with two workspaces, with made-up answers: on each page that saves
+  something of a workspace, another one is selected by hand, with and without edits, and the workspace
+  is lost. Nothing is ever written to the other workspace, edits are asked about or kept on the
+  screen, and the page starts afresh.
+
 `theme-upload` is the one proof with a site behind it. It starts `scripts/theme-upload-proof`, which
 serves this checkout with PHP's own web server on port 4794 (`THEME_PROOF_PORT`) against the test
 database, makes the user who signs in, and takes everything away when the proof ends: the theme in

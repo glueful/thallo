@@ -2,18 +2,19 @@ import createClient, { type Middleware } from 'openapi-fetch'
 import type { paths } from './schema'
 import type { paths as corePaths } from './core-schema'
 import { runtimeConfig } from '@/runtime/config'
-import { letGoOfLostWorkspace } from './lostWorkspace'
+import { checkWorkspace } from './lostWorkspace'
+import { send } from './send'
 
 // Admin client: the bulk of the app. baseUrl = apiBase (/v1/admin), schema paths are relative
 // (client.GET('/content-types')). Full auth: Bearer + refresh-on-401.
-export const client = createClient<paths>({ baseUrl: runtimeConfig.apiBase })
+export const client = createClient<paths>({ baseUrl: runtimeConfig.apiBase, fetch: send })
 
 // Core client: everything OUTSIDE /v1/admin (auth, account, 2FA, me, users, blobs, …). baseUrl is
 // empty (same-origin) and schema paths are FULL (core.POST('/v1/auth/login')). It attaches the
 // Bearer when one exists — so protected core endpoints like /v1/me work — but it does NOT
 // refresh-on-401: it also carries the PRE-token auth endpoints (login, forgot-password), where a
 // refresh loop is nonsensical. A 401 here surfaces to the caller / router guard instead.
-export const core = createClient<corePaths>({ baseUrl: '' })
+export const core = createClient<corePaths>({ baseUrl: '', fetch: send })
 
 // Attach the bearer from the session store on every request. Imported lazily inside the
 // hook to avoid a Pinia<->client module cycle at load time.
@@ -34,7 +35,7 @@ const authMiddleware: Middleware = {
     return request
   },
   async onResponse({ request, response }) {
-    if (request.headers.has('X-Tenant-Id')) await letGoOfLostWorkspace(response)
+    if (request.headers.has('X-Tenant-Id')) await checkWorkspace(response)
     return response
   },
 }
@@ -51,7 +52,7 @@ const authMiddleware: Middleware = {
 // when its KEY is collected, and the Request stays reachable for as long as the caller holds the
 // response — so the entry is deleted the moment the response arrives instead. That is precisely
 // when the clone has either been used for the retry or can never be used again: one 401 gets one
-// refresh + one retry, and the retry is a fresh `fetch()` outside this middleware, so nothing
+// refresh + one retry, and the retry is a fresh `send()` outside this middleware, so nothing
 // downstream ever looks the entry up a second time.
 let refreshing: Promise<boolean> | null = null
 const pristineRequests = new WeakMap<Request, Request>()
@@ -78,7 +79,7 @@ const refreshMiddleware: Middleware = {
     // Re-clone the pristine copy so its body is still intact if openapi-fetch retries again.
     const retry = (pristine ?? request).clone()
     retry.headers.set('authorization', `Bearer ${session.accessToken ?? ''}`)
-    return fetch(retry)
+    return send(retry)
   },
 }
 

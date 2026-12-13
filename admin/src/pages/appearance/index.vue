@@ -56,6 +56,7 @@ import {
   tabsHolding,
   type AppearanceTab,
 } from './appearanceTabs'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
@@ -84,6 +85,7 @@ const { form, dirty, payload, saved, adopt } = useSettingsForm(
   },
   { manual: ['theme_brand_colors'] },
 )
+useUnsaved('Appearance', () => dirty.value)
 /** Read, never written here: the favicon preview's tab title, and what a preview opens through. */
 const siteName = computed(() => data.value?.site_name ?? '')
 

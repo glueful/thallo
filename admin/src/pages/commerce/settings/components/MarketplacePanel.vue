@@ -8,6 +8,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import { useMarketplaceSettings, useMarketplaceMutations } from '@/queries/commerceSettings'
 import { useNotify } from '@/composables/useNotify'
 import { toApiError } from '@/api/errors'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 defineProps<{ canManage: boolean }>()
 
@@ -35,6 +36,7 @@ const sellerItems = computed(() => [
 const commission = reactive({ kind: 'percentage', percent: '', fixed: '' })
 let syncing = false
 const dirty = ref(false)
+useUnsaved('Marketplace', () => dirty.value)
 
 watch(
   marketplace,

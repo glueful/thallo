@@ -9,6 +9,7 @@ import {
 } from '@/queries/contentTypes'
 import { useNotify } from '@/composables/useNotify'
 import { useGeneralSettings, useGeneralSettingsMutations } from '@/queries/generalSettings'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
@@ -23,10 +24,16 @@ const { updateMeta, updateSchema, remove } = useContentTypeMutations()
 // A local, editable copy of the schema. Re-seeded whenever the fetched type changes (load/refetch);
 // PATCH /content-types/{slug}/schema replaces the schema wholesale, so we send the whole array.
 const localSchema = ref<ContentTypeField[]>([])
+const edits = useUnsavedForm(
+  () => data.value?.name ?? slug.value,
+  () => localSchema.value,
+)
 watch(
   data,
   (ct) => {
-    if (ct) localSchema.value = ct.schema.map((f) => ({ ...f, enum: [...(f.enum ?? [])] }))
+    if (!ct) return
+    localSchema.value = ct.schema.map((f) => ({ ...f, enum: [...(f.enum ?? [])] }))
+    edits.kept()
   },
   { immediate: true },
 )
@@ -37,11 +44,13 @@ async function onSaveSchema() {
     notifyError(new Error(fieldError), 'Check the fields')
     return
   }
+  const edited = edits.now()
   try {
     await updateSchema.mutateAsync({
       slug: slug.value,
       schema: localSchema.value.map((f) => ({ ...f, name: f.name.trim() })),
     })
+    edits.kept(edited)
     success('Schema saved', 'Field changes were applied.')
   } catch (e) {
     notifyError(e, 'Couldn’t save schema')

@@ -18,6 +18,7 @@ import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useNotify } from '@/composables/useNotify'
 import { ApiError } from '@/api/errors'
 import MenuTreeEditor from './components/MenuTreeEditor.vue'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
@@ -107,6 +108,7 @@ async function moveMenu(index: number, delta: number): Promise<void> {
 // tree by item uuid instead of replacing it.
 const working = ref<NavTreeItem[]>([])
 const dirty = ref(false)
+useUnsaved('Navigation', () => dirty.value)
 
 // Add-page picker (nav-entry-items design): pick a published public entry,
 // push an entry-kind item with EMPTY labels — the label inherits the page

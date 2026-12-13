@@ -8,6 +8,7 @@ import { validateContentTypeFields, type ContentTypeField } from '@/queries/cont
 import { toApiError } from '@/api/errors'
 import { useNotify } from '@/composables/useNotify'
 import BlockTypeStyleSettings from './components/BlockTypeStyleSettings.vue'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
@@ -35,6 +36,7 @@ const { data: styleOptions } = useBlockTypeStyleOptions()
 const styleGroups = ref<string[]>([])
 const styleError = ref<string | null>(null)
 const createForm = useTemplateRef<Form<Schema>>('createForm')
+useUnsavedForm('New block type', () => [state, fields.value, styleGroups.value]).kept()
 
 // Auto-derive the slug from the label until the user edits the slug directly.
 const slugTouched = ref(false)
