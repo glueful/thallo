@@ -257,8 +257,9 @@ final class TemplateLinter
 
     /**
      * The policy ALONE: what a template may use at all. It is the same answer for as long as
-     * TemplatePolicy::CACHE_VERSION is, so it is what a template in use is held to; what a block's
-     * type asks changes with the type, and only says how well the template goes with it.
+     * TemplatePolicy::CACHE_VERSION and the version of Twig are, so it is what a template in use is
+     * held to; what a block's type asks changes with the type, and only says how well the template
+     * goes with it.
      *
      * @return list<array{line:int,message:string}> empty = it may be drawn
      */

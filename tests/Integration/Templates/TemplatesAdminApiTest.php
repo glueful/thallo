@@ -252,6 +252,14 @@ final class TemplatesAdminApiTest extends AppTestCase
             ->lint('<p>plain</p>', 'blocks/notice_board.twig'));
         self::assertSame([], $show('blocks/notice_board.twig')['violations']);
 
+        // Reading all of this one could end PHP.
+        $repo->save('default', 'large.twig', str_repeat('y', 600 * 1024) . '{% nope %}', null);
+        self::assertSame(
+            [['line' => 1, 'message' => 'This template is too large to check. '
+                . 'The template has 601 KB, and may have at most 512 KB.']],
+            $show('large.twig')['violations'],
+        );
+
         $repo->save('default', 'custom.css', 'a{} {% nope %}', null);
         self::assertSame([], $show('custom.css')['violations']);
         foreach (['assets/site.css', 'index.twig', 'blocks/html.twig'] as $file) {

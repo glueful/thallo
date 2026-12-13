@@ -8,6 +8,7 @@ use Glueful\Bootstrap\ApplicationContext;
 use Glueful\Cache\CacheStore;
 use Psr\Log\LoggerInterface;
 use Thallo\Tenancy\Cache\TenantCacheSegment;
+use Twig\Environment;
 use Twig\Error\LoaderError;
 use Twig\Loader\LoaderInterface;
 use Twig\Source;
@@ -28,11 +29,11 @@ use Twig\Source;
  */
 final class DatabaseTemplateLoader implements LoaderInterface
 {
-    /** @var array<string,string>|null path => current_version_uuid; null = reload */
-    private ?array $map = null;
-
     /** A month, the longest that every store keeps something; then it is worked out again. */
     private const REMEMBERED = 2_592_000;
+
+    /** @var array<string,string>|null path => current_version_uuid; null = reload */
+    private ?array $map = null;
 
     /** @var array<string,bool> cache key => whether that version passes the policy */
     private array $passed = [];
@@ -138,19 +139,31 @@ final class DatabaseTemplateLoader implements LoaderInterface
         return $this->passed[$key];
     }
 
-    /** @internal where the answers for the edits of one theme are kept, by their cache keys */
-    public static function answersKey(string $prefix, string $theme, int $policy): string
+    /**
+     * @internal where the answers for the edits of one theme are kept, by their cache keys. Another
+     * version of Twig may read a template another way. What is compiled has that version in its name
+     * already, from Twig itself.
+     */
+    public static function answersKey(string $prefix, string $theme, int $policy, string $twig): string
     {
-        return 'theme:edits:' . hash('sha256', $prefix . "\0" . $theme . "\0" . $policy);
+        return 'theme:edits:' . hash('sha256', implode("\0", [$prefix, $theme, $policy, $twig]));
+    }
+
+    private function whereKept(): string
+    {
+        return self::answersKey(
+            $this->prefix(),
+            $this->theme(),
+            TemplatePolicy::CACHE_VERSION,
+            Environment::VERSION,
+        );
     }
 
     /** @return array<string,bool> */
     private function kept(): array
     {
         try {
-            $kept = $this->cache?->get(
-                self::answersKey($this->prefix(), $this->theme(), TemplatePolicy::CACHE_VERSION),
-            );
+            $kept = $this->cache?->get($this->whereKept());
         } catch (\Throwable) {
             return []; // the answers are worked out again
         }
@@ -166,7 +179,7 @@ final class DatabaseTemplateLoader implements LoaderInterface
         }
         try {
             $this->cache?->set(
-                self::answersKey($this->prefix(), $this->theme(), TemplatePolicy::CACHE_VERSION),
+                $this->whereKept(),
                 array_intersect_key($this->passed + $this->kept(), $current),
                 self::REMEMBERED,
             );

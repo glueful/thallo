@@ -237,12 +237,18 @@ final class DbTemplateLoaderTest extends AppTestCase
         $this->repo()->save('default', 'entry/report.twig', '{{ names|sort|join }}', null);
         $loader = $this->env('default', $cache)->getLoader();
         $key = $loader->getCacheKey('entry/report.twig');
-        $said = static fn (int $policy): string => DatabaseTemplateLoader::answersKey('', 'default', $policy);
+        $said = static fn (int $policy): string
+            => DatabaseTemplateLoader::answersKey('', 'default', $policy, Environment::VERSION);
         // What the rules before these, and the ones after, said of this same version.
         $rules = TemplatePolicy::CACHE_VERSION;
         foreach ([$rules - 1, $rules + 1] as $other) {
             $cache->set($said($other), [str_replace(":policy:{$rules}", ":policy:{$other}", $key) => false]);
         }
+        // Another version of Twig may read it another way.
+        $cache->set(
+            DatabaseTemplateLoader::answersKey('', 'default', $rules, Environment::VERSION . '1'),
+            [$key => false],
+        );
         self::assertTrue($loader->exists('entry/report.twig'));
         self::assertSame([$key => true], $cache->get($said($rules))); // and nothing of the version before
         $cache->set($said($rules), [$key => false]);
@@ -258,7 +264,12 @@ final class DbTemplateLoaderTest extends AppTestCase
         $broken->method('set')->willThrowException(new \RuntimeException('no cache'));
         $strange = new ArrayCacheDriver();
         $key = $this->env()->getLoader()->getCacheKey('entry/report.twig');
-        $at = DatabaseTemplateLoader::answersKey('', 'default', TemplatePolicy::CACHE_VERSION);
+        $at = DatabaseTemplateLoader::answersKey(
+            '',
+            'default',
+            TemplatePolicy::CACHE_VERSION,
+            Environment::VERSION,
+        );
         $strange->set($at, [$key => 'else']);
         $stranger = new ArrayCacheDriver();
         $stranger->set($at, 'something');
