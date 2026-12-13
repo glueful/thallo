@@ -12,6 +12,8 @@ use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Render\RenderContextExtension;
 use Thallo\Render\Templates\TemplateLinter;
+use Thallo\Render\Themes\Archive\ThemeArchiveReader;
+use Thallo\Render\Themes\Archive\ThemeArchiveWriter;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
@@ -88,6 +90,13 @@ final class ThemeChangeServices
             $this->seconds,
             $step,
         );
+    }
+
+    /** @param ?callable(string): void $step */
+    public function writer(?callable $step = null, ?ThemeArchiveReader $reader = null): ThemeArchiveWriter
+    {
+        $reader ??= $this->container->get(ThemeArchiveReader::class);
+        return new ThemeArchiveWriter($this->check(), $reader, $this->seconds, $step);
     }
 
     public function usage(): ThemeUsage

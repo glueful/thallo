@@ -310,7 +310,7 @@ final class ThemeArchiveReader
     }
 
     /** A name nobody has checked, fit to be shown: its end says most. */
-    private static function shown(string $name): string
+    public static function shown(string $name): string
     {
         $name = (string) preg_replace('/[\p{C}\p{Zl}\p{Zp}]/u', '?', mb_scrub($name, 'UTF-8'));
         return mb_strlen($name, 'UTF-8') > 100 ? '…' . mb_substr($name, -99, null, 'UTF-8') : $name;

@@ -63,6 +63,7 @@ use Thallo\Render\Http\Controllers\StyleSchemaController;
 use Thallo\Render\Http\Controllers\RuntimeAssetController;
 use Thallo\Render\Http\Controllers\ThemeScreenshotController;
 use Thallo\Render\Themes\Archive\ThemeArchiveReader;
+use Thallo\Render\Themes\Archive\ThemeArchiveWriter;
 use Thallo\Render\Themes\Check\TemplateDependencies;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\ThemeCheck;
@@ -279,6 +280,10 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ThemeArchiveReader::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeArchiveReader'],
+            ],
+            ThemeArchiveWriter::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeArchiveWriter'],
             ],
             ThemeIncoming::class => [
                 'shared' => true,
@@ -585,6 +590,14 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             (int) config($context, 'render.themes.max_zip_bytes', 20971520),
             (int) config($context, 'render.themes.max_unpacked_bytes', 52428800),
             (int) config($context, 'render.themes.max_files', 2000),
+        );
+    }
+
+    public static function makeThemeArchiveWriter(ContainerInterface $container): ThemeArchiveWriter
+    {
+        return new ThemeArchiveWriter(
+            $container->get(ThemeCheck::class),
+            $container->get(ThemeArchiveReader::class),
         );
     }
 

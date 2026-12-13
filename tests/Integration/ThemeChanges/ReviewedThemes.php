@@ -100,7 +100,8 @@ trait ReviewedThemes
         $row = (array) $rows[0];
         self::assertSame([$action, 'themes', 'theme'], [$row['action'], $row['category'], $row['target_type']]);
         $said = json_decode((string) $row['context'], true);
-        unset($said['event_id']);
+        // The last two are of a page that a test before this one asked for, in the same process.
+        unset($said['event_id'], $said['ip'], $said['user_agent']);
         self::assertEquals($details, $said);
         return $row;
     }

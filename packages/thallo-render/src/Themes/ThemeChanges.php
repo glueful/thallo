@@ -210,7 +210,7 @@ final class ThemeChanges
     }
 
     /** Where PHP would stop it sooner; where that may not be set, it stays. */
-    private static function takeTime(): void
+    public static function takeTime(): void
     {
         $limit = (int) ini_get('max_execution_time');
         if ($limit > 0 && $limit < self::SECONDS_OF_PHP && function_exists('set_time_limit')) {
