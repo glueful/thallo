@@ -14,6 +14,7 @@
  *   no-posix   PHP cannot say who the user is
  *   no-group   nothing belongs to the group of themes/, and nothing can be given to it
  *   an-hour-later  the versions and the copies that were there when the process began are an hour older
+ *   blinks     the record cannot be read at the moment a review asks what Restore would go back to
  *   reads      nothing; each file that is opened by its name in $themeDiskCounts is printed
  */
 
@@ -74,6 +75,13 @@ namespace Thallo\Render\Themes\Store {
     function function_exists(string $name): bool
     {
         return !($GLOBALS['themeDisk'] === 'no-posix' && str_starts_with($name, 'posix_')) && \function_exists($name);
+    }
+
+    function file_get_contents(string $file): string|false
+    {
+        $isAsked = $GLOBALS['themeDisk'] === 'blinks' && str_ends_with($file, '.json')
+            && in_array('previousThen', array_column(debug_backtrace(), 'function'), true);
+        return $isAsked ? false : \file_get_contents($file);
     }
 
     /** @return resource|false */

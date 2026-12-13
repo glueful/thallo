@@ -115,17 +115,27 @@ final class ThemeResolver
             : $record->current;
     }
 
-    /** @return ?bool null: it cannot be told */
+    /**
+     * Looked for from themes/ down, so that it has gone as well where a folder above it has: a change makes
+     * that one again, and has to find the same answer then.
+     *
+     * @return ?bool null: it cannot be told, since one of the folders above it cannot be listed
+     */
     private function isOnDisk(string $name, string $version): ?bool
     {
         $isFolder = $version === ThemeRecord::FOLDER;
-        $entries = @scandir($isFolder ? $this->themesDir : dirname($this->versionDir($name, $version)));
-        if ($entries === false) {
-            return null;
+        $dir = $this->themesDir;
+        foreach ($isFolder ? [$name] : ['.installed', $name, $version] as $step) {
+            $entries = @scandir($dir);
+            if ($entries === false) {
+                return null;
+            }
+            if (!in_array($step, $isFolder ? array_map(strtolower(...), $entries) : $entries, true)) {
+                return false;
+            }
+            $dir .= '/' . $step;
         }
-        return $isFolder
-            ? in_array($name, array_map(strtolower(...), $entries), true)
-            : in_array($version, $entries, true);
+        return true;
     }
 
     /**

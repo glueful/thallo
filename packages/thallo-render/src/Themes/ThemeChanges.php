@@ -652,7 +652,9 @@ final class ThemeChanges
     private function replacedBy(ThemeReview $review, string $version): ThemeRecord
     {
         $record = $this->recordAsReviewed($review);
-        return $record->replacedBy($version, $review->binding()['previous'] !== $record->current);
+        $previous = $review->binding()['previous']
+            ?? throw $this->changed($review, 'What could be gone back to afterwards could not be read.');
+        return $record->replacedBy($version, $previous !== $record->current);
     }
 
     /**
