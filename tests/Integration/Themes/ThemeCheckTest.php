@@ -7,6 +7,7 @@ namespace Thallo\Core\Tests\Integration\Themes;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Render\RenderThemeValidator;
+use Thallo\Render\Themes\Check\CheckTime;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeCheckResult;
 use Thallo\Render\Themes\Check\ThemeProblem;
@@ -57,6 +58,47 @@ final class ThemeCheckTest extends AppTestCase
         self::assertSame(
             ["theme.json:1 Theme \"{$theme}\": unknown setting `settings.sidebar`."],
             self::lines($this->check($theme)->problems),
+        );
+    }
+
+    /** Only a review has a limit: a hostile theme may take minutes, and a page waits for the answer. */
+    public function testACheckThatRunsOutOfTimeHasThatOneProblem(): void
+    {
+        $theme = $this->theme(
+            ['templates/index.twig' => "{% include 'gone.twig' %}"],
+            ['settings' => ['sidebar' => true]],
+        );
+        $check = $this->container()->get(ThemeCheck::class);
+
+        $result = $check->check($this->themeDir($theme), time: new CheckTime(0.0));
+        self::assertFalse($result->passes());
+        self::assertSame($result->problems, $result->stops);
+        self::assertSame(['theme:1 takes too long to check. Make it smaller, or split what is in it.'], self::lines(
+            $result->problems,
+        ));
+        self::assertEquals(
+            $check->check($this->themeDir($theme)),
+            $check->check($this->themeDir($theme), time: new CheckTime(60.0)),
+            'with time left it is the same check',
+        );
+    }
+
+    /** One file cannot be stopped half way, so a file that would take all the time is not begun. */
+    public function testStylesheetsAndPicturesTooLargeToReadInTimeAreNotRead(): void
+    {
+        $check = $this->container()->get(ThemeCheck::class);
+        $styles = $this->theme(['assets/site.css' => str_repeat(' ', CheckTime::MOST_STYLES + 1)]);
+        self::assertTrue($check->check($this->themeDir($styles))->passes());
+        self::assertFalse($check->check($this->themeDir($styles), time: new CheckTime(60.0))->passes());
+
+        $picture = $this->theme(['assets/a.svg' => str_repeat(' ', CheckTime::LARGEST_FILE + 1)]);
+        self::assertSame([], $check->check($this->themeDir($picture))->scripts);
+        $result = $check->check($this->themeDir($picture), time: new CheckTime(60.0));
+        self::assertTrue($result->passes());
+        self::assertSame(
+            [['file' => 'assets/a.svg', 'line' => 1, 'what' => 'could not be read to its end; treat it as holding '
+                . 'scripts']],
+            $result->scripts,
         );
     }
 

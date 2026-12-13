@@ -34,6 +34,14 @@ final class ThemeCheckResult
     ) {
     }
 
+    /** The whole answer for a theme whose check ran out of time ({@see CheckTime}). */
+    public static function tookTooLong(): self
+    {
+        $problem = new ThemeProblem('theme', 1, 'takes too long to check. Make it smaller, or split what is in it.');
+        $counts = ['templates' => 0, 'stylesheets' => 0, 'fonts' => 0];
+        return new self([$problem], [], [], [], $counts, [$problem]);
+    }
+
     public function passes(): bool
     {
         return $this->problems === [];

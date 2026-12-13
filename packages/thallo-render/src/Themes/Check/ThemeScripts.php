@@ -44,9 +44,11 @@ final class ThemeScripts
     /**
      * @param list<string> $files the theme's files, relative to its folder
      * @param list<string> $closed folders in it that cannot be opened
+     * @param ?CheckTime $time null = no limit; with one, a very large file is listed and not read
      * @return list<array{file:string,line:int,what:string}> by file, then line
+     * @throws CheckTookTooLong
      */
-    public static function in(string $dir, array $files, array $closed = []): array
+    public static function in(string $dir, array $files, array $closed = [], ?CheckTime $time = null): array
     {
         $scripts = array_map(
             static fn (string $folder): array => ['file' => $folder, 'line' => 1, 'what' => self::UNREADABLE],
@@ -57,6 +59,11 @@ final class ThemeScripts
             if ($type === 'js' || $type === 'mjs') {
                 $scripts[] = ['file' => $file, 'line' => 1, 'what' => 'script file'];
             } elseif ($type === 'twig' || $type === 'svg') {
+                $time?->look();
+                if ($time !== null && (int) @filesize($dir . '/' . $file) > CheckTime::LARGEST_FILE) {
+                    $scripts[] = ['file' => $file, 'line' => 1, 'what' => self::UNREADABLE];
+                    continue;
+                }
                 foreach (self::rows($dir . '/' . $file, $type) as [$line, $what]) {
                     $scripts[] = ['file' => $file, 'line' => $line, 'what' => $what];
                 }

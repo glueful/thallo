@@ -66,6 +66,50 @@ final class TemplateGraphTest extends TestCase
         );
     }
 
+    /** For one theme under the edits of many workspaces: each file is taken apart once. */
+    public function testOneThatRemembersAnswersTheSameForEverySetOfEdits(): void
+    {
+        $this->write('theme', [
+            'a.twig' => "{% include 'b.twig' %}{% include 'of-off.twig' %}",
+            'b.twig' => "{% if x %}{% include 'gone.twig' %}{% endif %}",
+            'index.twig' => "{% extends 'a.twig' %}",
+        ]);
+        $this->write('off', ['of-off.twig' => 'x']);
+        $layers = new TemplateLayers(
+            "{$this->tmp}/theme",
+            ["{$this->tmp}/pack"],
+            "{$this->tmp}/default",
+            switchedOff: ["{$this->tmp}/off" => 'Commerce'],
+        );
+        $edits = [
+            [],
+            ['b.twig' => "{% include 'a.twig' %}"],
+            ['b.twig' => 'x'],
+            ['a.twig' => "{% include 'b.twig' %}", 'c.twig' => "\n{% include 'gone.twig' %}"],
+            ['b.twig' => "{% include 'a.twig' %}"],
+            ['c.twig' => '{% if %}'],
+            [],
+        ];
+        $remembers = $this->graph()->remembering();
+        foreach ($edits as $i => $of) {
+            $under = $layers->withOverrides($of);
+            self::assertEquals($this->graph()->problems($under), $remembers->problems($under), "set {$i}");
+        }
+    }
+
+    public function testOneThatRemembersReadsAFileOnce(): void
+    {
+        $this->write('theme', ['a.twig' => str_repeat('{% if a %}{{ b }}{% endif %}', 4000)]);
+        $graph = $this->graph()->remembering();
+        $times = [];
+        for ($i = 0; $i < 4; $i++) {
+            $start = hrtime(true);
+            $graph->problems($this->layers()->withOverrides(['b.twig' => (string) $i]));
+            $times[] = hrtime(true) - $start;
+        }
+        self::assertLessThan($times[0] / 4, min(array_slice($times, 1)));
+    }
+
     public function testAMissingParentIsAProblem(): void
     {
         $this->write('theme', ['page.twig' => "{% extends 'layout.twig' %}"]);

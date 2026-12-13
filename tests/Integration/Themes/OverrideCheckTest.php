@@ -10,6 +10,8 @@ use Thallo\Contracts\Themes\ThemeActivationCheck;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Render\Templates\TemplateRepository;
+use Thallo\Render\Themes\Check\CheckTime;
+use Thallo\Render\Themes\Check\CheckTookTooLong;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\OverrideCheck;
 use Thallo\Render\Themes\OverrideConflict;
@@ -141,6 +143,23 @@ final class OverrideCheckTest extends AppTestCase
         self::assertCount(1, $leaves);
         $conflicts = $this->check()->against($this->themeDir($theme), $theme, $leaves);
         self::assertSame([false], array_column($conflicts, 'refuses'));
+    }
+
+    /** What nobody could look at cannot be said to work. Elsewhere it is looked at when the theme is chosen. */
+    public function testWithNoTimeLeftItRefusesOnlyWhereTheThemeWouldBeLive(): void
+    {
+        $theme = $this->theme();
+        $this->edit($theme, 'entry/page.twig', 'works');
+        $effects = $this->usage('default')->effects($theme, true);
+        $conflicts = $this->check()->against($this->themeDir($theme), $theme, $effects, new CheckTime(0.0));
+        self::assertSame(['entry/page.twig:1'], self::places($conflicts));
+        self::assertFalse($conflicts[0]->refuses);
+        self::assertStringContainsString('not checked', $conflicts[0]->problem->message);
+
+        $this->container()->get(SettingsStore::class)->putMany(['theme' => $theme]);
+        $effects = $this->usage('default')->effects($theme, true);
+        $this->expectException(CheckTookTooLong::class);
+        $this->check()->against($this->themeDir($theme), $theme, $effects, new CheckTime(0.0));
     }
 
     /** The files are the ones given, not those the site has under the name. */

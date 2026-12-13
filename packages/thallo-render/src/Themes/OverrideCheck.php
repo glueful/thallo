@@ -6,6 +6,8 @@ namespace Thallo\Render\Themes;
 
 use Thallo\Contracts\Themes\ThemeActivationCheck;
 use Thallo\Render\ThemeConfigError;
+use Thallo\Render\Themes\Check\CheckTime;
+use Thallo\Render\Themes\Check\CheckTookTooLong;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\TemplateLayers;
 use Thallo\Render\Themes\Check\ThemeProblem;
@@ -62,13 +64,14 @@ final class OverrideCheck implements ThemeActivationCheck
             return [];
         }
         $layers = $this->layers($dir, $name);
+        $without = null;
         return array_map(
             static fn (ThemeProblem $problem): string => "\"{$problem->file}\" (line {$problem->line}) "
                 . ($problem->missing !== null
                     ? "needs \"{$problem->missing}\", which the theme does not have"
                     : rtrim($problem->message, '.')),
             array_values(array_filter(
-                $this->added($layers, $edits),
+                $this->added(($this->graph)(), $layers, $edits, $without),
                 static fn (ThemeProblem $problem): bool => $problem->refuses,
             )),
         );
@@ -78,11 +81,17 @@ final class OverrideCheck implements ThemeActivationCheck
      * The files that a change to a theme will put under its name, with the edits of every workspace that
      * has some for it.
      *
+     * With a limit, the workspaces that end on the theme come first, because only what is found there can
+     * refuse the change. Any other that there is no time for is one warning: choosing the theme there
+     * checks its edits again.
+     *
      * @param string $dir the folder that holds theme.json
      * @param list<WorkspaceEffect> $effects what the change does ({@see ThemeUsage::effects()})
+     * @param ?CheckTime $time null = no limit
      * @return list<OverrideConflict>
+     * @throws CheckTookTooLong when there is no time for a workspace that ends on the theme
      */
-    public function against(string $dir, string $name, array $effects): array
+    public function against(string $dir, string $name, array $effects, ?CheckTime $time = null): array
     {
         $endsOnIt = [];
         foreach ($effects as $effect) {
@@ -90,12 +99,32 @@ final class OverrideCheck implements ThemeActivationCheck
                 $endsOnIt[(string) $effect->workspace->uuid] = true;
             }
         }
+        $workspaces = $this->usage->overriding($name);
+        usort($workspaces, static fn (WorkspaceUse $a, WorkspaceUse $b): int
+            => isset($endsOnIt[(string) $b->uuid]) <=> isset($endsOnIt[(string) $a->uuid]));
         $layers = $this->layers($dir, $name);
+        $graph = null;
+        $without = null;
         $conflicts = [];
-        foreach ($this->usage->overriding($name) as $workspace) {
+        foreach ($workspaces as $workspace) {
             $uuid = (string) $workspace->uuid;
             $edits = $this->templates(fn (): array => $this->usage->overrideSources($name, $uuid));
-            foreach ($edits === [] ? [] : $this->added($layers, $edits) as $problem) {
+            if ($edits === []) {
+                continue;
+            }
+            $graph ??= ($this->graph)()->remembering();
+            try {
+                $problems = $this->added($graph, $layers, $edits, $without, $time);
+            } catch (CheckTookTooLong $e) {
+                $problems = isset($endsOnIt[$uuid]) ? throw $e : [new ThemeProblem(
+                    (string) array_key_first($edits),
+                    1,
+                    'was not checked, nor was any other edit here, because the check ran out of time. They are '
+                        . 'checked when the theme is chosen.',
+                    false,
+                )];
+            }
+            foreach ($problems as $problem) {
                 $conflicts[] = new OverrideConflict(
                     $workspace,
                     $problem,
@@ -133,13 +162,21 @@ final class OverrideCheck implements ThemeActivationCheck
 
     /**
      * @param array<string,string> $edits path => source
+     * @param ?array<string,ThemeProblem> $without what is wrong without any; null = not looked at yet
      * @return list<ThemeProblem> what is wrong with them and not without them
      */
-    private function added(TemplateLayers $layers, array $edits): array
-    {
-        $with = $this->wrongIn($layers->withOverrides($edits));
-        // Reading every template takes a moment, and mostly there is nothing to take away from.
-        $without = $with === [] ? [] : $this->wrongIn($layers);
+    private function added(
+        TemplateGraph $graph,
+        TemplateLayers $layers,
+        array $edits,
+        ?array &$without,
+        ?CheckTime $time = null,
+    ): array {
+        $with = self::wrongIn($graph, $layers->withOverrides($edits), $time);
+        if ($with === []) {
+            return []; // mostly so, and reading every template takes a moment
+        }
+        $without ??= self::wrongIn($graph, $layers, $time);
         // A fault that was only a notice without them is theirs, but not a circle that is there anyway,
         // whatever they do to the templates that keep it from being drawn.
         return array_values(array_filter(
@@ -157,10 +194,10 @@ final class OverrideCheck implements ThemeActivationCheck
      * @return array<string,ThemeProblem> those that stop a page, and of the notices only what a
      *         switched-off pack would supply and a circle that nothing draws, by what it would say if drawn
      */
-    private function wrongIn(TemplateLayers $layers): array
+    private static function wrongIn(TemplateGraph $graph, TemplateLayers $layers, ?CheckTime $time): array
     {
         $problems = [];
-        foreach (($this->graph)()->problems($layers) as $problem) {
+        foreach ($graph->problems($layers, $time) as $problem) {
             if ($problem->refuses || $problem->pack !== null || $problem->ifDrawn !== null) {
                 $key = "{$problem->file}:" . ($problem->ifDrawn ?? $problem->message);
                 if (!isset($problems[$key]) || ($problem->refuses && !$problems[$key]->refuses)) {
