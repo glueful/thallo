@@ -31,6 +31,8 @@ vi.mock('@/queries/themes', async (importOriginal) => ({
   reviewThemeCopy: reviewCopyMock,
   copyTheme: copyThemeMock,
 }))
+// A single site: there are no workspaces.
+vi.mock('@/queries/tenants', () => ({ fetchMyTenants: vi.fn().mockResolvedValue([]) }))
 vi.mock('@/composables/useNotify', () => ({
   useNotify: () => ({ success: notify.success, error: notify.error }),
 }))
@@ -115,7 +117,12 @@ describe('templates page', () => {
 
     await wrapper.find('[data-test="save-template"]').trigger('click')
     await flushPromises()
-    expect(saveTemplateMock).toHaveBeenCalledWith('blocks/hero-banner.twig', starter, 'default')
+    expect(saveTemplateMock).toHaveBeenCalledWith(
+      'blocks/hero-banner.twig',
+      starter,
+      'default',
+      null,
+    )
   })
 
   it("lists a save's warnings beside the editor, and a clean save clears them", async () => {
@@ -215,7 +222,7 @@ describe('templates page', () => {
       await type('corporate')
       await click('clone-theme-submit')
       expect(reviewCopyMock).toHaveBeenCalledWith('default', 'corporate')
-      expect(copyThemeMock).toHaveBeenCalledWith('token-1', false)
+      expect(copyThemeMock).toHaveBeenCalledWith('token-1', false, null)
       expect(notify.success).toHaveBeenCalled()
       // Switching to the copy reloads the listing under ?theme=corporate.
       expect(fetchTemplatesMock).toHaveBeenLastCalledWith('corporate')
@@ -289,7 +296,7 @@ describe('templates page', () => {
       await click('theme-live-tick')
       await click('clone-theme-submit')
       expect(reviewCopyMock).toHaveBeenCalledTimes(1)
-      expect(copyThemeMock).toHaveBeenCalledWith('token-1', true)
+      expect(copyThemeMock).toHaveBeenCalledWith('token-1', true, null)
     })
 
     it('another name starts over: what was reviewed is not for it', async () => {
@@ -303,7 +310,7 @@ describe('templates page', () => {
       await type('other')
       expect(document.body.textContent).not.toContain('Is taken.')
       await click('clone-theme-submit')
-      expect(copyThemeMock).toHaveBeenCalledWith('token-2', false)
+      expect(copyThemeMock).toHaveBeenCalledWith('token-2', false, null)
     })
 
     it('what else is in the way is shown before anything is made', async () => {
@@ -317,7 +324,7 @@ describe('templates page', () => {
       expect(copyThemeMock).not.toHaveBeenCalled()
       expect(at('theme-copy-notices')!.textContent).toContain('link to a folder')
       await click('clone-theme-submit')
-      expect(copyThemeMock).toHaveBeenCalledWith('token-1', false)
+      expect(copyThemeMock).toHaveBeenCalledWith('token-1', false, null)
     })
 
     it('what changed meanwhile is shown with its new review', async () => {
@@ -340,10 +347,10 @@ describe('templates page', () => {
       await click('clone-theme-submit')
       expect(document.body.textContent).toContain('Changed.')
       await click('clone-theme-submit') // the one it came with; refused with none
-      expect(copyThemeMock).toHaveBeenLastCalledWith('token-7', false)
+      expect(copyThemeMock).toHaveBeenLastCalledWith('token-7', false, null)
       expect(reviewCopyMock).toHaveBeenCalledTimes(2)
       await click('clone-theme-submit')
-      expect(copyThemeMock).toHaveBeenLastCalledWith('token-8', false)
+      expect(copyThemeMock).toHaveBeenLastCalledWith('token-8', false, null)
     })
 
     it('a refused name is said in the dialog, which stays open', async () => {
@@ -651,6 +658,7 @@ describe('templates page', () => {
       'entry.twig',
       '{% extends "layout.twig" %}',
       'default',
+      null,
     )
     expect(notify.success).toHaveBeenCalled()
     expect(wrapper.find('[data-test="fs-origin-note"]').exists()).toBe(false) // now origin=db

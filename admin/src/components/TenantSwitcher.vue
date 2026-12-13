@@ -24,13 +24,13 @@ const menuItems = computed<DropdownMenuItem[]>(() =>
     label: tenant.name,
     type: 'checkbox' as const,
     checked: tenant.uuid === store.selectedUuid,
-    onSelect: () => store.select(tenant.uuid),
+    onSelect: () => void store.switchTo(tenant.uuid),
   })),
 )
 const selected = computed({
   get: () => store.selectedUuid ?? undefined,
   set: (value: string | undefined) => {
-    if (value) store.select(value)
+    if (value) void store.switchTo(value)
   },
 })
 

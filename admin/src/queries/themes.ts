@@ -1,4 +1,4 @@
-import { authFetch, authHeaders, authRequest } from '@/api/authFetch'
+import { authFetch, authHeaders, authRequest, type AuthRequestInit } from '@/api/authFetch'
 import { letGoOfLostWorkspace } from '@/api/lostWorkspace'
 import { ApiError, apiErrorDetails, responseError } from '@/api/errors'
 import { runtimeConfig } from '@/runtime/config'
@@ -124,12 +124,16 @@ function dataOf(json: Record<string, unknown>): unknown {
   return json.data
 }
 
-const post = (path: string, body: unknown, signal?: AbortSignal) =>
+const post = (
+  path: string,
+  body: unknown,
+  more: Pick<AuthRequestInit, 'signal' | 'workspace'> = {},
+) =>
   signedIn(async () => {
     const json = await authFetch(`${base()}${path}`, {
       method: 'POST',
       body: JSON.stringify(body),
-      signal,
+      ...more,
     })
     return dataOf(json) as never
   })
@@ -202,7 +206,7 @@ export async function reviewThemeUpload(
   name: string,
   signal?: AbortSignal,
 ): Promise<ThemeReview> {
-  const { review } = await post(`/uploads/${upload}/review`, { name }, signal)
+  const { review } = await post(`/uploads/${upload}/review`, { name }, { signal })
   return review
 }
 
@@ -220,8 +224,12 @@ export interface ChangedThemes {
 export const installTheme = (review: string, live: boolean): Promise<ChangedThemes> =>
   post('/install', { review, trust: true, live })
 
-export const copyTheme = (review: string, live: boolean): Promise<ChangedThemes> =>
-  post('', { review, live })
+/** @param workspace the one it was reviewed in: where else it would be live is said for that one */
+export const copyTheme = (
+  review: string,
+  live: boolean,
+  workspace: string | null,
+): Promise<ChangedThemes> => post('', { review, live }, { workspace })
 
 export interface ThemeDownloadCheck {
   left_out: string[]

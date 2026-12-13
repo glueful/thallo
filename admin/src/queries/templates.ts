@@ -43,6 +43,9 @@ export interface PolicyViolation {
 
 const base = () => `${runtimeConfig.apiBase}/render/templates`
 
+// Every write names the workspace that what it changes came from (AuthRequestInit): a path and a theme's name
+// are the same in all of them, so the server could not tell.
+
 const themeQs = (theme: string) => (theme === '' ? '' : `?${new URLSearchParams({ theme })}`)
 
 export interface TemplateListing {
@@ -76,17 +79,23 @@ export interface SavedTemplate {
 export async function saveTemplate(
   path: string,
   source: string,
-  theme = '',
+  theme: string,
+  workspace: string | null,
 ): Promise<SavedTemplate> {
   const json = await authFetch(`${base()}/${path}${themeQs(theme)}`, {
     method: 'PUT',
     body: JSON.stringify({ source }),
+    workspace,
   })
   return (json.data ?? json) as SavedTemplate
 }
 
-export async function deleteTemplate(path: string, theme = ''): Promise<void> {
-  await authFetch(`${base()}/${path}${themeQs(theme)}`, { method: 'DELETE' })
+export async function deleteTemplate(
+  path: string,
+  theme: string,
+  workspace: string | null,
+): Promise<void> {
+  await authFetch(`${base()}/${path}${themeQs(theme)}`, { method: 'DELETE', workspace })
 }
 
 export async function fetchVersions(path: string, theme = ''): Promise<TemplateVersion[]> {
@@ -107,10 +116,12 @@ export async function fetchVersion(
 export async function restoreVersion(
   path: string,
   uuid: string,
-  theme = '',
+  theme: string,
+  workspace: string | null,
 ): Promise<{ version_uuid: string }> {
   const json = await authFetch(`${base()}/${path}/versions/${uuid}/restore${themeQs(theme)}`, {
     method: 'POST',
+    workspace,
   })
   return (json.data ?? json) as { version_uuid: string }
 }

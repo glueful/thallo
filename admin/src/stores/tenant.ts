@@ -11,6 +11,9 @@ const tenantStoreOptions: { persist: PersistOptions } = {
   },
 }
 
+/** Asked before another workspace is picked by hand; false keeps the one that is selected. */
+export type SwitchGuard = () => boolean | Promise<boolean>
+
 export const useTenantStore = defineStore(
   'tenant',
   () => {
@@ -19,6 +22,7 @@ export const useTenantStore = defineStore(
     const tenants = ref<TenantSummary[]>([])
     const loaded = ref(false)
     let inflight: Promise<void> | null = null
+    let switchGuard: SwitchGuard | null = null
 
     function select(uuid: string): void {
       const changed = selectedUuid.value !== uuid
@@ -31,6 +35,20 @@ export const useTenantStore = defineStore(
       if (changed) {
         useQueryCache().invalidateQueries()
       }
+    }
+
+    /** For the page on the screen (composables/useSwitchGuard.ts). Returns what takes the guard away. */
+    function guardSwitch(guard: SwitchGuard): () => void {
+      switchGuard = guard
+      return () => {
+        if (switchGuard === guard) switchGuard = null
+      }
+    }
+
+    /** The user picks a workspace: as select(), once the page on the screen has nothing against it. */
+    async function switchTo(uuid: string): Promise<void> {
+      if (uuid !== selectedUuid.value && switchGuard && !(await switchGuard())) return
+      select(uuid)
     }
 
     function clearSelection(): void {
@@ -78,6 +96,8 @@ export const useTenantStore = defineStore(
       tenants,
       loaded,
       select,
+      guardSwitch,
+      switchTo,
       clearSelection,
       setOperatorMode,
       ensureLoaded,
