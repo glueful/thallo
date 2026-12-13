@@ -8,22 +8,30 @@ import { computed, reactive } from 'vue'
 import type { ThemeCard } from '@/queries/templates'
 import ThemeCardMenu from './ThemeCardMenu.vue'
 
-const props = defineProps<{
-  cards: ThemeCard[]
-  /** The chosen theme's name (the form's value). */
-  modelValue: string
-  /** The theme the site is serving now (the saved value). */
-  live: string
-  /** Whether each card has its menu. */
-  manageable?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    cards: ThemeCard[]
+    /** The chosen theme's name (the form's value). */
+    modelValue: string
+    /** The theme the site is serving now (the saved value). */
+    live: string
+    /** Whether each card has its menu. */
+    manageable?: boolean
+    /** Whether that has what changes the theme, beside Download. */
+    changeable?: boolean
+    /** Whether the server can write a theme. */
+    writable?: boolean
+  }>(),
+  { writable: true },
+)
 const emit = defineEmits<{
   'update:modelValue': [name: string]
   download: [card: ThemeCard, from: HTMLElement | null]
+  change: [action: 'replace' | 'restore' | 'delete', card: ThemeCard, from: HTMLElement | null]
 }>()
 
 // A screenshot that fails to load (a deleted file, a host that does not proxy /_thallo) gives
-// way to the drawn thumbnail rather than a broken image.
+// way to the drawn thumbnail rather than a broken image. By its address: a new version has another.
 const failed = reactive(new Set<string>())
 
 // With nothing chosen yet the first card takes the tab stop, so the group is reachable.
@@ -82,13 +90,13 @@ function onKeydown(event: KeyboardEvent, index: number): void {
           class="relative block aspect-[4/3] w-full overflow-hidden border-b border-default bg-elevated"
         >
           <img
-            v-if="card.screenshot_url && !failed.has(card.name)"
+            v-if="card.screenshot_url && !failed.has(card.screenshot_url)"
             :src="card.screenshot_url"
             alt=""
             loading="lazy"
             decoding="async"
             class="size-full object-cover object-top"
-            @error="failed.add(card.name)"
+            @error="failed.add(card.screenshot_url)"
           />
           <!-- No screenshot: a small page drawn in the theme's own colours (theme.json `colors`),
                or in neutral ones when it names none. Never a blank box. -->
@@ -144,6 +152,13 @@ function onKeydown(event: KeyboardEvent, index: number): void {
             {{ card.tags.join(' · ') }}
           </span>
           <span
+            v-if="card.hidden_folder"
+            class="mt-1 text-[11px] text-muted wrap-anywhere"
+            data-test="theme-hidden-folder"
+          >
+            Your own copy in {{ card.hidden_folder }} is kept, but not used.
+          </span>
+          <span
             v-if="card.name === modelValue && card.name !== live"
             class="mt-1 text-[11px] font-medium text-primary"
             data-test="theme-pending"
@@ -153,7 +168,13 @@ function onKeydown(event: KeyboardEvent, index: number): void {
         </span>
       </button>
       <div v-if="manageable" class="absolute end-1.5 top-1.5">
-        <ThemeCardMenu :card="card" @download="(card, from) => emit('download', card, from)" />
+        <ThemeCardMenu
+          :card="card"
+          :changeable="changeable"
+          :writable="writable"
+          @download="(card, from) => emit('download', card, from)"
+          @change="(action, card, from) => emit('change', action, card, from)"
+        />
       </div>
     </div>
   </div>

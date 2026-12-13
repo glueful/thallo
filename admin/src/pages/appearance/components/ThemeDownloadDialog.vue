@@ -10,6 +10,7 @@ import {
   type ThemeDownloadCheck,
 } from '@/queries/themes'
 import { notShown, place } from '@/utils/themeReview'
+import { focusBack } from '../focusBack'
 import ThemeFindings from './ThemeFindings.vue'
 
 const props = defineProps<{
@@ -75,12 +76,6 @@ async function download(): Promise<void> {
   }
 }
 
-function onCloseAutoFocus(event: Event): void {
-  if (!props.from?.isConnected) return
-  event.preventDefault()
-  props.from.focus()
-}
-
 const hasProblems = computed(() => (check.value?.problems.length ?? 0) > 0)
 </script>
 
@@ -88,8 +83,8 @@ const hasProblems = computed(() => (check.value?.problems.length ?? 0) > 0)
   <UModal
     :open="open"
     :title="`Download ${card.title}`"
-    :content="{ onCloseAutoFocus }"
-    :ui="{ content: 'sm:max-w-xl', title: 'wrap-anywhere' }"
+    :content="{ onCloseAutoFocus: (event: Event) => focusBack(event, from) }"
+    :ui="{ content: 'sm:max-w-xl', title: 'line-clamp-2 pe-8 wrap-anywhere' }"
     @update:open="(value: boolean) => emit('update:open', value)"
   >
     <template #body>

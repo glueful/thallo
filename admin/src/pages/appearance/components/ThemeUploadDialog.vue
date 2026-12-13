@@ -3,10 +3,14 @@
 // one button installs what that review showed. Until then nothing of it is on the site. Closing throws the
 // waiting upload away (the zip is still the owner's), except where an answer to Install got lost: then the
 // theme may be there, so the list of themes is read again instead.
+// With `replaces` it is Replace of that theme: the same, but there is no name to choose, and the review is of
+// putting the upload in that theme's place. The confirmation names that theme too, so it is never another.
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import {
   discardThemeUpload,
   installTheme,
+  replaceTheme,
+  reviewThemeReplacement,
   reviewThemeUpload,
   themeRefusal,
   uploadTheme,
@@ -15,8 +19,10 @@ import {
 } from '@/queries/themes'
 import type { ThemeCard } from '@/queries/templates'
 import { useThemeConfirmation } from '@/composables/useThemeConfirmation'
-import { isRefused, liveOn, megabytes } from '@/utils/themeReview'
+import { isRefused, liveOn, megabytes, toTick } from '@/utils/themeReview'
+import { focusBack } from '../focusBack'
 import CopyButton from '@/components/CopyButton.vue'
+import ThemeConfirmMessage from './ThemeConfirmMessage.vue'
 import ThemeReviewPanel from './ThemeReviewPanel.vue'
 
 const props = defineProps<{
@@ -24,10 +30,15 @@ const props = defineProps<{
   manage: ThemeManagement
   /** Reads the themes again and answers with them. */
   reload: () => Promise<ThemeCard[]>
+  /** The theme that the upload takes the place of; without it, the upload is a new theme. */
+  replaces?: ThemeCard
+  /** What gets the focus back. */
+  from?: HTMLElement | null
 }>()
 const emit = defineEmits<{
   'update:open': [open: boolean]
   installed: [theme: { name: string; title: string; live: boolean }]
+  replaced: [how: { live: boolean }]
 }>()
 
 /** How long typing has to rest before the name is asked about: each review counts, and ten are kept. */
@@ -46,6 +57,8 @@ const nameError = ref('')
 const asking = ref(false)
 /** The last review did not come, for another reason than the name. */
 const askFailed = ref('')
+/** What the theme in the zip is called, where that is not the theme it is to replace. */
+const otherName = ref('')
 const panel = useTemplateRef('panel')
 const trust = ref(false)
 const {
@@ -55,6 +68,7 @@ const {
   list,
   confirming,
   unsure,
+  isDone,
   mayBeConfirmed,
   show,
   say,
@@ -62,7 +76,11 @@ const {
   reset,
 } = useThemeConfirmation(() => void props.reload().catch(() => undefined))
 
-const step = computed(() => (review.value ? 'review' : sending.value ? 'sending' : 'choose'))
+const step = computed(() => {
+  if (review.value) return 'review'
+  if (sending.value || asking.value) return 'sending'
+  return askFailed.value !== '' ? 'unreviewed' : 'choose'
+})
 const refused = computed(() => review.value !== null && isRefused(review.value))
 /** Whether the review on the screen is of the name in the field. */
 const isOfName = computed(
@@ -70,19 +88,37 @@ const isOfName = computed(
     !asking.value &&
     askFailed.value === '' &&
     nameError.value === '' &&
-    review.value?.destination === name.value.trim(),
+    (props.replaces !== undefined || review.value?.destination === name.value.trim()),
 )
 const mayInstall = computed(() => isOfName.value && mayBeConfirmed.value && trust.value)
 /** What is still to be ticked, where that is all. The boxes may be out of sight on a small screen. */
-const toTick = computed(() => {
-  if (!review.value?.installable || !isOfName.value || confirming.value || mayInstall.value)
-    return ''
-  const isLiveMissing = liveOn(review.value).length > 0 && !live.value
-  return isLiveMissing && !trust.value
-    ? 'Tick both boxes above to install it.'
-    : `Tick “${trust.value ? 'Make it live on' : 'I trust where this theme came from'}” above to install it.`
+const missing = computed(() =>
+  review.value === null || !isOfName.value || confirming.value
+    ? ''
+    : toTick(
+        review.value,
+        { trust: trust.value, live: live.value },
+        props.replaces ? 'replace it' : 'install it',
+      ),
+)
+const title = computed(() => {
+  if (props.replaces) return `Replace ${props.replaces.title}`
+  return review.value ? 'Install a new theme' : 'Upload a theme'
 })
-const title = computed(() => (review.value ? 'Install a new theme' : 'Upload a theme'))
+const label = computed(() => {
+  const isLive = review.value !== null && liveOn(review.value).length > 0
+  if (props.replaces) return isLive ? 'Replace live theme' : 'Replace theme'
+  return isLive ? 'Install and make live' : 'Install'
+})
+/** What does the same from a terminal. */
+const command = computed(() =>
+  props.replaces
+    ? props.manage.command?.replace(
+        'render:theme:install',
+        `render:theme:replace ${props.replaces.name}`,
+      )
+    : props.manage.command,
+)
 const limit = computed(() => (props.manage.max_bytes ? megabytes(props.manage.max_bytes) : null))
 
 function fail(text: string, more: { list?: string[]; terminal?: boolean } = {}): void {
@@ -120,11 +156,19 @@ async function start(chosen: File): Promise<void> {
     const got = await mine.done
     if (sending.value !== mine) return // closed meanwhile; cancel() sees to what was uploaded
     upload.value = got.upload
-    name.value = got.review.destination
     trust.value = false
-    show(got.review)
+    if (props.replaces) {
+      // The server reviews an upload as a new theme first, which says what the zip calls itself.
+      const { destination } = got.review
+      otherName.value = destination === props.replaces.name.toLowerCase() ? '' : destination
+      sending.value = null // it has arrived: closing has nothing to stop but the question
+      if (!(await ask())) return
+    } else {
+      name.value = got.review.destination
+      show(got.review)
+    }
     await nextTick()
-    ;(panel.value?.$el as HTMLElement | undefined)?.focus() // what had it is gone
+    focusReview()
   } catch (error) {
     if (sending.value !== mine) return
     const said = themeRefusal(error)
@@ -148,6 +192,17 @@ async function start(chosen: File): Promise<void> {
   } finally {
     if (sending.value === mine) sending.value = null
   }
+}
+
+/** What had the focus is gone. What is above the review, that this is another theme's zip, stays in sight. */
+function focusReview(): void {
+  ;(panel.value?.$el as HTMLElement | undefined)?.focus({ preventScroll: true })
+}
+
+async function checkAgain(): Promise<void> {
+  if (!(await ask())) return
+  await nextTick()
+  focusReview()
 }
 
 // ── The name ───────────────────────────────────────────────────────────────────────────────────
@@ -184,13 +239,15 @@ function askNow(): void {
   }
 }
 
-/** Asks for a review of the upload under the name in the field; false when there is none to show. */
+/** Asks for a review of the upload under the name in the field, or in the theme's place; false: none came. */
 async function ask(why = ''): Promise<boolean> {
   stopAsking()
   const mine = (asked = new AbortController())
   asking.value = true
   try {
-    const next = await reviewThemeUpload(upload.value, name.value.trim(), mine.signal)
+    const next = props.replaces
+      ? await reviewThemeReplacement(props.replaces.name, upload.value, mine.signal)
+      : await reviewThemeUpload(upload.value, name.value.trim(), mine.signal)
     if (asked !== mine) return false
     show(next, why)
     return true
@@ -198,7 +255,10 @@ async function ask(why = ''): Promise<boolean> {
     if (asked !== mine) return false
     const said = themeRefusal(error)
     if (said.reason === 'gone') {
+      upload.value = ''
       await startAgain(said.message)
+    } else if (said.reason === 'invalid' && props.replaces) {
+      await startAgain(said.message) // the theme it was for is not there any more
     } else if (said.reason === 'invalid') {
       nameError.value = said.message
     } else {
@@ -220,30 +280,44 @@ let confirmed = ''
 async function install(): Promise<void> {
   if (!mayInstall.value) return
   const { destination, card } = review.value!
+  const { replaces } = props
   const isLive = liveOn(review.value!).length > 0
   confirmed = destination
-  const made = await confirm(installTheme)
+  const made = await confirm(
+    replaces ? (token, live) => replaceTheme(replaces.name, token, live) : installTheme,
+  )
   if (made === 'changed') {
     trust.value = false
     name.value = review.value!.destination
   } else if (made === 'again') {
     trust.value = false
-    await ask('This review was out of date. Here is a new one: look at it, and install.')
+    await ask(
+      replaces
+        ? 'This review was out of date. Here is a new one: look at it, and confirm it.'
+        : 'This review was out of date. Here is a new one: look at it, and install.',
+    )
   } else if (made !== null) {
     upload.value = '' // it is the theme now
     unsure.value = false
-    emit('installed', { name: made.theme, title: card.title, live: isLive })
+    if (replaces) emit('replaced', { live: isLive })
+    else emit('installed', { name: made.theme, title: card.title, live: isLive })
     leave()
   }
 }
 
-/** There is nothing left to install from: either it has been installed, or it has to be sent again. */
+/** There is nothing left to confirm: either it has been done, or the zip has to be sent again. */
 async function startAgain(why: string): Promise<void> {
   const was = confirmed
-  upload.value = ''
+  const { replaces } = props
   const cards = await props.reload().catch(() => [])
   clear()
-  if (was !== '' && cards.some((card) => card.name === was)) {
+  const now = replaces && cards.find((card) => card.name === replaces.name)
+  if (was !== '' && now && now.revision !== replaces.revision) {
+    fail(
+      `The upload is no longer there, but “${replaces.title}” has changed since, so it may have been ` +
+        'replaced already. Look at it before you send the zip again.',
+    )
+  } else if (!replaces && was !== '' && cards.some((card) => card.name === was)) {
     fail(`The upload is no longer there, but “${was}” is among your themes: it was installed.`)
   } else {
     fail(why)
@@ -261,6 +335,7 @@ function clear(): void {
   else if (upload.value !== '' && !confirming.value) void discardThemeUpload(upload.value)
   upload.value = ''
   name.value = ''
+  otherName.value = ''
   confirmed = ''
   trust.value = false
   failure.value = null
@@ -281,6 +356,7 @@ onBeforeUnmount(clear)
 /** A click beside the dialog is easily made, and the check of a large theme takes a while. */
 const content = {
   onInteractOutside: (event: Event) => step.value !== 'choose' && event.preventDefault(),
+  onCloseAutoFocus: (event: Event) => focusBack(event, props.from),
 }
 </script>
 
@@ -291,7 +367,7 @@ const content = {
     :dismissible="!confirming"
     :close="{ disabled: confirming }"
     :content="content"
-    :ui="{ content: 'sm:max-w-2xl' }"
+    :ui="{ content: 'sm:max-w-2xl', title: 'line-clamp-2 pe-8 wrap-anywhere' }"
     @update:open="onOpen"
   >
     <template #body>
@@ -306,17 +382,17 @@ const content = {
           <ul v-if="failure.list.length" class="max-h-56 list-disc overflow-y-auto pl-5">
             <li v-for="(row, i) in failure.list" :key="i" class="wrap-anywhere">{{ row }}</li>
           </ul>
-          <div v-if="failure.terminal && manage.command" class="flex flex-wrap items-center gap-1">
-            <span>Or install it from a terminal:</span>
+          <div v-if="failure.terminal && command" class="flex flex-wrap items-center gap-1">
+            <span>Or {{ replaces ? 'replace' : 'install' }} it from a terminal:</span>
             <code class="rounded bg-elevated px-1.5 py-0.5 text-xs wrap-anywhere">{{
-              manage.command
+              command
             }}</code>
-            <CopyButton :value="manage.command" label="Copy the command" />
+            <CopyButton :value="command" label="Copy the command" />
           </div>
         </div>
         <p class="text-sm text-muted">
-          The zip is checked first. You see what is in it, and nothing is installed until you say
-          so.
+          The zip is checked first. You see what is in it, and nothing is
+          {{ replaces ? 'replaced' : 'installed' }} until you say so.
         </p>
         <UFileUpload
           v-model="file"
@@ -324,7 +400,11 @@ const content = {
           reset
           :preview="false"
           icon="i-lucide-upload"
-          label="Drop the zip of a theme here, or click to choose it"
+          :label="
+            replaces
+              ? 'Drop the zip of the new version here, or click to choose it'
+              : 'Drop the zip of a theme here, or click to choose it'
+          "
           :description="limit ? `.zip, ${limit} at most` : '.zip'"
           class="min-h-44 w-full"
           data-test="theme-file"
@@ -341,15 +421,52 @@ const content = {
         <UProgress :model-value="percent < 100 ? percent : null" aria-hidden="true" />
       </div>
 
+      <div
+        v-else-if="step === 'unreviewed'"
+        role="alert"
+        class="flex flex-wrap items-center gap-2 text-sm text-error"
+      >
+        <span class="wrap-anywhere">{{ fileName }} could not be checked. {{ askFailed }}</span>
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          label="Check again"
+          data-test="theme-review-again"
+          @click="checkAgain"
+        />
+      </div>
+
+      <div
+        v-if="review && otherName"
+        role="alert"
+        class="mb-5 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm text-default wrap-anywhere"
+        data-test="theme-other-zip"
+      >
+        This zip calls its theme “{{ otherName }}”, and you are replacing “{{ replaces?.name }}”.
+        Make sure that it is the zip you want.
+      </div>
       <ThemeReviewPanel
-        v-else-if="review"
+        v-if="review"
         ref="panel"
         v-model:trust="trust"
         v-model:live="live"
         :review="review"
         :aria-busy="asking"
       >
+        <!-- Where the version of now is not there any more, the review's notice says what is kept. -->
+        <p
+          v-if="replaces && review.notices.length === 0"
+          class="text-sm text-default wrap-anywhere"
+          data-test="theme-keeps"
+        >
+          This takes the place of the version you have now{{
+            replaces.version ? `, ${replaces.version}` : ''
+          }}. That one is kept, and “Restore previous” in the theme’s menu brings it back. Only one
+          previous version is kept.
+        </p>
         <UFormField
+          v-if="!replaces"
           label="Folder name"
           description="The theme’s name on the server. Small letters, numbers, dashes and underscores."
           :error="nameError || (isOfName && review.taken) || undefined"
@@ -373,7 +490,9 @@ const content = {
           role="alert"
           class="flex flex-wrap items-center gap-2 text-sm text-error"
         >
-          <span class="wrap-anywhere">This name could not be checked. {{ askFailed }}</span>
+          <span class="wrap-anywhere"
+            >{{ replaces ? 'It' : 'This name' }} could not be checked. {{ askFailed }}</span
+          >
           <UButton
             size="xs"
             color="neutral"
@@ -388,19 +507,9 @@ const content = {
 
     <template #footer>
       <div class="w-full space-y-3">
-        <div
-          v-if="message"
-          role="alert"
-          class="text-sm text-error"
-          data-test="theme-confirm-message"
-        >
-          <p class="wrap-anywhere">{{ message }}</p>
-          <ul v-if="list.length" class="mt-1 max-h-40 list-disc overflow-y-auto pl-5">
-            <li v-for="(row, i) in list" :key="i" class="wrap-anywhere">{{ row }}</li>
-          </ul>
-        </div>
-        <p v-if="toTick" id="theme-install-why-not" class="text-right text-sm text-muted">
-          {{ toTick }}
+        <ThemeConfirmMessage :message="message" :list="list" />
+        <p v-if="missing" id="theme-install-why-not" class="text-right text-sm text-muted">
+          {{ missing }}
         </p>
         <div class="flex flex-wrap justify-end gap-2">
           <UButton
@@ -412,7 +521,7 @@ const content = {
             @click="leave"
           />
           <UButton
-            v-if="step === 'review'"
+            v-if="step === 'review' || step === 'unreviewed'"
             color="neutral"
             :variant="refused ? 'solid' : 'ghost'"
             label="Choose another zip"
@@ -421,12 +530,12 @@ const content = {
             @click="clear"
           />
           <UButton
-            v-if="review && !refused"
-            icon="i-lucide-download"
-            :label="liveOn(review).length > 0 ? 'Install and make live' : 'Install'"
+            v-if="review && !refused && !isDone"
+            :icon="replaces ? 'i-lucide-replace' : 'i-lucide-download'"
+            :label="label"
             :loading="confirming"
             :disabled="!mayInstall"
-            :aria-describedby="toTick ? 'theme-install-why-not' : undefined"
+            :aria-describedby="missing ? 'theme-install-why-not' : undefined"
             data-test="theme-install"
             @click="install"
           />

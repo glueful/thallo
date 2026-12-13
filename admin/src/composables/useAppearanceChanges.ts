@@ -2,10 +2,12 @@ import { getCurrentScope, onScopeDispose } from 'vue'
 
 // The appearance changed somewhere (block typeface plan Task 11): after a font library change or an
 // Appearance save, the tab says so, and every other tab of the admin hears it — an open stage then
-// reloads to show it. BroadcastChannel where there is one; else a `localStorage` write, which other
+// reloads to show it. `themes`: a theme was installed, replaced, restored or deleted, live or not; lists of
+// themes are read again. BroadcastChannel where there is one; else a `localStorage` write, which other
 // tabs hear as a `storage` event. A tab never hears its own.
 
-export type AppearanceChangeKind = 'fonts' | 'appearance'
+export type AppearanceChangeKind = 'fonts' | 'appearance' | 'themes'
+const KINDS: unknown[] = ['fonts', 'appearance', 'themes'] satisfies AppearanceChangeKind[]
 
 export interface AppearanceChange {
   kind: AppearanceChangeKind
@@ -18,8 +20,8 @@ const STORAGE_KEY = 'thallo.appearance.change'
 function changeOf(value: unknown): AppearanceChange | null {
   if (typeof value !== 'object' || value === null) return null
   const c = value as Record<string, unknown>
-  if ((c.kind !== 'fonts' && c.kind !== 'appearance') || typeof c.at !== 'number') return null
-  return { kind: c.kind, at: c.at }
+  if (!KINDS.includes(c.kind) || typeof c.at !== 'number') return null
+  return { kind: c.kind as AppearanceChangeKind, at: c.at }
 }
 
 export function useAppearanceChanges() {

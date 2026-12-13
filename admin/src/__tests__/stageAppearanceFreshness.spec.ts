@@ -314,6 +314,15 @@ describe.each(['entry design', 'region', 'layout'])('the %s stage', () => {
     unmount()
   })
 
+  it('another tab’s change to the list of themes alone does not even ask', async () => {
+    const { host, reloads, unmount } = await opened()
+    changes.listener!({ kind: 'themes', at: Date.now() })
+    await flushPromises()
+    expect(host.appearanceFingerprint).not.toHaveBeenCalled()
+    expect(reloads.count).toBe(0)
+    unmount()
+  })
+
   it('a change announced while the check cannot answer reloads anyway', async () => {
     const { host, reloads, unmount } = await opened()
     host.appearanceFingerprint.mockRejectedValueOnce(new Error('offline'))
