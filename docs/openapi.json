@@ -80477,7 +80477,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Source + origin; filesystem sources are the copy-from-disk start."
+                        "description": "Source + origin; filesystem sources are the copy-from-disk start. `violations`, `[{line, message}]`, says why the site does not use a stored override that breaks the template rules; empty otherwise."
                     },
                     "401": {
                         "description": "Unauthenticated.",
