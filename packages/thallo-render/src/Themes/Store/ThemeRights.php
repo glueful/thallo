@@ -12,6 +12,10 @@ namespace Thallo\Render\Themes\Store;
  * Each thing goes by the folder it is made in, so what themes/ says holds all the way down. A folder that
  * a group may write to also hands that group on (setgid).
  *
+ * Where everybody may write to a folder, and may also put another thing in the place of one that is there,
+ * closing what is in it keeps nobody out but the site's other user. So there what waits ({@see CLOSED}) is
+ * for everybody as well. What is installed is not: that keeps the rights it has anywhere.
+ *
  * What a mount does not let anybody change stays as it is, where that is good enough for this user.
  */
 final class ThemeRights
@@ -28,8 +32,7 @@ final class ThemeRights
      */
     public static function makeFolder(string $dir, ?int $rights = null): void
     {
-        [$in, $group] = self::of(dirname($dir));
-        $rights = ($rights ?? (0700 | ($in & 0055))) | ($group === null ? 0 : self::GROUP);
+        [$rights, $group] = self::ofFolderIn(dirname($dir), $rights);
         // Right from its first moment. Changing it later would take a group's setgid from a user who is
         // not in that group.
         $umask = umask(0777 & ~$rights);
@@ -41,8 +44,9 @@ final class ThemeRights
     }
 
     /**
-     * The folder, made if it is not there. One of this user's that was made before the group could write to
-     * the folder it is in is opened to it; never what a link leads to, which may be anything of this user's.
+     * The folder, made if it is not there. One of this user's that is closed to those who may write to the
+     * folder it is in, as it was made before they could or by hand, is opened to them; never what a link
+     * leads to, which may be anything of this user's.
      *
      * @return bool whether it was made just now
      * @throws \RuntimeException
@@ -59,23 +63,45 @@ final class ThemeRights
                 return is_dir($dir) ? false : throw $e; // another made it in the meantime
             }
         }
-        [, $group] = self::of(dirname($dir));
+        [$rights, $group] = self::ofFolderIn(dirname($dir), $rights);
         $is = @lstat($dir);
         $isOwn = $is !== false && function_exists('posix_geteuid') && $is['uid'] === posix_geteuid();
-        if ($group !== null && $isOwn) {
-            $isOpen = $is['gid'] === $group && ($is['mode'] & 0070) === 0070;
-            $isOpen || self::give($dir, ($is['mode'] & 07777) | self::GROUP, $group);
+        // With neither, it has what its owner gave it.
+        if ($isOwn && ($group !== null || ($rights & 0002) !== 0)) {
+            $isOpen = ($group ?? $is['gid']) === $is['gid'] && ($is['mode'] & $rights & 0777) === ($rights & 0777);
+            $isOpen || self::give($dir, ($is['mode'] & 07777) | $rights, $group);
         }
         return false;
+    }
+
+    /**
+     * @param ?int $rights as {@see makeFolder()} has them
+     * @return array{int, ?int} all of its rights, and the group it has to have for them
+     */
+    private static function ofFolderIn(string $parent, ?int $rights): array
+    {
+        [$in, $group] = self::of($parent);
+        if ($rights !== self::OPEN && self::isForEverybody($in)) {
+            return [0777 | ($in & 02000), null];
+        }
+        return [($rights ?? (0700 | ($in & 0055))) | ($group === null ? 0 : self::GROUP), $group];
+    }
+
+    /** With a sticky bit nobody can move or remove what is another's, so there closing something helps. */
+    private static function isForEverybody(int $rights): bool
+    {
+        return ($rights & 01002) === 0002;
     }
 
     /** To a file that this user has just made. @return bool false: it cannot even be read */
     public static function giveFile(string $file, ?int $rights = null): bool
     {
         [$in, $group] = self::of(dirname($file));
-        return $rights !== null
-            ? self::give($file, $rights, null)
-            : self::give($file, 0600 | ($in & 0044) | ($group === null ? 0 : 0060), $group);
+        return match (true) {
+            $rights !== null => self::give($file, $rights, null),
+            self::isForEverybody($in) => self::give($file, 0666, null),
+            default => self::give($file, 0600 | ($in & 0044) | ($group === null ? 0 : 0060), $group),
+        };
     }
 
     /**

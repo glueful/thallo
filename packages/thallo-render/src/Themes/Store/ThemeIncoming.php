@@ -9,7 +9,8 @@ use Psr\Log\LoggerInterface;
 /**
  * themes/.incoming, where everything waits that is not a theme yet: uploads, the copies that operations
  * work on, and reviews. Nothing in it has a URL, {@see ThemeResolver} opens nothing in it, and only those
- * who may change themes/ can look inside: the server's own user, and the group where that may write there.
+ * who may change themes/ can look inside: the server's own user, and where they may write there the group,
+ * or everybody ({@see ThemeRights}).
  *
  * Each goes an hour after it was put there, by the time the system itself keeps of its last change
  * (ctime): unlike the time of its contents nobody can set that back, so neither `touch` nor a restored
