@@ -168,6 +168,12 @@ async function onToggleActive() {
           <USkeleton v-for="n in 4" :key="n" class="h-12" />
         </div>
         <UEmpty
+          v-else-if="!blockTypes"
+          icon="i-lucide-triangle-alert"
+          title="Couldn’t load block type"
+          description="It could not be loaded. Open the page again."
+        />
+        <UEmpty
           v-else-if="!blockType"
           icon="i-lucide-blocks"
           title="Unknown block type"

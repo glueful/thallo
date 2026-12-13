@@ -640,6 +640,66 @@ describe('templates page', () => {
     expect(notify.error).not.toHaveBeenCalled() // violations render inline, not as a toast
   })
 
+  describe('a stored edit that breaks the rules', () => {
+    const stored = (violations?: { line: number; message: string }[]) => ({
+      path: 'entry.twig',
+      theme: 'default',
+      origin: 'db',
+      source: 'stored',
+      version_uuid: 'v00000000001',
+      ...(violations ? { violations } : {}),
+    })
+    const broken = stored([{ line: 3, message: 'Filter "raw" is not allowed.' }])
+    const lines = (wrapper: ReturnType<typeof mountPage>) =>
+      wrapper.findAll('[data-test="violation"]').map((line) => line.text())
+    const note = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-test="not-used"]')
+    async function openIt(detail: unknown) {
+      fetchTemplateMock.mockResolvedValue(detail)
+      const wrapper = mountPage()
+      await flushPromises()
+      await wrapper.find('[data-test="template-item-entry.twig"]').trigger('click')
+      await flushPromises()
+      return wrapper
+    }
+    async function saveIt(wrapper: ReturnType<typeof mountPage>) {
+      await wrapper.find('[data-test="save-template"]').trigger('click')
+      await flushPromises()
+    }
+
+    it('is said when it is opened, until it is saved', async () => {
+      const wrapper = await openIt(broken)
+      expect(note(wrapper).text()).toBe(
+        'The site may not be using this edit. Correct these lines and save:',
+      )
+      expect(lines(wrapper)).toEqual(['Line 3: Filter "raw" is not allowed.'])
+      saveTemplateMock.mockResolvedValue({ version_uuid: 'v00000000002' })
+      await saveIt(wrapper)
+      expect(note(wrapper).exists()).toBe(false)
+      expect(lines(wrapper)).toEqual([])
+    })
+
+    it('a save that did not get through leaves it; a refused one names the lines of now', async () => {
+      const wrapper = await openIt(broken)
+      saveTemplateMock.mockRejectedValue(new ApiError('Offline', 0, {}, null))
+      await saveIt(wrapper)
+      expect(lines(wrapper)).toEqual(['Line 3: Filter "raw" is not allowed.'])
+      const errors = [{ line: 7, message: 'Another.' }]
+      saveTemplateMock.mockRejectedValue(new ApiError('Refused', 422, {}, { errors }))
+      await saveIt(wrapper)
+      expect(note(wrapper).exists()).toBe(true)
+      expect(lines(wrapper)).toEqual(['Line 7: Another.'])
+    })
+
+    it('goes when another is opened, and an answer that does not say shows nothing', async () => {
+      const wrapper = await openIt(broken)
+      fetchTemplateMock.mockResolvedValue(stored())
+      await wrapper.find('[data-test="template-item-entry.twig"]').trigger('click')
+      await flushPromises()
+      expect(note(wrapper).exists()).toBe(false)
+      expect(lines(wrapper)).toEqual([])
+    })
+  })
+
   it('a successful save toasts and marks the template as a db override', async () => {
     saveTemplateMock.mockResolvedValue({ version_uuid: 'v00000000001' })
     const wrapper = mountPage()

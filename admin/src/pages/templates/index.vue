@@ -34,6 +34,12 @@ const origin = ref<string>('')
 const isReadOnly = ref(false)
 const readonlyReason = ref<string | null>(null)
 const violations = ref<PolicyViolation[]>([])
+/** Why the site may not use the text as it is stored. */
+const storedViolations = ref<PolicyViolation[]>([])
+/** Those of a save that was just refused are about the text as it is now. */
+const shownViolations = computed(() =>
+  violations.value.length > 0 ? violations.value : storedViolations.value,
+)
 /** What the last save advised without refusing it (custom values that will not apply). */
 const warnings = ref<string[]>([])
 const queryCache = useQueryCache()
@@ -61,6 +67,7 @@ function show(path: string, theme: string, detail: TemplateDetail | null) {
   isReadOnly.value = detail?.readonly === true
   readonlyReason.value = detail?.readonly_reason ?? null
   violations.value = []
+  storedViolations.value = detail?.violations ?? []
   warnings.value = []
   saving.value = false
 }
@@ -193,6 +200,7 @@ async function save() {
       warnings.value = saved.warnings ?? []
       origin.value = 'db'
       stored.value = text
+      storedViolations.value = []
     }
     notify.success('Template saved — live now')
     // Which targets a block offers Custom on follows its template.
@@ -462,12 +470,24 @@ onMounted(async () => {
               :readonly="isReadOnly"
             />
 
+            <p
+              v-if="storedViolations.length"
+              class="text-sm text-error"
+              role="status"
+              data-test="not-used"
+            >
+              The site may not be using this edit. Correct these lines and save:
+            </p>
             <ul
-              v-if="violations.length"
+              v-if="shownViolations.length"
               class="space-y-1 text-sm text-error"
               data-test="violations"
             >
-              <li v-for="v in violations" :key="`${v.line}-${v.message}`" data-test="violation">
+              <li
+                v-for="v in shownViolations"
+                :key="`${v.line}-${v.message}`"
+                data-test="violation"
+              >
                 Line {{ v.line }}: {{ v.message }}
               </li>
             </ul>

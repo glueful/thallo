@@ -1,3 +1,4 @@
+import { useQueryCache } from '@pinia/colada'
 import type { RouteLocationNormalized, RouteLocationRaw } from 'vue-router'
 import { runtimeConfig } from '@/runtime/config'
 import { useSessionStore } from '@/stores/session'
@@ -8,6 +9,8 @@ import { nowOpening } from '@/runtime/restart'
 
 /** A list of workspaces that does not come keeps nobody out. */
 const PATIENCE = 5_000
+/** The wait ran out, and the list is still to come. */
+let isLate = false
 
 /**
  * A page asks for its data as soon as it opens, and has to name the workspace then. Null where that is known:
@@ -18,14 +21,30 @@ function workspaceSettled(to: RouteLocationNormalized): Promise<void> | null {
   if (tenant.isSettled) return null
   nowOpening(to.fullPath)
   let late: ReturnType<typeof setTimeout>
+  const list = tenant.ensureLoaded()
   return Promise.race([
-    tenant.ensureLoaded(),
-    new Promise<void>((resolve) => (late = setTimeout(resolve, PATIENCE))),
+    list,
+    new Promise<void>((resolve) => {
+      late = setTimeout(() => {
+        if (!isLate) void list.then(readAgain)
+        isLate = true
+        resolve()
+      }, PATIENCE)
+    }),
   ]).then(() => {
     clearTimeout(late)
     if (isPageClosed()) return never() // the admin is being loaded again, at this address
     nowOpening(null)
   })
+}
+
+/** A page was opened without its workspace. Now that it is known, what it asked for is asked again. */
+function readAgain(): void {
+  isLate = false
+  if (useTenantStore().selectedUuid !== null && !isPageClosed())
+    useQueryCache()
+      .invalidateQueries()
+      .catch(() => {}) // each query holds its own error, and its page shows it
 }
 
 declare module 'vue-router' {

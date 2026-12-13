@@ -95,11 +95,13 @@ as the next release, never a mutated tag.
   when you choose to.
 - **A page is no longer empty right after you sign in.** On a site with several workspaces, the first
   page could ask for its content before the admin knew your workspace, and stayed empty. It now waits.
+  Where your workspaces take very long to load, the page opens without them and reads its content again
+  once they are there. Email, Accounts and a few other pages do not: open those again.
 - **A form that could not load its values can no longer be saved.** After a failed or interrupted
   request, some forms stood there empty, and Save replaced what was stored with nothing or with the
   defaults: Settings › General, Appearance, Email and Accounts, your profile, a block type, a collection,
-  the SEO of an entry and the permissions of a role. Save is now off until the values are there; load the
-  page again to get them. Publishing an entry whose address could not be loaded also no longer replaces
+  the SEO of an entry and the permissions of a role. Save is now off until the values are there, and the
+  page says when they could not be loaded; open it again to get them. Publishing an entry whose address could not be loaded also no longer replaces
   that address with one made from the title.
 - **Leaving an entry you did not change asks nothing.** A new entry counted as edited before you typed.
 - **Undo in the Theme editor stays in the template you have open.** After you opened a second template,
@@ -108,6 +110,8 @@ as the next release, never a mutated tag.
 - **The Theme editor names what a template may not use.** It said, for example, that `Template
   construct "Twig\Node\Expression\Filter\RawFilter"` is not allowed. It now says `Filter "raw" is not
   allowed.`, and names a tag, an operator or a test the same way. `render:theme:check` says the same.
+  When you open a saved edit that breaks the rules, or is too large to check, the editor now says that
+  the site may not be using it, and names the lines. Before, only the log did.
 - **Template changes and theme changes no longer run into each other.** Saving, restoring or removing
   a template in the Theme editor waits while a theme is being changed, and the other way round. If it
   takes too long you are asked to try again in a moment.
@@ -179,8 +183,8 @@ as the next release, never a mutated tag.
   argument is no longer used until you correct it, and the same goes for any saved edit that a newer
   version's template rules refuse; before, its pages showed an error. The theme's own template is drawn
   instead. Where the theme has none, an entry type gets the general entry template, and a custom block
-  is left out of the page. The log in `storage/logs` names each such edit; open it in the Theme editor
-  and save it, and the line to correct is named.
+  is left out of the page. The log in `storage/logs` names each such edit. The Theme editor names the
+  lines to correct when you open it.
 
 ### Upgrade Notes
 - **Keep and back up the `themes` folder.** A theme that is installed or duplicated on the server is

@@ -8,6 +8,7 @@ import { useContentTypes } from '@/queries/contentTypes'
 import ReferencePicker from '@/fields/components/ReferencePicker.vue'
 import { useNotify } from '@/composables/useNotify'
 import { client } from '@/api/client'
+import NotLoaded from '@/components/NotLoaded.vue'
 import { useUnsaved } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
@@ -113,6 +114,7 @@ async function onSave() {
     <template #header>
       <UDashboardNavbar title="General">
         <template #right>
+          <NotLoaded v-if="status === 'error' && !data" />
           <UChip :show="dirty" color="warning" size="sm">
             <UButton
               icon="i-lucide-save"

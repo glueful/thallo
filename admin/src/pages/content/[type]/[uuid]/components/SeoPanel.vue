@@ -2,6 +2,7 @@
 import { reactive, watch } from 'vue'
 import { useSeoMeta, useSaveSeoMeta, type SeoMeta } from '@/queries/seo'
 import { useNotify } from '@/composables/useNotify'
+import NotLoaded from '@/components/NotLoaded.vue'
 import { useUnsavedForm } from '@/composables/useUnsaved'
 
 const props = defineProps<{ uuid: string; locale: string; enabled: boolean }>()
@@ -29,7 +30,7 @@ const form = reactive({
   robots: 'index',
 })
 
-const { data } = useSeoMeta(
+const { data, status } = useSeoMeta(
   () => props.uuid,
   () => props.locale,
   () => props.enabled,
@@ -148,7 +149,8 @@ async function onSave() {
         </template>
       </UCollapsible>
 
-      <div class="flex justify-end">
+      <div class="flex items-center justify-end gap-2">
+        <NotLoaded v-if="status === 'error' && !data" />
         <UButton
           :loading="save.isLoading.value"
           :disabled="!data"
