@@ -310,6 +310,9 @@ else updates from the terminal.
   place), **Retry provision** (only when the whole new `vendor/` and `composer.lock` are in place)
   and **Reopen the site** (typed confirmation).
 
+While an installed theme is live, a version from before theme uploads (1.0.0-beta.121 or older) shows
+the `RENDER_THEME` theme, or the default one, until you update again; the choice of theme is kept.
+
 The database is never restored by Thallo. If an update changed it and you roll the code back,
 restore it yourself first, as the code owner (only that user can read the backup), into an empty
 schema — `pg_restore --clean` alone drops only what the dump holds, so a table the failed update
