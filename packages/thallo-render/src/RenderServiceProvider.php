@@ -933,6 +933,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(\Thallo\Render\Style\RequestFontSnapshot::class),
             $container->get(\Thallo\Render\Style\ColorsArtifacts::class),
             $container->get(ThemeResolver::class),
+            self::cacheIfThereIsOne($container),
         );
     }
 
@@ -1335,6 +1336,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 $context,
             );
             $db->logTo($container->get(\Psr\Log\LoggerInterface::class));
+            $db->rememberIn(self::cacheIfThereIsOne($container));
         }
         return new TwigFactory(
             $theme,

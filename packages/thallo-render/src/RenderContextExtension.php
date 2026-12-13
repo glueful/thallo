@@ -606,8 +606,8 @@ final class RenderContextExtension extends AbstractExtension
      * `hover: false` leaves out the target's hover look, for an element that is a link only
      * sometimes: a Rich text block without a link keeps its colour under the pointer.
      *
-     * @throws RuntimeError for a target the block type does not declare (the lint refuses
-     *         it at save; a declaration edited out from under a template still fails loudly)
+     * Nothing for a target the block type does not declare: the lint refuses it at save, and a
+     * declaration that changed under a template does not take the block off the site.
      */
     public function styleClasses(string $target, ?string $over = null, bool $hover = true): string
     {
@@ -1047,12 +1047,10 @@ final class RenderContextExtension extends AbstractExtension
         if ($targets === null) {
             return [null, null];
         }
+        // The type no longer has it: it carries no settings, and no block goes off the site for that.
+        // Saving or checking the template says so.
         if (!in_array($target, $targets->names(), true) && !$targets->isPart($target)) {
-            throw new RuntimeError(sprintf(
-                'Style target "%s" is not declared by block type "%s".',
-                $target,
-                $frame['type'],
-            ));
+            return [null, null];
         }
         return [$frame, $targets];
     }
