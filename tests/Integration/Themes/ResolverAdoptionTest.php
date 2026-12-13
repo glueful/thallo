@@ -284,6 +284,10 @@ final class ResolverAdoptionTest extends AppTestCase
             'packages/thallo-render/src/Themes/Store/ThemeRecords.php',
             // Makes the folder of a new theme.
             'packages/thallo-render/src/Templates/ThemeCloner.php',
+            // Where uploads, copies and reviews wait: none of them is a theme, and the resolver opens none.
+            'packages/thallo-render/src/Themes/Store/ThemeIncoming.php',
+            // Removes versions that no record names, which the resolver cannot find. It serves nothing.
+            'packages/thallo-render/src/Themes/Store/ThemeCleanup.php',
         ];
         $found = [];
         $dirs = [...(glob($root . '/packages/*/src') ?: []), $root . '/core/src'];

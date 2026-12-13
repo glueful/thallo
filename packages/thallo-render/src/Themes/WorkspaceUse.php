@@ -12,6 +12,7 @@ final class WorkspaceUse
      * @param bool $active false while nobody can visit it: suspended, or in the trash
      * @param bool $chose its stored setting names the theme, whether or not the theme works
      * @param bool $live its pages render with the theme now, or would if it were active
+     * @param string $choice its stored setting as it is; '' = none
      */
     public function __construct(
         public readonly ?string $uuid,
@@ -19,6 +20,7 @@ final class WorkspaceUse
         public readonly bool $active,
         public readonly bool $chose,
         public readonly bool $live,
+        public readonly string $choice = '',
     ) {
     }
 }

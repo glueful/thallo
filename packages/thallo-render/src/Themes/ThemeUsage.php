@@ -125,6 +125,7 @@ final class ThemeUsage
             $workspace['active'],
             $this->isChoice($workspace['choice'], $name),
             $this->isServedBy($inEffect, $name),
+            $workspace['choice'],
         );
     }
 
