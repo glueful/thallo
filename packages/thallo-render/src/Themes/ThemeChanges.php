@@ -19,9 +19,8 @@ use Thallo\Render\Themes\Store\ThemeCleanup;
 use Thallo\Render\Themes\Store\ThemeCopy;
 use Thallo\Render\Themes\Store\ThemeFiles;
 use Thallo\Render\Themes\Store\ThemeIncoming;
-use Thallo\Render\Themes\Store\ThemeLease;
+use Thallo\Render\Themes\Store\ThemePlacement;
 use Thallo\Render\Themes\Store\ThemeRecord;
-use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\Store\ThemeRights;
 
@@ -47,6 +46,7 @@ final class ThemeChanges
     private const MOST_IN_LIST = 500;
 
     private readonly string $themesDir;
+    private readonly ThemePlacement $placement;
 
     /** @var (\Closure(string): void)|null */
     private readonly ?\Closure $step;
@@ -74,6 +74,7 @@ final class ThemeChanges
     ) {
         $this->themesDir = rtrim($themesDir, '/');
         $this->step = $step === null ? null : $step(...);
+        $this->placement = new ThemePlacement($this->themesDir, $themes, $lock, $this->step(...));
     }
 
     /**
@@ -500,66 +501,15 @@ final class ThemeChanges
         );
     }
 
-    /**
-     * The version's folder first, with a lease on it that keeps every cleanup away, and then the record
-     * that names it. Without the record it is nothing, and is cleared away in time.
-     */
     private function putInstalled(ThemeReview $review, ThemeCopy $copy): ResolvedTheme
     {
         $name = $review->destination;
-        $version = ThemeRecord::newId();
-        $dir = $this->themes->versionDir($name, $version);
-        $lease = null;
+        $record = static fn (string $version): ThemeRecord => ThemeRecord::installed($name, $version);
         try {
-            $records = new ThemeRecords($this->themesDir);
-            $records->makeFolder();
-            ThemeRights::haveFolderOfTheSite(dirname($dir), $this->themesDir);
-            $file = ThemeLease::file($dir);
-            if (@file_put_contents($file, '') === false || !ThemeRights::give($file, 0644)) {
-                throw new \RuntimeException("Cannot write {$file}.");
-            }
-            ThemeRights::handOver($file, $this->themesDir);
-            $lease = ThemeLease::hold($dir);
-            $this->step('leased');
-            $this->putVersion($copy, $dir);
-            $this->step('placed');
-            $record = ThemeRecord::installed($name, $version);
-            $this->lock->assertHeld();
-            $records->write($record);
+            return $this->placement->put($copy, $name, $record);
         } catch (\Throwable $e) {
-            foreach ([$dir, ThemeLease::file($dir)] as $left) {
-                try {
-                    ThemeFiles::remove($left);
-                } catch (\RuntimeException) {
-                    // Why it stopped is what matters; no record names the rest, so it goes in time.
-                }
-            }
-            @rmdir(dirname($dir));
             throw $this->orUnwritable($review, $e);
-        } finally {
-            $lease?->release();
         }
-        return new ResolvedTheme($name, $dir, $record->revision, $version, 'installed');
-    }
-
-    /**
-     * Where .installed is on another disk it is copied, which no reader can see.
-     */
-    private function putVersion(ThemeCopy $copy, string $dir): void
-    {
-        ThemeRights::giveVersion($copy->dir, dirname($dir));
-        ThemeRights::handOver($copy->dir, $this->themesDir);
-        try {
-            $copy->moveTo($dir);
-            return;
-        } catch (\RuntimeException) {
-            ThemeFiles::copy($copy->dir, $dir);
-            ThemeRights::giveVersion($dir, dirname($dir));
-        }
-        if (!$copy->isSameAs($dir)) {
-            throw new \RuntimeException("{$dir} is not what was copied to it.");
-        }
-        ThemeRights::handOver($dir, $this->themesDir);
     }
 
     /** @param \Closure(): mixed $assertHeld */

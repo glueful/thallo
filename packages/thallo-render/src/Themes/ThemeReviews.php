@@ -4,15 +4,12 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes;
 
-use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Check\CheckTime;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeCheckResult;
-use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeFiles;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeRecord;
-use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\ThemeResolver;
 
 /**
@@ -37,18 +34,17 @@ final class ThemeReviews
     public const MOST_PER_USER = 10;
     public const MOST = 100;
 
-    /** How a stored review starts ({@see ThemeReview::toStored()}): whose it is, and since when. */
-    private const HEAD = '/\A\{"token":"[0-9a-f]{32}","user":("(?:[^"\\\\]|\\\\.)*"),"created":(\d{1,12}),/';
-
     /** The most rows of one list that are shown. */
     private const MOST_ROWS = 500;
 
     private readonly string $themesDir;
+    private readonly ThemeReviewStore $store;
+    private readonly ThemeReviewFacts $facts;
 
     /** @param float $seconds how long the checks of one review may take together */
     public function __construct(
         string $themesDir,
-        private readonly ThemeIncoming $incoming,
+        ThemeIncoming $incoming,
         private readonly ThemeUploads $uploads,
         private readonly ThemeResolver $themes,
         private readonly ThemeUsage $usage,
@@ -57,6 +53,8 @@ final class ThemeReviews
         private readonly float $seconds = 20.0,
     ) {
         $this->themesDir = rtrim($themesDir, '/');
+        $this->store = new ThemeReviewStore($incoming);
+        $this->facts = new ThemeReviewFacts($this->themesDir, $uploads, $themes, $usage);
     }
 
     /**
@@ -104,19 +102,7 @@ final class ThemeReviews
      */
     public function find(string $token, string $userUuid, string $action): ?ThemeReview
     {
-        $file = $this->file($token);
-        $json = $file === null || $userUuid === '' || !$this->incoming->isUsable() ? false : @file_get_contents($file);
-        if ($json === false) {
-            return null;
-        }
-        try {
-            $review = ThemeReview::fromStored(json_decode($json, true, 64, JSON_THROW_ON_ERROR));
-        } catch (\JsonException | \TypeError) {
-            return null;
-        }
-        $isIt = $review->token === $token && $review->userUuid === $userUuid && $review->action === $action
-            && !ThemeIncoming::isOver($review->created, time());
-        return $isIt ? $review : null;
+        return $this->store->find($token, $userUuid, $action);
     }
 
     /**
@@ -128,51 +114,23 @@ final class ThemeReviews
      */
     public function changedSince(ThemeReview $review): ?string
     {
-        if (ThemeIncoming::isOver($review->created, time())) {
-            return 'This review is more than an hour old.';
-        }
-        clearstatcache(true);
-        if (!is_file((string) $this->file($review->token))) {
-            return 'This review was already used, or newer ones have taken its place.';
-        }
-        $facts = $this->facts(
-            $review->action,
-            $review->userUuid,
-            $review->created,
-            $review->destination,
-            $review->upload,
-            $review->source,
-        );
-        $was = $review->binding();
-        $is = self::asStored($facts['binding']);
-        return $was === $is ? null : $this->difference($review, $was, $is, $facts['uses']);
+        return match (true) {
+            ThemeIncoming::isOver($review->created, time()) => 'This review is more than an hour old.',
+            !$this->store->has($review) => 'This review was already used, or newer ones have taken its place.',
+            default => $this->facts->changedSince($review),
+        };
     }
 
     /** Its token is spent. Under the lock, after the change it was for is made. */
     public function used(ThemeReview $review): void
     {
-        $file = $this->file($review->token);
-        if ($file !== null) {
-            // If it stays, the change itself keeps it from being used again: the destination is not as it was.
-            @unlink($file);
-            $this->incoming->tidy();
-        }
+        $this->store->used($review);
     }
 
     /** Whether a review of this upload can still be confirmed, whoever's it is. */
     public function needUpload(string $id): bool
     {
-        foreach (@scandir($this->incoming->reviews()) ?: [] as $entry) {
-            $head = (string) @file_get_contents("{$this->incoming->reviews()}/{$entry}", false, null, 0, 1024);
-            if (preg_match(self::HEAD, $head, $found) !== 1 || !str_contains($head, "\"upload\":\"{$id}\"")) {
-                continue;
-            }
-            $user = (string) json_decode($found[1]);
-            if ($this->find(basename($entry, '.json'), $user, 'install')?->installable() === true) {
-                return true;
-            }
-        }
-        return false;
+        return $this->store->needUpload($id);
     }
 
     private function review(
@@ -189,15 +147,15 @@ final class ThemeReviews
         $time = new CheckTime($this->seconds);
         $created = time();
         $this->themes->forget();
-        $facts = $this->facts($action, $userUuid, $created, $name, $upload, $source);
+        $facts = $this->facts->of($action, $userUuid, $created, $name, $upload, $source);
         ['binding' => $binding, 'effects' => $effects, 'uses' => $uses] = $facts;
         // The resolver goes on with the version that it found for the facts.
         $dir = match (true) {
             $upload !== null => isset($binding['upload']['files']) ? $this->uploads->dir($upload, $userUuid) : null,
-            default => isset($binding['source']['files']) ? $this->sourceOf((string) $source)?->dir : null,
+            default => isset($binding['source']['files']) ? $this->facts->sourceOf((string) $source)?->dir : null,
         } ?? throw new \InvalidArgumentException($upload !== null
             ? 'The upload is no longer there. Upload the theme again.'
-            : $this->whyNotReadable((string) $source));
+            : $this->facts->whyNotReadable((string) $source));
 
         try {
             $check = $this->check->check($dir, $source ?? $name, $time);
@@ -269,7 +227,7 @@ final class ThemeReviews
         $shown = ThemeText::plain($shown, [$dir, $this->themesDir])
             + ['screenshot' => $file === null ? null : ThemeScreenshot::dataUri($file)];
         $token = bin2hex(random_bytes(16));
-        return $this->keep(new ThemeReview(
+        return $this->store->keep(new ThemeReview(
             $token,
             $userUuid,
             $created,
@@ -281,165 +239,6 @@ final class ThemeReviews
             $shown,
             $binding,
         ));
-    }
-
-    /**
-     * What a confirmation is tied to, and what of it is shown.
-     *
-     * @return array{
-     *   binding: array<string,mixed>, effects: list<WorkspaceEffect>, uses: list<WorkspaceUse>,
-     *   overrides: array<string,array<string,string>>, overriding: list<WorkspaceUse>
-     * }
-     */
-    private function facts(
-        string $action,
-        string $userUuid,
-        int $created,
-        string $name,
-        ?string $upload,
-        ?string $source,
-    ): array {
-        $effects = $this->usage->effects($name, true);
-        $uses = $this->usage->of($name);
-        $overrides = $this->usage->overrides($name);
-        $overriding = $this->usage->overriding($name);
-        $workspaces = [];
-        foreach ($uses as $use) {
-            $inEffect = $this->usage->inEffect($use->choice);
-            $workspaces[(string) $use->uuid] = [$use, $inEffect, $inEffect];
-        }
-        foreach ($effects as $effect) {
-            $workspaces[(string) $effect->workspace->uuid] = [$effect->workspace, $effect->before, $effect->after];
-        }
-        ksort($workspaces, SORT_STRING);
-        $bound = [];
-        foreach ($workspaces as $uuid => [$use, $before, $after]) {
-            $edits = $overrides[$uuid] ?? [];
-            ksort($edits, SORT_STRING);
-            $bound[] = [
-                'uuid' => (string) $uuid,
-                'active' => $use->active,
-                'choice' => $use->choice,
-                'before' => $before,
-                'after' => $after,
-                'overrides' => $edits,
-            ];
-        }
-        return [
-            'binding' => [
-                'user' => $userUuid,
-                'created' => $created,
-                'action' => $action,
-                'destination' => $name,
-                'upload' => $upload === null ? null : $this->uploadNow($upload, $userUuid),
-                'source' => $source === null ? null : $this->sourceNow($source),
-                'there' => $this->thereNow($name, $action === 'duplicate'),
-                'render_theme' => $this->usage->isRenderTheme($name),
-                'workspaces' => $bound,
-            ],
-            'effects' => $effects,
-            'uses' => $uses,
-            'overrides' => $overrides,
-            'overriding' => $overriding,
-        ];
-    }
-
-    /** @return array{id: string, files: ?string} no files: it is gone, or what is there is no upload's */
-    private function uploadNow(string $id, string $userUuid): array
-    {
-        $dir = $this->uploads->dir($id, $userUuid);
-        try {
-            return ['id' => $id, 'files' => $dir === null ? null : ThemeFiles::fingerprint($dir)];
-        } catch (\RuntimeException) {
-            return ['id' => $id, 'files' => null];
-        }
-    }
-
-    /** @return array{name: string, revision: ?string, files: ?string} no files: it is gone, or cannot be read */
-    private function sourceNow(string $name): array
-    {
-        $theme = $this->sourceOf($name);
-        return [
-            'name' => $name,
-            'revision' => $theme?->revision,
-            'files' => $theme === null ? null : self::filesOf($theme->dir),
-        ];
-    }
-
-    /** By its plain name, as a theme is chosen. */
-    private function sourceOf(string $name): ?ResolvedTheme
-    {
-        if (preg_match('/\A[a-z0-9][a-z0-9_-]*\z/i', $name) !== 1) {
-            return null;
-        }
-        try {
-            return $this->themes->resolve($name);
-        } catch (ThemeConfigError) {
-            return null;
-        }
-    }
-
-    private function whyNotReadable(string $source): string
-    {
-        $dir = $this->sourceOf($source)?->dir;
-        try {
-            $dir === null ?: ThemeFiles::fingerprint($dir, true);
-        } catch (\RuntimeException $e) {
-            return "\"{$source}\" cannot be copied: " . ThemeText::plain($e->getMessage(), [$dir, $this->themesDir]);
-        }
-        return 'The theme to copy is not there, or cannot be read.';
-    }
-
-    /**
-     * What has the name now, and what would stand in the way of a folder of that name.
-     *
-     * @param bool $links whether a link in themes/ that leads to the name counts
-     * @return array{revision: string, folders: array<string,string>, links: list<string>} the revision is
-     *         `absent` without a record, and `broken` when that cannot be read. A deleted theme's is absent:
-     *         whoever changes a theme next clears it away first.
-     */
-    private function thereNow(string $name, bool $links): array
-    {
-        try {
-            $record = (new ThemeRecords($this->themesDir))->read($name);
-            $revision = $record === null || $record->deleted ? 'absent' : $record->revision;
-        } catch (ThemeConfigError) {
-            $revision = 'broken';
-        }
-        $folders = $leading = [];
-        foreach (@scandir($this->themesDir) ?: [] as $entry) {
-            $path = "{$this->themesDir}/{$entry}";
-            if (strtolower($entry) === $name) {
-                $folders[$entry] = is_dir($path) ? self::filesOf($path) ?? 'unreadable' : 'no folder';
-            } elseif ($links && $this->leadsTo($path, $name)) {
-                $leading[] = mb_scrub($entry, 'UTF-8');
-            }
-        }
-        return ['revision' => $revision, 'folders' => $folders, 'links' => $leading];
-    }
-
-    /** Whether it is a link that leads nowhere now, and to the theme of this name once there is one. */
-    private function leadsTo(string $path, string $name): bool
-    {
-        if (!is_link($path) || file_exists($path)) {
-            return false;
-        }
-        for ($step = 0; $step < 40 && is_link($path); $step++) {
-            $target = rtrim((string) readlink($path), '/');
-            $path = str_starts_with($target, '/') ? $target : dirname($path) . '/' . $target;
-        }
-        return strtolower(basename($path)) === $name
-            && realpath(dirname($path)) === realpath($this->themesDir);
-    }
-
-    /** @return ?string a folder's fingerprint, links included; null when it cannot be read */
-    private static function filesOf(string $dir): ?string
-    {
-        try {
-            return ThemeFiles::fingerprint($dir, true);
-        } catch (\RuntimeException) {
-            return null;
-        }
     }
 
     /** @param array{revision: string, folders: array<string,string>, links: list<string>} $there */
@@ -459,75 +258,6 @@ final class ThemeReviews
                 . 'so it would start to serve the copy. Choose another name.',
             default => null,
         };
-    }
-
-    /**
-     * The first thing that is not as it was, in the order of what matters to the owner.
-     *
-     * @param array<string,mixed> $was
-     * @param array<string,mixed> $is
-     * @param list<WorkspaceUse> $uses those that use the theme now
-     */
-    private function difference(ThemeReview $review, array $was, array $is, array $uses): string
-    {
-        if ($was['upload'] !== $is['upload']) {
-            return $this->uploads->dir((string) $review->upload, $review->userUuid) === null
-                ? 'The upload is no longer there. Upload the theme again.'
-                : 'The files of the upload are not the ones you reviewed. Upload the theme again.';
-        }
-        if ($was['source'] !== $is['source']) {
-            return match (true) {
-                $is['source']['files'] === null
-                    => "\"{$review->source}\" is no longer there, or cannot be read.",
-                $was['source']['revision'] !== $is['source']['revision']
-                    => "\"{$review->source}\" was replaced by someone else after you opened this review.",
-                default => "The files of \"{$review->source}\" were changed after you opened this review.",
-            };
-        }
-        $name = $review->destination;
-        if ($was['there'] !== $is['there']) {
-            $had = $was['there']['revision'] !== 'absent' || $was['there']['folders'] !== [];
-            $has = $is['there']['revision'] !== 'absent' || $is['there']['folders'] !== [];
-            return match (true) {
-                !$had && $has => "Someone else made a theme called \"{$name}\" after you opened this review.",
-                $had && !$has => "\"{$name}\" was deleted after you opened this review.",
-                $was['there']['revision'] !== $is['there']['revision']
-                    => "\"{$name}\" was replaced by someone else after you opened this review.",
-                $was['there']['folders'] !== $is['there']['folders']
-                    => "The files of \"{$name}\" were changed after you opened this review.",
-                default => "The links in the themes folder that lead to \"{$name}\" were changed after you opened "
-                    . 'this review.',
-            };
-        }
-        $before = array_column($was['workspaces'], null, 'uuid');
-        $after = array_column($is['workspaces'], null, 'uuid');
-        $names = [];
-        $shown = $review->toArray();
-        foreach ([...$shown['uses'], ...array_column($shown['goes_live_on'], 'workspace')] as $workspace) {
-            $names[(string) $workspace['uuid']] = $workspace['name'];
-        }
-        foreach ($uses as $use) {
-            $names[(string) $use->uuid] = $use->name === null ? null : ThemeText::plain($use->name);
-        }
-        foreach ($before + $after as $uuid => $either) {
-            $one = $before[$uuid] ?? null;
-            $other = $after[$uuid] ?? null;
-            if ($one === $other) {
-                continue;
-            }
-            $where = isset($names[$uuid]) ? "\"{$names[$uuid]}\"" : ($uuid === '' ? 'The site' : 'A workspace');
-            $edits = ($uuid === '' ? 'this site' : lcfirst($where));
-            return match (true) {
-                $one !== null && $other !== null && ['overrides' => 0] + $one === ['overrides' => 0] + $other
-                    => "The Theme editor's changes to \"{$name}\" in {$edits} are not the ones you reviewed.",
-                ($other['after'] ?? null) === $name && ($one['after'] ?? null) !== $name
-                    => "{$where} would now use \"{$name}\" as its theme.",
-                ($one['after'] ?? null) === $name && ($other['after'] ?? null) !== $name
-                    => "{$where} would no longer use \"{$name}\" as its theme.",
-                default => "{$where} has changed its theme, or whether it is active, after you opened this review.",
-            };
-        }
-        return 'Something that this review was made from has changed.';
     }
 
     /**
@@ -580,75 +310,6 @@ final class ThemeReviews
             }
         }
         return $check + ['more' => $more];
-    }
-
-    private function keep(ThemeReview $review): ThemeReview
-    {
-        $this->incoming->sweep();
-        $this->makeRoom($review->userUuid);
-        $stored = self::encode($review->toStored());
-        [$file, $handle] = $this->incoming->in(static function (string $dir) use ($review): ?array {
-            $file = "{$dir}/reviews/{$review->token}.json";
-            $handle = @fopen($file, 'x');
-            return $handle === false ? null : [$file, $handle];
-        });
-        $written = ThemeIncoming::close($file) && @fwrite($handle, $stored) === strlen($stored);
-        if (!fclose($handle) || !$written) {
-            @unlink($file);
-            throw new \RuntimeException("Cannot write {$file}.");
-        }
-        // As whoever finds it will have it.
-        return ThemeReview::fromStored(json_decode($stored, true, 64, JSON_THROW_ON_ERROR));
-    }
-
-    /** For one more of this user. */
-    private function makeRoom(string $userUuid): void
-    {
-        $kept = [];
-        foreach (@scandir($this->incoming->reviews()) ?: [] as $entry) {
-            $path = $this->incoming->reviews() . '/' . $entry;
-            if (!str_ends_with($entry, '.json') || $this->file(basename($entry, '.json')) === null) {
-                continue;
-            }
-            $isOne = preg_match(self::HEAD, (string) @file_get_contents($path, false, null, 0, 1024), $head) === 1;
-            // One that does not say whose it is can be found by nobody. They count together, and go first.
-            $kept[$isOne ? $head[1] : ''][$path] = $isOne ? (int) $head[2] : 0;
-        }
-        array_walk($kept, static fn (array &$theirs) => asort($theirs));
-        $own = self::encode([$userUuid]);
-        $own = substr($own, 1, -1);
-        while (count($kept[$own] ?? []) >= self::MOST_PER_USER) {
-            @unlink((string) array_key_first($kept[$own]));
-            array_shift($kept[$own]);
-        }
-        for ($all = array_sum(array_map(count(...), $kept)); $all >= self::MOST; $all--) {
-            $most = array_search(max(array_map(count(...), $kept)), array_map(count(...), $kept), true);
-            @unlink((string) array_key_first($kept[$most]));
-            array_shift($kept[$most]);
-        }
-    }
-
-    /** @return ?string null for what is no token */
-    private function file(string $token): ?string
-    {
-        return preg_match('/\A[0-9a-f]{32}\z/', $token) === 1
-            ? "{$this->incoming->reviews()}/{$token}.json"
-            : null;
-    }
-
-    /**
-     * @param array<string,mixed> $binding
-     * @return array<string,mixed> as it is once it has been stored
-     */
-    private static function asStored(array $binding): array
-    {
-        return json_decode(self::encode($binding), true, 64, JSON_THROW_ON_ERROR);
-    }
-
-    /** @param array<string,mixed> $value */
-    private static function encode(array $value): string
-    {
-        return json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     private static function refuseUnlessName(string $name): void
