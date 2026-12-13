@@ -43,7 +43,7 @@ use Twig\Node\Node;
  */
 final class DrawnTemplates
 {
-    public const PAGES = ['index.twig', 'entry.twig', '404.twig', 'error.twig'];
+    private const PAGES = ['index.twig', 'entry.twig', '404.twig', 'error.twig'];
 
     private const MOST_BLOCKS = 1_000_000;
 

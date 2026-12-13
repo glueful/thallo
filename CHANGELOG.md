@@ -22,10 +22,10 @@ as the next release, never a mutated tag.
   Accounts while that is switched off.
 - **A template can no longer be too large to read.** Saving a template in the Theme editor, or
   restoring an old version of one, is refused when it is over 512 KB, has more than 500 tags inside
-  each other, or has far more in its tags than any real template. Such a template could use all of
-  the server's memory. The message names the limit. Checking a theme reports the same, and also
-  templates that come to more than 5 MB together. A theme or a template you have already goes on
-  working as it did.
+  each other, has a name of more than 500 characters, or has far more in its tags than any real
+  template. Such a template could use all of the server's memory. The message names the limit.
+  Checking a theme reports the same, and also templates that come to more than 5 MB together. A theme
+  or a template you have already goes on working as it did.
 
 ### Fixed
 - **Choosing a theme checks what you changed for it in the Theme editor.** A template you edited can

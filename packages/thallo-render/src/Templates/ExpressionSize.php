@@ -22,6 +22,12 @@ final class ExpressionSize
     /** The same, for what is in the brackets of `|default(…)`. */
     private const DEFAULT_COPIES = 3;
 
+    /**
+     * What `a[b]` counts on top of its parts: PHP has two variables for each in the compiled template, and
+     * takes longer over each the more there are.
+     */
+    private const KEY = 4;
+
     /** Beyond any limit, and far from where an integer ends. */
     private const MOST = 1 << 40;
 
@@ -57,6 +63,7 @@ final class ExpressionSize
         $at = &$this->open[count($this->open) - 1];
         if (in_array($sign, ['(', '[', '{', '#{'], true)) {
             $at['steps'] += $sign === '#{' ? 1 : 0; // a string joins what is in it
+            $at['last'] += $sign === '[' && $at['last'] > 0 ? self::KEY : 0;
             $copies = $sign === '(' && $this->before === '|default' ? self::DEFAULT_COPIES : 1;
             $this->open[] = ['copies' => $copies] + self::NOTHING;
         } elseif (in_array($sign, [')', ']', '}'], true)) {
