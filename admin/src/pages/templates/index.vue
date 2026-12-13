@@ -531,11 +531,10 @@ onMounted(async () => {
 
           <!-- Only THIS region scrolls: the file header and notes above stay fixed. -->
           <div class="min-h-0 flex-1 space-y-3 overflow-y-auto">
-            <!-- Keyed by language+mode: the editor builds its CodeMirror extensions
-                 once at mount, so language/readonly switches must remount it. By workspace as
-                 well: Undo must not bring back the text of another one. -->
+            <!-- An editor for each template: Undo must not bring back the text of the one before. By mode
+                 as well, which the editor reads only when it is mounted, as it does the language. -->
             <TemplateEditor
-              :key="`${editorLanguage}-${isReadOnly ? 'ro' : 'rw'}-${from.workspace}`"
+              :key="`${selectedPath}-${isReadOnly ? 'ro' : 'rw'}-${from.workspace}`"
               v-model="source"
               :language="editorLanguage"
               :readonly="isReadOnly"
