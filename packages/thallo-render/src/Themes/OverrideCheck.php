@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes;
 
 use Thallo\Contracts\Themes\ThemeActivationCheck;
+use Thallo\Render\Templates\TemplateLimits;
+use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Check\CheckTime;
 use Thallo\Render\Themes\Check\CheckTookTooLong;
@@ -27,6 +29,7 @@ final class OverrideCheck implements ThemeActivationCheck
      * @param \Closure(): string $workspace the uuid of the one in context; '' on a single site
      * @param bool $areRendered whether the site renders edits at all (RENDER_DB_TEMPLATES)
      * @param array<string,string> $switchedOff templates folder => the installed pack that is off
+     * @param ?TemplateLinter $linter says which edits the site draws; null = all of them
      */
     public function __construct(
         private readonly ThemeUsage $usage,
@@ -37,6 +40,7 @@ final class OverrideCheck implements ThemeActivationCheck
         private readonly \Closure $workspace,
         private readonly bool $areRendered = true,
         private readonly array $switchedOff = [],
+        private readonly ?TemplateLinter $linter = null,
     ) {
     }
 
@@ -52,9 +56,9 @@ final class OverrideCheck implements ThemeActivationCheck
     public function problems(string $theme): array
     {
         $name = $this->usage->inEffect($theme);
-        $edits = $this->templates(
+        $edits = $this->drawn($this->templates(
             fn (): array => $this->usage->overrideSources($name, ($this->workspace)(), $name),
-        );
+        ));
         try {
             $dir = $edits === [] ? null : $this->themes->resolve($name)?->dir;
         } catch (ThemeConfigError) {
@@ -111,9 +115,13 @@ final class OverrideCheck implements ThemeActivationCheck
             if ($edits === []) {
                 continue;
             }
-            $graph ??= ($this->graph)()->remembering();
             try {
-                $problems = $this->added($graph, $layers, $edits, $without, $time);
+                $drawn = $this->drawn($edits, $time);
+                if ($drawn === []) {
+                    continue;
+                }
+                $graph ??= ($this->graph)()->remembering();
+                $problems = $this->added($graph, $layers, $drawn, $without, $time);
             } catch (CheckTookTooLong) {
                 $problems = [new ThemeProblem(
                     (string) array_key_first($edits),
@@ -150,6 +158,30 @@ final class OverrideCheck implements ThemeActivationCheck
         }
         $isTemplate = static fn (string $path): bool => str_ends_with($path, '.twig');
         return array_filter($read(), $isTemplate, ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
+     * Without those that the template rules refuse by now: the site draws the theme's own file in place of
+     * such an edit, or has no such template ({@see \Thallo\Render\Templates\DatabaseTemplateLoader}). One
+     * over a limit is not read, which could end PHP, and counts as drawn.
+     *
+     * @param array<string,string> $edits path => source
+     * @return array<string,string>
+     * @throws CheckTookTooLong
+     */
+    private function drawn(array $edits, ?CheckTime $time = null): array
+    {
+        $drawn = [];
+        foreach ($edits as $path => $source) {
+            $time?->look();
+            $isDrawn = $this->linter === null
+                || TemplateLimits::problems($source) !== []
+                || $this->linter->lintPolicy($source, (string) $path) === [];
+            if ($isDrawn) {
+                $drawn[$path] = $source;
+            }
+        }
+        return $drawn;
     }
 
     private function layers(string $dir, string $name): TemplateLayers
