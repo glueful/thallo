@@ -13,6 +13,9 @@ final class ThemeCopy
 {
     private const MANIFEST = 'theme.json';
 
+    /** @var ?array{string, string} of a theme that may hold links: what it was, and what a copy of that is */
+    private ?array $copied = null;
+
     /** @param \Closure(string): string $manifest the original's theme.json => the copy's */
     private function __construct(
         public readonly string $dir,
@@ -59,9 +62,8 @@ final class ThemeCopy
             if (@file_put_contents($file, $json) !== strlen($json)) {
                 throw new \RuntimeException("Cannot write {$file}.");
             }
-            // A version is never written again. A folder in themes/ is for whoever edits it, so a server
-            // whose users share a group keeps that.
-            ThemeFiles::letEverybodyRead($copy->dir, $links);
+            // Whether or not it changed meanwhile: what counts is whether this is what was reviewed.
+            $copy->copied = $links ? ThemeFiles::fingerprints($from) : null;
         } catch (\Throwable $e) {
             $copy->remove();
             throw $e;
@@ -70,19 +72,22 @@ final class ThemeCopy
     }
 
     /**
-     * Whether it has the files of the original as they are now, and nothing else, but for the name in its
-     * theme.json. Both are read from the disk.
+     * Whether it has the files that the original has by this fingerprint, and nothing else, but for the name
+     * in its theme.json. That the original still has them is for the caller to know: of its files only the
+     * theme.json is read here.
      *
-     * @param ?string $files the original's fingerprint, where that is known already
+     * @param ?string $files of a theme that may hold links, the one that counts them
      */
-    public function isTrueTo(string $original, ?string $files = null): bool
+    public function isTrueTo(string $original, ?string $files): bool
     {
         $json = @file_get_contents($original . '/' . self::MANIFEST);
-        if ($json === false) {
+        if ($this->copied !== null) {
+            $files = $files === $this->copied[0] ? $this->copied[1] : null;
+        }
+        if ($json === false || $files === null) {
             return false;
         }
         try {
-            $files ??= $this->links ? ThemeFiles::fingerprintOfCopy($original) : ThemeFiles::fingerprint($original);
             return ThemeFiles::fingerprint($this->dir, instead: [self::MANIFEST => $json]) === $files
                 && @file_get_contents($this->dir . '/' . self::MANIFEST) === ($this->manifest)($json);
         } catch (\RuntimeException | \InvalidArgumentException) {
@@ -98,6 +103,34 @@ final class ThemeCopy
         } catch (\RuntimeException) {
             return false;
         }
+    }
+
+    /**
+     * Gives it the rights that it has in its place, before it gets there: everybody can read it, whatever
+     * the umask is.
+     *
+     * A version is never written again, and whoever may change the folder it is in may clear it away. A
+     * folder in themes/ is for whoever edits it. It has the rights and the group it would have if it had
+     * been made there, so a server whose users share a group by their umask keeps that.
+     *
+     * @param string $in the folder it goes to
+     * @throws \RuntimeException
+     */
+    public function makeReadable(string $in): void
+    {
+        [$rights, $group] = ThemeRights::of($in);
+        if (!$this->links) {
+            ThemeFiles::give($this->dir, 0755 | ($group === null ? 0 : 02020), 0644, $group);
+            return;
+        }
+        $handsOn = ($rights & 02000) !== 0;
+        // Elsewhere than on Linux a new folder always has the group of the one it is in, as this has.
+        $group = match (true) {
+            PHP_OS_FAMILY !== 'Linux' => null,
+            $handsOn => @filegroup($in) ?: null,
+            default => function_exists('posix_getegid') ? posix_getegid() : null,
+        };
+        ThemeFiles::give($this->dir, 0755 | ($handsOn ? 02000 : 0), 0644 | (~umask() & 0020), $group);
     }
 
     /**

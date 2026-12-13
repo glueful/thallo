@@ -51,16 +51,7 @@ final class ThemeRecords
     public function write(ThemeRecord $r): void
     {
         $file = $this->file($r->name);
-        if (!is_dir($this->dir)) {
-            // 0755 for every folder this makes, from its first moment: the web user opens them on every
-            // request, whatever the umask of the terminal user who writes the first record.
-            $umask = umask(0022);
-            $made = @mkdir($this->dir, 0755, true);
-            umask($umask);
-            if (!$made && !is_dir($this->dir)) {
-                throw new \RuntimeException("Cannot write {$file}: its folder cannot be created.");
-            }
-        }
+        $this->makeFolder();
         $flags = JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR;
         $json = json_encode($r->toArray(), $flags) . "\n";
         // Beside the record, since a rename is only one step within a filesystem. The leading dot
@@ -73,10 +64,30 @@ final class ThemeRecords
         $written = @fwrite($handle, $json) === strlen($json) && fflush($handle) && @fsync($handle);
         // Closed whatever happened before it, and 0644 under any umask: the web user and the
         // terminal user both read it.
-        $written = fclose($handle) && $written && @chmod($tmp, 0644);
+        $written = fclose($handle) && $written && ThemeRights::giveFile($tmp, 0644);
         if (!$written || !@rename($tmp, $file)) {
             @unlink($tmp);
             throw new \RuntimeException("Cannot write {$file}.");
+        }
+    }
+
+    /**
+     * The folder for the records and the versions, where it is not there yet.
+     *
+     * @throws \RuntimeException
+     */
+    public function makeFolder(): void
+    {
+        $themesDir = dirname($this->dir);
+        if (!is_dir($themesDir)) {
+            // 0755 for every folder this makes, from its first moment: the web user opens them on every
+            // request, whatever the umask of the terminal user who writes the first record.
+            $umask = umask(0022);
+            @mkdir($themesDir, 0755, true);
+            umask($umask);
+        }
+        if (ThemeRights::haveFolder($this->dir, ThemeRights::OPEN)) {
+            ThemeRights::handOver($this->dir, $themesDir);
         }
     }
 

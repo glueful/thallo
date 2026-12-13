@@ -37,9 +37,9 @@ final class ThemeManifest
      */
     private static function with(string $json, array $set, array $remove = []): string
     {
-        $expected = json_decode($json, true);
         $start = strspn($json, self::SPACE);
-        if (!is_array($expected) || ($json[$start] ?? '') !== '{') {
+        // From here on it is known to be JSON, and one object.
+        if (!is_array(json_decode($json, true)) || ($json[$start] ?? '') !== '{') {
             throw new \InvalidArgumentException('theme.json is not a JSON object.');
         }
         [$members, $end] = self::members($json, $start + 1);
@@ -73,16 +73,7 @@ final class ThemeManifest
         foreach ($missing as $name => $value) {
             $kept[] = $before . self::encode($name) . ': ' . self::encode($value);
         }
-        $result = substr($json, 0, $start + 1) . implode(',', $kept) . $tail . substr($json, $end);
-        $expected = $set + array_diff_key($expected, array_flip($remove));
-        $made = (array) json_decode($result, true);
-        ksort($expected, SORT_STRING);
-        ksort($made, SORT_STRING);
-        // Whoever reads it next has to find what was asked for, and nothing else changed.
-        if ($made !== $expected) {
-            throw new \InvalidArgumentException('theme.json cannot be given another name.');
-        }
-        return $result;
+        return substr($json, 0, $start + 1) . implode(',', $kept) . $tail . substr($json, $end);
     }
 
     /** @return array{list<string>, int} the text of each member, and where the object's `}` is */

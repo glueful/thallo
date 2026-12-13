@@ -21,7 +21,9 @@ use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeChangeRefused;
+use Thallo\Render\Themes\ThemeChanges;
 use Thallo\Render\Themes\ThemeReview;
+use Thallo\Render\Themes\ThemeReviews;
 
 /** A copy of a theme, as Duplicate always made it, under the same rules as an installed one. */
 final class ThemeDuplicateTest extends AppTestCase
@@ -91,6 +93,120 @@ final class ThemeDuplicateTest extends AppTestCase
             [0755, 0755, 0644],
             array_map(static fn (string $path): int => fileperms($dir . $path) & 0777, ['', '/assets', '/theme.json']),
         );
+    }
+
+    /** As it always was: of a linked folder the copy has the folder alone, also where a stylesheet is in it. */
+    public function testAThemeWithItsStylesheetsInALinkedFolderIsCopiedAndTheReviewSaysWhatIsLeftOut(): void
+    {
+        $outside = $this->theme(['assets/css/main.css' => '.a {}']);
+        $source = $this->theme(['templates/a.twig' => 'a'], ['stylesheets' => ['assets/css/main.css']]);
+        symlink($this->themeDir($outside) . '/assets/css', $this->themeDir($source) . '/assets/css');
+        $name = $this->free();
+        $review = $this->review($source, $name);
+        self::assertTrue($review->installable(), json_encode($review->toArray()['check']) ?: '');
+        $this->services()->changes()->duplicate($review->token, self::ADA, false);
+        self::assertSame(['.', '..'], scandir($this->themeDir($name) . '/assets/css'));
+        self::assertFileExists($this->themeDir($name) . '/templates/a.twig');
+        self::assertSame(
+            ['"assets/css" is a link to a folder. The copy gets that folder with nothing in it.'],
+            $review->toArray()['notices'],
+        );
+        self::assertSame([], $this->review($outside, $this->free())->toArray()['notices']);
+
+        // Where visitors would get it at once, it has to work.
+        $name = $this->free();
+        $this->choose($name);
+        $review = $this->review($source, $name);
+        $this->refusal(ThemeChangeRefused::PROBLEMS, fn () => $this->duplicate($review, true));
+        self::assertDirectoryDoesNotExist($this->themeDir($name));
+    }
+
+    /** As the message always did. */
+    public function testAFileThatCannotBeReadIsNamedByTheReview(): void
+    {
+        $source = $this->theme(['templates/a.twig' => 'a']);
+        $this->close($source, 'templates/a.twig');
+        try {
+            $this->review($source, $this->free());
+            self::fail('it was reviewed');
+        } catch (\InvalidArgumentException $e) {
+            self::assertStringContainsString('templates/a.twig', $e->getMessage());
+            self::assertStringNotContainsString($this->themesDir(), $e->getMessage());
+        }
+    }
+
+    /** Others wait for the lock, for ten seconds. */
+    public function testTheSourceIsReadOnceUnderTheLock(): void
+    {
+        $source = $this->theme(['assets/counted.txt' => 'a']);
+        $review = $this->review($source, $this->free());
+        $said = $this->child($review, 'reads');
+        self::assertStringContainsString("\ndone\n", $said);
+        $underTheLock = substr($said, (int) strpos($said, "\nlocked\n"));
+        self::assertSame(1, substr_count($underTheLock, "read {$source}\n"), $said);
+    }
+
+    /** As on a mount that belongs to another user. Everything can be read all the same. */
+    public function testRightsThatCannotBeChangedDoNotStopIt(): void
+    {
+        $name = $this->free();
+        self::assertStringContainsString("\ndone\n", $this->child($this->review($this->theme(), $name), 'no-chmod'));
+        self::assertFileExists($this->themeDir($name) . '/theme.json');
+        $name = $this->free();
+        $review = $this->services()->reviews()->install($this->upload(), self::ADA, $name);
+        self::assertStringContainsString("\ndone\n", $this->child($review, 'no-chmod'));
+        $this->nextRequest();
+        self::assertNotNull($this->container()->get(ThemeResolver::class)->resolve($name));
+    }
+
+    /** Where .installed is on another disk. */
+    public function testAVersionThatCannotBeMovedIsCopied(): void
+    {
+        $name = $this->free();
+        $review = $this->services()->reviews()->install($this->upload(), self::ADA, $name);
+        self::assertStringContainsString("\ndone\n", $this->child($review, 'no-move'));
+        $this->nextRequest();
+        $dir = (string) $this->container()->get(ThemeResolver::class)->resolve($name)?->dir;
+        self::assertStringEqualsFile($dir . '/templates/a.twig', 'a');
+        self::assertSame(['755', '755', '644'], array_map(
+            static fn (string $path): string => self::rights($dir . $path),
+            ['', '/templates', '/templates/a.twig'],
+        ));
+        // A copy's one step is the rename.
+        $name = $this->free();
+        $said = $this->child($this->review($this->theme(), $name), 'no-move');
+        self::assertStringContainsString('unwritable: The finished copy could not be moved', $said);
+        self::assertFileDoesNotExist($this->themeDir($name));
+    }
+
+    public function testAServerWhoseUsersShareAGroupKeepsThat(): void
+    {
+        $umask = umask(0002);
+        try {
+            $dir = $this->duplicate($this->review($this->theme(), $this->free()))->dir;
+        } finally {
+            umask($umask);
+        }
+        self::assertSame(['755', '664'], [self::rights($dir), self::rights($dir . '/theme.json')]);
+    }
+
+    /** Its record would hide the copy, and is cleared away first, under the same lock. */
+    public function testTheNameOfADeletedThemeIsFree(): void
+    {
+        $theme = $this->installed();
+        $this->record($theme->markDeleted());
+        $this->themeDirs[] = $this->themeDir($theme->name);
+        self::assertSame('folder', $this->duplicate($this->review($this->theme(), $theme->name))->source);
+    }
+
+    public function testItIsInTheAuditLog(): void
+    {
+        $source = $this->theme();
+        $name = $this->free();
+        $review = $this->container()->get(ThemeReviews::class)->duplicate($source, self::ADA, $name);
+        $this->container()->get(ThemeChanges::class)->duplicate($review->token, self::ADA, false);
+        $row = $this->assertAudited($name, 'theme.duplicated', ['copy_of' => $source, 'live_at_once' => false]);
+        self::assertSame(self::ADA, $row['actor_uuid']);
     }
 
     /** One of them was never looked into before there were reviews, so nothing new is asked of it. */
@@ -341,6 +457,13 @@ final class ThemeDuplicateTest extends AppTestCase
         }
         self::assertStringContainsString("made {$name}\n", $child->finish());
         self::assertFileExists($this->themeDir($name) . '/theme.json');
+    }
+
+    /** Everything that a process says which confirms it, with such a disk. */
+    private function child(ThemeReview $review, string $disk): string
+    {
+        $args = [$review->action, $review->token, self::ADA, '0', $this->smallDefault(), '', '', $disk];
+        return $this->startChild('theme_change_child.php', $args)->finish();
     }
 
     /** @return array<string,mixed> */

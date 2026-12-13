@@ -59,12 +59,16 @@ final class ThemeChangeServices
         );
     }
 
-    /** @param ?callable(string): void $step */
+    /**
+     * @param ?callable(string): void $step
+     * @param ?\Closure(): mixed $during what happens while the edits are checked
+     */
     public function changes(
         ?callable $step = null,
         ?ThemeChangeLock $lock = null,
         ?EventService $events = null,
         ?LoggerInterface $logger = null,
+        ?\Closure $during = null,
     ): ThemeChanges {
         $lock ??= $this->container->get(ThemeChangeLock::class);
         $incoming = $this->container->get(ThemeIncoming::class);
@@ -76,7 +80,7 @@ final class ThemeChangeServices
             $this->container->get(ThemeResolver::class),
             $this->usage(),
             $this->check(),
-            $this->overrides(),
+            $this->overrides($during),
             new ThemeCleanup($this->themesDir, dirname($this->themesDir) . '/storage/cache/twig', $incoming, $lock),
             $lock,
             $events ?? $this->container->get(EventService::class),

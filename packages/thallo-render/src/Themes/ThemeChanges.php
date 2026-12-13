@@ -23,6 +23,7 @@ use Thallo\Render\Themes\Store\ThemeLease;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\Store\ThemeRights;
 
 /**
  * Makes the change that an owner has reviewed and confirmed ({@see ThemeReviews}).
@@ -147,7 +148,9 @@ final class ThemeChanges
 
     /**
      * The check is the one for a theme that the site has already: only what would keep it from being used
-     * stops it ({@see ThemeReviews::duplicate()}).
+     * stops it ({@see ThemeReviews::duplicate()}). So it is the source that is checked, which has the files
+     * that were reviewed. The copy may have less, an empty folder for a linked one, and has to work only
+     * where visitors get it at once.
      *
      * @param \Closure(): ?string $from
      */
@@ -155,7 +158,7 @@ final class ThemeChanges
     {
         $this->clearAway();
         $effects = $this->compare($review, $copy, $from, $live);
-        $this->checkCopy($review, $copy, $effects);
+        $this->checkSource($review, $copy, $from, $effects);
         $this->refuseUnlessInstallable($review);
         $this->step('checked');
         $theme = $this->putFolder($review, $copy, $this->lock->assertHeld(...));
@@ -168,7 +171,7 @@ final class ThemeChanges
     private function duplicateWithoutTheLock(ThemeReview $review, ThemeCopy $copy, \Closure $from): ResolvedTheme
     {
         try {
-            $this->checkCopy($review, $copy, []);
+            $this->checkSource($review, $copy, $from, []);
             // Last, so that as little as possible can change between this and the rename.
             $this->themes->forget();
             $this->compare($review, $copy, $from, false);
@@ -246,7 +249,7 @@ final class ThemeChanges
     private function refuseUnlessReadable(ThemeReview $review, string $dir): void
     {
         try {
-            ThemeFiles::fingerprintOfCopy($dir);
+            ThemeFiles::fingerprints($dir);
         } catch (\RuntimeException $e) {
             $why = ThemeText::plain($e->getMessage(), [$dir]);
             throw $this->refused(
@@ -264,8 +267,6 @@ final class ThemeChanges
     {
         $this->step('locked');
         $this->cleanup->run();
-        // It may have taken away a record that was read before it, and the files are to be read again.
-        $this->themes->forget();
         $this->step('cleaned');
     }
 
@@ -308,8 +309,7 @@ final class ThemeChanges
     private function refuseUnlessTrue(ThemeReview $review, ThemeCopy $copy, \Closure $from): void
     {
         $dir = $from();
-        // Of a theme that holds links the review counted the links, and the copy has files in their place.
-        $files = $review->upload !== null ? $review->binding()['upload']['files'] : null;
+        $files = $review->binding()[$review->upload !== null ? 'upload' : 'source']['files'];
         if ($dir === null || !$copy->isTrueTo($dir, $files)) {
             throw $this->changed($review, 'The files of the theme were changed while they were being copied.');
         }
@@ -406,14 +406,21 @@ final class ThemeChanges
         return implode(', ', array_slice($names, 0, self::MOST_IN_MESSAGE)) . ($more > 0 ? " and {$more} more" : '');
     }
 
-    /** @param list<WorkspaceEffect> $effects */
-    private function checkCopy(ThemeReview $review, ThemeCopy $copy, array $effects): void
+    /**
+     * @param \Closure(): ?string $from
+     * @param list<WorkspaceEffect> $effects
+     */
+    private function checkSource(ThemeReview $review, ThemeCopy $copy, \Closure $from, array $effects): void
     {
-        // Nothing was ever asked of the shipped one.
-        $stopping = $review->source === 'default'
-            ? ['stops' => [], 'unread' => []]
-            : $this->check->stops($copy->dir, $review->destination);
-        $this->refuseProblems($review, $copy, [...$stopping['stops'], ...$stopping['unread']]);
+        // Nothing was ever asked of the shipped one. One that is gone by now is refused as changed.
+        $source = $review->source === 'default' ? null : $from();
+        $checks = [
+            ...($source === null ? [] : [$this->check->stops($source, $review->source)]),
+            ...($effects === [] ? [] : [$this->check->stops($copy->dir, $review->destination)]),
+        ];
+        foreach ($checks as ['stops' => $stops, 'unread' => $unread]) {
+            $this->refuseProblems($review, $copy, [...$stops, ...$unread]);
+        }
         $this->refuseConflicts($review, $copy, $effects, new CheckTime($this->seconds));
     }
 
@@ -487,10 +494,11 @@ final class ThemeChanges
         $dir = $this->themes->versionDir($name, $version);
         $lease = null;
         try {
-            self::makeFolder(dirname($dir, 2));
-            self::makeFolder(dirname($dir));
+            $records = new ThemeRecords($this->themesDir);
+            $records->makeFolder();
+            ThemeRights::haveFolder(dirname($dir), ThemeRights::OPEN);
             $file = ThemeLease::file($dir);
-            if (@file_put_contents($file, '') === false || !@chmod($file, 0644)) {
+            if (@file_put_contents($file, '') === false || !ThemeRights::giveFile($file, 0644)) {
                 throw new \RuntimeException("Cannot write {$file}.");
             }
             $lease = ThemeLease::hold($dir);
@@ -499,7 +507,7 @@ final class ThemeChanges
             $this->step('placed');
             $record = ThemeRecord::installed($name, $version);
             $this->lock->assertHeld();
-            (new ThemeRecords($this->themesDir))->write($record);
+            $records->write($record);
         } catch (\Throwable $e) {
             foreach ([$dir, ThemeLease::file($dir)] as $left) {
                 try {
@@ -516,28 +524,21 @@ final class ThemeChanges
         return new ResolvedTheme($name, $dir, $record->revision, $version, 'installed');
     }
 
-    /** Where .installed is on another disk than .incoming it is copied, which no reader can see. */
+    /**
+     * Where .installed is on another disk than .incoming it is copied, which no reader can see. That copy
+     * has the rights of the folder it is made in.
+     */
     private function putVersion(ThemeCopy $copy, string $dir): void
     {
+        $copy->makeReadable(dirname($dir));
         try {
             $copy->moveTo($dir);
             return;
         } catch (\RuntimeException) {
             ThemeFiles::copy($copy->dir, $dir);
         }
-        ThemeFiles::letEverybodyRead($dir);
         if (!$copy->isSameAs($dir)) {
             throw new \RuntimeException("{$dir} is not what was copied to it.");
-        }
-    }
-
-    private static function makeFolder(string $dir): void
-    {
-        if (is_dir($dir)) {
-            return;
-        }
-        if (!@mkdir($dir, 0755) || !@chmod($dir, 0755)) {
-            throw new \RuntimeException("Cannot create {$dir}.");
         }
     }
 
@@ -546,6 +547,11 @@ final class ThemeChanges
     {
         $name = $review->destination;
         $dir = $this->themesDir . '/' . $name;
+        try {
+            $copy->makeReadable($this->themesDir);
+        } catch (\RuntimeException $e) {
+            throw $this->unwritable($review, $e);
+        }
         $assertHeld();
         try {
             $copy->moveTo($dir);
@@ -641,9 +647,8 @@ final class ThemeChanges
     {
         $this->logger?->error("[Thallo] The theme {$review->destination} could not be written: {$e->getMessage()}");
         $name = $review->upload === null ? null : $review->destination;
-        return $otherwise === null
-            ? ThemeChangeRefused::unwritable($this->themesDir, $e, $name, $review)
-            : ThemeChangeRefused::unwritable($this->themesDir, $e, $name, $review, $otherwise);
+        $isCommand = $review->userUuid === self::TERMINAL;
+        return ThemeChangeRefused::unwritable($this->themesDir, $e, $isCommand, $name, $review, $otherwise);
     }
 
     private function step(string $done): void

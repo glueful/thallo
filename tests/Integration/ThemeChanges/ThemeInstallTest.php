@@ -161,11 +161,23 @@ final class ThemeInstallTest extends AppTestCase
         $review = $this->container()->get(ThemeReviews::class)->install($this->upload(), self::ADA, $name);
         $changes->install($review->token, self::ADA, false);
 
+        $this->assertAudited($name, 'theme.installed', ['live_at_once' => false]);
         $row = (array) $this->connection()->table('audit_logs')->where(['target_label' => $name])->first();
         self::assertSame(
             ['theme.installed', 'themes', 'theme', self::ADA],
             [$row['action'], $row['category'], $row['target_type'], $row['actor_uuid']],
         );
+    }
+
+    public function testTheAuditLogSaysWhatWentLiveAndFromATerminal(): void
+    {
+        $name = $this->free();
+        $this->choose($name);
+        $upload = $this->upload(user: ThemeChanges::TERMINAL);
+        $review = $this->container()->get(ThemeReviews::class)->install($upload, ThemeChanges::TERMINAL, $name);
+        $this->container()->get(ThemeChanges::class)->install($review->token, ThemeChanges::TERMINAL, true);
+        $row = $this->assertAudited($name, 'theme.installed', ['live_at_once' => true, 'from' => 'cli']);
+        self::assertNull($row['actor_uuid']);
     }
 
     public function testTwoTabsReviewingOneUploadEachInstallWhatTheyShowed(): void
@@ -265,6 +277,68 @@ final class ThemeInstallTest extends AppTestCase
         $this->refusal(ThemeChangeRefused::CHANGED, fn () => $changes->install($review->token, self::ADA, false));
         $this->assertNothingIsInstalled($name);
         self::assertSame([], $this->copies());
+    }
+
+    /** The check takes a while, and what becomes the theme is what was checked. */
+    public function testACopyThatIsChangedDuringTheCheckIsRefused(): void
+    {
+        $name = $this->free();
+        $this->choose($name);
+        $this->edit($name, 'entry/page.twig', 'works');
+        $review = $this->review($name);
+        $changes = $this->services()->changes(during: function (): void {
+            file_put_contents($this->copies()[0] . '/templates/a.twig', 'another');
+        });
+        $this->refusal(ThemeChangeRefused::CHANGED, fn () => $changes->install($review->token, self::ADA, true));
+        $this->assertNothingIsInstalled($name);
+    }
+
+    /** The owner was told that it cannot be used, so nobody has confirmed it as it is now. */
+    public function testWhatCouldNotBeUsedAtTheReviewIsReviewedAgain(): void
+    {
+        $name = $this->free();
+        $review = $this->services(seconds: 0.0)->reviews()->install($this->upload(), self::ADA, $name);
+        self::assertFalse($review->installable());
+        $e = $this->refusal(ThemeChangeRefused::CHANGED, fn () => $this->install($review));
+        self::assertStringContainsString('when you opened this review', $e->getMessage());
+        self::assertSame($name, $this->install($this->services()->reviews()->again($review))->name);
+    }
+
+    /** Whoever may write to themes/ through its group may change what is installed, as another user too. */
+    public function testWhereThemesIsSharedSoIsWhatIsInstalled(): void
+    {
+        $name = $this->free();
+        $was = (int) fileperms($this->themesDir()) & 07777;
+        exec('rm -rf ' . escapeshellarg($this->themesDir() . '/.incoming'));
+        chmod($this->themesDir(), 0775);
+        $umask = umask(0077);
+        try {
+            $upload = $this->upload();
+            $review = $this->services()->reviews()->install($upload, self::ADA, $name);
+            $incoming = $this->themesDir() . '/.incoming';
+            foreach (
+                ['' => '770', '/reviews' => '770', "/reviews/{$review->token}.json" => '660',
+                "/{$upload}" => '770', "/{$upload}/upload.json" => '660', "/{$upload}/theme/templates" => '770',
+                "/{$upload}/theme/templates/a.twig" => '660'] as $path => $rights
+            ) {
+                self::assertSame($rights, self::rights($incoming . $path), $path);
+            }
+            $copy = [];
+            $theme = $this->services()->changes(function (string $at) use (&$copy): void {
+                $dir = $this->copies()[0] ?? '';
+                $at !== 'copied' ?: $copy = [self::rights($dir), self::rights($dir . '/templates')];
+            })->install($review->token, self::ADA, false);
+            self::assertSame(['770', '770'], $copy);
+            foreach (
+                ['' => '775', '/templates' => '775', '/theme.json' => '644', '.lease' => '644', '/..' => '775',
+                '/../..' => '775', "/../../{$name}.json" => '644'] as $path => $rights
+            ) {
+                self::assertSame($rights, self::rights($theme->dir . $path), $path);
+            }
+        } finally {
+            umask($umask);
+            chmod($this->themesDir(), $was);
+        }
     }
 
     /** @return iterable<string, array{string, string}> */
@@ -393,6 +467,8 @@ final class ThemeInstallTest extends AppTestCase
         self::assertStringContainsString("\"themes/{$folder}\"", $e->getMessage());
         self::assertStringContainsString($advice, $e->getMessage());
         self::assertStringNotContainsString($this->themesDir(), $e->getMessage());
+        $me = posix_getpwuid(posix_geteuid())['name'] ?? '';
+        self::assertStringContainsString("\"{$me}\"", $e->getMessage(), 'whose it is');
         $this->assertNothingIsInstalled($name);
         self::assertSame($name, $this->install($review)->name);
     }

@@ -32,7 +32,8 @@ final class ThemeManifestTest extends TestCase
         yield 'no name' => ["{\n  \"version\": \"1\"\n}", "{\n  \"version\": \"1\",\n  \"name\": \"aurora\"\n}"];
         yield 'nothing at all' => ['{ }', '{"name": "aurora"}'];
         yield 'a name that is no text' => ['{"name": ["a", {"b": 1}], "c": 2}', '{"name": "aurora", "c": 2}'];
-        yield 'the key spelled otherwise' => ['{"name": "a"}', '{"name": "aurora"}'];
+        $key = 'n' . chr(92) . 'u0061me'; // as JSON may spell it
+        yield 'the key spelled otherwise' => ["{\"{$key}\": \"a\"}", "{\"{$key}\": \"aurora\"}"];
         // Whoever reads it goes by the last.
         yield 'two names' => ['{"name": "a", "name": "b"}', '{"name": "aurora", "name": "aurora"}'];
         yield 'numbers as keys' => ['{"7": 1, "": 2, "name": "a"}', '{"7": 1, "": 2, "name": "aurora"}'];

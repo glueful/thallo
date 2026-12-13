@@ -37,52 +37,67 @@ final class ThemeFiles
     }
 
     /**
-     * The fingerprint that a copy of it has, made by {@see copy()} with `$links`.
+     * What {@see fingerprint()} with `$links` says of it, and what that says of a copy made by {@see copy()}
+     * with `$links`. Both come from one reading, so where the first is as expected, the second is true.
      *
+     * @return array{string, string}
      * @throws \RuntimeException for a broken link, or anything that cannot be read
      */
-    public static function fingerprintOfCopy(string $dir): string
+    public static function fingerprints(string $dir): array
     {
         $dir = rtrim($dir, '/');
         ['files' => $files, 'links' => $linked] = self::contents($dir, true);
-        $entries = [];
-        foreach ([...$files, ...$linked] as $path) {
-            if (!is_dir($dir . '/' . $path)) {
-                $entries[$path] = self::fileEntry($dir . '/' . $path);
+        $own = $copy = [];
+        foreach ($files as $path) {
+            $own[$path] = $copy[$path] = self::fileEntry($dir . '/' . $path);
+        }
+        foreach ($linked as $path) {
+            $full = $dir . '/' . $path;
+            $contents = is_dir($full) ? null : self::fileEntry($full);
+            $own[$path] = self::linkEntry($full, $contents);
+            if ($contents !== null) {
+                $copy[$path] = $contents;
             }
         }
-        return self::of($entries);
+        return [self::of($own), self::of($copy)];
     }
 
     /**
-     * Gives it, and everything in it, the rights that the web user needs, whatever the umask was: each
-     * folder can be opened and each file read by everybody, and written by its owner.
+     * The links in it that lead to a folder: a copy has an empty one in the place of each.
      *
-     * @param bool $group leave a file's group the right to write where it has that
+     * @return list<string>
      * @throws \RuntimeException
      */
-    public static function letEverybodyRead(string $dir, bool $group = false): void
+    public static function linkedFolders(string $dir): array
+    {
+        $dir = rtrim($dir, '/');
+        $isFolder = static fn (string $path): bool => is_dir($dir . '/' . $path);
+        return array_values(array_filter(self::contents($dir, true)['links'], $isFolder));
+    }
+
+    /**
+     * Gives these rights to it and everything in it.
+     *
+     * @param ?int $group the one to give it to; null: as it is
+     * @throws \RuntimeException
+     */
+    public static function give(string $dir, int $folder, int $file, ?int $group): void
     {
         $dir = rtrim($dir, '/');
         ['folders' => $folders, 'files' => $files] = self::contents($dir, false);
-        foreach (['', ...$folders] as $path) {
-            $folder = rtrim("{$dir}/{$path}", '/');
-            // A folder may hand its group on to what is made in it: that stays.
-            $rights = 0755 | ((int) @fileperms($folder) & 02000);
-            if (!@chmod($folder, $rights)) {
-                throw new \RuntimeException("Cannot set the rights of {$folder}.");
-            }
-        }
-        foreach ($files as $path) {
-            $file = "{$dir}/{$path}";
-            if (!@chmod($file, 0644 | ($group ? (int) @fileperms($file) & 0020 : 0))) {
-                throw new \RuntimeException("Cannot set the rights of {$file}.");
+        foreach ([['', ...$folders], $files] as $i => $paths) {
+            foreach ($paths as $path) {
+                $full = rtrim("{$dir}/{$path}", '/');
+                if (!ThemeRights::give($full, $i === 0 ? $folder : $file, $group)) {
+                    throw new \RuntimeException("Cannot set the rights of {$full}.");
+                }
             }
         }
     }
 
     /**
-     * Copies it to a folder that does not exist yet. One that fails leaves nothing there.
+     * Copies it to a folder that does not exist yet, with the rights of the folder that is made in
+     * ({@see ThemeRights}). One that fails leaves nothing there.
      *
      * @param bool $links copy a linked file by its contents and a linked folder as an empty one, so the
      *        copy holds no link; a broken one fails. False refuses a link.
@@ -96,17 +111,20 @@ final class ThemeFiles
         foreach ($linked as $path) {
             is_dir($from . '/' . $path) ? $folders[] = $path : $files[] = $path;
         }
-        if (!@mkdir($to, 0755, true)) {
-            throw new \RuntimeException("Cannot create {$to}.");
+        if (!is_dir(dirname($to))) {
+            @mkdir(dirname($to), 0755, true);
         }
+        ThemeRights::makeFolder($to);
         try {
             foreach ($folders as $path) {
-                if (!@mkdir($to . '/' . $path, 0755)) {
-                    throw new \RuntimeException("Cannot create {$to}/{$path}.");
-                }
+                ThemeRights::makeFolder($to . '/' . $path);
             }
             foreach ($files as $path) {
-                if (!is_file($from . '/' . $path) || !@copy($from . '/' . $path, $to . '/' . $path)) {
+                if (
+                    !is_file($from . '/' . $path)
+                    || !@copy($from . '/' . $path, $to . '/' . $path)
+                    || !ThemeRights::giveFile($to . '/' . $path)
+                ) {
                     throw new \RuntimeException("Cannot copy {$from}/{$path} to {$to}/{$path}.");
                 }
             }
@@ -188,13 +206,14 @@ final class ThemeFiles
      * Where it points, and what is there when that is a file. A file's entry starts with a number, so
      * the two are never alike; the target is hashed because it may hold a line break.
      */
-    private static function linkEntry(string $link): string
+    private static function linkEntry(string $link, ?string $contents = null): string
     {
         $target = @readlink($link);
         if ($target === false) {
             throw new \RuntimeException("Cannot read {$link}.");
         }
-        return "link\0" . hash('sha256', $target) . (is_file($link) ? "\0" . self::fileEntry($link) : '');
+        $contents ??= is_file($link) ? self::fileEntry($link) : null;
+        return "link\0" . hash('sha256', $target) . ($contents === null ? '' : "\0{$contents}");
     }
 
     /**

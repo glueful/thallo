@@ -8,8 +8,8 @@ use Psr\Log\LoggerInterface;
 
 /**
  * themes/.incoming, where everything waits that is not a theme yet: uploads, the copies that operations
- * work on, and reviews. Nothing in it has a URL, {@see ThemeResolver} opens nothing in it, and only the
- * server's own user can look inside.
+ * work on, and reviews. Nothing in it has a URL, {@see ThemeResolver} opens nothing in it, and only those
+ * who may change themes/ can look inside: the server's own user, and the group where that may write there.
  *
  * Each goes an hour after it was put there, by the time the system itself keeps of its last change
  * (ctime): unlike the time of its contents nobody can set that back, so neither `touch` nor a restored
@@ -62,31 +62,9 @@ final class ThemeIncoming
             umask($umask);
         }
         foreach ([$this->path(), $this->reviews()] as $dir) {
-            if (is_dir($dir)) {
-                continue;
+            if (ThemeRights::haveFolder($dir, ThemeRights::CLOSED)) {
+                ThemeRights::handOver($dir, $this->themesDir);
             }
-            if (@mkdir($dir, 0700)) {
-                $this->giveToTheSite($dir);
-            } elseif (!is_dir($dir)) {
-                throw new \RuntimeException("Cannot create {$dir}.");
-            }
-        }
-    }
-
-    /**
-     * Only its owner can look inside, so a command that an administrator of the server runs must not keep
-     * the site out: what that user makes goes to whoever has themes/. Only a folder made just now, and never
-     * what a link leads to, so that nobody else's files can be given away.
-     */
-    private function giveToTheSite(string $dir): void
-    {
-        if (!function_exists('posix_geteuid') || posix_geteuid() !== 0) {
-            return;
-        }
-        $owner = @stat($this->themesDir);
-        if ($owner !== false) {
-            @lchown($dir, $owner['uid']);
-            @lchgrp($dir, $owner['gid']);
         }
     }
 
