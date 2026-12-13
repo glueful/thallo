@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render\Templates;
 
 use Glueful\Bootstrap\ApplicationContext;
+use Psr\Log\LoggerInterface;
 use Thallo\Tenancy\Cache\TenantCacheSegment;
 use Twig\Error\LoaderError;
 use Twig\Loader\LoaderInterface;
@@ -19,12 +20,18 @@ use Twig\Source;
  * getSourceContext() re-runs the policy scan before the source reaches the compiler:
  * rows written around the admin API (SQL, migrations) are still enforced. The compile
  * cache is keyed to the version uuid AND TemplatePolicy::CACHE_VERSION, so the scan
- * runs once per saved version per policy revision.
+ * runs once per saved version per policy revision. An edit that no longer passes is not
+ * used: {@see RenderTemplateLoader} draws the theme's own file instead.
  */
 final class DatabaseTemplateLoader implements LoaderInterface
 {
     /** @var array<string,string>|null path => current_version_uuid; null = reload */
     private ?array $map = null;
+
+    /** @var array<string,bool> cache key => whether that version passes the policy */
+    private array $passed = [];
+
+    private ?LoggerInterface $logger = null;
     private ?string $mapOf = null;
 
     public function __construct(
@@ -73,6 +80,31 @@ final class DatabaseTemplateLoader implements LoaderInterface
     public function exists(string $name): bool
     {
         return isset($this->map()[$name]);
+    }
+
+    /** Where to say that an edit is not used. */
+    public function logTo(LoggerInterface $logger): void
+    {
+        $this->logger = $logger;
+    }
+
+    /** Whether the edit may be used. Reads its source, once for each version. */
+    public function passes(string $name): bool
+    {
+        $key = $this->getCacheKey($name);
+        if (!isset($this->passed[$key])) {
+            try {
+                $this->getSourceContext($name);
+                $this->passed[$key] = true;
+            } catch (LoaderError $e) {
+                $this->passed[$key] = false;
+                $this->logger?->warning('thallo-render: a saved template edit is not used', [
+                    'template' => $name,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+        return $this->passed[$key];
     }
 
     public function getCacheKey(string $name): string

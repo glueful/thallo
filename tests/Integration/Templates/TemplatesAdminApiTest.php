@@ -188,6 +188,14 @@ final class TemplatesAdminApiTest extends AppTestCase
         $errors = $this->json($res)['errors'];
         self::assertSame(2, $errors[0]['line']);
 
+        $res = $this->api()->save($this->putReq("ok\n{{ x|sort('strcmp')|join }}"), 'entry.twig');
+        self::assertSame(422, $res->getStatusCode());
+        self::assertSame(
+            [['line' => 2, 'message' => 'Filter "sort" takes no argument here.']],
+            $this->json($res)['errors'],
+        );
+        self::assertNull((new TemplateRepository($this->connection()))->findCurrentSource('default', 'entry.twig'));
+
         // Path traversal / non-.twig / URL-significant characters / empty segments →
         // 422 (the segment grammar keeps raw slash-preserving admin URLs deterministic).
         foreach (

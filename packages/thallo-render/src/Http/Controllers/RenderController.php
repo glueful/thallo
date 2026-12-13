@@ -409,6 +409,7 @@ final class RenderController
                     $this->context,
                 )
                 : null;
+            $db?->logTo($this->logger);
             $factory = new TwigFactory(
                 $locator,
                 $this->extension,

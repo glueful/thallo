@@ -100,24 +100,33 @@ final class DbTemplatesPipelineTest extends AppTestCase
     public function testBrokenErrorTemplateOverrideDegradesToPlainText500(): void
     {
         $this->seedBilingualPublishedEntry();
-        // error.twig override that FAILS the compile-time policy (inserted via SQL
-        // around the lint) → LoaderError at render → error.twig retry ALSO fails →
-        // the recursion guard's plain-text 500.
-        $this->repo()->save('default', 'entry.twig', 'ok {{ entry.fields.title }}', null);
-        $this->repo()->save('default', 'error.twig', 'placeholder', null);
-        $map = $this->repo()->overrideMap('default');
-        $this->connection()->table('render_template_versions')
-            ->where('uuid', '=', $map['entry.twig'])
-            ->update(['source' => "{{ constant('X') }}"]);
-        $this->connection()->table('render_template_versions')
-            ->where('uuid', '=', $map['error.twig'])
-            ->update(['source' => "{{ constant('X') }}"]);
+        // Both edits pass the policy and fail as they are drawn: error.twig's retry ALSO fails → the
+        // recursion guard's plain-text 500.
+        $this->repo()->save('default', 'entry.twig', '{{ 1|sort }}', null);
+        $this->repo()->save('default', 'error.twig', '{{ 1|sort }}', null);
         $this->container()->get(EventService::class)
             ->dispatch(new TemplateUpdated('default', 'entry.twig'));
 
         $res = $this->handle(Request::create('/blog/hello', 'GET'));
         self::assertSame(500, $res->getStatusCode());
         self::assertSame('Internal Server Error', (string) $res->getContent());
+    }
+
+    /** Saved before the rules became stricter: the page is drawn without it. */
+    public function testAnEditThatNoLongerPassesLeavesThePageAsTheThemeHasIt(): void
+    {
+        $this->seedBilingualPublishedEntry();
+        $before = (string) $this->handle(Request::create('/blog/hello', 'GET'))->getContent();
+
+        foreach (['entry.twig', 'entry/blog.twig'] as $path) {
+            $this->saveAndAnnounce('default', $path, "EDIT{{ ['b', 'a']|sort('strcmp')|join }}");
+            $res = $this->handle(Request::create('/blog/hello', 'GET'));
+            self::assertSame(200, $res->getStatusCode(), $path);
+            self::assertSame($before, (string) $res->getContent(), $path);
+        }
+
+        $this->saveAndAnnounce('default', 'entry/blog.twig', "EDIT{{ ['b', 'a']|sort|join }}");
+        self::assertSame('EDITab', (string) $this->handle(Request::create('/blog/hello', 'GET'))->getContent());
     }
 
     public function testThemedPreviewSessionRendersThatThemesOverrides(): void

@@ -14,6 +14,9 @@ use Twig\Source;
  * path — a miss before the first save would pin a DB-only template to "not found" for
  * the process lifetime. This composite keeps NO exists-cache of its own;
  * resetForRender() clears the one piece of state that can go stale (the DB map).
+ *
+ * An edit that no longer passes the template policy gives way to the file of that name, so a
+ * stricter policy never takes a page off the site. With no such file the template is not there.
  */
 final class RenderTemplateLoader implements LoaderInterface
 {
@@ -31,12 +34,12 @@ final class RenderTemplateLoader implements LoaderInterface
 
     public function exists(string $name): bool
     {
-        return $this->db->exists($name) || $this->fs->exists($name);
+        return $this->fs->exists($name) || ($this->db->exists($name) && $this->db->passes($name));
     }
 
     public function getSourceContext(string $name): Source
     {
-        return $this->db->exists($name)
+        return $this->db->exists($name) && ($this->db->passes($name) || !$this->fs->exists($name))
             ? $this->db->getSourceContext($name)
             : $this->fs->getSourceContext($name);
     }
@@ -48,6 +51,10 @@ final class RenderTemplateLoader implements LoaderInterface
 
     public function isFresh(string $name, int $time): bool
     {
-        return $this->db->exists($name) ? $this->db->isFresh($name, $time) : $this->fs->isFresh($name, $time);
+        if (!$this->db->exists($name)) {
+            return $this->fs->isFresh($name, $time);
+        }
+        // What is compiled under the edit's key may be the file that took its place.
+        return $this->db->isFresh($name, $time) && (!$this->fs->exists($name) || $this->fs->isFresh($name, $time));
     }
 }

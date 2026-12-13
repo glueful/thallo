@@ -88,7 +88,8 @@ final class TemplatePolicy
     //         Social links block's Icon section — a part declared `children: true`).
     // bumped: style_element joined the function allowlist (custom style values spec §3.4 — an
     //         element's classes and custom-length variables written together).
-    public const CACHE_VERSION = 33;
+    // bumped: the sort filter takes no argument any more (FILTERS_WITHOUT_ARGUMENT below).
+    public const CACHE_VERSION = 34;
 
     public const TAGS = ['if', 'for', 'set', 'block', 'extends', 'include', 'verbatim', 'macro', 'import'];
 
@@ -99,6 +100,14 @@ final class TemplatePolicy
         'replace', 'reverse', 'round', 'safe_html', 'safe_url', 'slice', 'sort', 'split',
         'striptags', 'title', 'trim', 'upper', 'url_encode',
     ];
+
+    /**
+     * Allowed only as they stand: the argument they can take is a function to call, and what a
+     * template may call is this policy's to say. Arrow functions stay out for the same reason.
+     *
+     * @var list<string>
+     */
+    public const FILTERS_WITHOUT_ARGUMENT = ['sort'];
 
     public const FUNCTIONS = [
         'menu', 'path', 'asset', 'facets', 'blocks', 'media', 'site_logo', 'site_logo_image', 'video_embed', 'icon',

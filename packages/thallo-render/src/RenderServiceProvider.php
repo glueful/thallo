@@ -1334,6 +1334,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 $container->get(TenantCacheSegment::class),
                 $context,
             );
+            $db->logTo($container->get(\Psr\Log\LoggerInterface::class));
         }
         return new TwigFactory(
             $theme,
