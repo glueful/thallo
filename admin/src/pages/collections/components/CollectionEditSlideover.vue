@@ -15,6 +15,7 @@ import { useNotify } from '@/composables/useNotify'
 import FieldCard from './FieldCard.vue'
 import DropConfirmModal from './DropConfirmModal.vue'
 import ScopesPanel from '../[name]/components/ScopesPanel.vue'
+import NotLoaded from '@/components/NotLoaded.vue'
 import { useUnsavedForm } from '@/composables/useUnsaved'
 
 const props = defineProps<{ open: boolean; name: string }>()
@@ -36,7 +37,7 @@ const {
   remove,
 } = useCollectionMutations()
 
-const { data: collection } = useCollection(computed(() => props.name))
+const { data: collection, status } = useCollection(computed(() => props.name))
 
 let seq = 0
 interface FieldRow {
@@ -364,6 +365,7 @@ const menuItems = [
 
     <template #footer>
       <div class="flex w-full items-center justify-end gap-2">
+        <NotLoaded v-if="status === 'error' && !collection" what="This collection" />
         <UButton
           color="neutral"
           variant="ghost"

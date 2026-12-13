@@ -9,6 +9,7 @@ import {
 } from '@/queries/accountSettings'
 import PathCombobox from './components/PathCombobox.vue'
 import AccountEmailsSection from './components/AccountEmailsSection.vue'
+import NotLoaded from '@/components/NotLoaded.vue'
 import { useUnsaved } from '@/composables/useUnsaved'
 
 // Verified-capability guard: direct navigation to this page requires thallo.accounts to be
@@ -173,6 +174,7 @@ onMounted(load)
                 @click="save"
                 >Save</UButton
               >
+              <NotLoaded v-if="!settings" />
               <span v-if="saved" class="text-sm text-success" data-testid="account-settings-saved"
                 >Saved.</span
               >

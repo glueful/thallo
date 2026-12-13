@@ -5,6 +5,7 @@ import { blobDisplayUrl } from '@/queries/media'
 import { useNotify } from '@/composables/useNotify'
 import { ApiError } from '@/api/errors'
 import MediaPickerModal from '@/fields/components/MediaPickerModal.vue'
+import NotLoaded from '@/components/NotLoaded.vue'
 import { useUnsaved } from '@/composables/useUnsaved'
 
 // Your own profile (the user menu's Profile): the name and photo you are shown with. Email and
@@ -64,6 +65,7 @@ async function onSave(): Promise<void> {
     <template #header>
       <UDashboardNavbar title="Profile">
         <template #right>
+          <NotLoaded v-if="status === 'error' && !me" what="Your profile" />
           <UChip :show="dirty" color="warning" size="sm">
             <UButton
               icon="i-lucide-save"

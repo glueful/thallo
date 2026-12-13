@@ -15,6 +15,7 @@ import {
 import PartialRow from './components/PartialRow.vue'
 import TemplateRow from './components/TemplateRow.vue'
 import TestEmailModal from './components/TestEmailModal.vue'
+import NotLoaded from '@/components/NotLoaded.vue'
 import { useUnsaved } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
@@ -201,6 +202,7 @@ onMounted(() => {
     <template #header>
       <UDashboardNavbar title="Email">
         <template #right>
+          <NotLoaded v-if="status === 'error'" />
           <UChip :show="dirty" color="warning" size="sm">
             <UButton
               icon="i-lucide-save"

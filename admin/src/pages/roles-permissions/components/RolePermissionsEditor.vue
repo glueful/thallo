@@ -8,6 +8,7 @@ import {
   type Role,
 } from '@/queries/rbac'
 import { useNotify } from '@/composables/useNotify'
+import NotLoaded from '@/components/NotLoaded.vue'
 import { useUnsaved } from '@/composables/useUnsaved'
 
 const props = defineProps<{ role: Role }>()
@@ -289,7 +290,10 @@ async function onSave() {
       </div>
 
       <div class="flex w-full items-center justify-between gap-2">
-        <p class="text-xs text-muted">Click items to select, then use the arrows to move them.</p>
+        <NotLoaded v-if="!current" what="These permissions" />
+        <p v-else class="text-xs text-muted">
+          Click items to select, then use the arrows to move them.
+        </p>
         <UButton
           icon="i-lucide-check"
           label="Save permissions"

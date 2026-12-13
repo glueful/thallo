@@ -9,6 +9,7 @@ import {
   B,
   C,
   NAMES,
+  answer,
   click,
   hold,
   inBody,
@@ -433,6 +434,41 @@ async function withList(list: () => Response) {
   world.listed = list
   return start(pages['Settings General']!.load, { workspace: null })
 }
+
+describe('a list of workspaces that takes longer than the page waits', () => {
+  const general = (path: string) => path === '/settings/general'
+  const reads = () => world.asked.filter((a) => general(a.path)).map((a) => a.tenant)
+  async function openLate(list?: () => Response) {
+    let arrive = async () => {}
+    reset((asked) => {
+      if (asked.tenant !== null || !general(asked.path)) return answers(asked)
+      setTimeout(() => void arrive(), 20) // the page is open, and asks for nobody's workspace
+      return answer(null, 403)
+    })
+    world.listed = list ?? null
+    arrive = hold('/tenancy/my-tenants')
+    const opened = await start(pages['Settings General']!.load, { workspace: null })
+    await settle()
+    return opened
+  }
+
+  it('the page reads again once it is there', async () => {
+    const { page } = await openLate()
+    expect(reads()).toEqual([null, A])
+    expect(field(page, 'Site of Alpha')).toBeDefined()
+    expect(button(page, 'Save').attributes('disabled')).toBeUndefined()
+  }, 15_000)
+
+  it('but not when it came in time', async () => {
+    await start(pages['Settings General']!.load, { workspace: null })
+    expect(reads()).toEqual([A])
+  })
+
+  it('nor where it names no workspace', async () => {
+    await openLate(() => answer({ tenants: [] }))
+    expect(reads()).toEqual([null])
+  }, 15_000)
+})
 
 describe('pages that kept typed text to themselves', () => {
   const typed: [string, Parameters<typeof start>[0], Parameters<typeof start>[1], string][] = [

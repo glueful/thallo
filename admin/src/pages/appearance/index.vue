@@ -56,6 +56,7 @@ import {
   tabsHolding,
   type AppearanceTab,
 } from './appearanceTabs'
+import NotLoaded from '@/components/NotLoaded.vue'
 import { useUnsaved } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
@@ -591,6 +592,7 @@ async function onSave() {
     <template #header>
       <UDashboardNavbar title="Appearance">
         <template #right>
+          <NotLoaded v-if="status === 'error' && !data" />
           <UChip :show="dirty" color="warning" size="sm">
             <UButton
               icon="i-lucide-save"

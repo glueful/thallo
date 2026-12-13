@@ -26,6 +26,8 @@ export interface TemplateDetail {
   readonly?: boolean
   /** Present only for the pinned disk-only rows (blocks/html.twig, blocks/shortcode.twig). */
   readonly_reason?: string
+  /** What keeps a stored edit off the site, or that it is too large to check. */
+  violations?: PolicyViolation[]
 }
 
 export interface TemplateVersion {
