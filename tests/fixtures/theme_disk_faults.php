@@ -15,6 +15,8 @@
  *   no-group   nothing belongs to the group of themes/, and nothing can be given to it
  *   an-hour-later  the versions and the copies that were there when the process began are an hour older
  *   blinks     the record cannot be read at the moment a review asks what Restore would go back to
+ *   dies       the process is killed at the fourth file that it removes below themes/
+ *   stuck      no folder can be renamed to be taken away
  *   reads      nothing; each file that is opened by its name in $themeDiskCounts is printed
  */
 
@@ -28,7 +30,17 @@ namespace Thallo\Render\Themes\Store {
     {
         $isElsewhere = in_array($GLOBALS['themeDisk'], ['no-move', 'altered'], true)
             && is_dir($from) && !str_contains($to, '/.incoming');
-        return !$isElsewhere && \rename($from, $to);
+        $isStuck = $GLOBALS['themeDisk'] === 'stuck' && str_contains($to, '-deleted-');
+        return !$isElsewhere && !$isStuck && \rename($from, $to);
+    }
+
+    function unlink(string $file): bool
+    {
+        static $count = 0;
+        if ($GLOBALS['themeDisk'] === 'dies' && preg_match('~/(assets|templates)/~', $file) === 1 && ++$count === 4) {
+            posix_kill(getmypid(), SIGKILL);
+        }
+        return \unlink($file);
     }
 
     function copy(string $from, string $to): bool

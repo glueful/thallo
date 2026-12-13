@@ -21,6 +21,10 @@ use Psr\Log\LoggerInterface;
  * gone for this user. So that such folders do not pile up, one is removed as soon as nothing is left in it,
  * and whoever was given one sweeps it as their own.
  *
+ * The folder of a deleted theme is renamed to .incoming-{number}-deleted-{id}-{theme} before its files are
+ * removed, so that nobody ever finds half of it under its name. It has nothing to do with what waits: whoever
+ * changes a theme next removes what is left of it ({@see ThemeCleanup}).
+ *
  * Each thing goes an hour after it was put there, by the time the system itself keeps of its last change
  * (ctime): unlike the time of its contents nobody can set that back, so neither `touch` nor a restored
  * backup makes a new thing look old. How long something is valid is another question, which the time
@@ -42,6 +46,8 @@ final class ThemeIncoming
     /** Of anybody. Not one that {@see emptyFolder()} makes: that has a word in the place of the last number. */
     private const WAITING = '/\A\.incoming-\d+(?:-\d{1,3})?\z/';
     private const NEW = '/\A\.incoming-\d+-new-[0-9a-f]{16}\z/';
+
+    private const DELETED = '/\A\.incoming-\d+-deleted-([0-9a-f]{16})-([a-z0-9][a-z0-9_-]*)\z/';
 
     /** How far the clock may have been set back since something was stored, for it to count as new. */
     private const SET_BACK = 60;
@@ -273,6 +279,42 @@ final class ThemeIncoming
             $changed = @lstat("{$this->themesDir}/{$entry}")['ctime'] ?? $now;
             $now - $changed < self::LIFETIME ?: @rmdir("{$this->themesDir}/{$entry}");
         }
+    }
+
+    /**
+     * Takes the folder of a deleted theme, or the link, out of themes/ in one step.
+     *
+     * @param string $entry its name there
+     * @param string $id the revision of the theme's record that says so
+     * @throws \RuntimeException it is where it was then
+     */
+    public function takeAway(string $entry, string $id): void
+    {
+        $from = "{$this->themesDir}/{$entry}";
+        if (!@rename($from, $this->name() . "-deleted-{$id}-" . strtolower($entry))) {
+            throw new \RuntimeException("Cannot move {$from}.");
+        }
+    }
+
+    /**
+     * What was taken away and is not removed yet, whoever did it.
+     *
+     * @return array<string,array{string, string}> path => the id and the theme's name
+     * @throws \RuntimeException when nobody can tell
+     */
+    public function takenAway(): array
+    {
+        $entries = is_dir($this->themesDir) ? @scandir($this->themesDir) : [];
+        if ($entries === false) {
+            throw new \RuntimeException("Cannot read {$this->themesDir}.");
+        }
+        $taken = [];
+        foreach ($entries as $entry) {
+            if (preg_match(self::DELETED, $entry, $found) === 1) {
+                $taken["{$this->themesDir}/{$entry}"] = [$found[1], $found[2]];
+            }
+        }
+        return $taken;
     }
 
     private function removeIfEmpty(string $dir): void

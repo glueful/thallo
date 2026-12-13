@@ -13,7 +13,7 @@ use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeResolver;
 
 /**
- * Makes what an owner is shown before a theme is installed, duplicated, replaced or put back. Each review is
+ * Makes what an owner is shown before a theme is installed, duplicated, replaced, put back or deleted. Each review is
  * a file of its own, written once ({@see ThemeReviewStore}): looking again makes another, so a confirmation
  * approves only what its own dialog showed.
  *
@@ -109,6 +109,39 @@ final class ThemeReviews
     }
 
     /**
+     * Of deleting a theme for good, with every version of it and its hand-copied folder. Whether it works does
+     * not matter. One that is in use has a review as well, which says by what.
+     *
+     * @param string $name in any case
+     * @throws \InvalidArgumentException with a message for the owner: there is no such theme, or it is one that
+     *         cannot be deleted
+     * @throws \RuntimeException when the disk fails
+     */
+    public function delete(string $name, string $userUuid): ThemeReview
+    {
+        $name = strtolower($name);
+        self::refuseUnlessName($name, 'deleted');
+        [$created, $facts] = $this->factsOf('delete', $userUuid, $name);
+        ['binding' => $binding, 'effects' => $effects, 'uses' => $uses] = $facts;
+        $why = $this->facts->whyNotThere('delete', $name, $binding);
+        if ($why !== null) {
+            throw new \InvalidArgumentException($why);
+        }
+        $inUse = $this->facts->inUse($binding, $uses);
+        $dir = $this->facts->sourceOf($name)->dir ?? "{$this->themesDir}/{$name}";
+        return $this->keep($created, $facts, null, null, [], ThemeCard::fromDir($name, $dir), $dir, [
+            'taken' => null,
+            'installable' => $inUse === [],
+            'check' => [],
+            'left_out' => [],
+            'notices' => $this->facts->noticesOfDeleting($binding, array_slice($effects, 0, self::MOST_ROWS)),
+            'in_use' => $inUse,
+            'conflicts' => [],
+            'more' => [],
+        ]);
+    }
+
+    /**
      * A new review of the same request, with a new token. It throws what the first one could. It runs a
      * whole check and calls {@see ThemeResolver::forget()}, which lets go of the leases, so it is called
      * after the lock on theme changes is released.
@@ -120,6 +153,7 @@ final class ThemeReviews
             'duplicate' => $this->duplicate((string) $review->source, $review->userUuid, $review->destination),
             'replace' => $this->replace((string) $review->upload, $review->userUuid, $review->destination),
             'restore' => $this->restore($review->destination, $review->userUuid),
+            'delete' => $this->delete($review->destination, $review->userUuid),
             default => throw new \LogicException("A review of '{$review->action}' cannot be made again."),
         };
     }
@@ -170,15 +204,10 @@ final class ThemeReviews
         ?string $source = null,
     ): ThemeReview {
         $isThere = $action === 'replace' || $action === 'restore';
-        self::refuseUnlessName($name, $isThere);
-        if ($userUuid === '') {
-            throw new \InvalidArgumentException('A review belongs to a user.');
-        }
+        self::refuseUnlessName($name, $isThere ? 'replaced' : null);
         $time = new CheckTime($this->seconds);
-        $created = time();
-        $this->themes->forget();
-        $facts = $this->facts->of($action, $userUuid, $created, $name, $upload, $source);
-        ['binding' => $binding, 'effects' => $effects, 'uses' => $uses] = $facts;
+        [$created, $facts] = $this->factsOf($action, $userUuid, $name, $upload, $source);
+        ['binding' => $binding, 'effects' => $effects] = $facts;
         $why = $isThere ? $this->facts->whyNotThere($action, $name, $binding) : null;
         if ($why !== null) {
             throw new \InvalidArgumentException($why);
@@ -221,10 +250,9 @@ final class ThemeReviews
         $refused = array_filter($conflicts, static fn (OverrideConflict $conflict): bool => $conflict->refuses);
         $card = ThemeCard::fromDir($source ?? $name, $dir);
 
-        $shown = [
+        return $this->keep($created, $facts, $upload, $source, $effects, $card, $dir, [
             'taken' => $taken,
             'installable' => $taken === null && $stops === [] && $refused === [],
-            'card' => array_diff_key($card->toArray(), ['screenshot_url' => true]),
             'check' => self::shortened($check->toArray()),
             'left_out' => $upload === null ? [] : $this->uploads->leftOut($upload, $userUuid),
             'notices' => array_values(array_filter([
@@ -235,6 +263,7 @@ final class ThemeReviews
                     $source === null ? [] : array_slice(ThemeFiles::linkedFolders($dir), 0, self::MOST_ROWS),
                 ),
             ])),
+            'in_use' => [],
             'conflicts' => self::rows($conflicts, static fn (OverrideConflict $conflict): array => [
                 'workspace' => self::workspace($conflict->workspace),
                 'file' => $conflict->problem->file,
@@ -242,6 +271,50 @@ final class ThemeReviews
                 'message' => $conflict->problem->message,
                 'refuses' => $conflict->refuses,
             ]),
+            'more' => array_filter(['conflicts' => max(0, count($conflicts) - self::MOST_ROWS)]),
+        ]);
+    }
+
+    /**
+     * What a review is made from, as it is now.
+     *
+     * @return array{int, array<string,mixed>} when that was, and as {@see ThemeReviewFacts::of()} has it
+     */
+    private function factsOf(
+        string $action,
+        string $userUuid,
+        string $name,
+        ?string $upload = null,
+        ?string $source = null,
+    ): array {
+        if ($userUuid === '') {
+            throw new \InvalidArgumentException('A review belongs to a user.');
+        }
+        $created = time();
+        $this->themes->forget();
+        return [$created, $this->facts->of($action, $userUuid, $created, $name, $upload, $source)];
+    }
+
+    /**
+     * @param array<string,mixed> $facts
+     * @param list<WorkspaceEffect> $effects who ends on the theme
+     * @param string $dir the folder that the card is of
+     * @param array<string,mixed> $shown what is this action's own
+     */
+    private function keep(
+        int $created,
+        array $facts,
+        ?string $upload,
+        ?string $source,
+        array $effects,
+        ThemeCard $card,
+        string $dir,
+        array $shown,
+    ): ThemeReview {
+        ['binding' => $binding, 'uses' => $uses] = $facts;
+        $shown['more'] += array_filter(['overridden' => max(0, count($facts['overriding']) - self::MOST_ROWS)]);
+        $shown += [
+            'card' => array_diff_key($card->toArray(), ['screenshot_url' => true]),
             'overridden' => self::rows($facts['overriding'], static function (WorkspaceUse $use) use ($facts): array {
                 $files = array_map(strval(...), array_keys($facts['overrides'][(string) $use->uuid] ?? []));
                 return [
@@ -250,10 +323,6 @@ final class ThemeReviews
                     'more' => max(0, count($files) - self::MOST_ROWS),
                 ];
             }),
-            'more' => array_filter([
-                'conflicts' => max(0, count($conflicts) - self::MOST_ROWS),
-                'overridden' => max(0, count($facts['overriding']) - self::MOST_ROWS),
-            ]),
             'uses' => array_map(self::workspace(...), $uses),
             'reserved' => self::reserved($uses, $binding['render_theme']),
             'goes_live_on' => array_map(static fn (WorkspaceEffect $effect): array => [
@@ -269,10 +338,10 @@ final class ThemeReviews
         $token = bin2hex(random_bytes(16));
         return $this->store->keep(new ThemeReview(
             $token,
-            $userUuid,
+            $binding['user'],
             $created,
-            $action,
-            $name,
+            $binding['action'],
+            $binding['destination'],
             $upload,
             $source,
             $effects,
@@ -352,11 +421,12 @@ final class ThemeReviews
         return $check + ['more' => $more];
     }
 
-    private static function refuseUnlessName(string $name, bool $isThere): void
+    /** @param ?string $done what cannot be done to the shipped theme; null: a name for a new one is asked for */
+    private static function refuseUnlessName(string $name, ?string $done): void
     {
         if ($name === 'default') {
             throw new \InvalidArgumentException('"default" is Thallo\'s own theme'
-                . ($isThere ? ', which cannot be replaced.' : '. Choose another name.'));
+                . ($done !== null ? ", which cannot be {$done}." : '. Choose another name.'));
         }
         if (!ThemeRecord::isName($name) || strlen($name) > 200) {
             throw new \InvalidArgumentException(

@@ -6,9 +6,11 @@ namespace Thallo\Core\Tests\Support;
 
 use Glueful\Database\Connection;
 use Glueful\Events\EventService;
+use Glueful\Extensions\Contracts\Tenancy\TenantContextRunner;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\Tenancy\WriteBarrier;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Render\RenderContextExtension;
 use Thallo\Render\Templates\TemplateLinter;
@@ -18,6 +20,7 @@ use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
 use Thallo\Render\Themes\OverrideCheck;
+use Thallo\Render\Themes\OverrideSwitch;
 use Thallo\Render\Themes\Store\ThemeCleanup;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeResolver;
@@ -83,12 +86,30 @@ final class ThemeChangeServices
             $this->usage(),
             $this->check(),
             $this->overrides($during),
-            new ThemeCleanup($this->themesDir, dirname($this->themesDir) . '/storage/cache/twig', $incoming, $lock),
+            $this->cleanup($lock, $logger),
             $lock,
             $events ?? $this->container->get(EventService::class),
             $logger,
             $this->seconds,
             $step,
+        );
+    }
+
+    public function cleanup(ThemeChangeLock $lock, ?LoggerInterface $logger = null): ThemeCleanup
+    {
+        $has = $this->container->has(...);
+        return new ThemeCleanup(
+            $this->themesDir,
+            dirname($this->themesDir) . '/storage/cache/twig',
+            $this->container->get(ThemeIncoming::class),
+            $lock,
+            $logger,
+            new OverrideSwitch(
+                $this->container->get(Connection::class),
+                $this->usage(),
+                $has(TenantContextRunner::class) ? $this->container->get(TenantContextRunner::class) : null,
+                $has(WriteBarrier::class) ? $this->container->get(WriteBarrier::class) : null,
+            ),
         );
     }
 

@@ -37,6 +37,24 @@ final class ThemeFiles
     }
 
     /**
+     * What a theme's entry in themes/ is: of a folder its files, as {@see fingerprint()} with `$links` has
+     * them, and of a link only where it leads, since what is there is not the theme's.
+     *
+     * @throws \RuntimeException
+     */
+    public static function identity(string $path): string
+    {
+        if (!is_link($path)) {
+            return self::fingerprint($path, true);
+        }
+        $target = @readlink($path);
+        if ($target === false) {
+            throw new \RuntimeException("Cannot read {$path}.");
+        }
+        return hash('sha256', "link\0{$target}");
+    }
+
+    /**
      * What {@see fingerprint()} with `$links` says of it, and what that says of a copy made by {@see copy()}
      * with `$links`. Both come from one reading, so where the first is as expected, the second is true.
      *
@@ -181,15 +199,78 @@ final class ThemeFiles
      * Removes it and everything in it; a link goes, and what it points to stays. Goes on past what it
      * cannot remove.
      *
+     * The administrator of the server could remove anything, and whoever may write to the folder could put a
+     * link in the place of one in it meanwhile. So there each folder is entered, and compared with what was
+     * looked at, before anything in it goes.
+     *
      * @throws \RuntimeException naming the first thing left behind
      */
     public static function remove(string $dir): void
     {
         clearstatcache(true);
-        $left = self::removeAll(rtrim($dir, '/'));
+        $path = rtrim($dir, '/');
+        $isRoot = function_exists('posix_geteuid') && posix_geteuid() === 0;
+        $left = $isRoot ? self::removeFromInside($path) : self::removeAll($path);
         if ($left !== null) {
             throw new \RuntimeException("Cannot remove {$left}.");
         }
+    }
+
+    private static function removeFromInside(string $path): ?string
+    {
+        $from = getcwd();
+        if (!@chdir(dirname($path))) {
+            return @lstat($path) === false ? null : $path;
+        }
+        try {
+            $left = self::removeHere(basename($path));
+            return $left === null ? null : dirname($path) . "/{$left}";
+        } finally {
+            $from === false ?: @chdir($from);
+        }
+    }
+
+    /**
+     * @param string $name of something in the folder that the process is in
+     * @return ?string the first path that could not be removed, from there
+     * @throws \RuntimeException when a folder was moved meanwhile
+     */
+    private static function removeHere(string $name): ?string
+    {
+        clearstatcache(true);
+        $is = @lstat("./{$name}");
+        if ($is === false) {
+            return null;
+        }
+        if (($is['mode'] & 0170000) !== 0040000) {
+            return @unlink("./{$name}") ? null : $name;
+        }
+        $here = self::whereabouts();
+        $isEntered = @chdir("./{$name}");
+        if (!$isEntered) {
+            return $name;
+        }
+        $left = null;
+        if (self::whereabouts() === [$is['dev'], $is['ino']]) {
+            foreach (@scandir('.') ?: [] as $entry) {
+                if ($entry !== '.' && $entry !== '..') {
+                    $stuck = self::removeHere($entry);
+                    $left ??= $stuck === null ? null : "{$name}/{$stuck}";
+                }
+            }
+            if (@chdir('..') && self::whereabouts() === $here) {
+                return @rmdir("./{$name}") ? $left : $left ?? $name;
+            }
+        }
+        throw new \RuntimeException("{$name} was moved while it was removed.");
+    }
+
+    /** @return ?array{int, int} what the folder that the process is in is on the disk */
+    private static function whereabouts(): ?array
+    {
+        clearstatcache(true);
+        $is = @stat('.');
+        return $is === false ? null : [$is['dev'], $is['ino']];
     }
 
     /** @return ?string the first path that could not be removed */

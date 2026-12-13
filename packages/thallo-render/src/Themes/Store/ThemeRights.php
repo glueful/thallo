@@ -104,6 +104,55 @@ final class ThemeRights
     }
 
     /**
+     * What would keep this user from removing a folder, or a link, with everything in it: of each folder on the
+     * way down, whether things may be taken out of it. Asking changes nothing.
+     *
+     * @return ?array{string, 'closed'|'sticky'|'mount'} the first thing that stays, and why: the folder is
+     *         closed to this user, a folder only lets an owner take their own things out, or something else is
+     *         mounted there. null: nothing that it can tell
+     */
+    public static function whyNotRemovable(string $path): ?array
+    {
+        clearstatcache(true);
+        $waiting = [dirname($path) => [basename($path)]];
+        while ($waiting !== []) {
+            $dir = (string) array_key_first($waiting);
+            $entries = $waiting[$dir];
+            unset($waiting[$dir]);
+            if ($entries === []) {
+                continue; // an empty one goes by the folder it is in
+            }
+            $in = @stat($dir);
+            if ($in === false || !is_writable($dir) || !is_executable($dir)) {
+                return [$dir, 'closed'];
+            }
+            $isSticky = ($in['mode'] & 01000) !== 0 && !in_array(ThemeIncoming::user(), [0, $in['uid']], true);
+            foreach ($entries as $entry) {
+                $full = "{$dir}/{$entry}";
+                $is = @lstat($full);
+                if ($is === false) {
+                    continue;
+                }
+                if ($isSticky && $is['uid'] !== ThemeIncoming::user()) {
+                    return [$full, 'sticky'];
+                }
+                if (is_link($full) || !is_dir($full)) {
+                    continue;
+                }
+                if ($is['dev'] !== $in['dev']) {
+                    return [$full, 'mount'];
+                }
+                $inside = @scandir($full);
+                if ($inside === false) {
+                    return [$full, 'closed'];
+                }
+                $waiting[$full] = array_values(array_diff($inside, ['.', '..']));
+            }
+        }
+        return null;
+    }
+
+    /**
      * To something that this user has just made.
      *
      * @param ?int $group the one they are for; without it they are not given to another. null: as it is

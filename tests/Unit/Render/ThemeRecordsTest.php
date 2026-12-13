@@ -208,6 +208,8 @@ final class ThemeRecordsTest extends TestCase
                     ThemeRecord::installed('aurora', ThemeRecord::FOLDER)->replacedBy(self::A)->replacedBy(self::B),
                     ThemeRecord::installed('aurora', self::A)->replacedBy(self::B)->replacedBy(self::C),
                     ThemeRecord::installed('aurora', self::A)->markDeleted(),
+                    ThemeRecord::installed('aurora', self::A)
+                        ->markDeleted(['name' => 'Aurora', 'is' => str_repeat('a', 64)])->without(self::A),
                 ] as $record
             ) {
                 $records->write($record);
@@ -313,6 +315,13 @@ final class ThemeRecordsTest extends TestCase
         yield 'deleted with a current' => [['deleted' => true]];
         yield 'deleted with a previous' => [['deleted' => true, 'current' => null, 'previous' => self::A]];
         yield 'a time of the folder that is none' => [['folder_replaced' => 'yesterday']];
+        $gone = ['deleted' => true, 'current' => null];
+        $is = str_repeat('a', 64);
+        yield 'the folder of one that is not deleted' => [['deleted_folder' => ['name' => 'aurora', 'is' => $is]]];
+        yield 'the folder of another' => [$gone + ['deleted_folder' => ['name' => 'birch', 'is' => $is]]];
+        yield 'a folder that climbs' => [$gone + ['deleted_folder' => ['name' => '../aurora', 'is' => $is]]];
+        yield 'a folder nobody can tell' => [$gone + ['deleted_folder' => ['name' => 'aurora', 'is' => 'x']]];
+        yield 'half a folder' => [$gone + ['deleted_folder' => ['name' => 'aurora']]];
         yield 'nothing current' => [['current' => null]];
     }
 
@@ -323,7 +332,7 @@ final class ThemeRecordsTest extends TestCase
         $good = [
             'name' => 'aurora', 'current' => self::A, 'previous' => null, 'revision' => '1111111111111111',
             'revisions' => ['1111111111111111' => self::A], 'retired' => [], 'deleted' => false,
-            'folder_replaced' => null,
+            'folder_replaced' => null, 'deleted_folder' => null,
         ];
         $this->put('aurora', $good);
         self::assertNotNull($this->records()->read('aurora'), 'the record these are made from is whole');

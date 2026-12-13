@@ -4,7 +4,7 @@
  * A second process that changes the site's themes, or chooses one. It prints each step as it is done, and
  * waits at one of them to be told to go on, or to be killed.
  *
- *   install|duplicate|replace|restore
+ *   install|duplicate|replace|restore|delete
  *           <token> <user> <live: 0|1> <small default theme's folder> <wait at> [no-lock] [disk]
  *                       confirms a review; prints `done`, or why it was refused. The last is what is
  *                       different about the disk (theme_disk_faults.php)
@@ -162,7 +162,7 @@ $changes = (new ThemeChangeServices($container, $themesDir, $default))->changes(
 );
 $say('ready');
 try {
-    $changes->$mode($token, $user, $live === '1');
+    $mode === 'delete' ? $changes->delete($token, $user) : $changes->$mode($token, $user, $live === '1');
     $say('done');
 } catch (ThemeChangeRefused $e) {
     $say("{$e->reason}: {$e->getMessage()}");

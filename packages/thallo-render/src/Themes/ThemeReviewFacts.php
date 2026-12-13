@@ -7,6 +7,7 @@ namespace Thallo\Render\Themes;
 use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeFiles;
+use Thallo\Render\Themes\Store\ThemeLinks;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\ThemeResolver;
@@ -42,7 +43,7 @@ final class ThemeReviewFacts
         ?string $upload,
         ?string $source,
     ): array {
-        $effects = $this->usage->effects($name, true);
+        $effects = $this->usage->effects($name, $action !== 'delete');
         $uses = $this->usage->of($name);
         $overrides = $this->usage->overrides($name);
         $overriding = $this->usage->overriding($name);
@@ -81,7 +82,7 @@ final class ThemeReviewFacts
                     default => $this->sourceNow($source),
                 },
                 'previous' => $action === 'replace' ? $this->previousThen($name) : null,
-                'there' => $this->thereNow($name, $action === 'duplicate'),
+                'there' => $this->thereNow($name, $action),
                 'render_theme' => $this->usage->isRenderTheme($name),
                 'workspaces' => $bound,
             ],
@@ -184,28 +185,95 @@ final class ThemeReviewFacts
     }
 
     /**
-     * Why there is nothing that could be replaced, or put back.
+     * What keeps the theme from being deleted: whoever shows it would lose it. A workspace that is not active
+     * now does not, and is told of by {@see noticesOfDeleting()}.
+     *
+     * @param array<string,mixed> $binding
+     * @param list<WorkspaceUse> $uses
+     * @return list<string> a sentence for each
+     */
+    public function inUse(array $binding, array $uses): array
+    {
+        $said = [];
+        foreach ($uses as $use) {
+            if ($use->active) {
+                $where = $use->name === null ? 'this site' : "\"{$use->name}\"";
+                $said[] = $use->chose ? "It is the chosen theme of {$where}." : "{$where} shows it to visitors.";
+            }
+        }
+        if ($binding['render_theme']) {
+            $said[] = 'RENDER_THEME names it on the server.';
+        }
+        return array_map(ucfirst(...), [...$said, ...$binding['there']['links']]);
+    }
+
+    /**
+     * What goes with a theme that is deleted, and what comes of it later.
+     *
+     * @param array<string,mixed> $binding
+     * @param list<WorkspaceEffect> $effects
+     * @return list<string>
+     */
+    public function noticesOfDeleting(array $binding, array $effects): array
+    {
+        $said = [];
+        foreach (self::foldersIn($binding) as $folder => $is) {
+            $said[] = is_link("{$this->themesDir}/{$folder}")
+                ? "\"themes/{$folder}\" on the server is a link. Only the link is deleted, and what it leads to stays."
+                : "The folder \"themes/{$folder}\" on the server is deleted too, with everything in it.";
+        }
+        foreach ($effects as $effect) {
+            if (!$effect->workspace->active) {
+                $said[] = "\"{$effect->workspace->name}\" is not active now and uses this theme. Once it is active "
+                    . 'again, its visitors will see "' . basename($effect->after) . '".';
+            }
+        }
+        return $said;
+    }
+
+    /**
+     * Of what has the theme's name in themes/, the folders, and the links to one.
+     *
+     * @param array<string,mixed> $binding
+     * @return array<string,string> name => what it is
+     */
+    public static function foldersIn(array $binding): array
+    {
+        return array_filter($binding['there']['folders'], static fn (string $is): bool => $is !== 'no folder');
+    }
+
+    /**
+     * Why there is nothing that could be replaced, put back or deleted.
      *
      * @param array<string,mixed> $binding
      * @return ?string null: there is
      */
     public function whyNotThere(string $action, string $name, array $binding): ?string
     {
-        ['revision' => $revision, 'folders' => $there] = $binding['there'];
+        $revision = $binding['there']['revision'];
         if ($revision === 'broken') {
             return "The file \"themes/.installed/{$name}.json\" on the server, which says what versions \"{$name}\" "
                 . 'has, cannot be read. Put it back from a backup first.';
         }
+        $folders = array_keys(self::foldersIn($binding));
         if ($revision === 'absent') {
-            $folders = array_keys(array_filter($there, static fn (string $files): bool => $files !== 'no folder'));
             // Nor is one that was deleted and is still being cleared away.
             if ($folders === [] || $this->sourceOf((string) $folders[0]) === null) {
                 return "There is no theme called \"{$name}\".";
             }
-            if (count($folders) > 1) {
+            if (count($folders) > 1 && $action !== 'delete') {
                 return "The themes folder has \"{$folders[0]}\" and \"{$folders[1]}\", which differ only in capitals. "
                     . 'A theme that is replaced would hide both. Rename one of them first.';
             }
+        }
+        if ($action === 'delete') {
+            return match (true) {
+                count($folders) > 1 => "The themes folder has \"{$folders[0]}\" and \"{$folders[1]}\", which differ "
+                    . 'only in capitals, and nobody can tell which one is meant. Rename one of them first.',
+                $folders !== [] && $binding['there']['folders'][$folders[0]] === 'unreadable'
+                    => $this->whyNotDeletable((string) $folders[0]),
+                default => null,
+            };
         }
         return match (true) {
             $action !== 'restore' || $binding['source']['files'] !== null => null,
@@ -238,15 +306,30 @@ final class ThemeReviewFacts
         return 'The theme to copy is not there, or cannot be read.';
     }
 
+    /** Nobody could say afterwards whether it is still the folder that was deleted. */
+    private function whyNotDeletable(string $folder): string
+    {
+        $why = 'It was changed just now.';
+        try {
+            ThemeFiles::identity("{$this->themesDir}/{$folder}");
+        } catch (\RuntimeException $e) {
+            $why = ThemeText::plain($e->getMessage(), ["{$this->themesDir}/{$folder}", $this->themesDir]);
+        }
+        return "The folder \"themes/{$folder}\" on the server cannot be read, so \"{$folder}\" cannot be "
+            . "deleted: {$why}";
+    }
+
     /**
      * What has the name now, and what would stand in the way of a folder of that name.
      *
-     * @param bool $links whether a link in themes/ that leads to the name counts
+     * `links` has, of a copy, the links in themes/ that would lead to it, and of a deletion what it would take
+     * from other themes ({@see ThemeLinks}).
+     *
      * @return array{revision: string, folders: array<string,string>, links: list<string>} the revision is
      *         `absent` without a record, and `broken` when that cannot be read. A deleted theme's is absent:
      *         whoever changes a theme next clears it away first.
      */
-    private function thereNow(string $name, bool $links): array
+    private function thereNow(string $name, string $action): array
     {
         try {
             $record = (new ThemeRecords($this->themesDir))->read($name);
@@ -258,10 +341,14 @@ final class ThemeReviewFacts
         foreach (@scandir($this->themesDir) ?: [] as $entry) {
             $path = "{$this->themesDir}/{$entry}";
             if (strtolower($entry) === $name) {
-                $folders[$entry] = is_dir($path) ? self::filesOf($path) ?? 'unreadable' : 'no folder';
-            } elseif ($links && $this->leadsTo($path, $name)) {
+                $files = is_dir($path) ? self::filesOf($path, $action === 'delete') ?? 'unreadable' : 'no folder';
+                $folders[$entry] = $files;
+            } elseif ($action === 'duplicate' && $this->leadsTo($path, $name)) {
                 $leading[] = mb_scrub($entry, 'UTF-8');
             }
+        }
+        if ($action === 'delete') {
+            $leading = (new ThemeLinks($this->themesDir))->into($name, $this->usage->renderTheme);
         }
         return ['revision' => $revision, 'folders' => $folders, 'links' => $leading];
     }
@@ -280,11 +367,14 @@ final class ThemeReviewFacts
             && realpath(dirname($path)) === realpath($this->themesDir);
     }
 
-    /** @return ?string a folder's fingerprint, links included; null when it cannot be read */
-    private static function filesOf(string $dir): ?string
+    /**
+     * @param bool $asEntry of a link the link itself, and not what it leads to
+     * @return ?string a folder's fingerprint, links included; null when it cannot be read
+     */
+    private static function filesOf(string $dir, bool $asEntry = false): ?string
     {
         try {
-            return ThemeFiles::fingerprint($dir, true);
+            return $asEntry ? ThemeFiles::identity($dir) : ThemeFiles::fingerprint($dir, true);
         } catch (\RuntimeException) {
             return null;
         }
@@ -326,6 +416,8 @@ final class ThemeReviewFacts
                     => "\"{$name}\" was replaced by someone else after you opened this review.",
                 $was['there']['folders'] !== $is['there']['folders']
                     => "The files of \"{$name}\" were changed after you opened this review.",
+                $review->action === 'delete' => 'What other themes have in the folder of "' . $name
+                    . '" was changed after you opened this review.',
                 default => "The links in the themes folder that lead to \"{$name}\" were changed after you opened "
                     . 'this review.',
             };
@@ -357,6 +449,9 @@ final class ThemeReviewFacts
             $where = isset($names[$uuid]) ? "\"{$names[$uuid]}\"" : ($uuid === '' ? 'The site' : 'A workspace');
             $edits = ($uuid === '' ? 'this site' : lcfirst($where));
             return match (true) {
+                $review->action === 'delete' && $one === null => "{$where} now uses \"{$name}\" as its theme.",
+                $review->action === 'delete' && $other === null
+                    => "{$where} no longer uses \"{$name}\" as its theme.",
                 $one !== null && $other !== null && ['overrides' => 0] + $one === ['overrides' => 0] + $other
                     => "The Theme editor's changes to \"{$name}\" in {$edits} are not the ones you reviewed.",
                 ($other['after'] ?? null) === $name && ($one['after'] ?? null) !== $name

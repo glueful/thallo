@@ -143,8 +143,8 @@ final class ThemeReviewTest extends AppTestCase
         self::assertDoesNotMatchRegularExpression('~"[a-z_]*(?:url|path|dir)"~', $all);
         self::assertStringStartsWith('data:image/png;base64,', (string) $review->toArray()['screenshot']);
         self::assertSame([], array_diff(
-            ['token', 'card', 'check', 'conflicts', 'overridden', 'uses', 'reserved', 'goes_live_on', 'screenshot',
-                'destination', 'action', 'installable'],
+            ['token', 'card', 'check', 'in_use', 'conflicts', 'overridden', 'uses', 'reserved', 'goes_live_on',
+                'screenshot', 'destination', 'action', 'installable'],
             array_keys($review->toArray()),
         ));
     }
@@ -716,7 +716,7 @@ final class ThemeReviewTest extends AppTestCase
             'shown.taken', 'shown.uses', 'shown.uses.0', 'shown.uses.0.name', 'shown.goes_live_on',
             'shown.goes_live_on.0', 'shown.goes_live_on.0.workspace', 'shown.card', 'shown.check',
             'shown.conflicts', 'shown.overridden', 'shown.reserved', 'shown.screenshot', 'shown.left_out',
-            'shown.more', 'goes_live_on', 'goes_live_on.0', 'goes_live_on.0.workspace',
+            'shown.more', 'shown.in_use', 'goes_live_on', 'goes_live_on.0', 'goes_live_on.0.workspace',
             'goes_live_on.0.workspace.uuid', 'goes_live_on.0.before',
         ];
         foreach ($places as $place) {
