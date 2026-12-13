@@ -499,6 +499,8 @@ testItLeavesAVersionAnotherProcessIsReadingAndTakesItLater(); testItGoesOnPastAF
 
 **Around the lock** (from Task 9's review): a new version holds a shared lease from before its folder is in place until its record is written. `again()` runs a whole check, so it is called only after the lock is released. One use of a token is guaranteed by `changedSince()` under the lock, not by `find()`. When `.incoming/` or `.installed/` belongs to another system user, for instance because a command ran as root first, the refusal is `unwritable` and says which folder and what to do: Duplicate works today on such a server, so it must not fail with a bare error.
 
+**Out of time is never a yes where a workspace goes live** (Task 9's re-review). When the override check runs out of time before every workspace that ends on the theme was looked at, the review is not installable, for Duplicate too, and says that the edits could not be checked. Being slow to check the files alone does not stop a Duplicate. The checks under the lock have the same 20 seconds and the same rule, so a slow theme never holds up other theme changes for longer. Its own commit, with a test.
+
 Version ids come from `ThemeRecord::newId()`, and folders and files get their rights explicitly, whatever the umask. Duplicating a hand-copied theme that holds links goes on working as it does today: the copy gets the linked files' contents, never the links.
 
 Before the lock, Install copies the upload into a fresh folder in `.incoming/` and writes the name into the copy's `theme.json`. The locked part, in order: cleanup → `changedSince()` → the copy matches the reviewed files apart from that name → name free → a review with any `goes_live_on` needs `$live` → `ThemeCheck` on the copy → `OverrideCheck` with fresh `effects()` → rename to the version folder and create its lease file → write the record → `used()` → `ThemeChanged` → audit (`theme.installed`). Duplicate copies its source the same way, and its commit is the rename to `themes/{name}/`. It keeps the two disk-only templates.
@@ -582,7 +584,7 @@ testTheShippedDefaultThemeSurvivesTheRoundTrip();
 
 - The menu is not inside the radio button, nor a child of the `radiogroup` that `onKeydown` walks by index. Move each card and its menu into a wrapper, and find the next radio with `querySelectorAll('[role=radio]')`.
 - The panel renders every string from the theme as text, never `v-html`.
-- A 409 replaces the review, token included, and shows its message; the tick boxes are cleared. The button always sends the token of the review on screen: changing the name disables it until the new review arrives.
+- A 409 replaces the review, token included, and shows its message; the tick boxes are cleared. The button always sends the token of the review on screen: changing the name disables it until the new review arrives. One user can have 10 reviews open, so a new one is asked for when the typing pauses, not for every letter; and when the answer is a 409 with no review, the dialog asks for one itself with the upload and the name it still has.
 
 - A refused theme choice (a 422 on `theme`) shows its text under the gallery until the next save, not only in a toast that closes by itself: it can name several files. Test it with a long list.
 
@@ -595,7 +597,7 @@ testTheShippedDefaultThemeSurvivesTheRoundTrip();
 
 **Files:** `docs/guides/{01-appearance,13-make-a-theme}.md`, `docs/concepts/{04-themes,08-workspaces}.md`, `docs/operations/{04-backups,06-security}.md`, `docs/reference/{01-cli,02-configuration,06-permissions}.md`, `CHANGELOG.md`.
 
-- [ ] **Step 1:** Write them: uploading and what the check refuses; packaging a theme; the trust warning in plain words; the workspace rule, and that Duplicate now needs it too; the limits from the spec (one server, mirrored deploys, backups); the new settings and commands, `--live` included; the new Duplicate request in `docs/upgrading.md`.
+- [ ] **Step 1:** Write them: uploading and what the check refuses; packaging a theme; the trust warning in plain words; the workspace rule, and that Duplicate now needs it too; the limits from the spec (one server, mirrored deploys, backups); restoring `themes/` from a backup: change no theme meanwhile, and put the `.json` record back before its folder; the new settings and commands, `--live` included; the new Duplicate request in `docs/upgrading.md`.
 - [ ] **Step 2:** Run `vendor/bin/phpunit tests/Unit/Docs`. Expected: PASS.
 - [ ] **Step 3: Commit** `docs(themes): uploading, installing and downloading a theme`
 
