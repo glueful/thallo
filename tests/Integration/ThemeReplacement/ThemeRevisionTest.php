@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Thallo\Core\Tests\Integration\Themes;
+namespace Thallo\Core\Tests\Integration\ThemeReplacement;
 
 use Glueful\Application;
 use Glueful\Bootstrap\ApplicationContext;
@@ -16,6 +16,7 @@ use Thallo\Core\Content\Fonts\Http\FontLibraryController;
 use Thallo\Core\Content\Preview\PreviewMinter;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Integration\Seo\Concerns\SeedsPublishedContent;
+use Thallo\Core\Tests\Integration\Themes\InstalledThemes;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\ThemeFixture;
 use Thallo\Render\Http\Controllers\RenderController;
