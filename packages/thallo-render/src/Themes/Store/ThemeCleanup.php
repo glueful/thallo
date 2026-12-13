@@ -112,6 +112,7 @@ final class ThemeCleanup
      * Only inside {@see ThemeChangeLock::exclusive()}.
      *
      * @param ?\Closure(string): void $step is told the name of each step when it is done
+     * @throws ThemeFilesNeeded by whom
      * @throws \Exception it is not done, and the theme is gone for everybody all the same
      */
     public function finishDeleting(string $name, ?\Closure $step = null): void
@@ -130,7 +131,7 @@ final class ThemeCleanup
         if ($isThere || $versions !== []) {
             $needed = (new ThemeLinks($this->themesDir))->into($name, $this->renderTheme, $isThere);
             if ($needed !== []) {
-                throw new \RuntimeException("The files of {$name} may still be needed. " . implode(' ', $needed));
+                throw new ThemeFilesNeeded($name, $needed);
             }
         }
         !$isThere ?: $this->takeFolderAway($record);
@@ -146,6 +147,14 @@ final class ThemeCleanup
         $step('record gone');
         $this->removeTakenAway();
         $step('files gone');
+    }
+
+    /** Whether files of a theme that was deleted are on the disk still, a version that somebody reads, say. */
+    public function hasFilesOf(string $name): bool
+    {
+        clearstatcache(true);
+        return @lstat("{$this->dir}/{$name}") !== false
+            || in_array($name, array_column($this->incoming->takenAway(), 1), true);
     }
 
     /**

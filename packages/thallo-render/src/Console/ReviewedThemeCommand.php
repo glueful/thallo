@@ -9,7 +9,6 @@ use Symfony\Component\Console\Exception\MissingInputException;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
-use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\ThemeChangeRefused;
 use Thallo\Render\Themes\ThemeChanges;
 use Thallo\Render\Themes\ThemeReview;
@@ -17,8 +16,8 @@ use Thallo\Render\Themes\ThemeReviews;
 use Thallo\Render\Themes\ThemeText;
 
 /**
- * Makes a theme from a terminal, by the same review and confirmation as the admin. What would be live at once
- * takes `--live`, and then still an answer, or `--yes`: neither does it alone in a script.
+ * Changes a theme from a terminal, by the same review and confirmation as the admin. What visitors would see at
+ * once takes `--live`, and then still an answer, or `--yes`: neither does it alone in a script.
  */
 abstract class ReviewedThemeCommand extends BaseCommand
 {
@@ -36,15 +35,21 @@ abstract class ReviewedThemeCommand extends BaseCommand
 
     protected function configure(): void
     {
-        $this->addOption('live', null, InputOption::VALUE_NONE, 'Allow a name that is in use: the theme is live there '
-            . 'at once');
+        $live = $this->liveAllows();
+        $live === null ?: $this->addOption('live', null, InputOption::VALUE_NONE, $live);
         $this->addOption('yes', null, InputOption::VALUE_NONE, 'Do not ask');
+    }
+
+    /** @return ?string what `--live` says it does; null: the command changes nothing that visitors see */
+    protected function liveAllows(): ?string
+    {
+        return 'Allow a name that is in use: the theme is live there at once';
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         try {
-            $theme = $this->make($input, new ThemeReviewPrinter($output));
+            $done = $this->make($input, new ThemeReviewPrinter($output));
         } catch (\InvalidArgumentException | \RuntimeException $e) {
             // A disk's fault says nothing to an owner: whose folder it is does.
             $this->refuse(($e::class === \RuntimeException::class
@@ -52,18 +57,18 @@ abstract class ReviewedThemeCommand extends BaseCommand
                 : $e)->getMessage());
             return self::FAILURE;
         }
-        if ($theme === null) {
+        if ($done === null) {
             return self::FAILURE;
         }
-        $this->success(ThemeText::plain(sprintf("Theme '%s' created at %s.", $theme->name, $theme->dir)));
+        $this->success(ThemeText::plain($done));
         return self::SUCCESS;
     }
 
     /**
-     * @return ?ResolvedTheme null: it was not made, and why was said
+     * @return ?string what was done; null: nothing, and why was said
      * @throws \InvalidArgumentException|\RuntimeException
      */
-    abstract protected function make(InputInterface $input, ThemeReviewPrinter $printer): ?ResolvedTheme;
+    abstract protected function make(InputInterface $input, ThemeReviewPrinter $printer): ?string;
 
     /** Why a review cannot be confirmed, whatever the answer. */
     abstract protected function whyNot(ThemeReview $review): string;
@@ -71,13 +76,14 @@ abstract class ReviewedThemeCommand extends BaseCommand
     /**
      * @param \Closure(ThemeReviews): ThemeReview $review
      * @param bool $alwaysAsks whether it asks also where nothing would be live
+     * @return ?string {@see make()}
      */
     protected function reviewAndConfirm(
         InputInterface $input,
         ThemeReviewPrinter $printer,
         \Closure $review,
         bool $alwaysAsks,
-    ): ?ResolvedTheme {
+    ): ?string {
         $reviews = ($this->reviews)();
         $review = $review($reviews);
         try {
@@ -90,32 +96,58 @@ abstract class ReviewedThemeCommand extends BaseCommand
                 $this->refuse($this->whyNot($review));
                 return null;
             }
-            $live = (bool) $input->getOption('live');
+            $live = $input->hasOption('live') && $input->getOption('live');
             if ($liveOn !== [] && !$live) {
-                $this->refuse("\"{$review->destination}\" is in use: it is the chosen theme of "
-                    . implode(', ', $liveOn) . '. The new theme would be live there at once, so nothing was changed. '
-                    . 'Choose another name, or add --live.');
+                $where = implode(', ', $liveOn);
+                $this->refuse(in_array($review->action, ['replace', 'restore'], true)
+                    ? "This would change at once what visitors see on {$where}, so nothing was changed. To do it all "
+                        . 'the same, add --live.'
+                    : "\"{$review->destination}\" is in use: it is the chosen theme of {$where}. The new theme would "
+                        . 'be live there at once, so nothing was changed. Choose another name, or add --live.');
                 return null;
             }
             if ($asks && !$input->getOption('yes') && !$this->agrees($review, $liveOn)) {
                 return null;
             }
-            $changes = ($this->changes)();
-            return match ($review->action) {
-                'install' => $changes->install($review->token, ThemeChanges::TERMINAL, $live),
-                'duplicate' => $changes->duplicate($review->token, ThemeChanges::TERMINAL, $live),
-            };
+            return $this->confirmed($review, $live);
         } finally {
             $reviews->used($review); // nobody else has its token
         }
     }
 
+    private function confirmed(ThemeReview $review, bool $live): string
+    {
+        $changes = ($this->changes)();
+        ['token' => $token, 'destination' => $name] = $review->toArray();
+        $user = ThemeChanges::TERMINAL;
+        if ($review->action === 'delete') {
+            $left = $changes->delete($token, $user);
+            return "Theme '{$name}' is deleted" . ($left === null ? '.' : ", but not all of its files. {$left}");
+        }
+        $theme = match ($review->action) {
+            'install' => $changes->install($token, $user, $live),
+            'duplicate' => $changes->duplicate($token, $user, $live),
+            'replace' => $changes->replace($token, $user, $live),
+            'restore' => $changes->restore($token, $user, $live),
+        };
+        return match ($review->action) {
+            'replace' => "Theme '{$name}' was replaced. To go back: php glueful render:theme:restore {$name}",
+            'restore' => "Theme '{$name}' is back at its previous version. The same command undoes it.",
+            default => "Theme '{$theme->name}' created at {$theme->dir}.",
+        };
+    }
+
     /** @param list<string> $liveOn */
     private function agrees(ThemeReview $review, array $liveOn): bool
     {
-        $question = $review->action === 'install'
-            ? "Do you trust where this theme came from, and install it as \"{$review->destination}\""
-            : "Make the copy \"{$review->destination}\"";
+        $name = $review->destination;
+        $question = match ($review->action) {
+            'install' => "Do you trust where this theme came from, and install it as \"{$name}\"",
+            'duplicate' => "Make the copy \"{$name}\"",
+            'replace' => "Do you trust where this theme came from, and replace \"{$name}\" with it",
+            'restore' => "Go back to the previous version of \"{$name}\"",
+            'delete' => "Delete \"{$name}\" for good",
+        };
         $question .= $liveOn === [] ? '?' : ', live at once where it says above?';
         try {
             $agrees = $this->isInteractive() ? $this->confirm($question) : null;

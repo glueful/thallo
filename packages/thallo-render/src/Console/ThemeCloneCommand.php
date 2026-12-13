@@ -9,7 +9,6 @@ use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
-use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\ThemeChanges;
 use Thallo\Render\Themes\ThemeReview;
 use Thallo\Render\Themes\ThemeReviews;
@@ -43,7 +42,7 @@ final class ThemeCloneCommand extends ReviewedThemeCommand
         return $exit;
     }
 
-    protected function make(InputInterface $input, ThemeReviewPrinter $printer): ?ResolvedTheme
+    protected function make(InputInterface $input, ThemeReviewPrinter $printer): ?string
     {
         $name = (string) $input->getArgument('name');
         $from = (string) $input->getOption('from');

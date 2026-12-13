@@ -59,7 +59,7 @@ final class ThemesApiTest extends AppTestCase
         self::assertSame('installed', $this->container()->get(ThemeResolver::class)->resolve($name)?->source);
 
         $card = $this->card($name);
-        self::assertSame(['installed', false, false], [$card['source'], $card['has_previous'], $card['hidden_folder']]);
+        self::assertSame(['installed', false, null], [$card['source'], $card['has_previous'], $card['hidden_folder']]);
         self::assertMatchesRegularExpression('/\A[0-9a-f]{16}\z/', $card['revision']);
     }
 
@@ -410,7 +410,7 @@ final class ThemesApiTest extends AppTestCase
         $bob = $this->signIn('settings-only', ['content.manage']);
         $seen = $this->said(200, $bob, 'GET', '/themes');
         self::assertSame(['allowed' => false, 'download' => false], $seen['manage']);
-        self::assertSame(['pack', null, false, false], array_values(array_intersect_key(
+        self::assertSame(['pack', null, false, null], array_values(array_intersect_key(
             $seen['cards'][0],
             array_flip(['source', 'revision', 'has_previous', 'hidden_folder']),
         )));
@@ -422,7 +422,7 @@ final class ThemesApiTest extends AppTestCase
         $this->put($first->name, 'theme.json', '{}');
         $this->themeDirs[] = $this->themeDir($first->name);
         $card = $this->card($first->name);
-        self::assertSame([$first->revision, false, true], [
+        self::assertSame([$first->revision, false, "themes/{$first->name}/"], [
             $card['revision'], $card['has_previous'], $card['hidden_folder'],
         ]);
         $second = $this->replaced($first, []);

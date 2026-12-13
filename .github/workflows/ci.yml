@@ -102,10 +102,11 @@ env:
   # version. Its real processes would take K over the guideline; the tests of revisions came from J.
   INTEGRATION_SHARD_L: >-
     tests/Integration/ThemeReplacement
-  # ~55s alone (2026-12-13). Deleting a theme, with real processes that are killed. With K the two would be
-  # over the guideline.
+  # ~130s alone (2026-12-13). Deleting a theme, with real processes that are killed (K would be over the
+  # guideline with it), and the API and the commands that replace, restore and delete one.
   INTEGRATION_SHARD_M: >-
     tests/Integration/ThemeDeletion
+    tests/Integration/ThemeOperations
 
 # One run per commit (2026-10-09): pushes to dev are tested; a dev -> main PR shows those checks
 # (they are the head commit's), so only a PR from a fork runs here again, and a merge or a tag

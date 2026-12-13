@@ -52,6 +52,12 @@ final class ThemesApiTenancyTest extends RetrofittedTenantTestCase
         yield 'review of a copy' => ['POST', '/themes/duplicate/review', ['from' => 'default', 'name' => 'x']];
         yield 'duplicate' => ['POST', '/themes', ['review' => $id]];
         yield 'discard' => ['DELETE', "/themes/uploads/{$id}", []];
+        yield 'review of a replacement' => ['POST', '/themes/x/replace/review', ['upload' => $id]];
+        yield 'replace' => ['POST', '/themes/x/replace', ['review' => $id, 'trust' => true]];
+        yield 'review of going back' => ['POST', '/themes/x/restore/review', []];
+        yield 'restore' => ['POST', '/themes/x/restore', ['review' => $id]];
+        yield 'review of deleting' => ['POST', '/themes/x/delete/review', []];
+        yield 'delete' => ['DELETE', '/themes/x', ['review' => $id]];
     }
 
     /** @param array<string,mixed> $body */
@@ -117,6 +123,40 @@ final class ThemesApiTenancyTest extends RetrofittedTenantTestCase
             $this->runAsTenant(self::$tenantBUuid, fn () => $this->connection()->table('settings')
                 ->where(['key' => 'theme'])->delete());
         }
+    }
+
+    /** Asked from workspace A, it is the visitors of B who would see it: they are named, and nobody else is. */
+    public function testReplacingRestoringAndDeletingNameTheWorkspacesThatUseTheTheme(): void
+    {
+        $operator = $this->member('operator', ['templates.manage', 'content.manage', 'tenancy.access_any']);
+        $name = $this->theme(['templates/a.twig' => 'old']);
+        $this->installed[] = $name;
+        $this->runAsTenant(self::$tenantBUuid, fn () => $this->connection()->table('settings')
+            ->insert(['key' => 'theme', 'value' => $name]));
+        try {
+            $upload = $this->uploaded($operator)['upload'];
+            foreach (['replace' => ['upload' => $upload], 'restore' => null] as $action => $body) {
+                $review = $this->said(200, $operator, 'POST', "/themes/{$name}/{$action}/review", $body)['review'];
+                $live = array_column(array_column($review['goes_live_on'], 'workspace'), 'name');
+                self::assertSame(['Tenant B'], $live);
+                $body = ['review' => $review['token'], 'trust' => true];
+                $said = $this->said(422, $operator, 'POST', "/themes/{$name}/{$action}", $body);
+                self::assertSame(['live', ['"Tenant B"']], [$said['reason'], $said['list']]);
+                $this->said(200, $operator, 'POST', "/themes/{$name}/{$action}", $body + ['live' => true]);
+            }
+            $review = $this->said(200, $operator, 'POST', "/themes/{$name}/delete/review")['review'];
+            self::assertSame(['It is the chosen theme of "Tenant B".'], $review['in_use']);
+            $body = ['review' => $review['token']];
+            $said = $this->said(422, $operator, 'DELETE', "/themes/{$name}", $body);
+            self::assertSame(['in_use', $review['in_use']], [$said['reason'], $said['list']]);
+        } finally {
+            $this->runAsTenant(self::$tenantBUuid, fn () => $this->connection()->table('settings')
+                ->where(['key' => 'theme'])->delete());
+        }
+        $said = $this->said(409, $operator, 'DELETE', "/themes/{$name}", $body);
+        self::assertSame([], $said['review']['in_use']);
+        $this->said(200, $operator, 'DELETE', "/themes/{$name}", ['review' => $said['review']['token']]);
+        self::assertNull($this->container()->get(ThemeResolver::class)->resolve($name));
     }
 
     /**
