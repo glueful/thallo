@@ -177,7 +177,18 @@ final class ThemeCrashTest extends AppTestCase
         $next = $this->copiedByHand('another theme');
         $this->replaceWith($next, 'two');
         self::assertCount($versions, $this->versionsOnDisk($name), 'they may still be in use');
-        $this->cleanUpLater();
+
+        // An hour later, for the record and for what is on the disk.
+        $file = "{$this->themesDir()}/.installed/{$name}.json";
+        $record = json_decode((string) file_get_contents($file));
+        foreach ((array) $record->retired as $version => $when) {
+            $record->retired->$version = $when - 3600;
+        }
+        file_put_contents($file, json_encode($record));
+        self::assertStringContainsString(
+            "\ndone\n",
+            $this->confirm($this->services()->reviews()->restore($next, self::ADA), '', 'an-hour-later')->finish(),
+        );
         self::assertCount(2, $this->versionsOnDisk($name));
         self::assertCount(2, glob("{$this->themesDir()}/.installed/{$name}/*.lease") ?: []);
         self::assertSame([], $this->copies());
