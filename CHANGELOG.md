@@ -40,6 +40,13 @@ as the next release, never a mutated tag.
 - **A chosen theme that stopped working no longer blocks the Appearance page.** The page sends the
   current theme with every save, so when that theme was broken or gone, no other setting on the page
   could be saved.
+- **Duplicating a theme never changes the live site.** A copy whose name the site, or any workspace,
+  had already chosen, or that `RENDER_THEME` names, went live the moment it was made. Duplicate, and
+  `render:theme:clone`, now refuse such a name and say where it is chosen, also for a workspace that
+  is not active now. They refuse a name that differs only in capitals from a theme you have, and one
+  that a link in the `themes` folder leads to. A copy that fails halfway, on a full disk for example,
+  leaves no folder behind. When the server cannot write to one of its folders, the message names it
+  and says what to do.
 - **Template changes and theme changes no longer run into each other.** Saving, restoring or removing
   a template in the Theme editor waits while a theme is being changed, and the other way round. If it
   takes too long you are asked to try again in a moment.

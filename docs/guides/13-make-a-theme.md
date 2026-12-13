@@ -26,8 +26,8 @@ The default theme ships inside the `glueful/thallo-render` pack. You never edit 
    ```
 
    The name must start with a lower-case letter or digit and hold only lower-case letters,
-   digits, dashes and underscores. `default` is refused, and so is a name whose folder already
-   exists. `--from=<theme>` copies one of your own themes instead of the default.
+   digits, dashes and underscores. `default` is refused, and so is a name that a theme already has,
+   or that the site is already set to use: a copy never goes live by itself. `--from=<theme>` copies one of your own themes instead of the default.
 
 2. Look at what you got:
 

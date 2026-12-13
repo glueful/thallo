@@ -62,9 +62,31 @@ final class ThemeIncoming
             umask($umask);
         }
         foreach ([$this->path(), $this->reviews()] as $dir) {
-            if (!is_dir($dir) && !@mkdir($dir, 0700) && !is_dir($dir)) {
+            if (is_dir($dir)) {
+                continue;
+            }
+            if (@mkdir($dir, 0700)) {
+                $this->giveToTheSite($dir);
+            } elseif (!is_dir($dir)) {
                 throw new \RuntimeException("Cannot create {$dir}.");
             }
+        }
+    }
+
+    /**
+     * Only its owner can look inside, so a command that an administrator of the server runs must not keep
+     * the site out: what that user makes goes to whoever has themes/. Only a folder made just now, and never
+     * what a link leads to, so that nobody else's files can be given away.
+     */
+    private function giveToTheSite(string $dir): void
+    {
+        if (!function_exists('posix_geteuid') || posix_geteuid() !== 0) {
+            return;
+        }
+        $owner = @stat($this->themesDir);
+        if ($owner !== false) {
+            @lchown($dir, $owner['uid']);
+            @lchgrp($dir, $owner['gid']);
         }
     }
 

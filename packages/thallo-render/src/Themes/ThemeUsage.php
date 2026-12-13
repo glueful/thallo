@@ -186,7 +186,7 @@ final class ThemeUsage
     {
         if (!$this->hasWorkspaces()) {
             // The last one, as SettingsStore has it.
-            $stored = $this->rows("SELECT value FROM settings WHERE key = 'theme'");
+            $stored = $this->rowsOf('settings', "SELECT value FROM settings WHERE key = 'theme'");
             $choice = $stored === [] ? '' : (string) $stored[count($stored) - 1]['value'];
             return [['uuid' => null, 'name' => null, 'active' => true, 'choice' => $choice]];
         }
@@ -217,7 +217,10 @@ final class ThemeUsage
         ?string $spelling = null,
     ): array {
         $spellings = $spelling !== null ? [$spelling] : array_values(array_filter(
-            array_column($this->rows('SELECT DISTINCT theme FROM render_templates WHERE active'), 'theme'),
+            array_column($this->rowsOf(
+                'render_templates',
+                'SELECT DISTINCT theme FROM render_templates WHERE active',
+            ), 'theme'),
             fn (string $theme): bool => $this->themes->means($theme, $name),
         ));
         if ($spellings === []) {
@@ -254,6 +257,40 @@ final class ThemeUsage
     {
         $this->flags->clearCache(); // another process may have turned them on
         return $this->flags->tenancyEnabled();
+    }
+
+    /**
+     * Whether the database was never set up, so that a query of something else failed for that reason. Not
+     * for asking first: it is a query more.
+     */
+    public function isBeforeSetup(): bool
+    {
+        return $this->isMissing('settings');
+    }
+
+    /**
+     * The rows of a table that may not be there yet: a theme can be made before the database is set up,
+     * and until then nobody has chosen one or edited a template. The database is asked for the table only
+     * once the query has failed, so a site that is set up never asks.
+     *
+     * @return list<array<string,mixed>>
+     */
+    private function rowsOf(string $table, string $sql): array
+    {
+        try {
+            return $this->rows($sql);
+        } catch (\PDOException $e) {
+            return $this->isMissing($table) ? [] : throw $e;
+        }
+    }
+
+    private function isMissing(string $table): bool
+    {
+        try {
+            return $this->rows('SELECT to_regclass(?) IS NULL AS missing', [$table])[0]['missing'] === true;
+        } catch (\PDOException) {
+            return false;
+        }
     }
 
     /**

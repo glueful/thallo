@@ -94,7 +94,7 @@ env:
   # ~150s alone (2026-12-13). The theme tests, split from G before theme upload adds more to them.
   INTEGRATION_SHARD_J: >-
     tests/Integration/Themes
-  # ~19s alone (2026-12-13). What changes a theme: uploads, reviews, installing, cleaning up. Split
+  # ~58s alone (2026-12-13). What changes a theme: uploads, reviews, installing, cleaning up. Split
   # from J, which had reached 188s with them.
   INTEGRATION_SHARD_K: >-
     tests/Integration/ThemeChanges

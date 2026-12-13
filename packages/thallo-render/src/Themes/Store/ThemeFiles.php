@@ -17,22 +17,68 @@ final class ThemeFiles
      *
      * @param bool $links count each link as its path and target, and a linked file's contents too; a
      *        linked folder is not entered. False refuses a link.
+     * @param array<string,string> $instead path => contents it is taken to have, whatever is in the file
      * @throws \RuntimeException for a link, or anything that cannot be read
      */
-    public static function fingerprint(string $dir, bool $links = false): string
+    public static function fingerprint(string $dir, bool $links = false, array $instead = []): string
     {
         $dir = rtrim($dir, '/');
         ['files' => $files, 'links' => $linked] = self::contents($dir, $links);
-        $paths = [...$files, ...$linked];
-        sort($paths, SORT_STRING);
-        $linked = array_fill_keys($linked, true);
-        $all = hash_init('sha256');
-        foreach ($paths as $path) {
-            $full = $dir . '/' . $path;
-            $entry = isset($linked[$path]) ? self::linkEntry($full) : self::fileEntry($full);
-            hash_update($all, "{$path}\0{$entry}\n");
+        $entries = [];
+        foreach ($files as $path) {
+            $entries[$path] = isset($instead[$path])
+                ? self::entry(strlen($instead[$path]), hash('sha256', $instead[$path]))
+                : self::fileEntry($dir . '/' . $path);
         }
-        return hash_final($all);
+        foreach ($linked as $path) {
+            $entries[$path] = self::linkEntry($dir . '/' . $path);
+        }
+        return self::of($entries);
+    }
+
+    /**
+     * The fingerprint that a copy of it has, made by {@see copy()} with `$links`.
+     *
+     * @throws \RuntimeException for a broken link, or anything that cannot be read
+     */
+    public static function fingerprintOfCopy(string $dir): string
+    {
+        $dir = rtrim($dir, '/');
+        ['files' => $files, 'links' => $linked] = self::contents($dir, true);
+        $entries = [];
+        foreach ([...$files, ...$linked] as $path) {
+            if (!is_dir($dir . '/' . $path)) {
+                $entries[$path] = self::fileEntry($dir . '/' . $path);
+            }
+        }
+        return self::of($entries);
+    }
+
+    /**
+     * Gives it, and everything in it, the rights that the web user needs, whatever the umask was: each
+     * folder can be opened and each file read by everybody, and written by its owner.
+     *
+     * @param bool $group leave a file's group the right to write where it has that
+     * @throws \RuntimeException
+     */
+    public static function letEverybodyRead(string $dir, bool $group = false): void
+    {
+        $dir = rtrim($dir, '/');
+        ['folders' => $folders, 'files' => $files] = self::contents($dir, false);
+        foreach (['', ...$folders] as $path) {
+            $folder = rtrim("{$dir}/{$path}", '/');
+            // A folder may hand its group on to what is made in it: that stays.
+            $rights = 0755 | ((int) @fileperms($folder) & 02000);
+            if (!@chmod($folder, $rights)) {
+                throw new \RuntimeException("Cannot set the rights of {$folder}.");
+            }
+        }
+        foreach ($files as $path) {
+            $file = "{$dir}/{$path}";
+            if (!@chmod($file, 0644 | ($group ? (int) @fileperms($file) & 0020 : 0))) {
+                throw new \RuntimeException("Cannot set the rights of {$file}.");
+            }
+        }
     }
 
     /**
@@ -105,6 +151,22 @@ final class ThemeFiles
         return @rmdir($path) ? $left : $left ?? $path;
     }
 
+    /** @param array<string,string> $entries path => what is there */
+    private static function of(array $entries): string
+    {
+        ksort($entries, SORT_STRING);
+        $all = hash_init('sha256');
+        foreach ($entries as $path => $entry) {
+            hash_update($all, "{$path}\0{$entry}\n");
+        }
+        return hash_final($all);
+    }
+
+    private static function entry(int $size, string $hash): string
+    {
+        return "{$size}\0{$hash}";
+    }
+
     /** Its size and contents. */
     private static function fileEntry(string $file): string
     {
@@ -119,7 +181,7 @@ final class ThemeFiles
         if ($whole === false || $whole['size'] !== $size) {
             throw new \RuntimeException("Cannot read {$file}.");
         }
-        return "{$size}\0" . hash_final($hash);
+        return self::entry($size, hash_final($hash));
     }
 
     /**

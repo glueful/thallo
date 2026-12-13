@@ -72,6 +72,7 @@ use Thallo\Render\Themes\OverrideCheck;
 use Thallo\Render\Themes\Store\ThemeCleanup;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\ThemeChanges;
 use Thallo\Render\Themes\ThemeGallery;
 use Thallo\Render\Themes\ThemeLock;
 use Thallo\Render\Themes\ThemeReviews;
@@ -291,6 +292,10 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ThemeReviews::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeReviews'],
+            ],
+            ThemeChanges::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeChanges'],
             ],
             ThemeCleanup::class => [
                 'shared' => true,
@@ -604,6 +609,24 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         );
     }
 
+    public static function makeThemeChanges(ContainerInterface $container): ThemeChanges
+    {
+        return new ThemeChanges(
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+            $container->get(ThemeIncoming::class),
+            $container->get(ThemeUploads::class),
+            $container->get(ThemeReviews::class),
+            $container->get(ThemeResolver::class),
+            $container->get(ThemeUsage::class),
+            $container->get(ThemeCheck::class),
+            self::makeOverrideCheck($container),
+            $container->get(ThemeCleanup::class),
+            $container->get(ThemeChangeLock::class),
+            $container->get(EventService::class),
+            $container->get(\Psr\Log\LoggerInterface::class),
+        );
+    }
+
     public static function makeThemeCleanup(ContainerInterface $container): ThemeCleanup
     {
         $base = $container->get(ApplicationContext::class)->getBasePath();
@@ -675,6 +698,8 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             dirname(__DIR__) . '/themes',
             $container->get(PreviewThemeValidator::class),
             $container->get(ThemeResolver::class),
+            static fn (): ThemeReviews => $container->get(ThemeReviews::class),
+            static fn (): ThemeChanges => $container->get(ThemeChanges::class),
         );
     }
 

@@ -51,6 +51,45 @@ final class ThemeFilesTest extends TestCase
         self::assertSame('nine', file_get_contents($this->base . '/deep/er/copy/assets/9'));
     }
 
+    public function testACopysFingerprintIsKnownBeforeItIsMade(): void
+    {
+        $dir = $this->theme();
+        $this->file('aurora/10', 'a number for a name');
+        symlink($this->file('outside/linked.css', 'linked'), $dir . '/assets/linked.css');
+        symlink($this->base . '/outside', $dir . '/assets/folder');
+        ThemeFiles::copy($dir, $this->base . '/copy', true);
+        $copy = ThemeFiles::fingerprint($this->base . '/copy');
+        self::assertSame($copy, ThemeFiles::fingerprintOfCopy($dir));
+
+        file_put_contents($this->base . '/copy/10', 'another');
+        self::assertNotSame($copy, ThemeFiles::fingerprint($this->base . '/copy'));
+        $instead = ['10' => 'a number for a name'];
+        self::assertSame($copy, ThemeFiles::fingerprint($this->base . '/copy', instead: $instead));
+        symlink('nowhere', $dir . '/assets/broken');
+        $this->expectException(\RuntimeException::class);
+        ThemeFiles::fingerprintOfCopy($dir);
+    }
+
+    public function testEverybodyCanReadItWhateverTheRightsWere(): void
+    {
+        $dir = $this->theme();
+        chmod($dir . '/theme.json', 0600);
+        chmod($dir . '/assets/css/site.css', 0777);
+        chmod($dir . '/assets', 0700);
+        chmod($dir . '/templates', 0777);
+        $rights = static function () use ($dir): array {
+            clearstatcache(true);
+            return array_map(
+                static fn (string $path): string => decoct((int) fileperms($dir . $path) & 0777),
+                ['', '/assets', '/templates', '/theme.json', '/assets/css/site.css'],
+            );
+        };
+        ThemeFiles::letEverybodyRead($dir, true);
+        self::assertSame(['755', '755', '755', '644', '664'], $rights());
+        ThemeFiles::letEverybodyRead($dir);
+        self::assertSame(['755', '755', '755', '644', '644'], $rights());
+    }
+
     public function testALinkInsideIsRefused(): void
     {
         $dir = $this->theme();
