@@ -305,7 +305,11 @@ final class TemplateLinter
         // construct is reported even when it carries no tag/name. Children are still
         // walked by walk() (nested violations get their own lines).
         if (!TemplatePolicy::isAllowedNodeClass($node::class)) {
-            $deny(sprintf('Template construct "%s" is not allowed.', $node::class));
+            $message = TemplateWords::refusing($node);
+            // An arrow function's names, say, are said once, with the function.
+            if (!TemplateWords::isPart($node) || !in_array(compact('line', 'message'), $violations, true)) {
+                $deny($message);
+            }
             return;
         }
 

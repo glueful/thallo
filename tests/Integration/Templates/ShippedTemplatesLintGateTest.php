@@ -109,7 +109,7 @@ final class ShippedTemplatesLintGateTest extends AppTestCase
         // Ratchet: EVERY violation must be the raw filter denial (RawFilter node class)
         foreach ($violations as $violation) {
             self::assertStringContainsString(
-                'Twig\Node\Expression\Filter\RawFilter',
+                'Filter "raw" is not allowed.',
                 $violation['message'],
                 "Pinned template blocks/html.twig must fail ONLY for raw-filter denial, got: {$violation['message']}"
             );

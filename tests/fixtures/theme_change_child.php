@@ -8,6 +8,8 @@
  *                       confirms a review; prints `done`, or why it was refused. The last is what is
  *                       different about the disk (theme_disk_faults.php)
  *   clone <name>        copies the shipped theme with the command, and prints what it says and its exit code
+ *   check <zip> <how>   checks a zip with the command, and prints `unpacked` when it is; how it ends then is
+ *                       `well`, `memory` (a fatal error) or the number of a signal it gets
  *   choose <theme>      holds the lock on theme changes shared, as whoever chooses a theme does; then
  *                       waits, and chooses it
  *   ask <theme>         says it is ready and waits; then chooses it with the admin's own controller, and
@@ -17,6 +19,9 @@
 declare(strict_types=1);
 
 use Glueful\Bootstrap\ApplicationContext;
+use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\StreamOutput;
 use Symfony\Component\Console\Tester\CommandTester;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
@@ -24,7 +29,11 @@ use Thallo\Core\Http\Controllers\GeneralSettingsController;
 use Thallo\Core\Http\DTOs\UpdateGeneralSettingsData;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Support\ThemeChangeServices;
+use Thallo\Render\Console\ThemeCheckCommand;
 use Thallo\Render\Console\ThemeCloneCommand;
+use Thallo\Render\Themes\Archive\ThemeArchiveReader;
+use Thallo\Render\Themes\Check\ThemeCheck;
+use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeChangeRefused;
 
 $themeDisk = $argv[8] ?? '';
@@ -41,6 +50,30 @@ if ($mode === 'clone') {
     $command = new CommandTester($container->get(ThemeCloneCommand::class));
     $exit = $command->execute(['name' => $argv[2]], ['interactive' => false]);
     $say($command->getDisplay() . "exit {$exit}");
+    exit;
+}
+if ($mode === 'check') {
+    $how = $argv[3];
+    $check = static function () use ($container, $say, $how): ThemeCheck {
+        $say('unpacked ' . count(glob(sys_get_temp_dir() . '/thallo-check-*/theme.json') ?: []));
+        if ($how === 'memory') {
+            ini_set('memory_limit', (string) (memory_get_usage(true) + 4194304));
+            str_repeat('x', 1 << 30);
+        } elseif ($how !== 'well') {
+            posix_kill(getmypid(), (int) $how);
+            pcntl_signal_dispatch();
+        }
+        return $container->get(ThemeCheck::class);
+    };
+    $console = new Application();
+    $console->add(new ThemeCheckCommand(
+        $check,
+        '',
+        '',
+        $container->get(ThemeResolver::class),
+        static fn (): ThemeArchiveReader => $container->get(ThemeArchiveReader::class),
+    ));
+    $console->run(new ArrayInput(['command' => 'render:theme:check', 'name' => $argv[2]]), new StreamOutput(STDOUT));
     exit;
 }
 if ($mode === 'choose') {

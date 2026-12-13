@@ -155,6 +155,29 @@ final class ThemeFiles
     }
 
     /**
+     * A new folder in the system's temporary one, for nobody else. Whoever makes it removes it; PHP does so too
+     * when it ends, also at a fatal error or its time limit.
+     *
+     * @throws \RuntimeException
+     */
+    public static function temporary(string $name): string
+    {
+        $folder = rtrim(sys_get_temp_dir(), '/') . "/thallo-{$name}-" . bin2hex(random_bytes(8));
+        ThemeIncoming::makeFolder($folder);
+        register_shutdown_function(self::removeTemporary(...), $folder);
+        return $folder;
+    }
+
+    public static function removeTemporary(string $folder): void
+    {
+        try {
+            self::remove($folder);
+        } catch (\RuntimeException) {
+            // The system clears its own temporary folder.
+        }
+    }
+
+    /**
      * Removes it and everything in it; a link goes, and what it points to stays. Goes on past what it
      * cannot remove.
      *
