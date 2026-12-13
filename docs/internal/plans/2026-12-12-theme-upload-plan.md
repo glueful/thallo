@@ -469,7 +469,7 @@ final class ThemeCleanup { public function run(?int $now = null): void; }
 - **An upload never changes after `stage()`.** Operations work on a copy.
 - **A check for a review has 20 seconds.** A hostile theme inside every limit can otherwise hold a web request for minutes. The time is looked at between templates and between stages, by an optional argument of `ThemeCheck`; past it the theme has one problem, "takes too long to check", and cannot be installed. `render:theme:check` has no such limit. No lock is held while a review checks.
 - The screenshot is re-checked with `getimagesize()` and sent only as PNG, JPEG or WebP. No field holds a path or URL.
-- Cleanup re-reads each record and removes only: uploads, copies and reviews older than an hour; versions retired over an hour ago that are neither current nor previous; version folders no record names; and unfinished deletes. **It removes a version only while holding its lease exclusively (`LOCK_EX | LOCK_NB`)**, and leaves it for next time otherwise. The record is written without the version before its folder goes. The exclusive lease is held from before the record is written until the folder and the lease file are gone, with no other work in between, and `heldByAnyone()` never decides a removal. With a version go its lease file and the Twig cache folders of its revisions. Temporary record files older than an hour go too. Test: reader processes against a replace, a restore, a delete and a full cleanup, with no read ever losing its folder. A failure to remove is logged and skipped.
+- Cleanup re-reads each record and removes only: uploads, copies and reviews older than an hour; versions retired over an hour ago that are neither current nor previous; version folders no record has named for an hour (a backup being copied back puts the folder there before its record); and unfinished deletes. **It removes a version only while holding its lease exclusively (`LOCK_EX | LOCK_NB`)**, and leaves it for next time otherwise. The record is written without the version before its folder goes. The exclusive lease is held from before the record is written until the folder and the lease file are gone, with no other work in between, and `heldByAnyone()` never decides a removal. With a version go its lease file and the Twig cache folders of its revisions. Temporary record files older than an hour go too. Test: reader processes against a replace, a restore, a delete and a full cleanup, with no read ever losing its folder. A failure to remove is logged and skipped.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -494,6 +494,10 @@ testItLeavesAVersionAnotherProcessIsReadingAndTakesItLater(); testItGoesOnPastAF
 
 - Consumes: Task 9.
 - Produces: `ThemeChanges::install(string $token, string $userUuid, bool $live): ResolvedTheme` and `duplicate(string $token, string $userUuid, bool $live): ResolvedTheme`. The terminal passes `cli` as the user. Both throw `ThemeChangeRefused` (`reason`: `changed`, `taken`, `live`, `problems`, `conflict`, `unwritable`; plus the list to show). `?callable $step` on the constructor is called with each step's name, for the crash tests.
+
+**Tests go in their own folder and CI shard.** `tests/Integration/Themes` takes 3:08 alone. Put this task's tests, and those of Tasks 11, 12, 15 and 16, in `tests/Integration/ThemeChanges/` as `INTEGRATION_SHARD_K`, and move `ThemeUploadsTest`, `ThemeReviewTest` and `ThemeCleanupTest` there, so that both stay well under three minutes. Its own commit, first.
+
+**Around the lock** (from Task 9's review): a new version holds a shared lease from before its folder is in place until its record is written. `again()` runs a whole check, so it is called only after the lock is released. One use of a token is guaranteed by `changedSince()` under the lock, not by `find()`. When `.incoming/` or `.installed/` belongs to another system user, for instance because a command ran as root first, the refusal is `unwritable` and says which folder and what to do: Duplicate works today on such a server, so it must not fail with a bare error.
 
 Version ids come from `ThemeRecord::newId()`, and folders and files get their rights explicitly, whatever the umask. Duplicating a hand-copied theme that holds links goes on working as it does today: the copy gets the linked files' contents, never the links.
 
@@ -561,6 +565,8 @@ testTheShippedDefaultThemeSurvivesTheRoundTrip();
 | `GET /themes/{name}/download/check?overrides=1` | | 200 `{left_out, problems}` |
 
 - The OpenAPI document also gains the 409s Task 7 added: the settings save, and saving, restoring and removing a template.
+- `manage.writable` looks at `themes/`, `.incoming/` and `.installed/`, whichever exist, and `reason` names the one that cannot be written.
+- The first review takes the manifest's name when it may be used, or else a name made from it that may: never `default`, and no more than 200 characters.
 - `trust` must be `true` or 422. `GET /themes` **stays on `content.manage`** and gains `manage: {allowed, writable, reason, max_bytes, command}`, with only `allowed: false` for someone who may not change themes, and, per card, `source`, `revision`, `has_previous`, `hidden_folder`.
 - `POST /themes` no longer takes `{name, from}`: the changelog and `docs/upgrading.md` say so (Task 14). A confirmation whose token is unknown, used or expired answers 409 with no review and says to start again.
 - With no `file` and a `Content-Length` over `post_max_size` or `upload_max_filesize`, answer "too large" with the real limit.
