@@ -13,6 +13,7 @@ use Thallo\Core\Tests\Support\ChildProcesses;
 use Thallo\Core\Tests\Support\HeldThemeLock;
 use Thallo\Core\Tests\Support\ThemeStoreFolder;
 use Thallo\Render\Themes\Store\ThemeCleanup;
+use Thallo\Render\Themes\Store\ThemeFiles;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeLease;
 use Thallo\Render\Themes\Store\ThemeRecord;
@@ -220,16 +221,47 @@ final class ThemeCleanupTest extends TestCase
         self::assertSame([], self::entries("{$this->themes}/.installed"));
     }
 
-    /** Without the record it would be served again. */
+    /** It had none when it was deleted, so this one is somebody's new theme. */
     #[DataProvider('spellings')]
-    public function testADeletedThemesRecordStaysWhileAFolderOfThatNameDoes(string $folder): void
+    public function testAFolderThatADeletedThemeDidNotHaveIsALaterTheme(string $folder): void
     {
         $this->records()->write($this->threeVersions('aurora')->markDeleted());
         $this->file("themes/{$folder}/theme.json");
         $this->clean();
-        self::assertTrue($this->records()->read('aurora')?->deleted);
-        self::assertSame([], array_diff($this->installed('aurora'), ['.']));
+        self::assertNull($this->records()->read('aurora'));
+        self::assertSame([], self::entries("{$this->themes}/.installed"));
         self::assertFileExists("{$this->themes}/{$folder}/theme.json");
+    }
+
+    /** Left by a Delete that was killed, and nothing was ever installed here, or it is gone as well. */
+    public function testTheFilesOfADeletedThemeGoAlsoWhereNothingIsInstalled(): void
+    {
+        $left = '.incoming-7-deleted-' . self::A . '-aurora';
+        $this->file("themes/{$left}/theme.json");
+        $this->file('themes/.incoming-7-deleted-x/theme.json');
+        $this->clean();
+        self::assertFileDoesNotExist("{$this->themes}/{$left}");
+        self::assertFileExists("{$this->themes}/.incoming-7-deleted-x/theme.json", 'that is none of ours');
+    }
+
+    /** Until the record goes they say that the theme's own folder is out of themes/, and the next one is another. */
+    public function testWhatWasTakenAwayStaysAsLongAsTheRecordSaysItIsDeleted(): void
+    {
+        $this->file('themes/aurora/theme.json');
+        $is = ThemeFiles::identity("{$this->themes}/aurora");
+        $record = ThemeRecord::installed('aurora', ThemeRecord::FOLDER)->markDeleted(['name' => 'aurora', 'is' => $is]);
+        $this->records()->write($record);
+        $this->forbid("{$this->themes}/.installed", 0555, is_writable(...));
+        $this->clean();
+        self::assertFileDoesNotExist("{$this->themes}/aurora");
+        $left = glob("{$this->themes}/.incoming-*-deleted-{$record->revision}-aurora") ?: [];
+        self::assertCount(1, $left);
+        $this->file('themes/aurora/theme.json'); // a deploy brings back the very same
+        chmod("{$this->themes}/.installed", 0755);
+        $this->clean();
+        self::assertNull($this->records()->read('aurora'));
+        self::assertFileExists("{$this->themes}/aurora/theme.json");
+        self::assertDirectoryDoesNotExist($left[0]);
     }
 
     /** @return iterable<string, array{string}> */

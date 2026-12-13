@@ -12,8 +12,8 @@ final class ThemeReview
 {
     /**
      * @param int $created when, by the server's clock
-     * @param string $action `install`, `duplicate`, `replace`, `restore`
-     * @param string $destination the name the theme will have
+     * @param string $action `install`, `duplicate`, `replace`, `restore`, `delete`
+     * @param string $destination the name the theme will have, or has
      * @param ?string $upload the id of the upload it is made from
      * @param ?string $source the name of the theme it is made from
      * @param list<WorkspaceEffect> $goesLiveOn who ends on this theme
@@ -36,12 +36,13 @@ final class ThemeReview
 
     /**
      * For the owner: plain text in every field, with no path on the server and no URL. `more` has how many
-     * rows of `conflicts` and of `overridden` are not in them, where some are not.
+     * rows of `conflicts` and of `overridden` are not in them, where some are not. `in_use` has what keeps the
+     * theme from being deleted, a sentence for each.
      *
      * @return array{
      *   token:string, action:string, destination:string, source:?string, taken:?string, installable:bool,
      *   card:array<string,mixed>, screenshot:?string, check:array<string,mixed>, left_out:list<string>,
-     *   notices:list<string>,
+     *   notices:list<string>, in_use:list<string>,
      *   conflicts:list<array<string,mixed>>, overridden:list<array<string,mixed>>, more:array<string,int>,
      *   uses:list<array<string,mixed>>,
      *   reserved:?array<string,mixed>, goes_live_on:list<array<string,mixed>>
@@ -135,6 +136,7 @@ final class ThemeReview
             'uses' => ['*' => $workspace],
             'goes_live_on' => ['*' => ['workspace' => $workspace, 'before' => 'string', 'after' => 'string']],
             'notices' => ['*' => 'string'],
+            'in_use' => ['*' => 'string'],
             'reserved' => '?array',
             'screenshot' => '?string',
         ];

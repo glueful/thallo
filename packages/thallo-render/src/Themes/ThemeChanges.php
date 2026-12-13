@@ -32,7 +32,8 @@ use Thallo\Render\Themes\Store\ThemeRights;
  * The files are copied before the lock on theme changes is taken. Everything that the change depends on is
  * then read under it: the review's facts, the copy against the files that were reviewed, who uses the
  * name, and the checks. One rename is the change itself: of the folder for a copy, and of the theme's record
- * for all else. Restore copies nothing, its record only names the previous version again. Until then the
+ * for all else. Restore copies nothing, its record only names the previous version again. Delete's record says
+ * that the theme is deleted, and what goes after it is {@see ThemeCleanup::finishDeleting()}'s. Until then the
  * site is as it was, whatever goes wrong, and from then on the change stands, whatever goes wrong after it.
  */
 final class ThemeChanges
@@ -49,6 +50,7 @@ final class ThemeChanges
         'duplicate' => 'duplicated',
         'replace' => 'replaced',
         'restore' => 'restored',
+        'delete' => 'deleted',
     ];
 
     /** The most names or problems that a message itself has; the list has them all. */
@@ -138,6 +140,32 @@ final class ThemeChanges
         $this->step('found');
         try {
             return $this->lock->exclusive(fn (): ResolvedTheme => $this->restoreNow($review, $live));
+        } finally {
+            $this->incoming->tidy();
+        }
+    }
+
+    /**
+     * Deletes a theme for good, with every version of it and its hand-copied folder. One that anybody shows is
+     * refused, and so is one that another theme has a part of itself in. Its edits in the Theme editor are
+     * switched off in every workspace, and their versions stay.
+     *
+     * From the moment its record says so the theme is gone for everybody. What cannot be done after that is
+     * done by the next change of a theme.
+     *
+     * @param string $token the review's
+     * @param string $userUuid whose review it is; {@see TERMINAL} there
+     * @throws ThemeChangeRefused
+     * @throws \Thallo\Contracts\Themes\ThemeChangeBusy
+     * @throws ThemeChangeLockUnavailable
+     * @throws \Thallo\Contracts\Themes\ThemeChangeLockLost
+     */
+    public function delete(string $token, string $userUuid): void
+    {
+        $review = $this->find($token, $userUuid, 'delete');
+        $this->step('found');
+        try {
+            $this->lock->exclusive(fn () => $this->deleteNow($review));
         } finally {
             $this->incoming->tidy();
         }
@@ -244,6 +272,72 @@ final class ThemeChanges
         return $theme;
     }
 
+    private function deleteNow(ThemeReview $review): void
+    {
+        $this->clearAway();
+        $name = $review->destination;
+        $why = $this->reviews->changedSince($review);
+        if ($why !== null) {
+            throw $this->isDeleted($name)
+                ? $this->refused(
+                    $review,
+                    ThemeChangeRefused::TAKEN,
+                    "\"{$name}\" is deleted already. There is nothing left to do.",
+                )
+                : $this->changed($review, $why);
+        }
+        // As it says of the same facts that were just read again.
+        $inUse = $review->toArray()['in_use'];
+        if ($inUse !== []) {
+            $more = count($inUse) - self::MOST_IN_MESSAGE;
+            throw $this->refused(
+                $review,
+                ThemeChangeRefused::IN_USE,
+                "\"{$name}\" is in use, so it was not deleted. "
+                    . implode(' ', array_slice($inUse, 0, self::MOST_IN_MESSAGE))
+                    . ($more > 0 ? " And {$more} more." : ''),
+                $inUse,
+            );
+        }
+        $folder = null;
+        foreach (ThemeReviewFacts::foldersIn($review->binding()) as $entry => $is) {
+            $folder = ['name' => (string) $entry, 'is' => $is];
+            $stays = ThemeRights::whyNotRemovable("{$this->themesDir}/{$entry}");
+            if ($stays !== null) {
+                $isCommand = $review->userUuid === self::TERMINAL;
+                throw ThemeChangeRefused::notRemovable($this->themesDir, $stays, $isCommand, $review);
+            }
+        }
+        $this->step('checked');
+        $record = $this->recordAsReviewed($review)->markDeleted($folder);
+        $this->lock->assertHeld();
+        try {
+            (new ThemeRecords($this->themesDir))->write($record);
+        } catch (\RuntimeException $e) {
+            throw $this->orUnwritable($review, $e);
+        }
+        $this->step('recorded');
+        // What was read for an inactive workspace that chose it holds a lease on its version.
+        $this->themes->forget();
+        try {
+            $this->cleanup->finishDeleting($name, $this->step(...));
+        } catch (\Throwable $e) {
+            ThemeLog::error($this->logger, "The theme {$name} was deleted, and what is left of it is removed at the "
+                . "next change of a theme: {$e->getMessage()}");
+        }
+        $this->finish($review, null, []);
+    }
+
+    /** Gone, or deleted and still being cleared away. Its folder may have capitals in its name. */
+    private function isDeleted(string $name): bool
+    {
+        try {
+            return !in_array($name, array_map(strtolower(...), $this->themes->names()), true);
+        } catch (ThemeConfigError) {
+            return false;
+        }
+    }
+
     /**
      * The check is the one for a theme that the site has already: only what would keep it from being used
      * stops it ({@see ThemeReviews::duplicate()}). So it is the source that is checked, which has the files
@@ -302,7 +396,10 @@ final class ThemeChanges
         return $this->reviews->find($token, $userUuid, $action) ?? throw new ThemeChangeRefused(
             ThemeChangeRefused::CHANGED,
             'This review is no longer valid: it was used already, or it is more than an hour old. If you have just '
-                . 'confirmed it, the theme may be there: look for it first. If it is not, start again.',
+                . ($action === 'delete'
+                    ? 'confirmed it, the theme may be gone already: look for it first. If it is still there, '
+                        . 'start again.'
+                    : 'confirmed it, the theme may be there: look for it first. If it is not, start again.'),
         );
     }
 
@@ -704,9 +801,10 @@ final class ThemeChanges
      * The change is made. Each of these is worth doing without the others, and none can undo it or make it
      * look as if it had failed.
      *
+     * @param ?ResolvedTheme $theme what was made; null: it is deleted
      * @param list<WorkspaceEffect> $effects
      */
-    private function finish(ThemeReview $review, ResolvedTheme $theme, array $effects): void
+    private function finish(ThemeReview $review, ?ResolvedTheme $theme, array $effects): void
     {
         $action = self::DONE[$review->action];
         $name = $review->destination;
@@ -714,7 +812,7 @@ final class ThemeChanges
         $liveOn = array_map(static fn (WorkspaceEffect $effect): string => (string) $effect->workspace->uuid, $effects);
         $this->themes->forget(); // for whoever asks, in what follows
         $rest = [
-            'kept' => fn () => $this->confirmations?->keep($review, $theme),
+            'kept' => fn () => $theme === null ? null : $this->confirmations?->keep($review, $theme),
             'used' => fn () => $this->reviews->used($review),
             'let go' => fn () => $this->letUploadGo($review),
             // Pages are kept by the theme they were made with, so none of these is ever served for the new

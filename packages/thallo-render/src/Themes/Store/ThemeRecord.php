@@ -23,6 +23,9 @@ final class ThemeRecord
      * @param array<string,string> $revisions revision => version id or FOLDER, oldest first
      * @param array<string,int> $retired version id => when it was retired
      * @param ?int $folderReplaced when an installed version first took the place of the hand-copied folder
+     * @param ?array{name: string, is: string} $deletedFolder of a deleted theme, its hand-copied folder: the
+     *        name it has in themes/, and what it was ({@see ThemeFiles::identity()}). Another of that name is a
+     *        later theme. null: it had none
      */
     private function __construct(
         public readonly string $name,
@@ -33,6 +36,7 @@ final class ThemeRecord
         public readonly array $retired,
         public readonly bool $deleted,
         public readonly ?int $folderReplaced = null,
+        public readonly ?array $deletedFolder = null,
     ) {
     }
 
@@ -84,10 +88,26 @@ final class ThemeRecord
         return array_key_last(array_filter($this->revisions, static fn (string $of): bool => $of === $version));
     }
 
-    /** Nothing is served any more, so no version is current or previous and each can be dropped. */
-    public function markDeleted(): self
+    /**
+     * Nothing is served any more, so no version is current or previous and each can be dropped.
+     *
+     * @param ?array{name: string, is: string} $folder the hand-copied folder that goes with it
+     */
+    public function markDeleted(?array $folder = null): self
     {
-        return new self($this->name, null, null, $this->unusedId(), $this->revisions, $this->retired, true);
+        if ($folder !== null && strtolower($folder['name']) !== $this->name) {
+            throw new \InvalidArgumentException("'{$folder['name']}' is not the folder of theme '{$this->name}'.");
+        }
+        return new self(
+            $this->name,
+            null,
+            null,
+            $this->unusedId(),
+            $this->revisions,
+            $this->retired,
+            true,
+            deletedFolder: $folder,
+        );
     }
 
     /** For cleanup: a version that is leaving the disk goes with every revision it had. */
@@ -107,6 +127,7 @@ final class ThemeRecord
             $retired,
             $this->deleted,
             $this->folderReplaced,
+            $this->deletedFolder,
         );
     }
 
@@ -145,6 +166,7 @@ final class ThemeRecord
             'retired' => (object) $this->retired,
             'deleted' => $this->deleted,
             'folder_replaced' => $this->folderReplaced,
+            'deleted_folder' => $this->deletedFolder,
         ];
     }
 
@@ -157,7 +179,8 @@ final class ThemeRecord
     public static function fromArray(mixed $data): self
     {
         $data = is_array($data) ? $data : throw new \InvalidArgumentException('it is not a JSON object');
-        $keys = ['name', 'current', 'previous', 'revision', 'revisions', 'retired', 'deleted', 'folder_replaced'];
+        $keys = ['name', 'current', 'previous', 'revision', 'revisions', 'retired', 'deleted', 'folder_replaced',
+            'deleted_folder'];
         foreach ($keys as $key) {
             if (!array_key_exists($key, $data)) {
                 throw new \InvalidArgumentException("it has no \"{$key}\"");
@@ -166,7 +189,7 @@ final class ThemeRecord
         [
             'name' => $name, 'current' => $current, 'previous' => $previous, 'revision' => $revision,
             'revisions' => $revisions, 'retired' => $retired, 'deleted' => $deleted,
-            'folder_replaced' => $folderReplaced,
+            'folder_replaced' => $folderReplaced, 'deleted_folder' => $deletedFolder,
         ] = $data;
         $right = [
             'name' => is_string($name) && self::isName($name),
@@ -179,6 +202,8 @@ final class ThemeRecord
                 && array_filter($retired, is_int(...)) === $retired,
             'deleted' => is_bool($deleted),
             'folder_replaced' => $folderReplaced === null || is_int($folderReplaced),
+            'deleted_folder' => $deletedFolder === null
+                || ($deleted === true && self::isFolderOf($name, $deletedFolder)),
         ];
         foreach ($right as $key => $isRight) {
             if (!$isRight) {
@@ -194,7 +219,17 @@ final class ThemeRecord
         if (!$deleted && ($current === null || ($revisions[$revision] ?? null) !== $current)) {
             throw new \InvalidArgumentException('its "current" and its "revision" do not agree');
         }
-        return new self($name, $current, $previous, $revision, $revisions, $retired, $deleted, $folderReplaced);
+        return new self(
+            $name,
+            $current,
+            $previous,
+            $revision,
+            $revisions,
+            $retired,
+            $deleted,
+            $folderReplaced,
+            $deletedFolder,
+        );
     }
 
     /** @param array<string,int> $retired */
@@ -241,6 +276,13 @@ final class ThemeRecord
     private static function isServable(mixed $version): bool
     {
         return $version === self::FOLDER || (is_string($version) && self::isId($version));
+    }
+
+    private static function isFolderOf(mixed $name, mixed $folder): bool
+    {
+        return is_array($folder) && array_keys($folder) === ['name', 'is']
+            && is_string($folder['name']) && strtolower($folder['name']) === $name
+            && is_string($folder['is']) && preg_match('/\A[0-9a-f]{64}\z/', $folder['is']) === 1;
     }
 
     /** @param array<mixed> $map */

@@ -75,6 +75,7 @@ use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
 use Thallo\Render\Themes\JobBoundaryMonitor;
 use Thallo\Render\Themes\OverrideCheck;
+use Thallo\Render\Themes\OverrideSwitch;
 use Thallo\Render\Themes\Store\ThemeCleanup;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeResolver;
@@ -104,6 +105,7 @@ use Thallo\Render\Http\Middleware\RenderCachePurge;
 use Thallo\Contracts\Style\BlockStyleRegistry;
 use Thallo\Contracts\Style\BlockTemplateTargetCheck;
 use Thallo\Contracts\Style\StyleArtifactCompiler;
+use Thallo\Contracts\Tenancy\WriteBarrier;
 use Thallo\Render\Fragments\FragmentRenderer;
 use Thallo\Render\Fragments\FragmentVerification;
 use Thallo\Render\Fragments\PreviewFragments;
@@ -725,6 +727,12 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ThemeIncoming::class),
             $container->get(ThemeChangeLock::class),
             $container->get(\Psr\Log\LoggerInterface::class),
+            new OverrideSwitch(
+                $container->get(Connection::class),
+                $container->get(ThemeUsage::class),
+                $container->has(TenantContextRunner::class) ? $container->get(TenantContextRunner::class) : null,
+                $container->has(WriteBarrier::class) ? $container->get(WriteBarrier::class) : null,
+            ),
         );
     }
 

@@ -302,6 +302,7 @@ final class ThemeActivationTest extends AppTestCase
             'packages/thallo-render/migrations/002_CreateRenderTemplateVersionsTable.php',
             'packages/thallo-render/src/Schema/RenderSchemaVerifier.php', // whether they are there
             'packages/thallo-render/src/Templates/TemplateRepository.php', // whose callers are below
+            'packages/thallo-render/src/Themes/OverrideSwitch.php', // only where ThemeCleanup holds the lock
             'packages/thallo-render/src/Themes/ThemeUsage.php', // reads
             // For turning workspaces on, and for deleting one with all it has.
             'packages/thallo-tenancy/src/ThalloTenantTables.php',

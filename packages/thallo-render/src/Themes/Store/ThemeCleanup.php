@@ -8,12 +8,14 @@ use Psr\Log\LoggerInterface;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockLost;
 use Thallo\Render\ThemeConfigError;
+use Thallo\Render\Themes\OverrideSwitch;
 
 /**
  * Removes what theme changes leave behind: what this system user had waiting for an hour
  * ({@see ThemeIncoming}), versions that were retired an hour ago, version folders that no record has named
  * for an hour, what is left of a theme that was being deleted, and the compiled templates of revisions that
- * are gone.
+ * are gone. Deleting a theme ends here too: once its record says so, {@see finishDeleting()} does the rest,
+ * and where that was killed, the next run does it.
  *
  * It runs inside the lock on theme changes, so no version can be on its way into a record meanwhile.
  * A version goes only while its lease is held alone, from before the record is written without it until
@@ -25,8 +27,8 @@ use Thallo\Render\ThemeConfigError;
  * ({@see isNew()}).
  *
  * Never removed: a version that a record names as current or previous, the versions of a theme whose
- * record cannot be read, a hand-copied folder, and anything Thallo would not have put there. A link goes,
- * and what it leads to stays.
+ * record cannot be read, a hand-copied folder other than the very one that a deleted theme had, and anything
+ * Thallo would not have put there. A link goes, and what it leads to stays.
  */
 final class ThemeCleanup
 {
@@ -49,6 +51,7 @@ final class ThemeCleanup
         private readonly ThemeIncoming $incoming,
         private readonly ThemeChangeLock $lock,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?OverrideSwitch $overrides = null,
     ) {
         $this->dir = rtrim($themesDir, '/') . '/.installed';
         $this->records = new ThemeRecords($themesDir);
@@ -66,6 +69,7 @@ final class ThemeCleanup
         $this->incoming->sweep($now);
         clearstatcache(true);
         if (!is_dir($this->dir)) {
+            $this->removeTakenAway();
             return;
         }
         try {
@@ -78,13 +82,99 @@ final class ThemeCleanup
         foreach ($names as $name) {
             try {
                 $this->clear($name, $now);
-            } catch (ThemeChangeLockLost $e) {
+            } catch (ThemeChangeLockLost | \LogicException $e) {
                 throw $e;
+            } catch (\Exception $e) {
+                $this->log($e); // also where the database does not let the edits of a deleted one be switched off
+            }
+        }
+        $this->removeTakenAway();
+        $this->removeCompiledTemplates();
+    }
+
+    /**
+     * What is left to do for a theme whose record says that it is deleted: its edits are switched off in every
+     * workspace, its folder is taken out of themes/, its versions go, then its record, and at last the files of
+     * the folder. Each can be done again, and where one fails the record stays for the next time, and the name
+     * taken. A version that somebody reads, or that cannot be removed, keeps neither: without a record it goes
+     * like any that no record names, and is in nobody's way until then.
+     *
+     * A folder that is not the one the theme had is a later theme, which somebody has put there since: it
+     * stays. So is one that comes after the theme's own was taken away, also with the very same files.
+     *
+     * Only inside {@see ThemeChangeLock::exclusive()}.
+     *
+     * @param ?\Closure(string): void $step is told the name of each step when it is done
+     * @throws \Exception it is not done, and the theme is gone for everybody all the same
+     */
+    public function finishDeleting(string $name, ?\Closure $step = null): void
+    {
+        $step ??= static fn (string $done) => null;
+        $record = $this->records->read($name);
+        if ($record?->deleted !== true) {
+            return;
+        }
+        $this->lock->assertHeld();
+        $this->overrides?->off($name);
+        $step('switched off');
+        $this->takeFolderAway($record);
+        $step('taken away');
+        $record->deletedFolder === null ?: $this->removeCompiledTemplatesOf($name);
+        // Where a link has the versions elsewhere, they stay there.
+        foreach (is_link("{$this->dir}/{$name}") ? [] : $this->versionsOf($name) as $version) {
+            $this->drop($name, $record, $version);
+        }
+        @rmdir("{$this->dir}/{$name}"); // empty, or it stays
+        $step('versions gone');
+        $this->lock->assertHeld();
+        $this->records->remove($name);
+        $step('record gone');
+        $this->removeTakenAway();
+        $step('files gone');
+    }
+
+    /** @throws \RuntimeException it is still there, or nobody can tell */
+    private function takeFolderAway(ThemeRecord $record): void
+    {
+        $folder = $record->deletedFolder;
+        if ($folder === null || in_array([$record->revision, $record->name], $this->incoming->takenAway(), true)) {
+            return;
+        }
+        $path = rtrim($this->themesDir, '/') . '/' . $folder['name'];
+        clearstatcache(true);
+        if (@lstat($path) === false) {
+            return;
+        }
+        if (ThemeFiles::identity($path) !== $folder['is']) {
+            ThemeLog::warning(
+                $this->logger,
+                "{$path} is not as it was when the theme was deleted, so it stays, and is a theme again.",
+            );
+            return;
+        }
+        $this->lock->assertHeld();
+        $this->incoming->takeAway($folder['name'], $record->revision);
+    }
+
+    /** As long as the record is there they say that the folder was taken away, so they go after it. */
+    private function removeTakenAway(): void
+    {
+        try {
+            $taken = $this->incoming->takenAway();
+        } catch (\RuntimeException $e) {
+            $this->log($e);
+            return;
+        }
+        foreach ($taken as $path => [$id, $name]) {
+            try {
+                $record = $this->records->read($name);
+                if ($record?->deleted !== true || $record->revision !== $id) {
+                    ThemeFiles::remove($path);
+                }
             } catch (\RuntimeException $e) {
                 $this->log($e);
             }
         }
-        $this->removeCompiledTemplates();
     }
 
     /** @return list<string> every theme with a record, or with a folder for its versions */
@@ -100,10 +190,8 @@ final class ThemeCleanup
                     $this->logger,
                     "{$this->dir}/{$entry} is a link, so old versions in it are not cleared away.",
                 );
-                $names = array_diff($names, [$entry]);
-            } else {
-                $names[] = $entry;
             }
+            $names[] = $entry;
         }
         return array_values(array_unique($names));
     }
@@ -111,6 +199,13 @@ final class ThemeCleanup
     private function clear(string $name, int $now): void
     {
         $record = $this->records->read($name); // one that cannot be read keeps all of its versions
+        if ($record?->deleted) {
+            $this->finishDeleting($name);
+            return;
+        }
+        if (is_link("{$this->dir}/{$name}")) {
+            return;
+        }
         // A retired one may have been removed by hand: then only the record still has it.
         $hasRemoved = false;
         $retired = array_map(strval(...), array_keys($record->retired ?? []));
@@ -119,12 +214,6 @@ final class ThemeCleanup
                 $record = $this->drop($name, $record, $version);
                 $hasRemoved = true;
             }
-        }
-        // As long as the hand-copied folder is there the record hides it: without one it would be a theme again.
-        if ($record?->deleted && !$this->hasFolder($name)) {
-            $this->lock->assertHeld();
-            $this->records->remove($name);
-            $record = null;
         }
         // Empty, or it stays. One that was empty before may be the first thing of a copy.
         $dir = "{$this->dir}/{$name}";
@@ -157,7 +246,6 @@ final class ThemeCleanup
         }
         $retired = $record->retired[$version] ?? null;
         return match (true) {
-            $record->deleted => true,
             $retired !== null => $now - $retired >= self::KEPT,
             default => !in_array($version, $record->revisions, true) && !self::isNew($dir, $now),
         };
@@ -208,7 +296,8 @@ final class ThemeCleanup
             return $record; // somebody reads it
         }
         try {
-            $isNamed = $record !== null
+            // That of a deleted theme gives nobody a version, and goes as a whole.
+            $isNamed = $record !== null && !$record->deleted
                 && (in_array($version, $record->revisions, true) || isset($record->retired[$version]));
             if ($isNamed) {
                 $without = $record->without($version);
@@ -223,13 +312,6 @@ final class ThemeCleanup
             $lease->release();
         }
         return $record;
-    }
-
-    /** Whether themes/ has anything of this name, in any case. */
-    private function hasFolder(string $name): bool
-    {
-        $entries = @scandir($this->themesDir);
-        return $entries === false || in_array($name, array_map(strtolower(...), $entries), true);
     }
 
     /** Left by a process that was killed while it wrote a record. */
@@ -252,6 +334,8 @@ final class ThemeCleanup
      * While a version is there that no record names, somebody may still read it under a revision that
      * nobody knows any more, and compile its templates: the theme's all stay until it has gone.
      *
+     * Those of a hand-copied theme are kept under its name alone ({@see removeCompiledTemplatesOf()}).
+     *
      * The stylesheets built from a theme are not kept by revision but by what is in them, and another
      * theme, or a page in a browser, may have the same: they stay.
      */
@@ -270,6 +354,21 @@ final class ThemeCleanup
                 if ($known[":{$name}"] !== true && !isset($known[":{$name}"][$revision])) {
                     ThemeFiles::remove("{$this->twigCacheDir}/{$entry}");
                 }
+            } catch (\RuntimeException $e) {
+                $this->log($e);
+            }
+        }
+    }
+
+    /**
+     * Of a hand-copied theme that is deleted. Twig goes by the time of a file, and those of a later theme of
+     * that name may be older than what was compiled for this one.
+     */
+    private function removeCompiledTemplatesOf(string $name): void
+    {
+        foreach (is_dir($this->twigCacheDir) ? (@scandir($this->twigCacheDir) ?: []) : [] as $entry) {
+            try {
+                strtolower($entry) !== $name ?: ThemeFiles::remove("{$this->twigCacheDir}/{$entry}");
             } catch (\RuntimeException $e) {
                 $this->log($e);
             }

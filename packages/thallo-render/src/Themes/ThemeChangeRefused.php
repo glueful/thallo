@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes;
 
 use Thallo\Render\Themes\Store\ThemeIncoming;
+use Thallo\Render\Themes\Store\ThemeRights;
 
 /** A change to the themes was not made, and everything is as it was. The message is for the owner. */
 final class ThemeChangeRefused extends \RuntimeException
@@ -15,6 +16,8 @@ final class ThemeChangeRefused extends \RuntimeException
     public const TAKEN = 'taken';
     /** It would change what visitors see, and nobody said that it may. */
     public const LIVE = 'live';
+    /** Somebody shows the theme that is to be deleted, or another theme has a part of itself in it. */
+    public const IN_USE = 'in_use';
     /** The theme itself has some. */
     public const PROBLEMS = 'problems';
     /** It does not work with what was changed in the Theme editor where it would be live. */
@@ -33,7 +36,7 @@ final class ThemeChangeRefused extends \RuntimeException
 
     /**
      * @param self::* $reason
-     * @param list<string> $list what to show with it: who uses the name, the problems, or the conflicts
+     * @param list<string> $list what to show with it: who uses the name or the theme, the problems, or the conflicts
      * @param ?ThemeReview $review the one that was to be confirmed, for {@see ThemeReviews::again()}, which
      *        is called once the lock on theme changes is released; null when there was none
      */
@@ -85,6 +88,28 @@ final class ThemeChangeRefused extends \RuntimeException
             }
         }
         return new self(self::UNWRITABLE, $message, [], $review, $why);
+    }
+
+    /**
+     * A theme's folder that could not be deleted as a whole, said before anything is.
+     *
+     * @param array{string, 'closed'|'sticky'|'mount'} $why as {@see ThemeRights::whyNotRemovable()} has it
+     */
+    public static function notRemovable(string $themesDir, array $why, bool $isCommand, ThemeReview $review): self
+    {
+        [$path, $how] = $why;
+        $name = 'themes' . substr($path, strlen(rtrim($themesDir, '/')));
+        $who = $isCommand ? 'this command' : 'the site';
+        $message = match ($how) {
+            'closed' => self::aboutFolder($name, $path, $isCommand),
+            'sticky' => "\"{$name}\" on the server belongs to the user \"" . self::userName((int) @lstat($path)['uid'])
+                . "\", and the folder it is in lets nobody else delete it (it has the sticky bit). "
+                . ucfirst($who) . ' runs as "' . self::userName(ThemeIncoming::user())
+                . '", so nothing was changed. Let the same user have both.',
+            'mount' => "\"{$name}\" on the server is a disk or a folder of its own that was mounted there, so it "
+                . 'cannot be deleted and nothing was changed. Unmount it first.',
+        };
+        return new self(self::UNWRITABLE, ThemeText::plain($message), [], $review);
     }
 
     /**

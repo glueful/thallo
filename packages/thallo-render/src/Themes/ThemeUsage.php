@@ -30,7 +30,7 @@ final class ThemeUsage
         private readonly SystemFlags $flags,
         private readonly PreviewThemeValidator $validator,
         private readonly ThemeResolver $themes,
-        private readonly string $renderTheme,
+        public readonly string $renderTheme,
         private readonly ?TenantContextRunner $runner = null,
     ) {
     }
@@ -114,6 +114,22 @@ final class ThemeUsage
             }
         }
         return $uses;
+    }
+
+    /**
+     * The spellings of a theme's name that edits are switched on under, in any workspace.
+     *
+     * @return list<string>
+     */
+    public function editedAs(string $name): array
+    {
+        return array_values(array_filter(
+            array_column($this->rowsOf(
+                'render_templates',
+                'SELECT DISTINCT theme FROM render_templates WHERE active',
+            ), 'theme'),
+            fn (string $theme): bool => $this->themes->means($theme, $name),
+        ));
     }
 
     /** @param array{uuid:?string, name:?string, active:bool, choice:string} $workspace */
@@ -216,13 +232,7 @@ final class ThemeUsage
         ?string $only = null,
         ?string $spelling = null,
     ): array {
-        $spellings = $spelling !== null ? [$spelling] : array_values(array_filter(
-            array_column($this->rowsOf(
-                'render_templates',
-                'SELECT DISTINCT theme FROM render_templates WHERE active',
-            ), 'theme'),
-            fn (string $theme): bool => $this->themes->means($theme, $name),
-        ));
+        $spellings = $spelling !== null ? [$spelling] : $this->editedAs($name);
         if ($spellings === []) {
             return [];
         }
