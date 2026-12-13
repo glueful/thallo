@@ -10,6 +10,7 @@ on:
       - 'core/src/Content/**'
       - 'core/src/Http/Controllers/Region*'
       - 'scripts/build-builder-proof-fixtures'
+      - 'scripts/theme-upload-proof'
       - 'tests/fixtures/composition/**'
       - '.github/workflows/builder-proofs.yml'
   pull_request:
@@ -21,6 +22,7 @@ on:
       - 'core/src/Content/**'
       - 'core/src/Http/Controllers/Region*'
       - 'scripts/build-builder-proof-fixtures'
+      - 'scripts/theme-upload-proof'
       - 'tests/fixtures/composition/**'
       - '.github/workflows/builder-proofs.yml'
 
@@ -81,7 +83,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: pdo_pgsql
+          extensions: pdo_pgsql, zip
           tools: composer:v2
           coverage: none
 

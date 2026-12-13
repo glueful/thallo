@@ -6,7 +6,6 @@ import { qk } from '@/queries/keys'
 import { ApiError } from '@/api/errors'
 import { useNotify } from '@/composables/useNotify'
 import {
-  cloneTheme,
   deleteTemplate,
   fetchTemplate,
   fetchTemplates,
@@ -17,6 +16,7 @@ import {
 } from '@/queries/templates'
 import TemplateEditor from './components/TemplateEditor.vue'
 import HistoryPanel from './components/HistoryPanel.vue'
+import DuplicateThemeDialog from './components/DuplicateThemeDialog.vue'
 
 const notify = useNotify()
 const theme = ref('')
@@ -95,27 +95,16 @@ async function switchTheme(next: string) {
   await loadList()
 }
 
-// Clone-theme: server-side copy of the CURRENT theme into themes/{name}/.
+// Duplicate: a server-side copy of the CURRENT theme into themes/{name}/, which is edited next.
 const cloneOpen = ref(false)
-const cloneName = ref('')
-const cloning = ref(false)
 
-async function submitClone() {
-  const name = cloneName.value.trim()
-  if (name === '') return
-  cloning.value = true
-  try {
-    const result = await cloneTheme(name, theme.value)
-    themes.value = result.themes
-    cloneOpen.value = false
-    cloneName.value = ''
-    notify.success(`Theme “${result.theme}” created`, 'You are now editing the new theme.')
-    await switchTheme(result.theme)
-  } catch (err) {
-    notify.error(err, "Couldn't create the theme")
-  } finally {
-    cloning.value = false
-  }
+async function onDuplicated(made: { theme: string; themes: string[]; live: boolean }) {
+  themes.value = made.themes
+  notify.success(
+    `Theme “${made.theme}” created`,
+    made.live ? 'It is live now, and you are editing it.' : 'You are now editing the new theme.',
+  )
+  await switchTheme(made.theme)
 }
 
 async function loadList() {
@@ -469,44 +458,12 @@ onMounted(async () => {
           Select a template to view or override it.
         </main>
 
-        <UModal v-model:open="cloneOpen" title="Duplicate theme">
-          <template #body>
-            <div class="space-y-3">
-              <p class="text-sm text-muted">
-                Copies “{{ theme }}” (templates, assets, theme.json) into a new
-                <code>themes/{name}</code> directory you can edit independently.
-              </p>
-              <UFormField
-                label="New theme name"
-                description="Lowercase letters/digits, dashes or underscores."
-              >
-                <UInput
-                  v-model="cloneName"
-                  placeholder="my-theme"
-                  class="w-full"
-                  data-test="clone-theme-name"
-                  @keyup.enter="submitClone"
-                />
-              </UFormField>
-              <div class="flex justify-end gap-2">
-                <UButton
-                  variant="ghost"
-                  color="neutral"
-                  label="Cancel"
-                  @click="cloneOpen = false"
-                />
-                <UButton
-                  :loading="cloning"
-                  :disabled="cloneName.trim() === ''"
-                  icon="i-lucide-copy-plus"
-                  label="Create theme"
-                  data-test="clone-theme-submit"
-                  @click="submitClone"
-                />
-              </div>
-            </div>
-          </template>
-        </UModal>
+        <DuplicateThemeDialog
+          v-model:open="cloneOpen"
+          :from="theme"
+          @created="onDuplicated"
+          @unsure="loadList"
+        />
       </div>
     </template>
   </UDashboardPanel>

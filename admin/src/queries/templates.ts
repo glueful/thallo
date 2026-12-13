@@ -1,5 +1,6 @@
 import { authFetch } from '@/api/authFetch'
 import { runtimeConfig } from '@/runtime/config'
+import type { ThemeManagement } from './themes'
 
 // Templates admin API (glueful/thallo-render pack, /v1/admin/render/templates/*).
 // Untyped query params + slash-spanning {path} segments, so this rides on authFetch
@@ -126,27 +127,14 @@ export interface RenderThemes {
   themes: string[]
   active: string
   cards: ThemeCard[]
+  /** What this user may do to the themes; an answer from before it existed has none. */
+  manage?: ThemeManagement
 }
 
 /** Selectable themes, their cards, and the active one (feeds the Site › Appearance gallery). */
 export async function fetchRenderThemes(): Promise<RenderThemes> {
   const json = await authFetch(`${runtimeConfig.apiBase}/render/themes`)
   return (json.data ?? json) as RenderThemes
-}
-
-/**
- * Clone a theme into themes/{name}/ (server-side copy; 422 carries the reason
- * — bad name, name taken, or an unwritable themes directory).
- */
-export async function cloneTheme(
-  name: string,
-  from = 'default',
-): Promise<{ theme: string; themes: string[] }> {
-  const json = await authFetch(`${runtimeConfig.apiBase}/render/themes`, {
-    method: 'POST',
-    body: JSON.stringify({ name, from }),
-  })
-  return (json.data ?? json) as { theme: string; themes: string[] }
 }
 
 /** Extract the linter violations from a thrown ApiError body (422s), else []. */
