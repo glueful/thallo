@@ -69,14 +69,19 @@ themes/
   .installed/
     aurora.json                current version, previous version, revision, recently retired
     aurora/<version id>/       one complete theme; never changed once named by aurora.json
-  .incoming/<upload id>/       unpacked uploads waiting for a decision
+  .incoming-<user>/            what waits for a decision: unpacked uploads, copies, reviews
 ```
 
 - **The record** (`aurora.json`) is written to a temporary file beside it, flushed, and renamed over
   the old one. That rename is the commit point of Install, Replace, Restore and Delete. It holds
   JSON, not PHP, so no opcode cache can serve an old copy.
 - **Duplicate** still makes an ordinary folder, so its commit point is different: it copies into
-  `.incoming/`, finishes `theme.json` there, and renames the folder to `themes/{name}/`.
+  `.incoming-<user>/`, finishes `theme.json` there, and renames the folder to `themes/{name}/`.
+- **Every user of the server has a waiting folder of their own**, private to them. The site and a
+  deploy login may both write to `themes/`, through the owner, a group or an ACL, and whatever one of
+  them makes first must never shut the other out. Nothing that waits is needed by the other. When a
+  deploy hands the folder to somebody else (`chown -R`), the next one is used, and what waited is
+  uploaded again.
 - **One resolver turns a name into a folder**, and everything that builds a `themes/{name}` path
   today uses it: the locator, validator, gallery, cloner, template catalog, style compiler, both
   preview paths and the doctor. A record wins over a hand-copied folder of the same name.
@@ -223,7 +228,7 @@ protect nobody. Instead:
   inline event handlers, `javascript:` links, and SVG files holding scripts. The list is a help,
   not a guarantee, and the text says so.
 - **The review never runs anything from the theme.** It shows text, and a screenshot re-checked as a
-  PNG, JPEG or WebP. Files in `.incoming/` have no URL, and an uploaded theme cannot be previewed
+  PNG, JPEG or WebP. Files that wait have no URL, and an uploaded theme cannot be previewed
   before it is installed: the preview renders real pages, scripts included.
 
 ### Names already spoken for
