@@ -43,16 +43,20 @@ trait ReviewedThemes
      * @param array<string,string> $files
      * @param array<string,mixed> $json
      */
-    private function upload(array $files = [], array $json = [], string $user = self::ADA): string
-    {
+    private function upload(
+        array $files = [],
+        array $json = [],
+        string $user = self::ADA,
+        bool $templates = true,
+    ): string {
         $path = tempnam(sys_get_temp_dir(), 'theme');
         self::assertIsString($path);
         $zip = new \ZipArchive();
         $zip->open($path, \ZipArchive::OVERWRITE);
         $files += [
             'theme.json' => ThemeFixture::json('whatever', $json),
-            'templates/a.twig' => 'a',
             'assets/site.css' => '.a {}',
+            ...($templates ? ['templates/a.twig' => 'a'] : []),
         ];
         foreach ($files as $file => $contents) {
             $zip->addFromString($file, $contents);

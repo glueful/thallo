@@ -56,6 +56,12 @@ final class ThemeCopy
         $copy = new self($incoming->newCopy(), $manifest);
         try {
             ThemeFiles::copyInto($from, $copy->dir, $links);
+            // An installed theme without templates may have lost the empty folder ({@see
+            // ThemeResolver::hasNoTemplates()}), and a folder in themes/ needs one.
+            $templates = $copy->dir . '/templates';
+            if (!file_exists($templates) && !@mkdir($templates, 0755)) {
+                throw new \RuntimeException("Cannot create {$templates}.");
+            }
             $file = $copy->dir . '/' . self::MANIFEST;
             $json = $manifest((string) @file_get_contents($file));
             if (@file_put_contents($file, $json) !== strlen($json)) {

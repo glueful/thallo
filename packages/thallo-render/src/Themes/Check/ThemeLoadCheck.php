@@ -14,6 +14,7 @@ use Thallo\Render\Style\ThemeCssMentions;
 use Thallo\Render\Style\ThemeStylesheetArtifact;
 use Thallo\Render\Style\ThemeVocabulary;
 use Thallo\Render\ThemeConfigError;
+use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeSettingsBlock;
 
 /**
@@ -49,7 +50,8 @@ final class ThemeLoadCheck
     public function problems(string $dir, bool $styles = true, ?string $name = null): array
     {
         $dir = rtrim($dir, '/');
-        $templates = is_dir($dir . '/templates') ? [] : [new ThemeProblem('templates', 1, 'is missing.')];
+        $isThere = is_dir($dir . '/templates') || ThemeResolver::hasNoTemplates($dir);
+        $templates = $isThere ? [] : [new ThemeProblem('templates', 1, 'is missing.')];
         $file = $dir . '/theme.json';
         if (!is_file($file)) {
             return [...$templates, self::manifest('is missing.')];

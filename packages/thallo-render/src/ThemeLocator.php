@@ -120,7 +120,9 @@ final class ThemeLocator
                     "Theme \"{$themeName}\" has a missing or invalid theme.json ({$appTheme}/theme.json).",
                 );
             }
-            $templates[] = $appTheme . '/templates';
+            if (!ThemeResolver::hasNoTemplates($appTheme)) {
+                $templates[] = $appTheme . '/templates';
+            }
             $assets = $appTheme . '/assets';
             $name = $themeName;
             $json = $appJson;

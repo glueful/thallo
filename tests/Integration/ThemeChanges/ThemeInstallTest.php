@@ -20,8 +20,13 @@ use Thallo\Core\Tests\Integration\Seo\Concerns\SeedsPublishedContent;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\HeldThemeLock;
 use Thallo\Core\Tests\Support\ThemeFixture;
+use Thallo\Render\Templates\TemplateCatalog;
 use Thallo\Render\Templates\TemplateRepository;
+use Thallo\Render\ThemeLocator;
+use Thallo\Render\Themes\Check\ThemeCheck;
+use Thallo\Render\Themes\Check\ThemeProblem;
 use Thallo\Render\Themes\Store\ResolvedTheme;
+use Thallo\Render\Themes\Store\ThemeFiles;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeLease;
 use Thallo\Render\Themes\Store\ThemeRecords;
@@ -153,6 +158,79 @@ final class ThemeInstallTest extends AppTestCase
         self::assertStringNotContainsString('the new home', (string) $before->getContent());
         self::assertSame([$name], $changed);
         self::assertSame([['installed', $name, self::ADA, null, ['']]], $told);
+    }
+
+    /** Git keeps no empty folder, so after a deploy a theme with only CSS has no templates/ any more. */
+    public function testAThemeWithOnlyCssWorksWithoutItsEmptyTemplatesFolder(): void
+    {
+        $name = $this->free();
+        $upload = $this->upload(
+            ['assets/site.css' => '.only-css { color: teal; }'],
+            ['stylesheets' => ['assets/site.css']],
+            templates: false,
+        );
+        $review = $this->services()->reviews()->install($upload, self::ADA, $name);
+        $theme = $this->install($review);
+        self::assertSame(['.', '..'], scandir($theme->dir . '/templates'));
+        $files = ThemeFiles::fingerprint($theme->dir);
+        rmdir($theme->dir . '/templates');
+        $this->nextRequest();
+
+        self::assertSame($files, ThemeFiles::fingerprint($theme->dir));
+        self::assertSame($name, $this->cards()[$name]['name'] ?? null);
+        self::assertTrue($this->container()->get(ThemeCheck::class)->check($theme->dir, $name)->passes());
+        $paths = array_column($this->container()->get(TemplateCatalog::class)->list($name), 'origin', 'path');
+        self::assertSame('default', $paths['entry.twig'] ?? null);
+
+        $this->choose($name);
+        $this->nextRequest();
+        $this->seedBilingualPublishedEntry();
+        $page = self::ask(new Application($this->appContext()), '/blog/hello');
+        self::assertSame(200, $page->getStatusCode());
+        self::assertSame($name, $this->container()->get(ThemeLocator::class)->activePaths()['name']);
+        self::assertStringContainsString("/~{$name}/{$theme->revision}/theme-", (string) $page->getContent());
+        $this->choose(null);
+
+        $zip = sys_get_temp_dir() . "/{$name}.zip";
+        try {
+            $answer = $this->services()->writer()->write($theme, [], $zip);
+            self::assertSame(['leftOut' => [], 'problems' => []], $answer);
+        } finally {
+            @unlink($zip);
+        }
+    }
+
+    /** The copy is a folder in themes/, which needs one: also where it goes live at once. */
+    public function testACopyOfAThemeWithoutItsEmptyTemplatesFolderHasOne(): void
+    {
+        $upload = $this->upload(templates: false);
+        $theme = $this->install($this->services()->reviews()->install($upload, self::ADA, $this->free()));
+        rmdir($theme->dir . '/templates');
+        foreach ([false, true] as $live) {
+            $name = $this->free();
+            $this->choose($live ? $name : null);
+            $review = $this->services()->reviews()->duplicate($theme->name, self::ADA, $name);
+            $copy = $this->services()->changes()->duplicate($review->token, self::ADA, $live);
+            self::assertSame(['.', '..'], scandir($copy->dir . '/templates'));
+            self::assertSame(self::rights($copy->dir . '/assets'), self::rights($copy->dir . '/templates'));
+            self::assertArrayHasKey($name, $this->cards());
+        }
+    }
+
+    /** Somebody made it by hand and is not done: as before. */
+    public function testAFolderInThemesWithoutTemplatesIsStillNoTheme(): void
+    {
+        $name = $this->theme();
+        rmdir($this->themeDir($name) . '/templates');
+        $this->nextRequest();
+        self::assertArrayNotHasKey($name, $this->cards());
+        self::assertSame(
+            ['templates is missing.'],
+            array_map(
+                static fn (ThemeProblem $problem): string => "{$problem->file} {$problem->message}",
+                $this->container()->get(ThemeCheck::class)->check($this->themeDir($name))->problems,
+            ),
+        );
     }
 
     /** With the services as the site has them. */
