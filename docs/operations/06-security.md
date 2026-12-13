@@ -7,9 +7,9 @@ summary: "What Thallo protects by default, the secrets a site holds, and what is
 ---
 
 Thallo generates its own keys, locks its first-run setup screen, hashes every credential it
-stores, refuses a template or an upload that could run code, and sends baseline security headers
-on its pages. It does not terminate TLS, redirect to HTTPS or choose your content policy. This
-page covers both halves.
+stores, refuses a template that could run code on the server and a media file that could run any, and
+sends baseline security headers on its pages. It does not terminate TLS, redirect to HTTPS, choose
+your content policy or vouch for a theme that somebody else made. This page covers both halves.
 
 ## The three keys provision generates
 
@@ -174,7 +174,8 @@ out, and `extends` and `include` take a constant string only.
 Two shipped templates use vocabulary the check will never accept, so the admin marks them
 read-only with the reason rather than offering a Save that always fails: `blocks/html.twig`, the
 raw-HTML escape hatch, and `blocks/shortcode.twig`, which dispatches through a non-constant
-include. Templates edited on disk are not checked at all.
+include. Templates edited on disk are not checked at all, until you run
+`php glueful render:theme:check`.
 
 The site's `custom.css` is capped at `CUSTOM_CSS_MAX_BYTES` bytes — 262144 by default — and
 checked for encoding only. CSS is never parsed, so a broken rule loses in the browser instead of
@@ -183,7 +184,40 @@ breaking the page. Editing any of this needs the **Manage templates** permission
 database templates off altogether: the site renders from the filesystem and the theme editor's
 routes are not registered.
 
+## What a theme can do
+
+**A theme can run code in your visitors' browsers.** Its scripts run on every page that loads them, with
+the same reach as Thallo's own: they can read what a visitor types, change what the page shows, and
+act as somebody who is signed in. Install a theme only if you trust where it came from, as you would an
+extension.
+
+A zip is checked before it is installed, and any problem refuses it:
+
+- It may hold only [the files a theme is made of](../guides/13-make-a-theme.md#package-the-theme-as-a-zip).
+  A PHP file, a link, and a path that leads out of the theme's folder refuse the whole zip.
+- Each template passes the same check as one saved in the Theme editor, so a theme's templates cannot
+  run code on the server.
+- Its size and the number of its files are counted as it is unpacked, whatever the zip says of itself.
+
+The review then lists what it found that runs in a browser: script files, `<script>` tags, event
+handlers, `javascript:` links and scripts in SVG files. **That list is a help, not a guarantee.** The
+check finds what it can; it does not make a theme safe.
+
+While a theme waits for your answer it has no address on the site and cannot be previewed, because a
+preview would run its scripts. It waits for an hour, in a folder that only the system user PHP runs as
+can open.
+
+Installing and duplicating take the **Manage templates** permission, and with workspaces on
+[one more](../concepts/08-workspaces.md#who-may-change-the-themes). Each theme that is installed or
+duplicated is written to the audit log, with who did it, or that it came from a terminal, and whether
+it went live at once. If the site
+should never change its own themes, do not let the user PHP runs as write to `themes/`: **Upload
+theme** is then off, and you install
+[from a terminal](../guides/13-make-a-theme.md#install-a-theme-in-a-terminal).
+
 ## What an upload has to satisfy
+
+This is about the media library. A theme's zip has the rules above instead.
 
 `config/uploads.php` holds the limits, and every one of them is enforced on the bytes rather
 than on what the browser claims.

@@ -147,6 +147,14 @@ as the next release, never a mutated tag.
   To keep one still, set its Ken Burns to None. In your own theme, the drift is now on the `<img>`
   inside a `<picture>`, so do not place that `<img>` with a `transform`.
 
+### Upgrade Notes
+- **Keep and back up the `themes` folder.** A theme that is installed or duplicated on the server is
+  only there, installed ones in the hidden folder `themes/.installed/`. Add `themes` to your backups,
+  and make sure that a deploy does not remove what it does not know. With several servers, give each
+  the same `themes` folder.
+- Add the line `/themes/.incoming-*/` to your project's `.gitignore`. Uploaded themes wait there for an
+  answer.
+
 ## [1.0.0-beta.121] - 2026-12-11 — Developer Preview
 
 A template's test email names your site instead of Glueful.
