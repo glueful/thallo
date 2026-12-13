@@ -9,13 +9,13 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
+use Symfony\Component\Console\SignalRegistry\SignalRegistry;
 use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Archive\ThemeArchiveReader;
 use Thallo\Render\Themes\Archive\ThemeArchiveRefused;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeCheckResult;
 use Thallo\Render\Themes\Store\ThemeFiles;
-use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeManifest;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeText;
@@ -78,28 +78,45 @@ final class ThemeCheckCommand extends BaseCommand
     /** A theme that is not on the site yet, unpacked for as long as it takes. */
     private function checkZip(string $zip): int
     {
-        $folder = rtrim(sys_get_temp_dir(), '/') . '/thallo-check-' . bin2hex(random_bytes(8));
+        $reader = ($this->reader ?? throw new \LogicException('Built without a reader.'))();
+        $folder = null;
         try {
-            ThemeIncoming::makeFolder($folder);
-            $leftOut = ($this->reader ?? throw new \LogicException('Built without a reader.'))()
-                ->extract($zip, $folder);
+            $folder = ThemeFiles::temporary('check');
+            $leftOut = $reader->extract($zip, $folder);
+        } catch (\RuntimeException $e) {
+            $folder === null ?: ThemeFiles::removeTemporary($folder);
+            $this->error($e instanceof ThemeArchiveRefused
+                ? ThemeText::plain($e->getMessage())
+                : 'The zip could not be unpacked: the server\'s temporary folder cannot be written to, or is full.');
+            return self::FAILURE;
+        }
+        try {
             $result = ($this->check)()->check($folder, ThemeManifest::nameFor($folder));
-            $exit = $this->report($result, basename($zip), ' It cannot be installed.');
+            $exit = $this->report($result, basename($zip), ' It cannot be installed.', true);
             (new ThemeReviewPrinter($this->output))
                 ->section('Left out of the zip, because a site uses its own:', $leftOut);
             return $exit;
-        } catch (ThemeArchiveRefused $e) {
-            $this->error(ThemeText::plain($e->getMessage()));
-            return self::FAILURE;
         } finally {
-            ThemeFiles::remove($folder);
+            ThemeFiles::removeTemporary($folder);
         }
     }
 
-    /** @param string $ifNot what its problems mean for it */
-    private function report(ThemeCheckResult $result, string $name, string $ifNot): int
+    /** @return list<int> Ctrl-C and a stop, which would end PHP before it removes what it unpacked */
+    public function getSubscribedSignals(): array
     {
-        (new ThemeReviewPrinter($this->output))->check($result->toArray());
+        return SignalRegistry::isSupported() ? [\SIGINT, \SIGTERM] : [];
+    }
+
+    /** Ends it, as the signal does by itself, but by way of what PHP does when it ends. */
+    public function handleSignal(int $signal, int|false $previousExitCode = 0): int|false
+    {
+        return 128 + $signal;
+    }
+
+    /** @param string $ifNot what its problems mean for it */
+    private function report(ThemeCheckResult $result, string $name, string $ifNot, bool $isZip = false): int
+    {
+        (new ThemeReviewPrinter($this->output))->check($result->toArray(), $isZip);
         $name = ThemeText::plain($name);
         if (!$result->passes()) {
             $this->error(sprintf(

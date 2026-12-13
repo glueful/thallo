@@ -37,7 +37,7 @@ final class ThemeReviewPrinter
             $review->source === null ? '' : ", a copy of {$review->source}",
             ", as \"{$review->destination}\"",
         ]));
-        $this->check($shown['check']);
+        $this->check($shown['check'], $review->action === 'install');
         $this->section('Left out of the zip, because a site uses its own:', $shown['left_out']);
         $this->section('About the copy:', $shown['notices']);
         $this->section(
@@ -56,8 +56,11 @@ final class ThemeReviewPrinter
         );
     }
 
-    /** @param array<string,mixed> $check {@see \Thallo\Render\Themes\Check\ThemeCheckResult::toArray()} */
-    public function check(array $check): void
+    /**
+     * @param array<string,mixed> $check {@see \Thallo\Render\Themes\Check\ThemeCheckResult::toArray()}
+     * @param bool $isZip it has yet to be installed, which any problem stops; a theme on the site stays with some
+     */
+    public function check(array $check, bool $isZip): void
     {
         $counts = $check['counts'];
         $this->out->writeln(implode(', ', [
@@ -77,9 +80,17 @@ final class ThemeReviewPrinter
                     'stops_with_page_cache',
                     $check['stops_with_page_cache'],
                 ],
-                ['Could not be checked (the site uses the theme without them):', 'unread', $check['unread']],
                 [
-                    'Template rules (these do not take a copied theme off the site):',
+                    $isZip
+                        ? 'Could not be checked (so the theme cannot be installed):'
+                        : 'Could not be checked (the site uses the theme without them):',
+                    'unread',
+                    $check['unread'],
+                ],
+                [
+                    $isZip
+                        ? 'Template rules (a theme that breaks one cannot be installed):'
+                        : 'Template rules (these do not take a copied theme off the site):',
                     'problems',
                     array_slice($check['problems'], $others),
                 ],

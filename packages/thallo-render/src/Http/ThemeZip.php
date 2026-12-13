@@ -7,7 +7,6 @@ namespace Thallo\Render\Http;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 use Thallo\Render\Themes\Store\ThemeFiles;
-use Thallo\Render\Themes\Store\ThemeIncoming;
 
 /**
  * A theme's zip, sent piece by piece from a folder of its own in the system's temporary folder. The folder
@@ -37,19 +36,11 @@ final class ThemeZip extends BinaryFileResponse
     /** @throws \RuntimeException */
     public static function newFolder(): string
     {
-        $folder = rtrim(sys_get_temp_dir(), '/') . '/thallo-theme-zip-' . bin2hex(random_bytes(8));
-        ThemeIncoming::makeFolder($folder);
-        // PHP runs these also when it stops at its time limit, or when nobody is there to send it to.
-        register_shutdown_function(self::remove(...), $folder);
-        return $folder;
+        return ThemeFiles::temporary('theme-zip');
     }
 
     public static function remove(string $folder): void
     {
-        try {
-            ThemeFiles::remove($folder);
-        } catch (\RuntimeException) {
-            // The system clears its own temporary folder.
-        }
+        ThemeFiles::removeTemporary($folder);
     }
 }

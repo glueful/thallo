@@ -9,6 +9,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Core\Tests\Support\ChildProcesses;
 use Thallo\Core\Tests\Support\ThemeFixture;
 use Thallo\Render\Console\ThemeCheckCommand;
 use Thallo\Render\Console\ThemeCloneCommand;
@@ -21,6 +22,7 @@ use Thallo\Render\Themes\ThemeReviews;
 /** Themes from a terminal: `render:theme:install`, `render:theme:clone`, and `render:theme:check` of a zip. */
 final class ThemeCommandsTest extends AppTestCase
 {
+    use ChildProcesses;
     use ReviewedThemes;
 
     private const LIVE = ['--live' => true];
@@ -262,6 +264,61 @@ final class ThemeCommandsTest extends AppTestCase
         self::assertSame(1, $tester->execute(['name' => '/no/such.zip']));
         self::assertSame($before, $this->temporary());
         $this->assertNothingWaits();
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function ends(): iterable
+    {
+        yield 'a fatal error' => ['memory'];
+        if (function_exists('pcntl_signal')) {
+            yield 'Ctrl-C' => [(string) \SIGINT];
+            yield 'a stop' => [(string) \SIGTERM];
+        }
+    }
+
+    #[DataProvider('ends')]
+    public function testACheckOfAZipThatIsCutOffLeavesNothing(string $how): void
+    {
+        $before = $this->temporary();
+        $child = $this->startChild('theme_change_child.php', ['check', $this->zip('Aurora'), $how]);
+        $said = $child->finish();
+        self::assertMatchesRegularExpression('/unpacked [1-9]/', $said);
+        self::assertStringNotContainsString('passes', $said);
+        self::assertSame($before, $this->temporary());
+    }
+
+    public function testATemporaryFolderThatCannotBeWrittenIsSaid(): void
+    {
+        $closed = sys_get_temp_dir() . '/closed-' . bin2hex(random_bytes(6));
+        mkdir($closed, 0500);
+        $was = getenv('TMPDIR');
+        $zip = $this->zip('Aurora');
+        putenv("TMPDIR={$closed}");
+        try {
+            $said = $this->startChild('theme_change_child.php', ['check', $zip, 'well'])->finish();
+        } finally {
+            putenv($was === false ? 'TMPDIR' : "TMPDIR={$was}");
+            rmdir($closed);
+        }
+        $said = (string) preg_replace('/\s+/', ' ', $said);
+        self::assertStringContainsString('temporary folder cannot be written to, or is full', $said);
+        self::assertStringNotContainsString($closed, $said);
+        self::assertStringNotContainsString('Exception', $said);
+    }
+
+    /** A copied theme with such a template stays on the site; one from a zip never gets there. */
+    public function testTheTemplateRulesAreSaidToStopAnInstall(): void
+    {
+        $zip = $this->zip($name = $this->free(), ['templates/b.twig' => '{{ a|raw }}']);
+        $check = new CommandTester($this->container()->get(ThemeCheckCommand::class));
+        $check->execute(['name' => $zip]);
+        foreach ([$check->getDisplay(), $this->install($zip)[1]] as $said) {
+            self::assertStringContainsString('Template rules (a theme that breaks one cannot be installed):', $said);
+            self::assertStringContainsString('templates/b.twig:1 Filter "raw" is not allowed.', $said);
+            self::assertStringNotContainsString('do not take', $said);
+        }
+        $check->execute(['name' => $this->theme(['templates/b.twig' => '{{ a|raw }}'])]);
+        self::assertStringContainsString('do not take a copied theme off the site', $check->getDisplay());
     }
 
     /**
