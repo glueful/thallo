@@ -170,6 +170,7 @@ final class ThemeChangeRaceTest extends AppTestCase
             $e = $this->refusal(ThemeChangeRefused::TAKEN, $confirm);
             self::assertStringContainsString('There is nothing left to do', $e->getMessage());
             self::assertNull($this->services()->reviews()->find($review->token, self::ADA, $action));
+            self::assertSame([], glob("{$this->incoming()}/*/upload.json"), 'the upload is gone as well');
         } else {
             $this->refusal(ThemeChangeRefused::CHANGED, $confirm);
         }
@@ -189,7 +190,7 @@ final class ThemeChangeRaceTest extends AppTestCase
         }
         yield 'install, recorded' => ['install', 'recorded', true];
         yield 'duplicate, placed' => ['duplicate', 'placed', true];
-        foreach (['used', 'told', 'noted'] as $step) {
+        foreach (['used', 'let go', 'told', 'noted'] as $step) {
             yield "install, {$step}" => ['install', $step, true];
             yield "duplicate, {$step}" => ['duplicate', $step, true];
         }

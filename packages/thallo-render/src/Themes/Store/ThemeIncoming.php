@@ -100,18 +100,8 @@ final class ThemeIncoming
     }
 
     /**
-     * Makes the folder, and the one for reviews in it, where they are not there, and closes them to others.
-     * Another process of this user may remove it again while nothing is in it: {@see in()}.
-     *
-     * @throws \RuntimeException
-     */
-    public function make(): void
-    {
-        $this->in(static fn (string $dir): string => $dir);
-    }
-
-    /**
-     * Makes something in the folder, which is made first where it is not there. While nothing is in it,
+     * Makes something in the folder. Where it is not there, it is made first with the one for reviews in it,
+     * and both are closed to others. While nothing is in it,
      * another process of this user may remove it, or a deploy give it away. Then it is all done again.
      *
      * @template T

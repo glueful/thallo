@@ -159,6 +159,22 @@ final class ThemeReviews
         }
     }
 
+    /** Whether a review of this upload can still be confirmed, whoever's it is. */
+    public function needUpload(string $id): bool
+    {
+        foreach (@scandir($this->incoming->reviews()) ?: [] as $entry) {
+            $head = (string) @file_get_contents("{$this->incoming->reviews()}/{$entry}", false, null, 0, 1024);
+            if (preg_match(self::HEAD, $head, $found) !== 1 || !str_contains($head, "\"upload\":\"{$id}\"")) {
+                continue;
+            }
+            $user = (string) json_decode($found[1]);
+            if ($this->find(basename($entry, '.json'), $user, 'install')?->installable() === true) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private function review(
         string $action,
         string $userUuid,

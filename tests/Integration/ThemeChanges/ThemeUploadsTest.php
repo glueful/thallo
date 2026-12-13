@@ -173,7 +173,7 @@ final class ThemeUploadsTest extends TestCase
     {
         $outside = $this->file('outside/upload.json', 'kept');
         $incoming = new ThemeIncoming($this->themes);
-        $incoming->make();
+        self::open($incoming);
         $this->file('themes/' . self::incoming() . '/notes.txt');
         $this->file('themes/' . self::incoming() . '/backup/theme.json');
         $this->file('themes/' . self::incoming() . '/reviews/notes.json');

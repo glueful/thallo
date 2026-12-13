@@ -54,7 +54,7 @@ try {
         echo "{$i} made, {$failed} failed\n";
         exit;
     }
-    $incoming->make();
+    $incoming->in(static fn (string $dir): string => $dir);
     echo basename($incoming->path()), $incoming->isUsable() ? '' : ' cannot be used', "\n";
 } catch (\RuntimeException $e) {
     echo ThemeChangeRefused::unwritable($themes, $e, false)->getMessage(), "\n";

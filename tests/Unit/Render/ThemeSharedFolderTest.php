@@ -26,7 +26,7 @@ final class ThemeSharedFolderTest extends TestCase
         foreach ([0755, 0775, 02775, 01775, 0777, 01777, 0707] as $themes) {
             exec('rm -rf ' . escapeshellarg($this->themes) . '/.in*');
             chmod($this->themes, $themes);
-            $this->under(0, fn () => (new ThemeIncoming($this->themes))->make());
+            $this->under(0, fn () => self::open(new ThemeIncoming($this->themes)));
             self::assertSame(['.', '..', self::incoming()], scandir($this->themes));
             self::assertSame(
                 ['700', '700'],
@@ -40,9 +40,9 @@ final class ThemeSharedFolderTest extends TestCase
     public function testOneThatWasOpenedIsClosedAgain(): void
     {
         $incoming = new ThemeIncoming($this->themes);
-        $incoming->make();
+        self::open($incoming);
         exec('chmod -R 777 ' . escapeshellarg($this->themes));
-        $incoming->make();
+        self::open($incoming);
         self::assertSame('700', $this->rights(self::incoming()));
         self::assertSame('700', $this->rights(self::incoming() . '/reviews'));
     }
@@ -58,7 +58,7 @@ final class ThemeSharedFolderTest extends TestCase
         $incoming = new ThemeIncoming($this->themes);
         self::assertFalse($incoming->isUsable());
         $incoming->sweep(time() + 7200);
-        $incoming->make();
+        self::open($incoming);
         self::assertSame($this->themes . '/' . self::incoming() . '-3', $incoming->path());
         self::assertTrue($incoming->isUsable());
         self::assertSame(['.', '..', $old], scandir($this->base . '/private'));
@@ -70,7 +70,7 @@ final class ThemeSharedFolderTest extends TestCase
     {
         $first = $this->file('themes/' . self::incoming());
         $incoming = new ThemeIncoming($this->themes);
-        $incoming->make();
+        self::open($incoming);
         unlink($first);
         self::assertSame($this->themes . '/' . self::incoming() . '-2', $incoming->path());
     }
@@ -284,7 +284,7 @@ final class ThemeSharedFolderTest extends TestCase
     #[DataProvider('umasks')]
     public function testACopyHasTheRightsOfWhatIsMadeInThemes(int $umask, int $themes): void
     {
-        (new ThemeIncoming($this->themes))->make();
+        self::open(new ThemeIncoming($this->themes));
         chmod($this->themes, $themes);
         $this->under($umask, $this->copyBothWays(...));
         self::assertSame($this->about('plain'), $this->about('copy'));
@@ -292,7 +292,7 @@ final class ThemeSharedFolderTest extends TestCase
 
     public function testACopyHasTheGroupOfWhatIsMadeInThemes(): void
     {
-        (new ThemeIncoming($this->themes))->make();
+        self::open(new ThemeIncoming($this->themes));
         $this->giveThemesAnotherGroup();
         chmod($this->themes, 02775);
         $this->copyBothWays();
@@ -305,7 +305,7 @@ final class ThemeSharedFolderTest extends TestCase
     {
         foreach (['before' => false, 'after' => true] as $when => $isThere) {
             exec('rm -rf ' . escapeshellarg($this->themes) . '/.in* ' . escapeshellarg($this->themes) . '/*');
-            !$isThere ?: (new ThemeIncoming($this->themes))->make();
+            !$isThere ?: self::open(new ThemeIncoming($this->themes));
             exec('setfacl -d -m u:65534:rwX ' . escapeshellarg($this->themes) . ' 2>&1', result_code: $failed);
             if ($failed !== 0) {
                 self::markTestSkipped('There are no access lists here.');
