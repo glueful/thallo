@@ -472,6 +472,11 @@ const changing = shallowRef<{
   from: HTMLElement | null
 } | null>(null)
 const isChanging = ref(false)
+/** As the list has it now: a dialog can be open before the list was read again after the last change. */
+const changingCard = computed(() => {
+  const card = changing.value?.card
+  return themeCards.value.find((one) => one.name === card?.name) ?? card
+})
 function openChange(action: ThemeAction, card: ThemeCard, from: HTMLElement | null): void {
   changing.value = { action, card, from }
   isChanging.value = true
@@ -787,19 +792,19 @@ async function onSave() {
                       @installed="onInstalled"
                     />
                     <ThemeUploadDialog
-                      v-if="manage && changing?.action === 'replace'"
+                      v-if="manage && changing?.action === 'replace' && changingCard"
                       v-model:open="isChanging"
                       :manage="manage"
                       :reload="readThemesAgain"
-                      :replaces="changing.card"
+                      :replaces="changingCard"
                       :from="changing.from"
                       @replaced="onChanged"
                     />
                     <ThemeActionDialog
-                      v-else-if="changing && changing.action !== 'replace'"
+                      v-else-if="changing && changing.action !== 'replace' && changingCard"
                       v-model:open="isChanging"
                       :action="changing.action"
-                      :card="changing.card"
+                      :card="changingCard"
                       :from="changing.from"
                       :reload="readThemesAgain"
                       @done="onChanged"

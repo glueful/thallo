@@ -507,7 +507,7 @@ const content = {
 
     <template #footer>
       <div class="w-full space-y-3">
-        <ThemeConfirmMessage :message="message" :list="list" />
+        <ThemeConfirmMessage :message="message" :list="list" :done="isDone" />
         <p v-if="missing" id="theme-install-why-not" class="text-right text-sm text-muted">
           {{ missing }}
         </p>
@@ -515,7 +515,7 @@ const content = {
           <UButton
             color="neutral"
             variant="ghost"
-            label="Cancel"
+            :label="isDone ? 'Close' : 'Cancel'"
             :disabled="confirming"
             data-test="theme-upload-cancel"
             @click="leave"

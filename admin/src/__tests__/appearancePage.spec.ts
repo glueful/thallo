@@ -533,6 +533,24 @@ describe('appearance page', () => {
         expect(String(notify.success.mock.calls[0])).toContain('next page view')
       })
 
+      it('a dialog opened before the list was read again speaks of the version of now', async () => {
+        const w = await opened()
+        await choose(w, 'replace')
+        let arrive = (_: unknown) => {}
+        fetchRenderThemesMock.mockReturnValue(new Promise((resolve) => (arrive = resolve)))
+        replacing(w).vm.$emit('replaced', { live: true })
+        await choose(w, 'restore') // its card is the one from before the replacement
+        const now = { ...aurora, version: '3.0.0', revision: 'three' }
+        arrive({ ...answer(), cards: [themeCard('default', 'Default'), now] })
+        await flushPromises()
+        expect(acting(w).props('card')).toMatchObject({ version: '3.0.0' })
+        // One that is gone keeps its name for the dialog that says so.
+        fetchRenderThemesMock.mockResolvedValue(answer([themeCard('default', 'Default')]))
+        await (acting(w).props('reload') as () => Promise<unknown>)()
+        await flushPromises()
+        expect(acting(w).props('card')).toMatchObject({ name: 'aurora', title: 'Aurora' })
+      })
+
       it('where it is live nowhere, open stages are left alone', async () => {
         const w = await opened()
         await choose(w, 'restore')
