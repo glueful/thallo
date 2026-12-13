@@ -1,13 +1,15 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { resolve } from 'node:path'
 import { createInterface } from 'node:readline'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect as baseExpect, type Page } from '@playwright/test'
 import { routeWorld, signInAndOpen } from '../helpers'
 
 // A theme goes out of the site as a zip and comes back as another theme, for real: the Appearance page
 // against a site that runs on the test database (scripts/theme-upload-proof), which checks the zip, writes
 // the theme into themes/ and shows it. The script takes everything away again when its input closes.
 const ROOT = resolve(__dirname, '../../..')
+// The site really checks and copies a theme here, beside seven other browsers: 5 seconds is too few.
+const expect = baseExpect.configure({ timeout: 60_000 })
 const PORT = process.env.THEME_PROOF_PORT || '4794'
 
 interface Site {
@@ -105,7 +107,7 @@ test('a downloaded theme is uploaded, installed, chosen and live', async ({ page
   // Upload it. Its own name is taken; another one is free.
   await at(page, 'theme-upload').click()
   await page.getByRole('dialog').locator('input[type="file"]').setInputFiles(zip)
-  await expect(at(page, 'theme-review')).toBeVisible({ timeout: 60_000 })
+  await expect(at(page, 'theme-review')).toBeVisible()
   await expect(at(page, 'theme-install')).toBeDisabled()
   await at(page, 'theme-name').fill(site.name)
   await at(page, 'theme-trust').click()
@@ -114,7 +116,7 @@ test('a downloaded theme is uploaded, installed, chosen and live', async ({ page
 
   // It is there, and nothing is live before Save.
   const card = at(page, `theme-option-${site.name}`)
-  await expect(card).toBeVisible({ timeout: 60_000 })
+  await expect(card).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(card).toHaveAttribute('aria-checked', 'false')
   expect(await pageSource(page)).not.toContain(site.mark)
@@ -122,9 +124,7 @@ test('a downloaded theme is uploaded, installed, chosen and live', async ({ page
   // Chosen, it is in the preview; saved, it is the site.
   await card.click()
   const preview = page.frameLocator('[data-test="appearance-preview"] iframe')
-  await expect(preview.locator('meta[name="theme-upload-proof"]')).toHaveCount(1, {
-    timeout: 30_000,
-  })
+  await expect(preview.locator('meta[name="theme-upload-proof"]')).toHaveCount(1)
   expect(await pageSource(page)).not.toContain(site.mark)
   await page.getByRole('button', { name: /^Save/ }).click()
   await expect(page.getByText('Appearance saved', { exact: true }).first()).toBeVisible()
