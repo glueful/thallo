@@ -130,7 +130,9 @@ final class ThemeResolver
             if ($entries === false) {
                 return null;
             }
-            if (!in_array($step, $isFolder ? array_map(strtolower(...), $entries) : $entries, true)) {
+            $isListed = in_array($step, $isFolder ? array_map(strtolower(...), $entries) : $entries, true);
+            // A disk may take a name in any case, and somebody have renamed the folder.
+            if (!$isListed && @lstat("{$dir}/{$step}") === false) {
                 return false;
             }
             $dir .= '/' . $step;

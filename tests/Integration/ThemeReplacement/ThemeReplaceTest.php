@@ -409,6 +409,27 @@ final class ThemeReplaceTest extends AppTestCase
             => file_put_contents("{$dir}/theme.json", '{')];
     }
 
+    /** Where the disk takes a name in any case, a folder that somebody renamed is the same one. */
+    public function testAFolderOfVersionsRenamedInCapitalsHasNotGone(): void
+    {
+        $name = $this->copiedByHand('one');
+        $two = $this->replaceWith($name, 'two');
+        $versions = "{$this->themesDir()}/.installed/{$name}";
+        $capital = dirname($versions) . '/' . ucfirst($name);
+        rename($versions, "{$versions}-");
+        rename("{$versions}-", $capital);
+        if (!is_dir($versions)) {
+            rename($capital, $versions);
+            self::markTestSkipped('This disk tells capitals apart.');
+        }
+        $review = $this->replaceReview($name, 'three');
+        self::assertSame([], $review->toArray()['notices']);
+        $this->services()->changes()->replace($review->token, self::ADA, true);
+        self::assertSame($two->version, $this->recordOf($name)?->previous);
+        $this->putBack($name);
+        self::assertSame('two', $this->homeOf($name));
+    }
+
     /** There is nothing to be gained by naming the older one. */
     public function testWhereBothAreGoneTheLastOneIsThePrevious(): void
     {
