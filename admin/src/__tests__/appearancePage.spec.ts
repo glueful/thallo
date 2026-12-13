@@ -351,7 +351,11 @@ describe('appearance page', () => {
       mount(AppearancePage, { global: { stubs: { ThemeUploadDialog: Upload } } })
 
     it('shows nothing of it to who may not, nor when the server says nothing of it', async () => {
-      for (const answer of [themes(), themes({ manage: { allowed: false } })]) {
+      for (const answer of [
+        themes(),
+        themes({ manage: { allowed: false } }),
+        themes({ manage: { allowed: false, download: false } }),
+      ]) {
         fetchRenderThemesMock.mockResolvedValue(answer)
         const w = mountPage()
         await flushPromises()
@@ -359,6 +363,17 @@ describe('appearance page', () => {
         expect(w.find('[data-test="theme-upload"]').exists()).toBe(false)
         expect(w.find('[data-test="theme-menu-default"]').exists()).toBe(false)
       }
+    })
+
+    it('whoever may only download has the menus and no Upload', async () => {
+      fetchRenderThemesMock.mockResolvedValue(
+        themes({ manage: { allowed: false, download: true } }),
+      )
+      const w = mountPage()
+      await flushPromises()
+      expect(w.find('[data-test="theme-menu-default"]').exists()).toBe(true)
+      expect(w.find('[data-test="theme-upload"]').exists()).toBe(false)
+      expect(w.findComponent({ name: 'ThemeUploadDialog' }).exists()).toBe(false)
     })
 
     it('a folder that cannot be written to turns Upload off, with the reason and the command', async () => {

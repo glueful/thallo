@@ -60,7 +60,7 @@ const {
   say,
   confirm,
   reset,
-} = useThemeConfirmation()
+} = useThemeConfirmation(() => void props.reload().catch(() => undefined))
 
 const step = computed(() => (review.value ? 'review' : sending.value ? 'sending' : 'choose'))
 const refused = computed(() => review.value !== null && isRefused(review.value))
@@ -257,7 +257,8 @@ function clear(): void {
   sending.value?.cancel()
   sending.value = null
   if (unsure.value) void props.reload().catch(() => undefined)
-  else if (upload.value !== '') void discardThemeUpload(upload.value)
+  // What is being installed is needed until that is done; the page can be left meanwhile.
+  else if (upload.value !== '' && !confirming.value) void discardThemeUpload(upload.value)
   upload.value = ''
   name.value = ''
   confirmed = ''

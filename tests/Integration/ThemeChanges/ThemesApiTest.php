@@ -399,14 +399,17 @@ final class ThemesApiTest extends AppTestCase
     {
         $this->theme();
         $manage = $this->said(200, $this->ada, 'GET', '/themes')['manage'];
-        self::assertSame(['allowed', 'writable', 'reason', 'max_bytes', 'command'], array_keys($manage));
-        self::assertSame([true, true, null], [$manage['allowed'], $manage['writable'], $manage['reason']]);
+        self::assertSame(['allowed', 'download', 'writable', 'reason', 'max_bytes', 'command'], array_keys($manage));
+        self::assertSame([true, true, true, null], [
+            $manage['allowed'], $manage['download'], $manage['writable'], $manage['reason'],
+        ]);
+        self::assertSame($manage, $this->said(200, $this->ada, 'GET', '/templates')['manage']);
         self::assertSame((int) min(UploadedFile::getMaxFilesize(), 20971520), $manage['max_bytes']);
         self::assertStringStartsWith('php glueful render:theme:install ', $manage['command']);
 
         $bob = $this->signIn('settings-only', ['content.manage']);
         $seen = $this->said(200, $bob, 'GET', '/themes');
-        self::assertSame(['allowed' => false], $seen['manage']);
+        self::assertSame(['allowed' => false, 'download' => false], $seen['manage']);
         self::assertSame(['pack', null, false, false], array_values(array_intersect_key(
             $seen['cards'][0],
             array_flip(['source', 'revision', 'has_previous', 'hidden_folder']),
@@ -463,7 +466,8 @@ final class ThemesApiTest extends AppTestCase
             self::assertStringNotContainsString('nothing was changed', $manage['reason']);
             self::assertSame($before, $this->everything(), 'asking changes nothing on the disk');
             $bob = $this->signIn('settings-only', ['content.manage']);
-            self::assertSame(['allowed' => false], $this->said(200, $bob, 'GET', '/themes')['manage']);
+            $seen = $this->said(200, $bob, 'GET', '/themes');
+            self::assertSame(['allowed' => false, 'download' => false], $seen['manage']);
 
             if ($folder !== '/.installed') {
                 $answer = $this->send($this->ada, 'POST', '/themes/uploads', files: ['file' => $this->zip()]);

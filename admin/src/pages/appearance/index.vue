@@ -393,14 +393,17 @@ const pendingLook = computed(() => ({
 // it is pending the tab stays, so a page opened on Theme never jumps there from Colours.
 const themeCards = ref<ThemeCard[]>([])
 const themesLoaded = ref(false)
-/** What this user may do to the themes; null where nothing of it is shown. */
+/** What this user may do with the themes; null where the server says nothing of it. */
 const manage = ref<ThemeManagement | null>(null)
+const mayUpload = computed(() => manage.value?.allowed === true)
+/** An answer from before `download` was there: whoever may change themes may do this too. */
+const mayDownload = computed(() => manage.value?.download ?? mayUpload.value)
 async function loadThemes(): Promise<ThemeCard[]> {
   const answer = await fetchRenderThemes()
   // A body without the list must not be assigned — the template reads its length.
   const cards: unknown = answer.cards
   themeCards.value = Array.isArray(cards) ? (cards as ThemeCard[]) : []
-  manage.value = answer.manage?.allowed === true ? answer.manage : null
+  manage.value = answer.manage ?? null
   return themeCards.value
 }
 onMounted(async () => {
@@ -662,7 +665,7 @@ async function onSave() {
                             >.
                           </p>
                           <UButton
-                            v-if="manage"
+                            v-if="mayUpload"
                             icon="i-lucide-upload"
                             color="neutral"
                             variant="outline"
@@ -674,7 +677,7 @@ async function onSave() {
                           />
                         </div>
                         <div
-                          v-if="manage && !isWritable"
+                          v-if="manage && mayUpload && !isWritable"
                           id="theme-upload-why-not"
                           class="space-y-1 text-sm text-muted"
                           data-test="theme-upload-why-not"
@@ -695,7 +698,7 @@ async function onSave() {
                       v-model="form.theme"
                       :cards="themeCards"
                       :live="data?.theme ?? ''"
-                      :manageable="manage !== null"
+                      :manageable="mayDownload"
                       @download="openDownload"
                     />
                     <p
@@ -708,7 +711,7 @@ async function onSave() {
                       {{ themeError }}
                     </p>
                     <ThemeUploadDialog
-                      v-if="manage"
+                      v-if="manage && mayUpload"
                       v-model:open="uploading"
                       :manage="manage"
                       :reload="loadThemes"

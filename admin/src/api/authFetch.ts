@@ -1,4 +1,5 @@
 import { responseError } from './errors'
+import { letGoOfLostWorkspace } from './lostWorkspace'
 import { useSessionStore } from '@/stores/session'
 
 type TenantStore = ReturnType<(typeof import('@/stores/tenant'))['useTenantStore']>
@@ -34,12 +35,7 @@ export async function authRequest(path: string, init: RequestInit = {}): Promise
     headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
   })
   if (!res.ok) {
-    const tenant = 'X-Tenant-Id' in headers ? await tenantStore() : null
-    if (res.status === 403 && tenant !== null) {
-      tenant.clearSelection()
-      await tenant.ensureLoaded(true)
-      window.dispatchEvent(new CustomEvent('tenant-switch-required'))
-    }
+    if ('X-Tenant-Id' in headers) await letGoOfLostWorkspace(res)
     throw await responseError(res, 'Request failed.')
   }
   return res

@@ -82,14 +82,18 @@ final class ThemesApiTenancyTest extends RetrofittedTenantTestCase
         $said = $this->said(200, $editor, 'GET', "/themes/{$name}/download/check?overrides=1");
         self::assertSame([], $said['problems'], 'nothing of B\'s is looked at');
 
-        $manage = $this->said(200, $editor, 'GET', '/themes')['manage'];
-        self::assertSame(['allowed' => false], $manage);
+        foreach (['/themes', '/templates'] as $list) {
+            $manage = $this->said(200, $editor, 'GET', $list)['manage'];
+            self::assertSame(['allowed' => false, 'download' => true], $manage, $list);
+        }
     }
 
     public function testWhoeverMayOpenEveryWorkspaceInstallsAndDuplicates(): void
     {
         $operator = $this->member('operator', ['templates.manage', 'content.manage', 'tenancy.access_any']);
-        self::assertTrue($this->said(200, $operator, 'GET', '/themes')['manage']['allowed']);
+        $manage = $this->said(200, $operator, 'GET', '/themes')['manage'];
+        self::assertSame([true, true], [$manage['allowed'], $manage['download']]);
+        self::assertSame($manage, $this->said(200, $operator, 'GET', '/templates')['manage']);
 
         $name = $this->free();
         $this->runAsTenant(self::$tenantBUuid, fn () => $this->connection()->table('settings')

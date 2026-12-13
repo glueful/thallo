@@ -16,8 +16,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:open': [open: boolean]
   created: [made: { theme: string; themes: string[]; live: boolean }]
-  /** An answer got lost: the copy may be there. */
-  unsure: []
+  /** There may be a theme that is not in the list: an answer got lost, or the name was just taken. */
+  stale: []
 }>()
 
 const name = ref('')
@@ -36,7 +36,7 @@ const {
   say,
   confirm,
   reset,
-} = useThemeConfirmation()
+} = useThemeConfirmation(() => emit('stale'))
 
 const busy = computed(() => looking.value || confirming.value)
 const isLive = computed(() => review.value !== null && liveOn(review.value).length > 0)
@@ -50,7 +50,7 @@ function startOver(): void {
   asked++
   looking.value = false
   isShown.value = false
-  if (unsure.value) emit('unsure')
+  if (unsure.value) emit('stale')
   reset()
 }
 watch(
