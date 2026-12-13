@@ -1004,17 +1004,19 @@ final class RenderController
     /**
      * What a page links that was made before its hand-copied theme was replaced. Such a page names no version,
      * only the theme and when the file was changed; what its files link has not even that, and is found only
-     * where the theme that replaced it has no such file.
+     * where the theme that replaced it has no such file. It is for this site's own theme, and for a day: by
+     * then no such page is open or kept any more.
      *
      * @return ?string null: it is of no such page, as far as can be told
      */
     private function fileBeforeReplacing(Request $request, string $path, bool $isThere): ?string
     {
-        $theme = $request->query->all()['t'] ?? ($isThere ? null : $this->themes?->activePaths()['name'] ?? null);
-        if (!is_string($theme) || $this->themeResolver === null) {
+        $active = $this->themes?->activePaths()['name'];
+        $theme = $request->query->all()['t'] ?? ($isThere ? null : $active);
+        if ($active === null || $theme !== $active || $this->themeResolver === null) {
             return null;
         }
-        $folder = $this->themeResolver->replacedFolder($theme);
+        $folder = $this->themeResolver->replacedFolder($active, 86400);
         $file = $folder === null ? null : "{$folder}/assets/{$path}";
         return $file !== null && is_file($file)
             && (!$isThere || (string) filemtime($file) === ($request->query->all()['v'] ?? null))

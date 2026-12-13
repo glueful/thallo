@@ -135,6 +135,61 @@ final class ThemeFreshnessTest extends AppTestCase
         }
         $this->replaceWith($name, 'three');
         self::assertSame('by hand', $this->visit($url));
+        $this->putBack($name);
+        self::assertSame('by hand', $this->visit($url));
+    }
+
+    /** By then no page is open or kept from before. The versions that came later do not start the day again. */
+    public function testADayAfterTheReplacementOnlyTheNewVersionAnswers(): void
+    {
+        $name = $this->copiedByHand("{{ asset('a.js') }}", [
+            'assets/a.js' => 'by hand',
+            'assets/gone.js' => 'only by hand',
+        ]);
+        $this->choose($name);
+        $url = $this->visit('/');
+        $gone = str_replace('a.js', 'gone.js', $url);
+        $this->replaceWith($name, 'two', ['assets/a.js' => 'two']);
+        $this->replaceWith($name, 'three', ['assets/a.js' => 'three']);
+        $this->replacedAgo($name, 86400 - 60);
+        self::assertSame(['by hand', 'only by hand'], [$this->visit($url), $this->visit($gone)]);
+
+        foreach ([86400, 10 * 86400, -10 * 86400] as $ago) {
+            $this->replacedAgo($name, $ago);
+            self::assertSame('three', $this->visit($url));
+            foreach ([$gone, '/theme-assets/gone.js'] as $none) {
+                self::assertSame(404, $this->answer($none)->getStatusCode());
+            }
+        }
+        $this->replacedAgo($name, 86400);
+        $this->replaceWith($name, 'four');
+        $this->cleanUpLater();
+        self::assertSame(404, $this->answer($gone)->getStatusCode());
+    }
+
+    /** As before it was replaced: only the site's own theme has files there. */
+    public function testAReplacedThemeThatTheSiteDoesNotUseAnswersNothing(): void
+    {
+        $other = $this->copiedByHand('other', ['assets/own.js' => 'of another theme']);
+        $name = $this->copiedByHand('by hand', ['assets/a.js' => 'by hand']);
+        $this->choose($name);
+        $urls = ["/theme-assets/own.js?t={$other}"
+            . '&v=' . filemtime($this->themeDir($other) . '/assets/own.js'), "/theme-assets/own.js?t={$other}"];
+        foreach ([null, $other, $name] as $replaced) {
+            $replaced === null ?: $this->replaceWith($replaced, 'two');
+            foreach ($urls as $url) {
+                self::assertSame(404, $this->answer($url)->getStatusCode(), $url);
+            }
+        }
+    }
+
+    private function replacedAgo(string $name, int $seconds): void
+    {
+        $file = "{$this->themesDir()}/.installed/{$name}.json";
+        $record = json_decode((string) file_get_contents($file));
+        self::assertEqualsWithDelta(time(), $record->folder_replaced ?? 0, 10 * 86400 + 60);
+        $record->folder_replaced = time() - $seconds;
+        file_put_contents($file, json_encode($record));
     }
 
     /** No file of a theme that nobody uses is shown for it. */
