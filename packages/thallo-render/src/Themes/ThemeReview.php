@@ -12,7 +12,7 @@ final class ThemeReview
 {
     /**
      * @param int $created when, by the server's clock
-     * @param string $action `install`, `duplicate`
+     * @param string $action `install`, `duplicate`, `replace`, `restore`
      * @param string $destination the name the theme will have
      * @param ?string $upload the id of the upload it is made from
      * @param ?string $source the name of the theme it is made from

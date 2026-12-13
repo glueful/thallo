@@ -98,7 +98,7 @@ env:
   # from J, which had reached 188s with them.
   INTEGRATION_SHARD_K: >-
     tests/Integration/ThemeChanges
-  # ~12s alone (2026-12-13). Replacing a theme and putting the old one back: what is served of which
+  # ~120s alone (2026-12-13). Replacing a theme and putting the old one back: what is served of which
   # version. Its real processes would take K over the guideline; the tests of revisions came from J.
   INTEGRATION_SHARD_L: >-
     tests/Integration/ThemeReplacement

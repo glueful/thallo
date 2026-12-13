@@ -45,18 +45,25 @@ final class ThemeRecord
         return new self($name, $version, null, $revision, [$revision => $version], [], false);
     }
 
-    public function replacedBy(string $version): self
+    /**
+     * @param bool $isCurrentUseless whether nobody would go back to the version served until now, such as one
+     *        that is no longer on the disk: the one before stays the previous one
+     */
+    public function replacedBy(string $version, bool $isCurrentUseless = false): self
     {
         $this->refuseIfDeleted();
         self::refuseUnlessServable($version);
         if (in_array($version, $this->revisions, true)) {
             throw new \LogicException("Theme '{$this->name}' already has version {$version}.");
         }
+        [$previous, $leaves] = $isCurrentUseless
+            ? [$this->previous, $this->current]
+            : [$this->current, $this->previous];
         $retired = $this->retired;
-        if ($this->previous !== null && $this->previous !== self::FOLDER) {
-            $retired[$this->previous] = time();
+        if ($leaves !== null && $leaves !== self::FOLDER) {
+            $retired[$leaves] = time();
         }
-        return $this->serving($version, $this->current, $retired);
+        return $this->serving($version, $previous, $retired);
     }
 
     public function restored(): self
@@ -66,6 +73,12 @@ final class ThemeRecord
             throw new \LogicException("Theme '{$this->name}' has no previous version.");
         }
         return $this->serving($this->previous, $this->current, $this->retired);
+    }
+
+    /** The last one that a version it has was served under. */
+    public function revisionOf(string $version): ?string
+    {
+        return array_key_last(array_filter($this->revisions, static fn (string $of): bool => $of === $version));
     }
 
     /** Nothing is served any more, so no version is current or previous and each can be dropped. */

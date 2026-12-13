@@ -13,7 +13,7 @@ use Glueful\Events\Contracts\BaseEvent;
 final class ThemeFilesChanged extends BaseEvent
 {
     /**
-     * @param 'installed'|'duplicated' $action
+     * @param 'installed'|'duplicated'|'replaced'|'restored' $action
      * @param ?string $userUuid null: from a terminal
      * @param ?string $source the theme it is a copy of
      * @param list<string> $liveOn the workspaces that use it from now on, by uuid; '' on a single site

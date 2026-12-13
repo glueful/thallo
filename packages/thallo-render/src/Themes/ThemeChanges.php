@@ -21,6 +21,7 @@ use Thallo\Render\Themes\Store\ThemeFiles;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemePlacement;
 use Thallo\Render\Themes\Store\ThemeRecord;
+use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\Store\ThemeRights;
 
@@ -29,9 +30,9 @@ use Thallo\Render\Themes\Store\ThemeRights;
  *
  * The files are copied before the lock on theme changes is taken. Everything that the change depends on is
  * then read under it: the review's facts, the copy against the files that were reviewed, who uses the
- * name, and the checks. One rename is the change itself, of the theme's record for an installed theme and
- * of the folder for a copy. Until then the site is as it was, whatever goes wrong, and from then on the
- * change stands, whatever goes wrong after it.
+ * name, and the checks. One rename is the change itself: of the folder for a copy, and of the theme's record
+ * for all else. Restore copies nothing, its record only names the previous version again. Until then the
+ * site is as it was, whatever goes wrong, and from then on the change stands, whatever goes wrong after it.
  */
 final class ThemeChanges
 {
@@ -40,6 +41,14 @@ final class ThemeChanges
 
     /** PHP's own limit, where it is lower: both checks may take their full time, and copying comes on top. */
     private const SECONDS_OF_PHP = 120;
+
+    /** What was done, for the event and the log. */
+    private const DONE = [
+        'install' => 'installed',
+        'duplicate' => 'duplicated',
+        'replace' => 'replaced',
+        'restore' => 'restored',
+    ];
 
     /** The most names or problems that a message itself has; the list has them all. */
     private const MOST_IN_MESSAGE = 5;
@@ -90,11 +99,57 @@ final class ThemeChanges
      */
     public function install(string $token, string $userUuid, bool $live): ResolvedTheme
     {
-        $review = $this->find($token, $userUuid, 'install');
+        return $this->useUpload('install', $token, $userUuid, $live);
+    }
+
+    /**
+     * Puts the reviewed upload in the place of a theme that is there. The version served until now stays, to
+     * go back to, and a hand-copied folder stays for good.
+     *
+     * @param string $token the review's
+     * @param string $userUuid whose review it is; {@see TERMINAL} there
+     * @param bool $live whether visitors may get it at once, where the theme is live or would be once it works
+     * @throws ThemeChangeRefused
+     * @throws \Thallo\Contracts\Themes\ThemeChangeBusy
+     * @throws ThemeChangeLockUnavailable
+     * @throws \Thallo\Contracts\Themes\ThemeChangeLockLost
+     */
+    public function replace(string $token, string $userUuid, bool $live): ResolvedTheme
+    {
+        return $this->useUpload('replace', $token, $userUuid, $live);
+    }
+
+    /**
+     * Goes back to the previous version of a theme. The one served until now is then the previous one, so
+     * doing it again undoes it.
+     *
+     * @param string $token the review's
+     * @param string $userUuid whose review it is; {@see TERMINAL} there
+     * @param bool $live whether visitors may get it at once, where the theme is live or would be once it works
+     * @throws ThemeChangeRefused
+     * @throws \Thallo\Contracts\Themes\ThemeChangeBusy
+     * @throws ThemeChangeLockUnavailable
+     * @throws \Thallo\Contracts\Themes\ThemeChangeLockLost
+     */
+    public function restore(string $token, string $userUuid, bool $live): ResolvedTheme
+    {
+        $review = $this->find($token, $userUuid, 'restore');
+        $this->step('found');
+        try {
+            return $this->lock->exclusive(fn (): ResolvedTheme => $this->restoreNow($review, $live));
+        } finally {
+            $this->incoming->tidy();
+        }
+    }
+
+    /** @param 'install'|'replace' $action */
+    private function useUpload(string $action, string $token, string $userUuid, bool $live): ResolvedTheme
+    {
+        $review = $this->find($token, $userUuid, $action);
         $from = fn (): ?string => $this->uploads->dir((string) $review->upload, $review->userUuid);
         $copy = $this->copy($review, $from);
         try {
-            return $this->lock->exclusive(fn (): ResolvedTheme => $this->installNow($review, $copy, $from, $live));
+            return $this->lock->exclusive(fn (): ResolvedTheme => $this->useUploadNow($review, $copy, $from, $live));
         } finally {
             $copy->remove();
             $this->incoming->tidy();
@@ -132,21 +187,59 @@ final class ThemeChanges
     }
 
     /** @param \Closure(): ?string $from */
-    private function installNow(ThemeReview $review, ThemeCopy $copy, \Closure $from, bool $live): ResolvedTheme
+    private function useUploadNow(ThemeReview $review, ThemeCopy $copy, \Closure $from, bool $live): ResolvedTheme
     {
         $this->clearAway();
         $effects = $this->compare($review, $copy, $from, $live);
         $time = new CheckTime($this->seconds);
         $problems = $this->check->check($copy->dir, $review->destination, $time)->problems;
-        $this->refuseProblems($review, $copy, $problems);
-        $this->refuseConflicts($review, $copy, $effects, $time);
+        $this->refuseProblems($review, $copy->dir, $problems);
+        $this->refuseConflicts($review, $copy->dir, $effects, $time);
         $this->refuseUnlessInstallable($review);
         // It is this copy that was checked.
         $this->refuseUnlessTrue($review, $copy, $from);
         $this->step('checked');
         $theme = $this->putInstalled($review, $copy);
         $this->step('recorded');
-        $this->finish($review, $theme, 'installed', $effects);
+        $this->finish($review, $theme, $effects);
+        return $theme;
+    }
+
+    /**
+     * An installed version is held to what an upload is. A hand-copied folder only has to load, as it did
+     * before it was replaced ({@see ThemeReviews::restore()}).
+     */
+    private function restoreNow(ThemeReview $review, bool $live): ResolvedTheme
+    {
+        $this->clearAway();
+        $effects = $this->compare($review, null, null, $live);
+        $name = $review->destination;
+        $previous = $this->themes->previous($name)
+            ?? throw $this->changed($review, "The previous version of \"{$name}\" is no longer there.");
+        $time = new CheckTime($this->seconds);
+        $this->refuseProblems($review, $previous->dir, $previous->source === 'folder'
+            ? array_merge(...array_values($this->check->stops($previous->dir, $name)))
+            : $this->check->check($previous->dir, $name, $time)->problems);
+        $this->refuseConflicts($review, $previous->dir, $effects, $time);
+        $this->refuseUnlessInstallable($review);
+        $this->step('checked');
+        $record = $this->recordAsReviewed($review)->restored();
+        $this->lock->assertHeld();
+        try {
+            (new ThemeRecords($this->themesDir))->write($record);
+        } catch (\RuntimeException $e) {
+            throw $this->orUnwritable($review, $e);
+        }
+        $this->step('recorded');
+        // Not asked of the resolver: nothing may fail any more.
+        $theme = new ResolvedTheme(
+            $previous->name,
+            $previous->dir,
+            $record->revision,
+            $previous->version,
+            $previous->source,
+        );
+        $this->finish($review, $theme, $effects);
         return $theme;
     }
 
@@ -167,7 +260,7 @@ final class ThemeChanges
         $this->step('checked');
         $theme = $this->putFolder($review, $copy, $this->lock->assertHeld(...));
         $this->step('placed');
-        $this->finish($review, $theme, 'duplicated', $effects);
+        $this->finish($review, $theme, $effects);
         return $theme;
     }
 
@@ -197,7 +290,7 @@ final class ThemeChanges
             );
         }
         $this->step('placed');
-        $this->finish($review, $theme, 'duplicated', []);
+        $this->finish($review, $theme, []);
         $this->themes->forget();
         return $theme;
     }
@@ -286,11 +379,12 @@ final class ThemeChanges
     /**
      * Everything that was confirmed, as it is now.
      *
-     * @param \Closure(): ?string $from
+     * @param ?ThemeCopy $copy null where nothing is copied, and then so is the next
+     * @param ?\Closure(): ?string $from
      * @return list<WorkspaceEffect> where the theme is live from now on
      * @throws ThemeChangeRefused
      */
-    private function compare(ThemeReview $review, ThemeCopy $copy, \Closure $from, bool $live): array
+    private function compare(ThemeReview $review, ?ThemeCopy $copy, ?\Closure $from, bool $live): array
     {
         $name = $review->destination;
         $why = $this->reviews->changedSince($review);
@@ -298,7 +392,9 @@ final class ThemeChanges
             $this->refuseIfDoneAlready($review, $copy);
             throw $this->changed($review, $why);
         }
-        $this->refuseUnlessTrue($review, $copy, $from);
+        if ($copy !== null && $from !== null) {
+            $this->refuseUnlessTrue($review, $copy, $from);
+        }
         // As it says of the same facts that were just read again.
         $taken = $review->toArray()['taken'];
         if ($taken !== null) {
@@ -313,7 +409,9 @@ final class ThemeChanges
         }
         $effects = $this->usage->effects($name, true);
         if (!$live) {
-            $this->refuseIfInUse($review, $effects);
+            self::isNew($review)
+                ? $this->refuseIfInUse($review, $effects)
+                : $this->refuseIfLive($review, $effects);
         }
         return $effects;
     }
@@ -331,7 +429,7 @@ final class ThemeChanges
     /**
      * Somebody who sends a confirmation again, because the answer to the first never came, has their theme.
      */
-    private function refuseIfDoneAlready(ThemeReview $review, ThemeCopy $copy): void
+    private function refuseIfDoneAlready(ThemeReview $review, ?ThemeCopy $copy): void
     {
         if ($this->isDoneAlready($review, $copy)) {
             $this->reviews->used($review);
@@ -349,19 +447,34 @@ final class ThemeChanges
         }
     }
 
-    /** Whether the name was free at the review, and now has a theme with the very files of this copy. */
-    private function isDoneAlready(ThemeReview $review, ThemeCopy $copy): bool
+    /**
+     * Whether the name was free at the review, or had another version, and now has a theme with the very files
+     * of this copy. Without a copy it is those of the previous version that was reviewed.
+     */
+    private function isDoneAlready(ThemeReview $review, ?ThemeCopy $copy): bool
     {
-        $was = $review->binding()['there'];
-        if ($was['revision'] !== 'absent' || $was['folders'] !== []) {
+        ['there' => $was, 'source' => $source] = $review->binding();
+        if (self::isNew($review) && ($was['revision'] !== 'absent' || $was['folders'] !== [])) {
             return false;
         }
         try {
             $theme = $this->themes->resolve($review->destination);
-        } catch (ThemeConfigError) {
+            if ($theme === null || (!self::isNew($review) && ($theme->revision ?? 'absent') === $was['revision'])) {
+                return false;
+            }
+            return $copy !== null
+                ? $copy->isSameAs($theme->dir)
+                : ($theme->version ?? ThemeRecord::FOLDER) === $source['name']
+                    && ThemeFiles::fingerprint($theme->dir, true) === $source['files'];
+        } catch (ThemeConfigError | \RuntimeException) {
             return false;
         }
-        return $theme !== null && $copy->isSameAs($theme->dir);
+    }
+
+    /** Whether it makes a theme. The others change one that is there. */
+    private static function isNew(ThemeReview $review): bool
+    {
+        return $review->action === 'install' || $review->action === 'duplicate';
     }
 
     private function hasRecord(string $name): bool
@@ -411,6 +524,26 @@ final class ThemeChanges
         );
     }
 
+    /**
+     * Where the theme is live, or is again once it works, visitors get the other version at once.
+     *
+     * @param list<WorkspaceEffect> $effects
+     */
+    private function refuseIfLive(ThemeReview $review, array $effects): void
+    {
+        if ($effects === []) {
+            return;
+        }
+        $where = array_map(static fn (WorkspaceEffect $effect): string => self::called($effect->workspace), $effects);
+        throw $this->refused(
+            $review,
+            ThemeChangeRefused::LIVE,
+            'This would change at once what visitors see on ' . self::listed($where)
+                . ', and that was not confirmed. Nothing was changed.',
+            $where,
+        );
+    }
+
     private static function called(WorkspaceUse $use): string
     {
         $name = $use->name === null ? 'this site' : '"' . ThemeText::plain($use->name) . '"';
@@ -437,17 +570,17 @@ final class ThemeChanges
             ...($effects === [] ? [] : [$this->check->stops($copy->dir, $review->destination)]),
         ];
         foreach ($checks as ['stops' => $stops, 'unread' => $unread]) {
-            $this->refuseProblems($review, $copy, [...$stops, ...$unread]);
+            $this->refuseProblems($review, $copy->dir, [...$stops, ...$unread]);
         }
-        $this->refuseConflicts($review, $copy, $effects, new CheckTime($this->seconds));
+        $this->refuseConflicts($review, $copy->dir, $effects, new CheckTime($this->seconds));
     }
 
     /** @param list<ThemeProblem> $problems */
-    private function refuseProblems(ThemeReview $review, ThemeCopy $copy, array $problems): void
+    private function refuseProblems(ThemeReview $review, string $dir, array $problems): void
     {
         $list = [];
         foreach (array_slice($problems, 0, self::MOST_IN_LIST) as $problem) {
-            $list[] = $this->saidOf($copy, $problem);
+            $list[] = $this->saidOf($dir, $problem);
         }
         if ($list !== []) {
             throw $this->refused(
@@ -465,13 +598,13 @@ final class ThemeChanges
      *
      * @param list<WorkspaceEffect> $effects
      */
-    private function refuseConflicts(ThemeReview $review, ThemeCopy $copy, array $effects, CheckTime $time): void
+    private function refuseConflicts(ThemeReview $review, string $dir, array $effects, CheckTime $time): void
     {
         $name = $review->destination;
         $list = [];
-        foreach ($effects === [] ? [] : $this->overrides->against($copy->dir, $name, $effects, $time) as $conflict) {
+        foreach ($effects === [] ? [] : $this->overrides->against($dir, $name, $effects, $time) as $conflict) {
             if ($conflict->refuses && count($list) < self::MOST_IN_LIST) {
-                $list[] = $this->saidOf($copy, $conflict->problem) . ' (in ' . self::called($conflict->workspace) . ')';
+                $list[] = $this->saidOf($dir, $conflict->problem) . ' (in ' . self::called($conflict->workspace) . ')';
             }
         }
         if ($list !== []) {
@@ -493,23 +626,53 @@ final class ThemeChanges
         }
     }
 
-    private function saidOf(ThemeCopy $copy, ThemeProblem $problem): string
+    private function saidOf(string $dir, ThemeProblem $problem): string
     {
         return ThemeText::plain(
             "{$problem->file}, line {$problem->line}: {$problem->message}",
-            [$copy->dir, $this->themesDir],
+            [$dir, $this->themesDir],
         );
     }
 
     private function putInstalled(ThemeReview $review, ThemeCopy $copy): ResolvedTheme
     {
         $name = $review->destination;
-        $record = static fn (string $version): ThemeRecord => ThemeRecord::installed($name, $version);
+        $record = fn (string $version): ThemeRecord => $review->action === 'install'
+            ? ThemeRecord::installed($name, $version)
+            : $this->replacedBy($review, $version);
         try {
             return $this->placement->put($copy, $name, $record);
         } catch (\Throwable $e) {
             throw $this->orUnwritable($review, $e);
         }
+    }
+
+    /** One that does not work, where the version before it does, is not what anybody would go back to. */
+    private function replacedBy(ThemeReview $review, string $version): ThemeRecord
+    {
+        $name = $review->destination;
+        $record = $this->recordAsReviewed($review);
+        // A hand-copied folder that is there can still be mended, so it stays what can be gone back to.
+        $isUseless = $record->previous !== null && $this->themes->previous($name) !== null
+            && ($record->current === ThemeRecord::FOLDER
+                ? $this->themes->resolve($name) === null
+                : $this->usage->inEffect($name) !== $name);
+        return $record->replacedBy($version, $isUseless);
+    }
+
+    /**
+     * Right before it is replaced: whoever has a shell waits for no lock, and the checks take a while.
+     *
+     * @return ThemeRecord for a hand-copied theme, one that has only its folder
+     */
+    private function recordAsReviewed(ThemeReview $review): ThemeRecord
+    {
+        $why = $this->reviews->changedSince($review);
+        if ($why !== null) {
+            throw $this->changed($review, $why);
+        }
+        $name = $review->destination;
+        return (new ThemeRecords($this->themesDir))->read($name) ?? ThemeRecord::installed($name, ThemeRecord::FOLDER);
     }
 
     /** @param \Closure(): mixed $assertHeld */
@@ -544,11 +707,11 @@ final class ThemeChanges
      * The change is made. Each of these is worth doing without the others, and none can undo it or make it
      * look as if it had failed.
      *
-     * @param 'installed'|'duplicated' $action
      * @param list<WorkspaceEffect> $effects
      */
-    private function finish(ThemeReview $review, ResolvedTheme $theme, string $action, array $effects): void
+    private function finish(ThemeReview $review, ResolvedTheme $theme, array $effects): void
     {
+        $action = self::DONE[$review->action];
         $name = $review->destination;
         $user = $review->userUuid === self::TERMINAL ? null : $review->userUuid;
         $liveOn = array_map(static fn (WorkspaceEffect $effect): string => (string) $effect->workspace->uuid, $effects);
@@ -624,7 +787,7 @@ final class ThemeChanges
     private function unwritable(ThemeReview $review, \Throwable $e, ?string $otherwise = null): ThemeChangeRefused
     {
         $this->logger?->error("[Thallo] The theme {$review->destination} could not be written: {$e->getMessage()}");
-        $name = $review->upload === null ? null : $review->destination;
+        $name = $review->action === 'duplicate' ? null : $review->destination;
         $isCommand = $review->userUuid === self::TERMINAL;
         return ThemeChangeRefused::unwritable($this->themesDir, $e, $isCommand, $name, $review, $otherwise);
     }

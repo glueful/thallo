@@ -13,9 +13,9 @@ use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeResolver;
 
 /**
- * Makes and keeps what an owner is shown before a theme is installed or duplicated. Each review is a
- * file of its own, written once where things wait ({@see ThemeIncoming::reviews()}): looking again makes
- * another, so a confirmation approves only what its own dialog showed.
+ * Makes what an owner is shown before a theme is installed, duplicated, replaced or put back. Each review is
+ * a file of its own, written once ({@see ThemeReviewStore}): looking again makes another, so a confirmation
+ * approves only what its own dialog showed.
  *
  * A review is made while others may change the same things, and takes no lock. It is safe because its
  * binding is read first, all that it says about workspaces and names comes from that same reading, and
@@ -82,6 +82,33 @@ final class ThemeReviews
     }
 
     /**
+     * Of putting an upload in the place of a theme that is there, hand-copied or installed. Whether it works
+     * now does not matter.
+     *
+     * @param string $name in any case
+     * @throws \InvalidArgumentException with a message for the owner: there is no such theme or upload, or it
+     *         is one that cannot be replaced
+     * @throws \RuntimeException when the disk fails
+     */
+    public function replace(string $uploadId, string $userUuid, string $name): ThemeReview
+    {
+        return $this->review('replace', $userUuid, strtolower($name), upload: $uploadId);
+    }
+
+    /**
+     * Of going back to the version of a theme before its last replacement, or its last restore.
+     *
+     * @param string $name in any case
+     * @throws \InvalidArgumentException with a message for the owner: there is no such theme, or nothing to go
+     *         back to
+     * @throws \RuntimeException when the disk fails
+     */
+    public function restore(string $name, string $userUuid): ThemeReview
+    {
+        return $this->review('restore', $userUuid, strtolower($name));
+    }
+
+    /**
      * A new review of the same request, with a new token. It throws what the first one could. It runs a
      * whole check and calls {@see ThemeResolver::forget()}, which lets go of the leases, so it is called
      * after the lock on theme changes is released.
@@ -91,6 +118,8 @@ final class ThemeReviews
         return match ($review->action) {
             'install' => $this->install((string) $review->upload, $review->userUuid, $review->destination),
             'duplicate' => $this->duplicate((string) $review->source, $review->userUuid, $review->destination),
+            'replace' => $this->replace((string) $review->upload, $review->userUuid, $review->destination),
+            'restore' => $this->restore($review->destination, $review->userUuid),
             default => throw new \LogicException("A review of '{$review->action}' cannot be made again."),
         };
     }
@@ -140,7 +169,8 @@ final class ThemeReviews
         ?string $upload = null,
         ?string $source = null,
     ): ThemeReview {
-        self::refuseUnlessName($name);
+        $isThere = $action === 'replace' || $action === 'restore';
+        self::refuseUnlessName($name, $isThere);
         if ($userUuid === '') {
             throw new \InvalidArgumentException('A review belongs to a user.');
         }
@@ -149,9 +179,15 @@ final class ThemeReviews
         $this->themes->forget();
         $facts = $this->facts->of($action, $userUuid, $created, $name, $upload, $source);
         ['binding' => $binding, 'effects' => $effects, 'uses' => $uses] = $facts;
+        $why = $isThere ? $this->facts->whyNotThere($action, $name, $binding) : null;
+        if ($why !== null) {
+            throw new \InvalidArgumentException($why);
+        }
         // The resolver goes on with the version that it found for the facts.
+        $previous = $action === 'restore' ? $this->themes->previous($name) : null;
         $dir = match (true) {
             $upload !== null => isset($binding['upload']['files']) ? $this->uploads->dir($upload, $userUuid) : null,
+            $previous !== null => $previous->dir,
             default => isset($binding['source']['files']) ? $this->facts->sourceOf((string) $source)?->dir : null,
         } ?? throw new \InvalidArgumentException($upload !== null
             ? 'The upload is no longer there. Upload the theme again.'
@@ -169,18 +205,19 @@ final class ThemeReviews
         // Out of time, one that refuses where the theme would go live: a Duplicate that is only slow to check
         // is copied all the same, but nobody puts edits on the live site that could not be checked.
         $conflicts = $this->overrides->against($dir, $name, $effects, $time);
-        if ($source !== null) {
-            // A theme that is here already is copied whenever it was before there were reviews: the rest of
-            // the check is for what comes from outside. Nothing was ever asked of the shipped one.
+        if ($source !== null || $previous?->source === 'folder') {
+            // A theme that is here already is copied whenever it was before there were reviews, and a
+            // hand-copied one comes back: the rest of the check is for what comes from outside. Nothing was
+            // ever asked of the shipped one.
             $stopping = $source === 'default'
                 ? ['stops' => [], 'unread' => []]
-                : $this->check->stops($dir, $source);
+                : $this->check->stops($dir, $source ?? $name);
             $stops = [...$stopping['stops'], ...$stopping['unread']];
             $check = $check->tookTooLong ? ThemeCheckResult::tookTooLong(...$stopping) : $check;
         } else {
             $stops = $check->problems;
         }
-        $taken = $this->taken($action, $name, $binding['there']);
+        $taken = $isThere ? null : $this->taken($action, $name, $binding['there']);
         $refused = array_filter($conflicts, static fn (OverrideConflict $conflict): bool => $conflict->refuses);
         $card = ThemeCard::fromDir($source ?? $name, $dir);
 
@@ -312,10 +349,11 @@ final class ThemeReviews
         return $check + ['more' => $more];
     }
 
-    private static function refuseUnlessName(string $name): void
+    private static function refuseUnlessName(string $name, bool $isThere): void
     {
         if ($name === 'default') {
-            throw new \InvalidArgumentException('"default" is Thallo\'s own theme. Choose another name.');
+            throw new \InvalidArgumentException('"default" is Thallo\'s own theme'
+                . ($isThere ? ', which cannot be replaced.' : '. Choose another name.'));
         }
         if (!ThemeRecord::isName($name) || strlen($name) > 200) {
             throw new \InvalidArgumentException(

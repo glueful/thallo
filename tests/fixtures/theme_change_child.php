@@ -4,7 +4,8 @@
  * A second process that changes the site's themes, or chooses one. It prints each step as it is done, and
  * waits at one of them to be told to go on, or to be killed.
  *
- *   install|duplicate <token> <user> <live: 0|1> <small default theme's folder> <wait at> [no-lock] [disk]
+ *   install|duplicate|replace|restore
+ *           <token> <user> <live: 0|1> <small default theme's folder> <wait at> [no-lock] [disk]
  *                       confirms a review; prints `done`, or why it was refused. The last is what is
  *                       different about the disk (theme_disk_faults.php)
  *   clone <name>        copies the shipped theme with the command, and prints what it says and its exit code
@@ -12,17 +13,22 @@
  *                       `well`, `memory` (a fatal error) or the number of a signal it gets
  *   choose <theme>      holds the lock on theme changes shared, as whoever chooses a theme does; then
  *                       waits, and chooses it
+ *   visit               keeps asking for the home page, as a worker that serves one visitor after another, and
+ *                       then for the script and the styles that page links; prints `visited` after the first,
+ *                       and at the end how many times the four were not of one version
  *   ask <theme>         says it is ready and waits; then chooses it with the admin's own controller, and
  *                       prints the status it answers
  */
 
 declare(strict_types=1);
 
+use Glueful\Application as SiteApplication;
 use Glueful\Bootstrap\ApplicationContext;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Input\ArrayInput;
 use Symfony\Component\Console\Output\StreamOutput;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\HttpFoundation\Request;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Core\Http\Controllers\GeneralSettingsController;
@@ -91,6 +97,39 @@ if ($mode === 'ask') {
     fgets(STDIN);
     $say('asking');
     $say((string) $controller->update(new UpdateGeneralSettingsData(theme: $argv[2]))->getStatusCode());
+    exit;
+}
+
+if ($mode === 'visit') {
+    $app = new SiteApplication($container->get(ApplicationContext::class));
+    $get = static function (string $url) use ($app, $container): string {
+        $container->get(ThemeResolver::class)->forget();
+        $response = $app->handle(Request::create($url));
+        return $response->getStatusCode() === 200 ? (string) $response->getContent() : 'status ' . $response
+            ->getStatusCode();
+    };
+    stream_set_blocking(STDIN, false);
+    $visits = $wrong = 0;
+    $versions = [];
+    do {
+        $page = explode('|', html_entity_decode($get('/')));
+        $isRight = count($page) === 4;
+        if ($isRight) {
+            [$version, $part, $script, $styles] = $page;
+            $versions[$version] = true;
+            usleep(random_int(0, 30_000)); // a browser asks for the rest a moment later
+            $isRight = $part === $version && $get($script) === $version
+                && str_contains($get(trim($styles)), ".is-{$version} ");
+        }
+        if (!$isRight) {
+            $wrong++;
+            $say('wrong: ' . implode('|', $page));
+        }
+        if ($visits++ === 0) {
+            $say('visited');
+        }
+    } while (fgets(STDIN) === false && !feof(STDIN));
+    $say("{$visits} visits, " . count($versions) . " versions, {$wrong} wrong");
     exit;
 }
 

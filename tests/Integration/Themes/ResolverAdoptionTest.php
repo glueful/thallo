@@ -307,6 +307,8 @@ final class ResolverAdoptionTest extends AppTestCase
             'packages/thallo-render/src/Themes/ThemeChanges.php',
             // Says which of the folders cannot be written to.
             'packages/thallo-render/src/Themes/ThemeChangeRefused.php',
+            // Says which record cannot be read.
+            'packages/thallo-render/src/Themes/ThemeReviewFacts.php',
         ];
         $found = [];
         $dirs = [...(glob($root . '/packages/*/src') ?: []), $root . '/core/src'];
