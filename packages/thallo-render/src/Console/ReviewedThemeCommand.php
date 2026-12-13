@@ -14,6 +14,7 @@ use Symfony\Component\Console\SignalRegistry\SignalRegistry;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\ThemeChangeRefused;
 use Thallo\Render\Themes\ThemeChanges;
+use Thallo\Render\Themes\ThemeNameRefused;
 use Thallo\Render\Themes\ThemeReview;
 use Thallo\Render\Themes\ThemeReviews;
 use Thallo\Render\Themes\ThemeText;
@@ -62,6 +63,9 @@ abstract class ReviewedThemeCommand extends BaseCommand
         [$this->waiting, $this->isChanging, $this->wayBack] = [[], false, ''];
         try {
             $done = $this->make($input, new ThemeReviewPrinter($output));
+        } catch (ThemeNameRefused $e) {
+            $this->refuse("{$e->getMessage()} {$this->otherName()}");
+            return self::FAILURE;
         } catch (\InvalidArgumentException | \RuntimeException $e) {
             // A disk's fault says nothing to an owner: whose folder it is does.
             $this->refuse(($e::class === \RuntimeException::class
@@ -116,6 +120,12 @@ abstract class ReviewedThemeCommand extends BaseCommand
      * @throws \InvalidArgumentException|\RuntimeException
      */
     abstract protected function make(InputInterface $input, ThemeReviewPrinter $printer): ?string;
+
+    /** How a new theme is given another name; a command that makes none needs not say it. */
+    protected function otherName(): string
+    {
+        return '';
+    }
 
     /** Why a review cannot be confirmed, whatever the answer. */
     abstract protected function whyNot(ThemeReview $review): string;

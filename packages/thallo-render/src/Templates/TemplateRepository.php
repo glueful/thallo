@@ -15,6 +15,9 @@ use Glueful\Helpers\Utils;
  */
 final class TemplateRepository
 {
+    /** As the column `theme` has it, in bytes. No new theme gets a longer name; an older one may have it. */
+    public const LONGEST_THEME = 64;
+
     public function __construct(private readonly Connection $db)
     {
     }

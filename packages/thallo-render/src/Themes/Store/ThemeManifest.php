@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes\Store;
 
+use Thallo\Render\Templates\TemplateRepository;
+
 /** Changes what a theme.json says about a few keys, and leaves every other character of it as it is. */
 final class ThemeManifest
 {
     private const TOKEN = '~"[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"|[{}\[\],]|[^"{}\[\],]++~As';
     /** As {@see \Thallo\Render\Themes\ThemeReviews} takes it: a record's file has it in its name. */
-    private const LONGEST_NAME = 200;
+    private const LONGEST_NAME = TemplateRepository::LONGEST_THEME;
     private const SPACE = " \t\n\r";
 
     /** Of an installed theme: its own, under the name it was given. */

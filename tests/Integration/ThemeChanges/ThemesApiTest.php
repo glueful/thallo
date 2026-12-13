@@ -72,7 +72,7 @@ final class ThemesApiTest extends AppTestCase
         yield 'the shipped one in capitals' => ['Default', 'default-theme'];
         yield 'a path' => ['../../etc/passwd', 'etc-passwd'];
         yield 'nothing that can be kept' => ['テーマ', 'my-theme'];
-        yield 'too long' => [str_repeat('a', 300), str_repeat('a', 200)];
+        yield 'too long' => [str_repeat('a', 300), str_repeat('a', 64)];
     }
 
     #[DataProvider('manifestNames')]
@@ -251,10 +251,15 @@ final class ThemesApiTest extends AppTestCase
         self::assertSame('problems', $said['reason']);
         self::assertStringContainsString('templates/b.twig', $said['list'][0]);
 
-        foreach (['default', 'Not A Name', '', '../x', str_repeat('a', 201)] as $name) {
+        foreach (['default', 'Not A Name', '', '../x', str_repeat('a', 65)] as $name) {
             $path = "/themes/uploads/{$upload}/review";
             self::assertSame('invalid', $this->said(422, $this->ada, 'POST', $path, ['name' => $name])['reason']);
         }
+        $long = ['name' => str_repeat('a', 65)];
+        $said = $this->said(422, $this->ada, 'POST', "/themes/uploads/{$upload}/review", $long);
+        self::assertStringContainsString('64 characters at most', $said['message']);
+        $said = $this->said(422, $this->ada, 'POST', '/themes/duplicate/review', $long + ['source' => 'default']);
+        self::assertStringContainsString('64 characters at most', $said['message']);
         $said = $this->said(422, $this->ada, 'POST', "/themes/uploads/{$upload}/review", ['name' => ['a']]);
         self::assertSame('invalid', $said['reason']);
     }

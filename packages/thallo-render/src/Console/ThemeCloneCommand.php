@@ -54,6 +54,11 @@ final class ThemeCloneCommand extends ReviewedThemeCommand
         );
     }
 
+    protected function otherName(): string
+    {
+        return 'To give another one: php glueful render:theme:clone another-name';
+    }
+
     protected function whyNot(ThemeReview $review): string
     {
         $shown = $review->toArray();

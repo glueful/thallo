@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes;
 
+use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\Themes\Check\CheckTime;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeCheckResult;
@@ -426,14 +427,17 @@ final class ThemeReviews
     /** @param ?string $done what cannot be done to the shipped theme; null: a name for a new one is asked for */
     private static function refuseUnlessName(string $name, ?string $done): void
     {
+        $refusal = $done === null ? ThemeNameRefused::class : \InvalidArgumentException::class;
         if ($name === 'default') {
-            throw new \InvalidArgumentException('"default" is Thallo\'s own theme'
+            throw new $refusal('"default" is Thallo\'s own theme'
                 . ($done !== null ? ", which cannot be {$done}." : '. Choose another name.'));
         }
-        if (!ThemeRecord::isName($name) || strlen($name) > 200) {
-            throw new \InvalidArgumentException(
+        // One that is there already may have a longer name: it was made before the limit, or copied by hand.
+        $longest = $done === null ? TemplateRepository::LONGEST_THEME : 200;
+        if (!ThemeRecord::isName($name) || strlen($name) > $longest) {
+            throw new $refusal(
                 'A theme\'s name may have small letters, numbers, dashes and underscores. It starts with a letter '
-                    . 'or a number, and has 200 characters at most.',
+                    . "or a number, and has {$longest} characters at most.",
             );
         }
     }
