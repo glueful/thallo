@@ -43,6 +43,15 @@ A site's own themes live in `themes/` at the root of the project. They get there
   `themes/.installed/`, where you change nothing. You choose it, and edit its templates in the Theme
   editor, like any other theme.
 
+**One name, one theme.** When you [replace](../guides/01-appearance.md#replace-a-theme-with-a-newer-version)
+a theme that you copied there, the new version is an installed one. The site uses that, and
+your folder `themes/{name}/` stays on the server without being used. What you change in it shows nowhere
+until you go back with **Restore previous**.
+
+**To remove a theme**, of whichever kind, [delete it](../guides/01-appearance.md#delete-a-theme) on the
+Appearance page or with `php glueful render:theme:delete`. If a deploy brings the folder, take it out of
+your project as well, or it comes back.
+
 The default theme lives inside the pack; you never edit it, and you never need to copy all of it — see
 [make your own theme](../guides/13-make-a-theme.md).
 

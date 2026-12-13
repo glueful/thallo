@@ -40,13 +40,13 @@ matrix is the current stable engine of each family that the pinned Playwright sh
 
 ### Themes on the server
 
-A theme that is uploaded, installed or duplicated on the server is written to `themes/` there and
+A theme that is uploaded, installed, replaced or duplicated on the server is written to `themes/` there and
 nowhere else.
 
 | In `themes/` | What it is | Keep it? |
 |---|---|---|
 | `{name}/` | A theme you copied there, or a duplicate made on the server | Yes |
-| `.installed/` | The installed themes: a folder for each, and a `.json` record that says which version is in use | Yes, the records and the folders together |
+| `.installed/` | The installed themes: a folder for each, with the version in use and the one before it, and a `.json` record that says which is which. Older versions go about an hour after they were replaced, at the next theme change | Yes, the records and the folders together |
 | `.incoming-{number}/` | Uploads, copies and reviews that wait for an answer, one folder for each system user. What is in it goes after an hour, at the next upload or theme change | No: leave it out of version control and backups |
 
 **Deploys.** A deploy that makes the server a mirror of your project, such as `rsync --delete`, removes
@@ -57,16 +57,20 @@ the themes that are only on the server. So does `git clean -fd`. The site then f
   on the server: `--exclude='/themes/.installed/'` for `rsync`.
 - Put both in version control, so that every deploy brings them along.
 
+A deploy also brings back what you deleted on the server, if your project still has the theme's folder.
+Remove it from the project too.
+
 A deploy that puts each release in a new folder has to give every release the same `themes/`.
 
 **More than one server.** A theme is installed on the server that took the upload, and the others do
 not get it, though they all read the same choice of theme from the database. Give every server the same
 `themes/`: install the theme in one place, and deploy it to all of them with your code.
 
-**Who may write.** To upload and duplicate in the admin, the user PHP runs as has to be able to write to
+**Who may write.** To change themes in the admin, the user PHP runs as has to be able to write to
 `themes/` and to the folders in it. If it cannot, **Upload theme** on the Appearance page is off and
-says which folder is closed and whose it is. Either open the folder, or install themes with
-`php glueful render:theme:install`, run as the user that owns `themes/`. Where the site and a deploy
+says which folder is closed and whose it is. Either open the folder, or
+[use the commands](guides/13-make-a-theme.md#install-a-theme-in-a-terminal), run as the user that owns
+`themes/`. Where the site and a deploy
 user both do it, put both in the group of `themes/` and let that group write there:
 
 ```bash

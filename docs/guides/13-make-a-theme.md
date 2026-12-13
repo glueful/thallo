@@ -380,6 +380,25 @@ An installed theme is kept in `themes/.installed/`, not in `themes/{name}/`. Do 
 there. To change its templates, use the Theme editor. To change its other files, duplicate it: the copy
 is an ordinary folder, `themes/{name}/`.
 
+## Replace, restore and delete in a terminal
+
+These do what the menu on a theme's card does
+[on the Appearance page](01-appearance.md#replace-a-theme-with-a-newer-version):
+
+```bash
+$ php glueful render:theme:replace my-theme my-theme-2.zip
+$ php glueful render:theme:restore my-theme
+$ php glueful render:theme:delete my-theme
+```
+
+Each shows what will change and asks before it does anything. Where the theme is live, `replace` and
+`restore` change what visitors see at once, so they stop unless you add `--live`. `--yes` answers the
+question for a script, and does not stand in for `--live`. `delete` has no `--live`: a theme that is in
+use is not deleted.
+
+Replacing a theme you copied to `themes/{name}/` leaves that folder as it is, and the site no longer uses
+it. To work on the files there again, go back with `restore`.
+
 ## Check it worked
 
 1. Open the site and reload. Your changed template renders, wearing your CSS.

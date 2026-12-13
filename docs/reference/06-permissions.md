@@ -30,7 +30,7 @@ key with no scopes at all is refused on every admin route. Scopes are described 
 
 A few permissions are read in code rather than on a route. `workflow.bypass` is one: it is checked
 as an entry is published, against the language being published. `tenancy.access_any` is another, where
-a theme is uploaded, installed or duplicated on an install with workspaces.
+a theme is uploaded, installed, duplicated, replaced, restored or deleted on an install with workspaces.
 
 ## Thallo's permissions
 
@@ -55,7 +55,7 @@ the capabilities a workspace role can hold.
 |---|---|
 | `navigation.manage` | Menus: listing, creating, reading, renaming, reordering and deleting one, and setting its items. |
 | `seo.manage` | Reading and writing an entry's SEO meta. |
-| `templates.manage` | The theme editor: listing templates, reading, writing and deleting one, its version history and restoring a version. Uploading, installing, duplicating and downloading a theme; with workspaces on, all of these but the download also need `tenancy.access_any`. **Site › Layouts**: opening a layout's editor, its samples, applying, saving and removing a layout. The list of layouts needs only `content.view`. |
+| `templates.manage` | The theme editor: listing templates, reading, writing and deleting one, its version history and restoring a version. Uploading, installing, duplicating, replacing, restoring, deleting and downloading a theme; with workspaces on, all of these but the download also need `tenancy.access_any`. **Site › Layouts**: opening a layout's editor, its samples, applying, saving and removing a layout. The list of layouts needs only `content.view`. |
 | `styles.manage` | Creating, changing and deleting a style class, and starting a detach-everywhere or remove-everywhere job on one. |
 
 ### Operations
@@ -122,7 +122,7 @@ part of the catalogue above, so a workspace role cannot hold them: they are inst
 | `roles.delete` | Deleting a role. |
 | `roles.assign` | Giving a role to an account and taking it away, one account or several at a time. |
 | `tenancy.manage` | Workspaces: the list, creating, seeding, suspending, reactivating, trashing, restoring and purging one. The enablement flow and its diagnostics. Host resolution, the public origin and the workspace signup settings. **Settings › Payments**. Binding an API key to a workspace. |
-| `tenancy.access_any` | Entering a workspace you are not a member of, as a platform operator. Every escalation granted is written to the audit log. With workspaces on, also needed, on top of `templates.manage`, to upload, install or duplicate a theme, because [every workspace uses the same themes](../concepts/08-workspaces.md#who-may-change-the-themes). A single site never asks for it. |
+| `tenancy.access_any` | Entering a workspace you are not a member of, as a platform operator. Every escalation granted is written to the audit log. With workspaces on, also needed, on top of `templates.manage`, to upload, install, duplicate, replace, restore or delete a theme, because [every workspace uses the same themes](../concepts/08-workspaces.md#who-may-change-the-themes). A single site never asks for it. |
 | `audit.view` | **Users & Access › Audit Log**: the list and one entry. |
 | `email.templates.manage` | **Settings › Email**: the templates, resetting one, the transport settings, and a test send. |
 | `i18n.view` | Reading the configured languages, the translations and the missing ones. |

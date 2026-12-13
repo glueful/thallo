@@ -160,8 +160,8 @@ summary: Get it running in a few minutes.
 `draft: true` or `publish: false` keeps a file out of the import. `--exclude=<folder>` keeps a
 folder out, and can be repeated. Hidden files and folders are never read.
 
-**Links between files become links between pages.** `[Upgrading](../upgrading.md#steps)` is
-rewritten to `/docs/upgrading#steps`. A link to a file that is not in the import is left as
+**Links between files become links between pages.** `[Upgrading](../upgrading.md#capabilities)` is
+rewritten to `/docs/upgrading#capabilities`. A link to a file that is not in the import is left as
 written and reported. Code, fenced or indented, is never rewritten.
 
 ## Run it again and again

@@ -55,7 +55,8 @@ you must also be allowed to open every workspace. Without these there is no **Up
 2. If the theme has problems, you get a list of them, each with its file and line, and no **Install**
    button. Send the list to the theme's author, or press **Choose another zip**.
 3. Look at **Folder name**, the theme's name on the server. Change it if another theme has that name
-   already: an upload never replaces a theme.
+   already. To put a newer version in the place of a theme you have, use
+   [**Replace…** in its menu](#replace-a-theme-with-a-newer-version) instead.
 4. Read what the theme runs in your visitors' browsers. The list is what Thallo could find, and there
    may be more. Tick **I trust where this theme came from.** only if you do:
    [what a theme can do](../operations/06-security.md#what-a-theme-can-do) says why it matters.
@@ -93,6 +94,61 @@ too needs the **Manage templates** permission.
 The zip holds the theme alone: no pages, no images from the media library, and nothing you chose on
 this page. To install a copy of the default theme, give it another folder name, because `default` is
 taken.
+
+## Replace a theme with a newer version
+
+The author of your theme made a new version, or you changed it on your own computer. This takes what an
+upload takes: the **Manage templates** permission, and with workspaces also access to every workspace.
+
+1. Press the three dots on the theme's card, choose **Replace…**, and choose the zip.
+2. Read the review, which is like that of an upload. If the zip says it is another theme, the dialog
+   tells you so: go on only if that is what you want.
+3. Tick **I trust where this theme came from.** If the theme is live, tick **Make it live on: …** too:
+   visitors get the new version at once, without a **Save**. To look at it first, install the zip under
+   another folder name with **Upload theme**.
+4. Press **Replace theme**, or **Replace live theme**.
+
+**What stays.** The version you had is kept, so that you can go back to it. Only one is kept: after the
+next replacement, the one before that goes, about an hour later. What you changed in the Theme editor
+stays too, and is used in place of the new version's own templates. The dialog lists those files. If one
+of them cannot work with the new version, and a live site needs it, the theme is not replaced, and the
+dialog names the file. Correct it in the Theme editor, or remove your change, and replace again.
+
+**A folder you copied to the server yourself** is not changed. It stays in `themes/`, but the site uses
+the new version instead, and the card says so.
+
+## Go back to the previous version
+
+Press the three dots on the card and choose **Restore previous**. It is there once a theme was replaced.
+If the theme is live, tick **Make it live on: …** first, because visitors see the previous version at
+once.
+
+Restoring swaps the two versions, so **Restore previous** again takes you back to the newer one. What you
+changed in the Theme editor stays, as with a replacement. If the version before was a folder you copied
+to the server yourself, the site uses that folder again, and you can change its files.
+
+## Delete a theme
+
+**Deleting is for good.** It takes every version of the theme, the previous one too, and the folder with
+that name in `themes/`, if you copied one there. Where that folder is a link, only the link goes, never
+what it leads to.
+
+1. Press the three dots on the card and choose **Delete…**.
+2. Press **Download it first…** if you may want the theme again.
+3. Read what else happens, and press **Delete theme**.
+
+A theme in use cannot be deleted, and the dialog says what uses it: a site that chose it or shows it,
+the `RENDER_THEME` setting on the server, or another theme with a link into its folder. Change that
+first. The default theme cannot be replaced or deleted.
+
+What you changed in the Theme editor for the theme is switched off, and its history stays. A
+[workspace](../concepts/08-workspaces.md) that is suspended does not keep a theme from being deleted: the
+dialog names it, and once it is active again it shows the `RENDER_THEME` theme, or the default one.
+
+Some files may stay on the server for a while, because a page is still reading them, for example. The
+dialog says so, and the next change to a theme removes them.
+
+If your project's code has the theme's folder, the next deploy brings the theme back. Remove it there too.
 
 ## Set the accent and neutral colours
 
