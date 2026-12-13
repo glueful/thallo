@@ -297,7 +297,7 @@ final class StricterThemeValidatorTest extends AppTestCase
         (new ActiveThemeSource($settings, $validator, 'default', $logger))->name();
         self::assertStringContainsString("php glueful render:theme:check {$theme}", $logger->last);
 
-        $cloner = $this->container()->get(ThemeCloner::class);
+        $cloner = $this->cloner();
         foreach ([$theme => "render:theme:check {$theme}", 'no-such' => 'Unknown source theme'] as $from => $says) {
             try {
                 $cloner->clone('check-never-made', $from);
@@ -306,6 +306,13 @@ final class StricterThemeValidatorTest extends AppTestCase
                 self::assertStringContainsString($says, $e->getMessage());
             }
         }
+    }
+
+    private function cloner(): ThemeCloner
+    {
+        $themes = $this->appContext()->getBasePath() . '/themes';
+        $shipped = dirname(__DIR__, 3) . '/packages/thallo-render/themes';
+        return new ThemeCloner($themes, $shipped, $this->container()->get(PreviewThemeValidator::class));
     }
 
     /** The site serves the theme without the file, so it is not a reason to drop the theme. */
@@ -355,7 +362,7 @@ final class StricterThemeValidatorTest extends AppTestCase
         $this->close($theme, 'assets/site.css');
 
         try {
-            $this->container()->get(ThemeCloner::class)->clone('check-never-made', $theme);
+            $this->cloner()->clone('check-never-made', $theme);
             self::fail('copied');
         } catch (\InvalidArgumentException $e) {
             self::assertStringContainsString("render:theme:check {$theme}", $e->getMessage());

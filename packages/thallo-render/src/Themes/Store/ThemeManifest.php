@@ -8,12 +8,34 @@ namespace Thallo\Render\Themes\Store;
 final class ThemeManifest
 {
     private const TOKEN = '~"[^"\\\\]*+(?:\\\\.[^"\\\\]*+)*+"|[{}\[\],]|[^"{}\[\],]++~As';
+    /** As {@see \Thallo\Render\Themes\ThemeReviews} takes it: a record's file has it in its name. */
+    private const LONGEST_NAME = 200;
     private const SPACE = " \t\n\r";
 
     /** Of an installed theme: its own, under the name it was given. */
     public static function named(string $json, string $name): string
     {
         return self::with($json, ['name' => $name]);
+    }
+
+    /**
+     * A name that the theme in this folder may be installed under, as near to the one in its theme.json as
+     * there is.
+     */
+    public static function nameFor(string $dir): string
+    {
+        $json = json_decode((string) @file_get_contents($dir . '/theme.json'), true);
+        $name = is_array($json) && is_string($json['name'] ?? null) ? $json['name'] : '';
+        if (ThemeRecord::isName($name) && $name !== 'default' && strlen($name) <= self::LONGEST_NAME) {
+            return $name;
+        }
+        $name = ltrim((string) preg_replace('/[^a-z0-9_-]+/', '-', strtolower($name)), '-_');
+        $name = rtrim(substr($name, 0, self::LONGEST_NAME), '-_');
+        return match ($name) {
+            '' => 'my-theme',
+            'default' => 'default-theme',
+            default => $name,
+        };
     }
 
     /**

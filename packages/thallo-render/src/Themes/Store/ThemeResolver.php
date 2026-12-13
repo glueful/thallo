@@ -100,6 +100,12 @@ final class ThemeResolver
         return $this->names ??= ['default', ...$this->siteNames()];
     }
 
+    /** Whether themes/ has a hand-copied folder of this name, used or not. */
+    public function hasFolder(string $name): bool
+    {
+        return is_dir("{$this->themesDir}/{$name}");
+    }
+
     /** Whether a hand-copied folder of this name is hidden, or would be: a deleted theme has a record too. */
     public function hasRecord(string $name): bool
     {

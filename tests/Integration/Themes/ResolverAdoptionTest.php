@@ -22,15 +22,16 @@ use Thallo\Core\Tests\Integration\Seo\Concerns\SeedsPublishedContent;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Render\ActiveThemeSource;
 use Thallo\Render\Console\ThemeCheckCommand;
+use Thallo\Render\Console\ThemeCloneCommand;
 use Thallo\Render\Http\Controllers\TemplatesAdminController;
 use Thallo\Render\Templates\TemplateCatalog;
 use Thallo\Render\Templates\TemplateRepository;
-use Thallo\Render\Templates\ThemeCloner;
 use Thallo\Render\ThemeConfigError;
 use Thallo\Render\ThemeLocator;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeCard;
+use Thallo\Render\Themes\ThemeChangeRefused;
 use Thallo\Render\Themes\ThemeChanges;
 use Thallo\Render\Themes\ThemeGallery;
 use Thallo\Render\Themes\ThemeReviews;
@@ -122,11 +123,10 @@ final class ResolverAdoptionTest extends AppTestCase
     public function testDuplicateCanCopyIt(): void
     {
         $theme = $this->installed(['templates/only-here.twig' => 'mine']);
-        $cloner = $this->container()->get(ThemeCloner::class);
         $copy = $theme->name . 'copy';
         $this->themeDirs[] = $this->themeDir($copy);
 
-        self::assertSame(['name' => $copy, 'path' => $this->themeDir($copy)], $cloner->clone($copy, $theme->name));
+        self::assertSame(0, $this->clone($copy, $theme->name));
         self::assertStringEqualsFile($this->themeDir($copy) . '/templates/only-here.twig', 'mine');
         $said = json_decode((string) file_get_contents($this->themeDir($copy) . '/theme.json'), true);
         self::assertSame("A copy of the {$theme->name} theme.", $said['description']);
@@ -145,12 +145,13 @@ final class ResolverAdoptionTest extends AppTestCase
             ->getContainer();
         self::assertSame('default', $container->get(ThemeLocator::class)->activePaths()['name']);
 
-        $answer = $container->get(TemplatesAdminController::class)
-            ->createTheme(Request::create('/x', 'POST', content: (string) json_encode(['name' => $name])));
-        self::assertSame(422, $answer->getStatusCode(), 'nobody makes a theme live by giving it a name');
-        self::assertDirectoryDoesNotExist($this->themeDir($name));
-
         $review = $container->get(ThemeReviews::class)->duplicate('default', 'ada', $name);
+        try {
+            $container->get(ThemeChanges::class)->duplicate($review->token, 'ada', false);
+            self::fail('nobody makes a theme live by giving it a name');
+        } catch (ThemeChangeRefused) {
+            self::assertDirectoryDoesNotExist($this->themeDir($name));
+        }
         $container->get(ThemeChanges::class)->duplicate($review->token, 'ada', true);
         $answer = $container->get(TemplatesAdminController::class)->index(Request::create('/x'));
         $data = json_decode((string) $answer->getContent(), true)['data'];
@@ -167,24 +168,25 @@ final class ResolverAdoptionTest extends AppTestCase
     /** The folder would be hidden by the record. A deleted theme's is cleared away first. */
     public function testACopyIsNotMadeUnderANameThatHasARecord(): void
     {
-        $cloner = $this->container()->get(ThemeCloner::class);
         $theme = $this->installed();
         $this->nextRequest();
-        try {
-            $cloner->clone($theme->name);
-            self::fail('it made a folder nobody would see');
-        } catch (\RuntimeException $e) {
-            self::assertStringContainsString($theme->name, $e->getMessage());
-        }
+        self::assertSame(1, $this->clone($theme->name), 'it would make a folder nobody sees');
         self::assertDirectoryDoesNotExist($this->themeDir($theme->name));
 
         $this->record($theme->markDeleted());
         $this->nextRequest();
         $this->themeDirs[] = $this->themeDir($theme->name);
-        $cloner->clone($theme->name);
+        self::assertSame(0, $this->clone($theme->name));
         $this->nextRequest();
         $resolved = $this->container()->get(ThemeResolver::class)->resolve($theme->name);
         self::assertSame($this->themeDir($theme->name), $resolved?->dir, 'the copy is seen');
+    }
+
+    /** With the command, as an owner does. */
+    private function clone(string $name, string $from = 'default'): int
+    {
+        return (new CommandTester($this->container()->get(ThemeCloneCommand::class)))
+            ->execute(['name' => $name, '--from' => $from], ['interactive' => false]);
     }
 
     public function testTheDoctorFindsIt(): void
@@ -316,9 +318,9 @@ final class ResolverAdoptionTest extends AppTestCase
                 }
                 $code = php_strip_whitespace((string) $file);
                 // /themes/ with a name after it, or a themes folder it was given with one; a pack's
-                // own default theme is no site's.
+                // own default theme is no site's, and the admin API's addresses are no folders.
                 $builds = preg_match(
-                    '~/themes/(?!default)|[tT]hemesDir(?:, \'/\'|\))* ?\. ?[\'"]/(?!default)~',
+                    '~(?<!/admin/render)/themes/(?!default)|[tT]hemesDir(?:, \'/\'|\))* ?\. ?[\'"]/(?!default)~',
                     $code,
                 );
                 if ($builds === 1 || str_contains($code, '/.installed') || str_contains($code, '/.incoming')) {

@@ -77,6 +77,22 @@ final class ThemeIncoming
         return $free ?? $this->name();
     }
 
+    /**
+     * As {@see path()}, for whoever only wants to say something about it: whose a folder is goes by its number
+     * alone, since finding out more makes a folder.
+     */
+    public function likelyPath(): string
+    {
+        for ($i = 1; $i <= self::MOST; $i++) {
+            $dir = $this->name() . ($i === 1 ? '' : "-{$i}");
+            $is = @lstat($dir);
+            if ($is === false || (!is_link($dir) && is_dir($dir) && $is['uid'] === $this->user)) {
+                return $dir;
+            }
+        }
+        return $this->name();
+    }
+
     private function name(): string
     {
         return "{$this->themesDir}/.incoming-" . ($this->user ??= self::user());

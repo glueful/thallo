@@ -1,0 +1,150 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Render\Console;
+
+use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Console\Output\OutputInterface;
+use Thallo\Render\Themes\ThemeReview;
+use Thallo\Render\Themes\ThemeText;
+
+/**
+ * Prints what a review or a check of a theme found. Every text in it may be the theme's own, so it is printed
+ * as text: on one line, and with nothing in it that the terminal or the console would act on.
+ */
+final class ThemeReviewPrinter
+{
+    public function __construct(private readonly OutputInterface $out)
+    {
+    }
+
+    /** What may go wrong comes first, and what the theme is after it. */
+    public function review(ThemeReview $review): void
+    {
+        $shown = $review->toArray();
+        if ($review->action === 'install') {
+            $this->out->writeln('<comment>A theme can run code in your visitors\' browsers. Only install one if you '
+                . 'trust where it came from.</comment>');
+        }
+        $this->section('It would be live at once on:', self::liveOn($review));
+        $card = $shown['card'];
+        $this->out->writeln('');
+        $this->line(implode('', [
+            "{$card['title']}",
+            $card['version'] === null ? '' : " {$card['version']}",
+            $card['author'] === null ? '' : " by {$card['author']}",
+            $review->source === null ? '' : ", a copy of {$review->source}",
+            ", as \"{$review->destination}\"",
+        ]));
+        $this->check($shown['check']);
+        $this->section('Left out of the zip, because a site uses its own:', $shown['left_out']);
+        $this->section('About the copy:', $shown['notices']);
+        $this->section(
+            'What was changed in the Theme editor under this name, and does not work with this theme:',
+            array_map(static fn (array $c): string => "{$c['file']}:{$c['line']} {$c['message']} (in "
+                . self::called($c['workspace']) . ')', $shown['conflicts']),
+            $shown['more']['conflicts'] ?? 0,
+        );
+        $this->section(
+            'Templates changed in the Theme editor under this name, used in place of the theme\'s own:',
+            array_map(static fn (array $o): string => implode(', ', $o['files'])
+                . ($o['more'] > 0 ? ", and {$o['more']} more" : '') . ' (in ' . self::called($o['workspace']) . ')', [
+                    ...$shown['overridden'],
+                ]),
+            $shown['more']['overridden'] ?? 0,
+        );
+    }
+
+    /** @param array<string,mixed> $check {@see \Thallo\Render\Themes\Check\ThemeCheckResult::toArray()} */
+    public function check(array $check): void
+    {
+        $counts = $check['counts'];
+        $this->out->writeln(implode(', ', [
+            self::count($counts['templates'], 'template'),
+            self::count($counts['stylesheets'], 'stylesheet'),
+            self::count($counts['fonts'], 'font'),
+        ]));
+        $place = static fn (array $p): string => "{$p['file']}:{$p['line']} {$p['message']}";
+        $more = $check['more'] ?? [];
+        // The rest of the problems: these three come first among them.
+        $others = count($check['stops']) + count($check['stops_with_page_cache']) + count($check['unread']);
+        foreach (
+            [
+                ['Stops the site using this theme:', 'stops', $check['stops']],
+                [
+                    'Stops the site using this theme once the page cache is on (RENDER_CACHE_ENABLED is off now):',
+                    'stops_with_page_cache',
+                    $check['stops_with_page_cache'],
+                ],
+                ['Could not be checked (the site uses the theme without them):', 'unread', $check['unread']],
+                [
+                    'Template rules (these do not take a copied theme off the site):',
+                    'problems',
+                    array_slice($check['problems'], $others),
+                ],
+                ['CSS to look at (these do not stop the site using the theme):', 'warnings', $check['warnings']],
+                ['Worth knowing:', 'notices', $check['notices']],
+            ] as [$title, $key, $found]
+        ) {
+            $this->section($title, array_map($place, $found), $found === [] ? 0 : $more[$key] ?? 0);
+        }
+        $this->section("Runs in your visitors' browsers (what could be found):", array_map(
+            static fn (array $s): string => "{$s['file']}:{$s['line']} {$s['what']}",
+            $check['scripts'],
+        ), $more['scripts'] ?? 0);
+        $this->section(
+            'Not checked, because the template rules never allow them:',
+            $check['disk_only'],
+            $more['disk_only'] ?? 0,
+        );
+    }
+
+    /** @param list<string> $lines */
+    public function section(string $title, array $lines, int $more = 0): void
+    {
+        if ($lines === []) {
+            return;
+        }
+        $this->out->writeln(['', $title]);
+        foreach ($lines as $line) {
+            $this->line('  ' . $line);
+        }
+        $more === 0 ?: $this->line("  and {$more} more");
+    }
+
+    /**
+     * Who would have the theme at once, or has chosen its name and would have it later.
+     *
+     * @return list<string>
+     */
+    public static function liveOn(ThemeReview $review): array
+    {
+        $shown = $review->toArray();
+        $names = [];
+        $chose = $shown['reserved']['workspaces'] ?? [];
+        foreach ([...array_column($shown['goes_live_on'], 'workspace'), ...$chose] as $workspace) {
+            $names[(string) $workspace['uuid']] = self::called($workspace);
+        }
+        $isRenderTheme = $shown['reserved']['render_theme'] ?? false;
+        return [...array_values($names), ...($isRenderTheme ? ['wherever RENDER_THEME is used'] : [])];
+    }
+
+    public static function count(int $number, string $what): string
+    {
+        return "{$number} {$what}" . ($number === 1 ? '' : 's');
+    }
+
+    /** @param array<string,mixed> $workspace */
+    private static function called(array $workspace): string
+    {
+        $name = $workspace['name'] === null ? 'this site' : "\"{$workspace['name']}\"";
+        return $workspace['active'] ? $name : "{$name} (not active now)";
+    }
+
+    private function line(string $text): void
+    {
+        $indent = str_repeat(' ', strspn($text, ' '));
+        $this->out->writeln($indent . OutputFormatter::escape(ThemeText::plain($text)));
+    }
+}
