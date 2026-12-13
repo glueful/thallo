@@ -215,12 +215,17 @@ final class ThemeDuplicateTest extends AppTestCase
         self::assertFileDoesNotExist($this->themeDir($name));
     }
 
-    /** Where .installed is on another disk. */
+    /** Where .installed is on another disk. The web user reads it there too, whatever the umask. */
     public function testAVersionThatCannotBeMovedIsCopied(): void
     {
         $name = $this->free();
         $review = $this->services()->reviews()->install($this->upload(), self::ADA, $name);
-        self::assertStringContainsString("\ndone\n", $this->child($review, 'no-move'));
+        $umask = umask(0077);
+        try {
+            self::assertStringContainsString("\ndone\n", $this->child($review, 'no-move'));
+        } finally {
+            umask($umask);
+        }
         $this->nextRequest();
         $dir = (string) $this->container()->get(ThemeResolver::class)->resolve($name)?->dir;
         self::assertStringEqualsFile($dir . '/templates/a.twig', 'a');

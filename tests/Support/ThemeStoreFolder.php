@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Support;
 
+use Thallo\Render\Themes\Store\ThemeIncoming;
+
 /** A temporary themes folder for the store's own tests, removed after each. */
 trait ThemeStoreFolder
 {
@@ -36,6 +38,12 @@ trait ThemeStoreFolder
     private static function incoming(): string
     {
         return '.incoming-' . posix_geteuid();
+    }
+
+    /** Has the folder for what waits made, as whatever is put there does. */
+    private static function open(ThemeIncoming $incoming): void
+    {
+        $incoming->in(static fn (string $dir): string => $dir);
     }
 
     /** A version folder with its lease file, as an install leaves them. */

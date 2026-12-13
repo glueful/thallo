@@ -9,6 +9,7 @@ use Glueful\Cache\CacheStore;
 use Glueful\Events\EventService;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Log\AbstractLogger;
+use Psr\Log\LoggerInterface;
 use Thallo\Contracts\Settings\ThemeChanged;
 use Thallo\Contracts\Themes\ThemeChangeBusy;
 use Thallo\Contracts\Themes\ThemeChangeLock;
@@ -21,6 +22,7 @@ use Thallo\Core\Tests\Support\HeldThemeLock;
 use Thallo\Core\Tests\Support\ThemeFixture;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\Themes\Store\ResolvedTheme;
+use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeLease;
 use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\ThemeResolver;
@@ -189,11 +191,54 @@ final class ThemeInstallTest extends AppTestCase
         $second = $reviews->install($upload, self::ADA, $two);
 
         self::assertSame($one, $this->install($first)->name);
+        self::assertTrue($this->isWaiting($upload), 'the other tab needs it');
         self::assertSame($two, $this->install($second)->name);
+        self::assertFalse($this->isWaiting($upload));
         foreach ([$one, $two] as $name) {
             $dir = (string) $this->container()->get(ThemeResolver::class)->resolve($name)?->dir;
             self::assertSame($name, json_decode((string) file_get_contents($dir . '/theme.json'), true)['name']);
         }
+    }
+
+    /** Where a deploy gives everything to another user, nobody would ever clear it away. */
+    public function testAnUploadGoesOnceItIsInstalled(): void
+    {
+        $this->install($this->review($this->free()));
+        self::assertDirectoryDoesNotExist($this->incoming());
+    }
+
+    /** One for a name that was taken, before the owner chose another, and one that was left open. */
+    public function testAReviewThatCannotBeConfirmedDoesNotKeepTheUpload(): void
+    {
+        $upload = $this->upload();
+        $reviews = $this->services()->reviews();
+        self::assertFalse($reviews->install($upload, self::ADA, $this->theme())->installable());
+        $old = $this->fileOf($reviews->install($upload, self::ADA, $this->free()));
+        $json = (string) file_get_contents($old);
+        file_put_contents($old, preg_replace_callback(
+            '/"created":(\d+)/',
+            static fn (array $found): string => '"created":' . ((int) $found[1] - ThemeIncoming::LIFETIME),
+            $json,
+        ));
+        $this->install($reviews->install($upload, self::ADA, $this->free()));
+        self::assertFalse($this->isWaiting($upload));
+    }
+
+    public function testAnUploadThatCannotBeRemovedDoesNotUndoTheInstall(): void
+    {
+        $name = $this->free();
+        $review = $this->review($name);
+        $folder = "{$this->incoming()}/{$review->upload}";
+        chmod($folder, 0500);
+        if (is_writable($folder)) {
+            self::markTestSkipped('This user is not held back by file permissions.');
+        }
+        $log = $this->createMock(LoggerInterface::class);
+        $log->expects(self::once())->method('error')->with(self::stringContains("{$name} was installed, but"));
+        $changes = $this->services()->changes(logger: $log);
+        self::assertSame($name, $changes->install($review->token, self::ADA, false)->name);
+        $this->nextRequest();
+        self::assertNotNull($this->container()->get(ThemeResolver::class)->resolve($name));
     }
 
     public function testATokenIsForItsOwnActionUserAndOnce(): void
@@ -519,6 +564,11 @@ final class ThemeInstallTest extends AppTestCase
     private function install(ThemeReview $review, bool $live = false): ResolvedTheme
     {
         return $this->services()->changes()->install($review->token, self::ADA, $live);
+    }
+
+    private function isWaiting(string $upload): bool
+    {
+        return $this->container()->get(ThemeUploads::class)->dir($upload, self::ADA) !== null;
     }
 
     private function assertNothingIsInstalled(string $name): void

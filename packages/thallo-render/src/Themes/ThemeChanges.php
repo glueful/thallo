@@ -225,9 +225,7 @@ final class ThemeChanges
     private function copy(ThemeReview $review, \Closure $from): ThemeCopy
     {
         $this->themes->forget();
-        $dir = $from() ?? throw $this->changed($review, $review->upload !== null
-            ? 'The upload is no longer there. Upload the theme again.'
-            : "\"{$review->source}\" is no longer there, or cannot be read.");
+        $dir = $from() ?? throw $this->gone($review);
         try {
             $copy = $review->upload !== null
                 ? ThemeCopy::ofUpload($this->incoming, $dir, $review->destination)
@@ -235,6 +233,7 @@ final class ThemeChanges
         } catch (\InvalidArgumentException $e) {
             throw $this->refused($review, ThemeChangeRefused::PROBLEMS, $e->getMessage(), previous: $e);
         } catch (\RuntimeException $e) {
+            $from() ?? throw $this->gone($review);
             $this->refuseUnlessReadable($review, $dir);
             throw $this->unwritable($review, $e);
         }
@@ -245,6 +244,15 @@ final class ThemeChanges
             throw $e;
         }
         return $copy;
+    }
+
+    /** What was to be copied is not there, or no more: the same confirmation, sent twice, may have taken it. */
+    private function gone(ThemeReview $review): ThemeChangeRefused
+    {
+        $this->find($review->token, $review->userUuid, $review->action);
+        return $this->changed($review, $review->upload !== null
+            ? 'The upload is no longer there. Upload the theme again.'
+            : "\"{$review->source}\" is no longer there, or cannot be read.");
     }
 
     /** A copy that failed may have failed over what is to be copied: a link that leads nowhere, say. */
@@ -324,6 +332,11 @@ final class ThemeChanges
     {
         if ($this->isDoneAlready($review, $copy)) {
             $this->reviews->used($review);
+            try {
+                $this->letUploadGo($review);
+            } catch (\RuntimeException) {
+                // It goes when its hour is over.
+            }
             throw $this->refused(
                 $review,
                 ThemeChangeRefused::TAKEN,
@@ -586,6 +599,7 @@ final class ThemeChanges
         $this->themes->forget(); // for whoever asks, in what follows
         $rest = [
             'used' => fn () => $this->reviews->used($review),
+            'let go' => fn () => $this->letUploadGo($review),
             // Pages are kept by the theme they were made with, so none of these is ever served for the new
             // one. It is for a theme that had this name before, and to leave nothing behind.
             'told' => fn () => $effects === [] ? null : $this->events->dispatch(new ThemeChanged($name)),
@@ -601,6 +615,17 @@ final class ThemeChanges
                 $this->logger?->error("[Thallo] The theme {$name} was {$action}, but not everything after it was "
                     . "done: {$e->getMessage()}");
             }
+        }
+    }
+
+    /**
+     * It is installed, so its upload goes: after a deploy that gives everything to another user nobody would
+     * clear it away. Where it is reviewed under another name as well, the last to be installed takes it.
+     */
+    private function letUploadGo(ThemeReview $review): void
+    {
+        if ($review->upload !== null && !$this->reviews->needUpload($review->upload)) {
+            $this->uploads->discard($review->upload, $review->userUuid);
         }
     }
 
