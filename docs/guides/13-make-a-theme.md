@@ -26,9 +26,12 @@ The default theme ships inside the `glueful/thallo-render` pack. You never edit 
    ```
 
    The name must start with a lower-case letter or digit and hold only lower-case letters,
-   digits, dashes and underscores. `default` is refused, and so is a name that a theme already has,
-   or that the site is already set to use: a copy never goes live by itself. `--from=<theme>` copies
-   one of your own themes instead of the default.
+   digits, dashes and underscores, 200 at most. `default` is refused, and so is a name that a theme
+   already has. `--from=<theme>` copies one of your own themes instead of the default.
+
+   A copy never goes live by itself. If the site, a workspace or `RENDER_THEME` is already set to use
+   the name, the command says where and makes nothing. Add `--live` to make the copy there all the
+   same: it then asks, and the copy is live at once.
 
 2. Look at what you got:
 
@@ -45,11 +48,12 @@ The default theme ships inside the `glueful/thallo-render` pack. You never edit 
    gone, and `description` says which theme it came from. The screenshot is kept, which is true
    until you change the look.
 
-The `themes/` directory has to be writable by whoever runs the command.
+The `themes/` directory has to be writable by whoever runs the command. If the copy is made on the
+server itself, [keep it through your deploys](../production.md#themes-on-the-server).
 
 ## Make the theme live
 
-1. Open **Site › Appearance** in the admin. The **Theme** card shows a card per theme; the one
+1. Open **Site › Appearance** in the admin. The **Theme** tab shows a card per theme; the one
    being served is badged **Live**.
 2. Press your theme's card. It says **Chosen — Save to make it live**, and the preview beside the
    cards switches to it.
@@ -223,8 +227,8 @@ The copy carries all of this already. Keep it as you rewrite the markup.
   canvas; the editor finds them by that, never by your classes, which is why the classes are
   yours to change.
 - **Behaviour is the pack's.** Keep `{{ runtime_script() }}` in a copied `layout.twig`: the
-  carousel, tabs, navigation, colour mode and forms all run from it. Themes ship CSS, not
-  JavaScript.
+  carousel, tabs, navigation, colour mode and forms all run from it, so a theme needs no JavaScript
+  of its own.
 - **Ken Burns.** Where a block sets a picture drifting, the picture stays the direct child of the
   element that carries the frame's target, and you set no `transform` of your own on it. An `<img>`
   in a `<picture>` counts: the `<picture>` is the direct child, and the `<img>` is what moves.
@@ -238,7 +242,10 @@ The copy carries all of this already. Keep it as you rewrite the markup.
 templates** permission.
 
 The switcher at the top left chooses which theme you are editing, and the button beside it
-duplicates that theme into a new `themes/{name}` folder — the same copy the command makes. The
+duplicates that theme into a new `themes/{name}` folder — the same copy the command makes. If the
+name you give is already in use, the dialog says where, and makes the copy only once you tick **Make it
+live on: …**. On an install with workspaces, the button is there only for somebody who
+[may change the themes](../concepts/08-workspaces.md#who-may-change-the-themes). The
 list below groups the theme's files by folder, each badged with where it comes from: `db`,
 `theme`, `package` or `default`.
 
@@ -259,8 +266,12 @@ which is the one difference from editing on disk, where nothing checks your work
 $ php glueful render:theme:check my-theme
 ```
 
-It lists every problem as file, line and message, and exits 1 when there is one. Problems come in
-these lists:
+It lists every problem as file, line and message, and exits 1 when there is one. Give it a zip
+instead of a name, `php glueful render:theme:check my-theme.zip`, to check a theme that is not on the
+site yet. It installs nothing.
+
+A theme in a zip is held to more than a folder you copied to the server: **any** problem, in any of
+these lists, keeps it from being installed. Problems come in these lists:
 
 - **Stops the site using this theme**: a missing `templates/`, and what is wrong in its `theme.json`
   and its stylesheets. Such a theme has no card, and look here when the site has dropped the one you
@@ -298,6 +309,76 @@ when it cannot tell, such as a link a template may join from parts, or a file it
 its end. It lists up to 50 for one file. That list is a help when you are handed somebody else's
 theme, not a guarantee. `blocks/html.twig` and `blocks/shortcode.twig` are never checked, because the
 policy does not allow what they do.
+
+## Package the theme as a zip
+
+A zip is how you hand a theme to somebody who installs it
+[on the Appearance page](01-appearance.md#upload-a-theme) or in a terminal.
+
+The easiest way is to let Thallo make it: **Site › Appearance**, the three dots on the theme's card,
+**Download…**. It leaves out what may not be in it, and says whether another site would refuse it.
+
+To make it yourself, zip the theme's folder, or what is in it. One folder around the theme is fine, and
+its name does not matter. With anything beside that folder, the zip is refused. It may hold:
+
+| Where | What |
+|---|---|
+| The top | `theme.json`, which must be there and may have 1 MB at most. The screenshot, as `.png`, `.jpg`, `.jpeg` or `.webp`. Documentation: `.md` and `.txt` files, and files named `LICENSE`, `LICENCE`, `COPYING`, `NOTICE` or `OFL`. |
+| `templates/` | `.twig` files and nothing else. |
+| `assets/` | `.css`, `.js`, `.mjs`, `.json`, `.map`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf`, and the same documentation. |
+
+A theme may have CSS only: without a `templates/` folder every page uses the default theme's templates.
+Its `theme.json` still needs its [required keys](#what-themejson-declares).
+
+**Refused**, with the name of the file:
+
+- Any other file, such as `package.json`, a `.scss` source, a video, or anything with a PHP ending.
+  Keep your build tools outside the theme's folder.
+- A name with a space, an accent or a sign other than a dot, a hyphen or an underscore. Two names that
+  differ only in capitals.
+- A path of more than 200 characters or 12 folders.
+- A link, and a file protected with a password.
+
+**Left out**, and the theme is installed without them:
+
+- Hidden files, and what macOS and Windows add by themselves: `__MACOSX`, `.DS_Store`, `Thumbs.db`,
+  `desktop.ini`.
+- `blocks/html.twig` and `blocks/shortcode.twig`. Every site uses the default theme's.
+
+The zip may have 20 MB, its files 50 MB once unpacked, and there may be 2,000 of them. A site can
+[set other limits](../reference/02-configuration.md#what-an-uploaded-theme-may-be), and its server may
+take less. The templates have [limits of their own](#check-the-theme), and the stylesheets that
+`theme.json` lists may have 8 MB together. A check that has not ended after about 20 seconds refuses
+the theme too.
+
+`name` in `theme.json` is the folder name the site suggests. Whoever installs the theme can change it,
+and their site then writes the new name into its own copy. Set `title`, `version` and `author`: they
+are what that person sees before they decide.
+
+Check the zip before you send it:
+
+```bash
+$ php glueful render:theme:check my-theme.zip
+```
+
+## Install a theme in a terminal
+
+Use this where the server does not let the site write to `themes/`, or where the zip is larger than
+the server takes as an upload:
+
+```bash
+$ php glueful render:theme:install my-theme.zip
+```
+
+It shows what the Appearance page shows, and then asks whether you trust where the theme came from.
+`--name=another-name` installs it under another name. Where the name is in use the theme would be live
+at once, so the command stops, unless you add `--live`. In a script, where nobody can answer, add
+`--yes`. The theme is then on the Appearance page, and you
+[make it live](#make-the-theme-live) there.
+
+An installed theme is kept in `themes/.installed/`, not in `themes/{name}/`. Do not change files in
+there. To change its templates, use the Theme editor. To change its other files, duplicate it: the copy
+is an ordinary folder, `themes/{name}/`.
 
 ## Check it worked
 

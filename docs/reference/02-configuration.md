@@ -41,7 +41,7 @@ the config name each answers to:
 | Config name | Holds |
 |---|---|
 | `thallo` | Site name, the delivery API's page sizes and cache, preview token lifetime, the capability map, the publish scheduler switch, the update check, version retention |
-| `render` | The theme, the homepage entry, listing types, the render cache, custom CSS size |
+| `render` | The theme, the homepage entry, listing types, the render cache, custom CSS size, [what an uploaded theme may be](#what-an-uploaded-theme-may-be) |
 | `search` | The search engine and Meilisearch index |
 | `seo` | Title template, `og:image` default, per-type fallback fields, `robots.txt` groups |
 | `analytics` | Analytics retention and query limits |
@@ -152,6 +152,12 @@ are at `/v1` whatever you set there.
 
 `config/database.php` holds the MySQL and SQLite blocks, the pool sizes and the query-cache
 settings (`QUERY_CACHE_ENABLED`, `QUERY_CACHE_TTL`, `QUERY_CACHE_STORE`).
+
+A pooler between the site and the database, such as PgBouncer, must not be in statement mode.
+Installing a theme holds a transaction open for as long as it takes, so that no other theme change runs
+beside it, and statement mode allows none. The install is then refused with "The database could not
+keep other theme changes out." That transaction has a database connection of its own, so the same
+message appears when the database has no connection left to give.
 
 ## Mail
 
@@ -284,7 +290,7 @@ managed at `/v1/admin/subscriptions/plans`, which needs platform authority.
 | `RENDER_CACHE_ENABLED` | `true` | The full-page render cache. Set it to `false` while theming. |
 | `RENDER_CACHE_TTL` | `3600` | Seconds a rendered page is held. Surrogate tags do the real invalidation; on a cache driver without tags this is the only bound. |
 | `RENDER_AVAILABILITY_EDGE_GRACE` | `300` | Seconds before the CDN purge that follows a change in the switched-on features is repeated. A retry window, not a staleness bound. |
-| `RENDER_DB_TEMPLATES` | `true` | Templates edited in the admin, layered over the theme's files. `false` also unregisters the template admin routes. |
+| `RENDER_DB_TEMPLATES` | `true` | Templates edited in the admin, layered over the theme's files. `false` also unregisters the template admin routes, and those that upload, install, duplicate and download a theme. |
 | `CUSTOM_CSS_MAX_BYTES` | `262144` | The size cap on the site's custom stylesheet. |
 | `THALLO_COLOR_MODE_ENABLED` | `true` | The colour mode of a site that has not chosen one in **Appearance › Design › Colour mode**: `true` is System (visitors' devices decide, and the Color mode block lets them switch), `false` is Light (no toggle, no dark CSS, whatever the visitor prefers). A site's own choice wins. |
 | `THALLO_BRAND_COLORS_MAX` | `3` | How many brand colours a site may have at once (`theme.brand_colors.max`), from `0` to `12`; anything above 12 reads as 12. `0` turns brand colours off: Appearance hides them and blocks naming one apply no colour. Lowering it removes nothing — existing colours keep rendering and stay editable, and **Add colour** waits until there are fewer. |
@@ -293,6 +299,29 @@ managed at `/v1/admin/subscriptions/plans`, which needs platform authority.
 | `CACHE_TTL` | `3600` | Default cache lifetime, in seconds. |
 | `CACHE_TAGS` | `true` | Tagged cache entries. |
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DB` | `127.0.0.1`, `6379`, none, `0` | Used by the Redis cache store and the Redis queue driver. |
+
+### What an uploaded theme may be
+
+Three limits on the zip of a theme, under `themes` in the `render` config. They have no `.env` key.
+They hold for an upload in the admin and for `render:theme:install` alike.
+
+| Key | Default | What it does |
+|---|---|---|
+| `max_zip_bytes` | `20971520` (20 MB) | The size of the zip. PHP and the web server may [take less](../production.md#themes-on-the-server). |
+| `max_unpacked_bytes` | `52428800` (50 MB) | The size of its files together, counted as they are unpacked. |
+| `max_files` | `2000` | How many files it may hold. The zip may list ten times as many entries, with folders and hidden files. |
+
+To change one, create `config/render.php` in the project with that key alone:
+
+```php
+<?php
+
+return [
+    'themes' => [
+        'max_zip_bytes' => 41943040,
+    ],
+];
+```
 
 ## Logging
 

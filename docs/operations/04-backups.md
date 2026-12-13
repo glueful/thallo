@@ -6,20 +6,21 @@ order: 4
 summary: "What to back up, the backup job that ships, and how to restore a site."
 ---
 
-A Thallo site lives in three places: a PostgreSQL database, the files under `storage/`, and
-`.env`. Lose one and the other two cannot rebuild it. This page says what to copy, what the
+A Thallo site lives in four places: a PostgreSQL database, the files under `storage/`, the themes
+under `themes/`, and `.env`. Lose one and the others cannot rebuild it. This page says what to copy, what the
 scheduled backup job in `config/schedule.php` does and does not do, how to put a site back, and
 how to carry content alone to another install.
 
-## The three things a site is made of
+## The four things a site is made of
 
 | What | Where | Holds |
 |---|---|---|
 | The database | The PostgreSQL database named by `DB_PGSQL_DATABASE` in `.env` | Content types, entries and their drafts, versions, publications and routes; block types; style classes; the header and footer; navigation menus; site settings; redirects; form submissions; users and roles; the media library's records |
 | Uploaded files | `storage/uploads` | Every file in the media library. The records are in the database; the bytes are here |
+| Themes | `themes/` | The themes installed or duplicated on the server, which are nowhere else. Installed ones are in the hidden folder `themes/.installed/` |
 | Keys and configuration | `.env` | `APP_KEY`, `TOKEN_SALT`, `JWT_KEY`, `SETUP_TOKEN`, the database connection, and everything else the install is configured with |
 
-Your own code — `app/`, `routes/`, `config/`, `themes/{name}/` and `database/migrations/` —
+Your own code — `app/`, `routes/`, `config/`, the themes you write and `database/migrations/` —
 belongs in version control. An upgrade never rewrites it; see
 [upgrading](../upgrading.md).
 
@@ -44,14 +45,18 @@ $ pg_dump --host=localhost --port=5432 --username=my_site --format=plain --file=
 database name from `DB_PGSQL_HOST`, `DB_PGSQL_PORT`, `DB_PGSQL_USERNAME` and
 `DB_PGSQL_DATABASE` there too. Do not write the password into a script other people can read.
 
-Then the uploaded files and `.env`:
+Then the uploaded files, the themes and `.env`:
 
 ```bash
 $ tar -czf /path/to/backups/my_site-uploads-2026-09-22.tar.gz -C /path/to/my-site storage/uploads
+$ tar -czf /path/to/backups/my_site-themes-2026-09-22.tar.gz --exclude='themes/.incoming-*' -C /path/to/my-site themes
 $ cp /path/to/my-site/.env /path/to/backups/my_site-env-2026-09-22
 ```
 
-Keep the three together and treat them as one secret: the `.env` copy carries every key the site
+Install and duplicate no theme while the themes are copied, or the copy may have half of one. The
+`themes/.incoming-*` folders hold uploads that wait for an answer; leave them out.
+
+Keep the four together and treat them as one secret: the `.env` copy carries every key the site
 has, and the dump carries every account and every draft.
 
 If the media library is on the `s3` disk instead (`UPLOADS_DISK` in `.env`, the disks in
@@ -111,7 +116,33 @@ copy `storage/backups` somewhere else as well.
    $ tar -xzf /path/to/backups/my_site-uploads-2026-09-22.tar.gz -C /path/to/my-site
    ```
 
-5. **Finish the install.**
+5. **Restore the themes.** Let nobody install or duplicate a theme until this is done. Unpack the copy
+   somewhere else first:
+
+   ```bash
+   $ mkdir /path/to/unpacked
+   $ tar -xzf /path/to/backups/my_site-themes-2026-09-22.tar.gz -C /path/to/unpacked
+   ```
+
+   If it has a `themes/.installed/` folder, put the `.json` files in there back first. Each is the
+   record that names an installed theme's folder, and a folder that no record names is cleared away by
+   the next theme change once it is an hour old.
+
+   ```bash
+   $ mkdir -p /path/to/my-site/themes/.installed
+   $ cp -p /path/to/unpacked/themes/.installed/*.json /path/to/my-site/themes/.installed/
+   ```
+
+   Then everything else:
+
+   ```bash
+   $ cp -Rp /path/to/unpacked/themes/. /path/to/my-site/themes/
+   ```
+
+   The user that PHP runs as has to read all of it, and to write to it if the site installs themes:
+   see [themes on the server](../production.md#themes-on-the-server).
+
+6. **Finish the install.**
 
    ```bash
    $ php glueful thallo:provision
@@ -123,7 +154,7 @@ copy `storage/backups` somewhere else as well.
    already holds. **Never pass `--force` on a restore:** that regenerates `APP_KEY`, `TOKEN_SALT`
    and `JWT_KEY`, which is the one mistake this page exists to prevent.
 
-6. **Re-drive the read side** if pages are missing or stale afterwards:
+7. **Re-drive the read side** if pages are missing or stale afterwards:
 
    ```bash
    $ php glueful thallo:resync
@@ -192,6 +223,8 @@ backup nobody has restored is not yet a backup.
 - You sign in to the admin with an account from before the restore — which means `JWT_KEY` and
   the users table came back together.
 - **Media** shows its thumbnails, and a page on the public site renders with its images.
+- **Site › Appearance** shows a card for each of your themes, and the one that was live is badged
+  **Live**.
 
 If something is wrong after all of that, work through
 [health checks and troubleshooting](05-troubleshooting.md).

@@ -36,8 +36,63 @@ Press a card to choose it, or move the choice with the arrow keys. A chosen them
 live one says **Chosen — Save to make it live**, and the preview switches to it. The tab is absent
 on an install whose renderer serves no theme list, and Appearance then opens on **Colours**.
 
+**Save** is refused when a template you changed in the Theme editor for that theme needs a file the
+theme does not have. The message under the cards names the template and what it is missing. Correct
+the template, or delete your change, and save again.
+
 What a theme is, and how to make one: [themes](../concepts/04-themes.md) and
 [make your own theme](13-make-a-theme.md).
+
+## Upload a theme
+
+You have the theme as a `.zip` file, from its author or from another Thallo site. Besides what opens
+this page, you need the **Manage templates** permission. On an install with [workspaces](../concepts/08-workspaces.md#who-may-change-the-themes)
+you must also be allowed to open every workspace. Without these there is no **Upload theme** button.
+
+1. On the **Theme** tab, press **Upload theme** and choose the zip. The dialog says how large it may
+   be. Thallo then checks the theme, which can take half a minute, and shows what it is: its picture,
+   its author, and how many templates, stylesheets and fonts it has. Nothing is installed yet.
+2. If the theme has problems, you get a list of them, each with its file and line, and no **Install**
+   button. Send the list to the theme's author, or press **Choose another zip**.
+3. Look at **Folder name**, the theme's name on the server. Change it if another theme has that name
+   already: an upload never replaces a theme.
+4. Read what the theme runs in your visitors' browsers. The list is what Thallo could find, and there
+   may be more. Tick **I trust where this theme came from.** only if you do:
+   [what a theme can do](../operations/06-security.md#what-a-theme-can-do) says why it matters.
+5. Press **Install**. The theme gets a card like the others. Press the card to see the theme in the
+   preview, and **Save** to make it live.
+
+**A name that is in use goes live at once.** Your site may already be set to use a theme of that name,
+one that was removed, for example. The dialog then says where, and asks you to tick **Make it live
+on: …** as well. The button reads **Install and make live**, and visitors get the theme without a
+**Save**. To look at the theme first, give it another folder name.
+
+Templates that were changed in the Theme editor under the same name are used in place of the new
+theme's own. The dialog lists them. If one of them cannot work with the new theme, and the theme would
+be live with it, the theme is not installed under that name.
+
+An upload waits for an hour. After that, upload the zip again.
+
+If **Upload theme** is greyed out, the server does not let the site add themes. The reason is beside
+the button, with the command that installs the zip in a terminal instead. Whoever runs the server finds
+both in [themes on the server](../production.md#themes-on-the-server).
+
+## Download a theme
+
+Download a theme to keep a copy, to change it on your own computer, or to use it on another site. This
+too needs the **Manage templates** permission.
+
+1. Press the button with three dots on the theme's card, and choose **Download…**.
+2. Leave **With the changes made in the Theme editor** ticked to get the theme as your site shows it.
+   Without it you get the files as they are on the server.
+3. Read what the dialog says. **Not in the zip** lists what is left out, such as `custom.css`, which
+   belongs to your site and not to the theme. If another site would refuse the zip, the dialog says
+   why, and you can still press **Download anyway**.
+4. Press **Download**.
+
+The zip holds the theme alone: no pages, no images from the media library, and nothing you chose on
+this page. To install a copy of the default theme, give it another folder name, because `default` is
+taken.
 
 ## Set the accent and neutral colours
 

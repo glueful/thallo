@@ -55,7 +55,8 @@ A workspace owns:
 The install shares:
 
 - **User accounts.** One person has one account and can be a member of several workspaces.
-- **The code.** Packs, extensions and the themes on disk are the same files for everybody.
+- **The code.** Packs, extensions and the themes on disk are the same files for everybody, so
+  [changing the themes](#who-may-change-the-themes) takes more than a role in one workspace.
 - **The capability switchboard.** `capability.<id>.enabled` is an install-wide row: switching
   **Search** off switches it off for every workspace.
 - **A handful of install-wide settings** that have to be readable before a request knows its
@@ -117,6 +118,22 @@ Membership decides access, and it decides it first. Someone with no membership i
 workspace, whatever they hold elsewhere. The one way past that is a platform operator: an account
 holding `tenancy.access_any` can turn on **Operate as platform administrator** and act in a
 workspace it does not belong to. Each escalation that is granted is written to the audit log.
+
+## Who may change the themes
+
+Every workspace chooses from the same themes, and a new theme can go live in a workspace whose setting
+already names it. So with workspaces on, uploading, installing and duplicating a theme each take two
+permissions: `templates.manage`, and `tenancy.access_any`, which opens every workspace. Of the roles a
+new install has, only **Superuser** holds both. The `owner` and `admin` roles of a workspace bring only
+the first, and without the second there is no **Upload theme** on the Appearance page, and no button
+that duplicates a theme in the Theme editor.
+
+What touches one workspace takes no more than a role in it: choosing its theme, editing the theme's
+templates for it, and downloading a theme. A download has the changes of the workspace you are working
+in, and of no other.
+
+Before a theme goes live anywhere without a **Save**, the dialog lists the workspaces where it would,
+suspended ones and those in the trash included, and asks for a separate yes.
 
 ## Turning workspaces on is a change, not a switch
 
