@@ -46,7 +46,12 @@ final class RenderTemplateLoader implements LoaderInterface
 
     public function getCacheKey(string $name): string
     {
-        return $this->db->exists($name) ? $this->db->getCacheKey($name) : $this->fs->getCacheKey($name);
+        if (!$this->db->exists($name)) {
+            return $this->fs->getCacheKey($name);
+        }
+        // What is compiled may be the file that took the edit's place, so the key says which file that is.
+        $key = $this->db->getCacheKey($name);
+        return $this->fs->exists($name) ? $key . ':file:' . $this->fs->getCacheKey($name) : $key;
     }
 
     public function isFresh(string $name, int $time): bool
@@ -54,7 +59,7 @@ final class RenderTemplateLoader implements LoaderInterface
         if (!$this->db->exists($name)) {
             return $this->fs->isFresh($name, $time);
         }
-        // What is compiled under the edit's key may be the file that took its place.
+        // A newer version of that file is compiled again.
         return $this->db->isFresh($name, $time) && (!$this->fs->exists($name) || $this->fs->isFresh($name, $time));
     }
 }

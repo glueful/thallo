@@ -127,6 +127,8 @@ final class RenderController
         private readonly ?\Thallo\Render\Style\ColorsArtifacts $colorsArtifacts = null,
         /** Which folder a preview's theme is, and which one a revision in an asset's URL was. */
         private readonly ?ThemeResolver $themeResolver = null,
+        /** Keeps which template edits pass the policy, for a themed preview. */
+        private readonly ?\Glueful\Cache\CacheStore $templateAnswers = null,
     ) {
     }
 
@@ -410,6 +412,7 @@ final class RenderController
                 )
                 : null;
             $db?->logTo($this->logger);
+            $db?->rememberIn($this->templateAnswers);
             $factory = new TwigFactory(
                 $locator,
                 $this->extension,
