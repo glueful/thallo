@@ -424,6 +424,86 @@ final class ThemeReplaceTest extends AppTestCase
         self::assertSame('three', $this->homeOf($name));
     }
 
+    /** Somebody removed the folder of all its versions, and the record stayed. The change makes it again. */
+    public function testAThemeWhoseVersionsWereAllRemovedIsRepaired(): void
+    {
+        $name = $this->copiedByHand('by hand');
+        $this->replaceWith($name, 'two');
+        $this->choose($name);
+        exec('rm -rf ' . escapeshellarg("{$this->themesDir()}/.installed/{$name}"));
+        $this->nextRequest();
+        $review = $this->replaceReview($name, 'three');
+        self::assertCount(1, $review->toArray()['notices']);
+        $this->services()->changes()->replace($review->token, self::ADA, true);
+        self::assertSame('three', $this->homeOf($name));
+        self::assertSame(ThemeRecord::FOLDER, $this->recordOf($name)?->previous);
+        $this->putBack($name);
+        self::assertSame('by hand', $this->homeOf($name));
+        $this->putBack($name);
+        self::assertSame('three', $this->homeOf($name));
+    }
+
+    /** The same of one that was installed: both its versions are gone. */
+    public function testAnInstalledThemeWhoseVersionsWereAllRemovedIsRepaired(): void
+    {
+        $name = $this->installNamed('one')->name;
+        $two = $this->replaceWith($name, 'two');
+        exec('rm -rf ' . escapeshellarg("{$this->themesDir()}/.installed/{$name}"));
+        $this->nextRequest();
+        $this->replaceWith($name, 'three');
+        self::assertSame('three', $this->homeOf($name));
+        self::assertSame($two->version, $this->recordOf($name)?->previous);
+    }
+
+    /** Nobody can tell what is in it, so nothing in it counts as gone. */
+    public function testAClosedFolderOfVersionsSaysNothingOfThem(): void
+    {
+        $name = $this->copiedByHand('by hand');
+        $two = $this->replaceWith($name, 'two');
+        $versions = dirname($two->dir);
+        chmod($versions, 0300);
+        if (is_readable($versions)) {
+            self::markTestSkipped('This user is not held back by file permissions.');
+        }
+        try {
+            $this->nextRequest();
+            $review = $this->replaceReview($name, 'three');
+            self::assertSame([], $review->toArray()['notices']);
+            $this->services()->changes()->replace($review->token, self::ADA, true);
+        } finally {
+            chmod($versions, 0755);
+        }
+        self::assertSame($two->version, $this->recordOf($name)?->previous);
+        $this->cleanUpLater();
+        $this->putBack($name);
+        self::assertSame('two', $this->homeOf($name));
+    }
+
+    /** Where nobody could say what can be gone back to, nothing is taken to be gone. */
+    public function testARecordThatCouldNotBeReadForAMomentRefusesTheChange(): void
+    {
+        $name = $this->installNamed('one')->name;
+        $two = $this->replaceWith($name, 'two');
+        $review = $this->replaceReview($name, 'three');
+        $stored = json_decode((string) file_get_contents($this->fileOf($review)), true);
+        $stored['binding']['previous'] = null; // as at such a moment
+        file_put_contents($this->fileOf($review), json_encode($stored));
+        $said = $this->child(
+            'theme_change_child.php',
+            'replace',
+            $review->token,
+            self::ADA,
+            '1',
+            $this->smallDefault(),
+            '',
+            '',
+            'blinks',
+        )->finish();
+        self::assertStringContainsString("\nchecked\n", $said);
+        self::assertStringContainsString("\nchanged: ", $said);
+        self::assertSame($two->version, $this->recordOf($name)?->current);
+    }
+
     /** The first version of all has none before it. */
     public function testAGoneFirstVersionCanBeReplaced(): void
     {
