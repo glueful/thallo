@@ -60,6 +60,22 @@ final class ThemeCheckTest extends AppTestCase
         );
     }
 
+    /** Its templates have names too, and are read before theme.json is. */
+    public function testTheMessagesNameTheThemeAsItIsAskedFor(): void
+    {
+        $theme = $this->theme(['templates/index.twig' => 'x'], ['settings' => ['sidebar' => true]]);
+        $check = $this->container()->get(ThemeCheck::class);
+
+        self::assertSame(
+            ["theme.json:1 Theme \"{$theme}\": unknown setting `settings.sidebar`."],
+            self::lines($check->check($this->themeDir($theme))->problems),
+        );
+        self::assertSame(
+            ['theme.json:1 Theme "aurora": unknown setting `settings.sidebar`.'],
+            self::lines($check->check($this->themeDir($theme), 'aurora')->problems),
+        );
+    }
+
     /** @return iterable<string, array{string, string}> */
     public static function unreadableManifests(): iterable
     {
