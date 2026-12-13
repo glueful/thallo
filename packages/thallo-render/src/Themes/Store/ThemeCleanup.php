@@ -96,8 +96,9 @@ final class ThemeCleanup
                 continue;
             }
             if (is_link("{$this->dir}/{$entry}")) {
-                $this->logger?->warning(
-                    "[Thallo] {$this->dir}/{$entry} is a link, so old versions in it are not cleared away.",
+                ThemeLog::warning(
+                    $this->logger,
+                    "{$this->dir}/{$entry} is a link, so old versions in it are not cleared away.",
                 );
                 $names = array_diff($names, [$entry]);
             } else {
@@ -241,7 +242,7 @@ final class ThemeCleanup
                 && $now - (@lstat($file)['ctime'] ?? $now) >= self::KEPT
                 && !@unlink($file)
             ) {
-                $this->logger?->warning("[Thallo] The temporary theme record {$file} cannot be removed.");
+                ThemeLog::warning($this->logger, "The temporary theme record {$file} cannot be removed.");
             }
         }
     }
@@ -284,6 +285,6 @@ final class ThemeCleanup
 
     private function log(\Throwable $e): void
     {
-        $this->logger?->warning("[Thallo] Something of an old theme stays for now: {$e->getMessage()}");
+        ThemeLog::warning($this->logger, "Something of an old theme stays for now: {$e->getMessage()}");
     }
 }
