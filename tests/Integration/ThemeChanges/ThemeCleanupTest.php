@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Thallo\Core\Tests\Integration\Themes;
+namespace Thallo\Core\Tests\Integration\ThemeChanges;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;

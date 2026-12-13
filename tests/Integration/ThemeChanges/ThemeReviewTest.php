@@ -2,12 +2,13 @@
 
 declare(strict_types=1);
 
-namespace Thallo\Core\Tests\Integration\Themes;
+namespace Thallo\Core\Tests\Integration\ThemeChanges;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Core\Settings\SettingsStore;
+use Thallo\Core\Tests\Integration\Themes\InstalledThemes;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\ThemeFixture;
 use Thallo\Render\RenderContextExtension;
