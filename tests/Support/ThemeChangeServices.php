@@ -129,6 +129,14 @@ final class ThemeChangeServices
             return $this->container->get(TemplateGraph::class);
         };
         $themes = $this->container->get(ThemeResolver::class);
-        return new OverrideCheck($this->usage(), $themes, $graph, [], $this->default, static fn (): string => '');
+        return new OverrideCheck(
+            $this->usage(),
+            $themes,
+            $graph,
+            [],
+            $this->default,
+            static fn (): string => '',
+            linter: $this->container->get(TemplateLinter::class),
+        );
     }
 }

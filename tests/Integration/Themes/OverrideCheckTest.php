@@ -9,6 +9,7 @@ use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Contracts\Themes\ThemeActivationCheck;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\Themes\Check\CheckTime;
 use Thallo\Render\Themes\Check\TemplateGraph;
@@ -97,6 +98,25 @@ final class OverrideCheckTest extends AppTestCase
 
         self::assertSame([], $this->check()->problems($theme));
         self::assertSame([], $this->against($theme));
+    }
+
+    /**
+     * The theme's own file is drawn in its place, or nothing, so what the edit would need is needed by
+     * nobody. Who includes it by name needs it all the same.
+     */
+    public function testAnEditThatTheTemplateRulesRefuseIsNotTakenToBeDrawn(): void
+    {
+        $theme = $this->theme(['templates/a.twig' => 'x', 'templates/b.twig' => "{% include 'a.twig' %}"]);
+        $refused = "{{ ['b']|sort('strcmp')|join }}{% include 'partials/gone.twig' %}";
+        $this->edit($theme, 'a.twig', $refused);
+        $this->edit($theme, 'entry/new.twig', $refused);
+        $this->container()->get(SettingsStore::class)->putMany(['theme' => $theme]);
+        self::assertSame([], $this->check()->problems($theme));
+        self::assertSame([], $this->against($theme));
+
+        $this->edit($theme, 'index.twig', "{% include 'entry/new.twig' %}");
+        self::assertSame(['index.twig:1'], self::places($this->against($theme)));
+        self::assertStringContainsString('needs "entry/new.twig"', $this->check()->problems($theme)[0]);
     }
 
     /**
@@ -242,6 +262,7 @@ final class OverrideCheckTest extends AppTestCase
             [],
             $this->themeDir($this->default ??= $this->theme(['templates/layout.twig' => 'x'])),
             static fn (): string => '',
+            linter: $this->container()->get(TemplateLinter::class),
         );
     }
 
