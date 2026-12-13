@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes\Archive;
 
 use Thallo\Render\Themes\Store\ThemeFiles;
-use Thallo\Render\Themes\Store\ThemeRights;
+use Thallo\Render\Themes\Store\ThemeIncoming;
 
 /**
  * Takes a theme out of a zip that a stranger may have made. Every name in it is checked before
@@ -257,7 +257,7 @@ final class ThemeArchiveReader
             return;
         }
         self::makeFolders($into, dirname($folder));
-        ThemeRights::makeFolder($into . '/' . $folder);
+        ThemeIncoming::makeFolder($into . '/' . $folder);
     }
 
     /** @return int how many bytes it has */
@@ -274,7 +274,7 @@ final class ThemeArchiveReader
         $out = @fopen($into . '/' . $file, 'x');
         $bytes = 0;
         $checksum = hash_init('crc32b');
-        $written = $out !== false && ThemeRights::giveFile($into . '/' . $file);
+        $written = $out !== false && ThemeIncoming::close($into . '/' . $file);
         try {
             while ($written && !feof($in)) {
                 $chunk = @fread($in, self::CHUNK);

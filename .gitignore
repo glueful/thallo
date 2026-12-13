@@ -84,6 +84,9 @@ tools/runtime-browser/fixtures/gradient/
 # A capability override the e2e fixture builder writes for its own boot (restored on exit).
 /config/testing/thallo.php
 
+# Theme uploads and copies that wait, a folder for each system user. The themes themselves are kept.
+/themes/.incoming-*/
+
 # Updating from the admin: installed by thallo:provision from core/resources/updater (never edited here).
 /bin/thallo-updater
 /bootstrap/update-guard.php

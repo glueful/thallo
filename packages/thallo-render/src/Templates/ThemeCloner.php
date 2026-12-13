@@ -88,7 +88,6 @@ final class ThemeCloner
 
         $copy = ThemeCopy::ofTheme(new ThemeIncoming($themesDir), $source, $from, $newName);
         try {
-            $copy->makeReadable($themesDir);
             $copy->moveTo($dest);
         } finally {
             $copy->remove();

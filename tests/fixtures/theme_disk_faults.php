@@ -6,6 +6,13 @@
  *
  *   no-chmod   rights cannot be changed, as on a mount that belongs to another user
  *   no-move    a folder cannot be renamed to where it goes, as on another disk
+ *   altered    so too, and what is copied there instead is not what it was
+ *   no-copy    no file can be copied
+ *   full       so too, and there is no room left
+ *   others     the folder for what waits belongs to somebody else
+ *   one-owner  everything belongs to one user, whoever makes it, and this process is another
+ *   no-posix   PHP cannot say who the user is
+ *   no-group   nothing belongs to the group of themes/, and nothing can be given to it
  *   reads      nothing; each file that is opened by its name in $themeDiskCounts is printed
  */
 
@@ -17,7 +24,49 @@ namespace Thallo\Render\Themes\Store {
 
     function rename(string $from, string $to): bool
     {
-        return !($GLOBALS['themeDisk'] === 'no-move' && is_dir($from)) && \rename($from, $to);
+        $isElsewhere = in_array($GLOBALS['themeDisk'], ['no-move', 'altered'], true)
+            && is_dir($from) && !str_contains($to, '/.incoming');
+        return !$isElsewhere && \rename($from, $to);
+    }
+
+    function copy(string $from, string $to): bool
+    {
+        if (in_array($GLOBALS['themeDisk'], ['no-copy', 'full'], true)) {
+            return false;
+        }
+        $done = \copy($from, $to);
+        if ($GLOBALS['themeDisk'] === 'altered' && str_contains($to, '/.installed/')) {
+            file_put_contents($to, 'x', FILE_APPEND);
+        }
+        return $done;
+    }
+
+    /** @return array<int|string,int>|false */
+    function lstat(string $path): array|false
+    {
+        $is = \lstat($path);
+        if ($is !== false && $GLOBALS['themeDisk'] === 'others' && preg_match('~/\.incoming-\d+\z~', $path) === 1) {
+            $is['uid'] = 4711;
+        }
+        if ($is !== false && $GLOBALS['themeDisk'] === 'no-group') {
+            $is['gid'] = 4711;
+        }
+        return $is;
+    }
+
+    function lchgrp(string $path, int $group): bool
+    {
+        return $GLOBALS['themeDisk'] !== 'no-group' && \lchgrp($path, $group);
+    }
+
+    function posix_geteuid(): int
+    {
+        return $GLOBALS['themeDisk'] === 'one-owner' ? 4712 : \posix_geteuid();
+    }
+
+    function function_exists(string $name): bool
+    {
+        return !($GLOBALS['themeDisk'] === 'no-posix' && str_starts_with($name, 'posix_')) && \function_exists($name);
     }
 
     /** @return resource|false */
@@ -31,6 +80,11 @@ namespace Thallo\Render\Themes\Store {
 }
 
 namespace Thallo\Render\Themes {
+    function disk_free_space(string $dir): float|false
+    {
+        return $GLOBALS['themeDisk'] === 'full' ? 0.0 : \disk_free_space($dir);
+    }
+
     function chmod(string $path, int $rights): bool
     {
         return $GLOBALS['themeDisk'] !== 'no-chmod' && \chmod($path, $rights);

@@ -32,6 +32,12 @@ trait ThemeStoreFolder
         return $file;
     }
 
+    /** Where things wait that this system user has put there, from themes/. */
+    private static function incoming(): string
+    {
+        return '.incoming-' . posix_geteuid();
+    }
+
     /** A version folder with its lease file, as an install leaves them. */
     private function version(string $name, string $version): string
     {

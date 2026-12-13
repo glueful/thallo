@@ -14,12 +14,11 @@ use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\ThemeResolver;
-use Thallo\Render\Themes\Store\ThemeRights;
 
 /**
  * Makes and keeps what an owner is shown before a theme is installed or duplicated. Each review is a
- * file of its own, themes/.incoming/reviews/{token}.json, written once: looking again makes another, so
- * a confirmation approves only what its own dialog showed.
+ * file of its own, written once where things wait ({@see ThemeIncoming::reviews()}): looking again makes
+ * another, so a confirmation approves only what its own dialog showed.
  *
  * A review is made while others may change the same things, and takes no lock. It is safe because its
  * binding is read first, all that it says about workspaces and names comes from that same reading, and
@@ -106,7 +105,7 @@ final class ThemeReviews
     public function find(string $token, string $userUuid, string $action): ?ThemeReview
     {
         $file = $this->file($token);
-        $json = $file === null || $userUuid === '' ? false : @file_get_contents($file);
+        $json = $file === null || $userUuid === '' || !$this->incoming->isUsable() ? false : @file_get_contents($file);
         if ($json === false) {
             return null;
         }
@@ -574,7 +573,7 @@ final class ThemeReviews
         $stored = self::encode($review->toStored());
         $file = (string) $this->file($review->token);
         $handle = @fopen($file, 'x');
-        $written = $handle !== false && ThemeRights::giveFile($file) && @fwrite($handle, $stored) === strlen($stored);
+        $written = $handle !== false && ThemeIncoming::close($file) && @fwrite($handle, $stored) === strlen($stored);
         if ($handle === false || !fclose($handle) || !$written) {
             @unlink($file);
             throw new \RuntimeException("Cannot write {$file}.");

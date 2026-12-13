@@ -86,7 +86,7 @@ trait ReviewedThemes
 
     private function fileOf(ThemeReview $review): string
     {
-        return "{$this->themesDir()}/.incoming/reviews/{$review->token}.json";
+        return "{$this->incoming()}/reviews/{$review->token}.json";
     }
 
     /**
@@ -124,17 +124,23 @@ trait ReviewedThemes
         self::fail('it was not refused');
     }
 
+    /** Where things wait that this system user has put there. */
+    private function incoming(): string
+    {
+        return $this->themesDir() . '/.incoming-' . posix_geteuid();
+    }
+
     /** @return list<string> the copies that operations have made and not put in their place */
     private function copies(): array
     {
         $isCopy = static fn (string $dir): bool => preg_match('~/[0-9a-f]{16}\z~', $dir) === 1;
-        return array_values(array_filter(glob("{$this->themesDir()}/.incoming/*") ?: [], $isCopy));
+        return array_values(array_filter(glob("{$this->incoming()}/*") ?: [], $isCopy));
     }
 
     private function removeReviewedThemes(): void
     {
         exec('chmod -R u+rwX ' . escapeshellarg($this->themesDir()) . ' && rm -rf '
-            . escapeshellarg($this->themesDir() . '/.incoming'));
+            . escapeshellarg($this->incoming()));
         $this->removeInstalledThemes();
         $this->connection()->table('audit_logs')->where(['category' => 'themes'])->delete();
         $this->container()->get(SettingsStore::class)->clearCache();

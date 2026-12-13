@@ -90,7 +90,7 @@ final class ThemeDuplicateTest extends AppTestCase
         self::assertSame([$name, "A copy of the {$source} theme."], [$json['name'], $json['description']]);
         self::assertSame([], array_intersect_key($json, ['title' => 1, 'author' => 1, 'tags' => 1]));
         self::assertSame(
-            [0755, 0755, 0644],
+            [0700, 0700, 0600],
             array_map(static fn (string $path): int => fileperms($dir . $path) & 0777, ['', '/assets', '/theme.json']),
         );
     }
@@ -159,6 +159,28 @@ final class ThemeDuplicateTest extends AppTestCase
         self::assertNotNull($this->container()->get(ThemeResolver::class)->resolve($name));
     }
 
+    /** Also where that has the same files by name, as after a fault of the disk. */
+    public function testAVersionThatIsNotWhatWasCopiedIsNotUsed(): void
+    {
+        $name = $this->free();
+        $review = $this->services()->reviews()->install($this->upload(), self::ADA, $name);
+        self::assertStringContainsString("\nunwritable: ", $this->child($review, 'altered'));
+        $this->nextRequest();
+        self::assertNull($this->container()->get(ThemeResolver::class)->resolve($name));
+        self::assertDirectoryDoesNotExist("{$this->themesDir()}/.installed/{$name}");
+    }
+
+    public function testADiskIsOnlyCalledFullWhereItIs(): void
+    {
+        $name = $this->free();
+        $review = $this->review($this->theme(), $name);
+        $said = $this->child($review, 'no-copy');
+        self::assertStringContainsString("\nunwritable: The server could not write the theme to its disk. ", $said);
+        self::assertStringNotContainsString('full', $said);
+        self::assertStringContainsString('which is full or nearly full', $this->child($review, 'full'));
+        self::assertFileDoesNotExist($this->themeDir($name));
+    }
+
     /** Where .installed is on another disk. */
     public function testAVersionThatCannotBeMovedIsCopied(): void
     {
@@ -176,6 +198,7 @@ final class ThemeDuplicateTest extends AppTestCase
         $name = $this->free();
         $said = $this->child($this->review($this->theme(), $name), 'no-move');
         self::assertStringContainsString('unwritable: The finished copy could not be moved', $said);
+        self::assertStringNotContainsString('disk', $said);
         self::assertFileDoesNotExist($this->themeDir($name));
     }
 

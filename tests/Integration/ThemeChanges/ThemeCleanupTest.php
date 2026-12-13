@@ -437,14 +437,14 @@ final class ThemeCleanupTest extends TestCase
 
     public function testWhatWaitsGoesAfterAnHour(): void
     {
-        $this->file('themes/.incoming/' . str_repeat('a', 32) . '/theme/theme.json');
-        $this->file('themes/.incoming/' . self::A . '/theme.json');
-        $this->file('themes/.incoming/reviews/' . str_repeat('a', 32) . '.json');
+        $this->file('themes/' . self::incoming() . '/' . str_repeat('a', 32) . '/theme/theme.json');
+        $this->file('themes/' . self::incoming() . '/' . self::A . '/theme.json');
+        $this->file('themes/' . self::incoming() . '/reviews/' . str_repeat('a', 32) . '.json');
         $this->clean(time());
-        self::assertCount(3, self::entries("{$this->themes}/.incoming"));
+        self::assertCount(3, self::entries("{$this->themes}/" . self::incoming()));
         $this->clean();
-        self::assertSame(['reviews'], self::entries("{$this->themes}/.incoming"));
-        self::assertSame([], self::entries("{$this->themes}/.incoming/reviews"));
+        self::assertSame(['reviews'], self::entries("{$this->themes}/" . self::incoming()));
+        self::assertSame([], self::entries("{$this->themes}/" . self::incoming() . '/reviews'));
     }
 
     public function testWithNothingInstalledItMakesNothing(): void

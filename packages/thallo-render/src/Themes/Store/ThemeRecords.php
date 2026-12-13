@@ -64,7 +64,7 @@ final class ThemeRecords
         $written = @fwrite($handle, $json) === strlen($json) && fflush($handle) && @fsync($handle);
         // Closed whatever happened before it, and 0644 under any umask: the web user and the
         // terminal user both read it.
-        $written = fclose($handle) && $written && ThemeRights::giveFile($tmp, 0644);
+        $written = fclose($handle) && $written && ThemeRights::give($tmp, 0644);
         if (!$written || !@rename($tmp, $file)) {
             @unlink($tmp);
             throw new \RuntimeException("Cannot write {$file}.");
@@ -86,7 +86,7 @@ final class ThemeRecords
             @mkdir($themesDir, 0755, true);
             umask($umask);
         }
-        if (ThemeRights::haveFolder($this->dir, ThemeRights::OPEN)) {
+        if (ThemeRights::haveFolder($this->dir)) {
             ThemeRights::handOver($this->dir, $themesDir);
         }
     }

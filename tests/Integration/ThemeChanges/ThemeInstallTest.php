@@ -304,31 +304,28 @@ final class ThemeInstallTest extends AppTestCase
         self::assertSame($name, $this->install($this->services()->reviews()->again($review))->name);
     }
 
-    /** Whoever may write to themes/ through its group may change what is installed, as another user too. */
+    /**
+     * Whoever may write to themes/ through its group may change what is installed, as another user too. What
+     * waits is nobody else's.
+     */
     public function testWhereThemesIsSharedSoIsWhatIsInstalled(): void
     {
         $name = $this->free();
         $was = (int) fileperms($this->themesDir()) & 07777;
-        exec('rm -rf ' . escapeshellarg($this->themesDir() . '/.incoming'));
+        exec('rm -rf ' . escapeshellarg($this->incoming()));
         chmod($this->themesDir(), 0775);
         $umask = umask(0077);
         try {
             $upload = $this->upload();
             $review = $this->services()->reviews()->install($upload, self::ADA, $name);
-            $incoming = $this->themesDir() . '/.incoming';
             foreach (
-                ['' => '770', '/reviews' => '770', "/reviews/{$review->token}.json" => '660',
-                "/{$upload}" => '770', "/{$upload}/upload.json" => '660', "/{$upload}/theme/templates" => '770',
-                "/{$upload}/theme/templates/a.twig" => '660'] as $path => $rights
+                ['' => '700', '/reviews' => '700', "/reviews/{$review->token}.json" => '600',
+                "/{$upload}" => '700', "/{$upload}/upload.json" => '600', "/{$upload}/theme/templates" => '700',
+                "/{$upload}/theme/templates/a.twig" => '600'] as $path => $rights
             ) {
-                self::assertSame($rights, self::rights($incoming . $path), $path);
+                self::assertSame($rights, self::rights($this->incoming() . $path), $path);
             }
-            $copy = [];
-            $theme = $this->services()->changes(function (string $at) use (&$copy): void {
-                $dir = $this->copies()[0] ?? '';
-                $at !== 'copied' ?: $copy = [self::rights($dir), self::rights($dir . '/templates')];
-            })->install($review->token, self::ADA, false);
-            self::assertSame(['770', '770'], $copy);
+            $theme = $this->install($review);
             foreach (
                 ['' => '775', '/templates' => '775', '/theme.json' => '644', '.lease' => '644', '/..' => '775',
                 '/../..' => '775', "/../../{$name}.json" => '644'] as $path => $rights
@@ -476,7 +473,7 @@ final class ThemeInstallTest extends AppTestCase
     /** @return iterable<string, array{string, string}> */
     public static function folders(): iterable
     {
-        yield 'for what waits' => ['.incoming', 'delete it'];
+        yield 'for what waits' => ['.incoming-' . posix_geteuid(), 'delete it'];
         yield 'for what is installed' => ['.installed', 'has to stay'];
     }
 

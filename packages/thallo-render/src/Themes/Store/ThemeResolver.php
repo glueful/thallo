@@ -11,7 +11,7 @@ use Thallo\Render\ThemeConfigError;
  *
  * `default` is the pack's. A theme with a record is what the record names, in any case of its name,
  * and hides a hand-copied folder of that name. Any other is themes/{name}/, as it always was: the
- * name as it was given, a path or a link followed, but never by way of .installed or .incoming. A
+ * name as it was given, a path or a link followed, but never by way of .installed or an .incoming folder. A
  * path that is the folder of a theme with a record is that theme, whatever its spelling.
  *
  * The themes found are remembered until {@see forget()}, so a request or a job uses one version to its
@@ -290,17 +290,20 @@ final class ThemeResolver
     }
 
     /**
-     * Whether the way to a folder leads through .installed or .incoming, also when it leads out again.
+     * Whether the way to a folder leads through .installed or one of the .incoming folders, also when it
+     * leads out again.
      * Only a record opens a version, and nothing opens an upload.
      */
     private function passesTheStore(string $dir): bool
     {
-        $closed = array_filter(array_map(
-            fn (string $name): ?array => self::identity($this->themesDir . '/' . $name),
-            ['.installed', '.incoming'],
-        ));
-        return $closed !== []
-            && $this->passes($dir, static fn (string $step): bool => in_array(self::identity($step), $closed, true));
+        $themes = self::identity($this->themesDir);
+        $installed = self::identity($this->themesDir . '/.installed');
+        // Of those that wait there is one for each system user, and never a link. A disk may take a name in
+        // any case.
+        $isClosed = static fn (string $step): bool =>
+            ($installed !== null && self::identity($step) === $installed)
+            || (stripos(basename($step), '.incoming-') === 0 && self::identity(dirname($step)) === $themes);
+        return $this->passes($dir, $isClosed);
     }
 
     /**

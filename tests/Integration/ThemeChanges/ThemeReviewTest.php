@@ -99,7 +99,7 @@ final class ThemeReviewTest extends AppTestCase
         self::assertCount(1, $shown['goes_live_on']);
     }
 
-    /** Nothing in .incoming has an address, and the owner has no use for where it is. */
+    /** Nothing that waits has an address, and the owner has no use for where it is. */
     public function testItHoldsNoUrlIntoTheUpload(): void
     {
         $upload = $this->upload(
@@ -521,7 +521,23 @@ final class ThemeReviewTest extends AppTestCase
     {
         yield 'none' => ['no-such-theme'];
         yield 'a path' => ['../config'];
-        yield 'what waits' => ['.incoming'];
+        yield 'what waits' => ['.incoming-' . posix_geteuid()];
+    }
+
+    /** Whoever can put a link there would decide what was confirmed. */
+    public function testNoReviewIsFoundThroughALink(): void
+    {
+        $review = $this->reviews()->install($this->upload(), self::ADA, $this->free());
+        self::assertNotNull($this->reviews()->find($review->token, self::ADA, 'install'));
+        $elsewhere = sys_get_temp_dir() . '/thallo-elsewhere-' . bin2hex(random_bytes(4));
+        rename($this->incoming(), $elsewhere);
+        symlink($elsewhere, $this->incoming());
+        try {
+            self::assertNull($this->reviews()->find($review->token, self::ADA, 'install'));
+        } finally {
+            unlink($this->incoming());
+            exec('rm -rf ' . escapeshellarg($elsewhere));
+        }
     }
 
     public function testAnotherUsersUploadCannotBeReviewed(): void
@@ -756,7 +772,7 @@ final class ThemeReviewTest extends AppTestCase
     /** @return list<string> */
     private function kept(): array
     {
-        return glob("{$this->themesDir()}/.incoming/reviews/*.json") ?: [];
+        return glob("{$this->incoming()}/reviews/*.json") ?: [];
     }
 
     /** @param array<string,mixed> $changes */
