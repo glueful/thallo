@@ -23,9 +23,8 @@ final class ThemeRecord
      * @param array<string,string> $revisions revision => version id or FOLDER, oldest first
      * @param array<string,int> $retired version id => when it was retired
      * @param ?int $folderReplaced when an installed version first took the place of the hand-copied folder
-     * @param ?array{name: string, is: string} $deletedFolder of a deleted theme, its hand-copied folder: the
-     *        name it has in themes/, and what it was ({@see ThemeFiles::identity()}). Another of that name is a
-     *        later theme. null: it had none
+     * @param ?array{name: string, link: ?string} $deletedFolder of a deleted theme, its hand-copied folder: the
+     *        name it has in themes/, and where that is a link, which one ({@see DeletedFolder}). null: it had none
      */
     private function __construct(
         public readonly string $name,
@@ -91,7 +90,7 @@ final class ThemeRecord
     /**
      * Nothing is served any more, so no version is current or previous and each can be dropped.
      *
-     * @param ?array{name: string, is: string} $folder the hand-copied folder that goes with it
+     * @param ?array{name: string, link: ?string} $folder the hand-copied folder that goes with it
      */
     public function markDeleted(?array $folder = null): self
     {
@@ -280,9 +279,10 @@ final class ThemeRecord
 
     private static function isFolderOf(mixed $name, mixed $folder): bool
     {
-        return is_array($folder) && array_keys($folder) === ['name', 'is']
+        return is_array($folder) && array_keys($folder) === ['name', 'link']
             && is_string($folder['name']) && strtolower($folder['name']) === $name
-            && is_string($folder['is']) && preg_match('/\A[0-9a-f]{64}\z/', $folder['is']) === 1;
+            && ($folder['link'] === null
+                || (is_string($folder['link']) && preg_match('/\A[0-9a-f]{64}\z/', $folder['link']) === 1));
     }
 
     /** @param array<mixed> $map */

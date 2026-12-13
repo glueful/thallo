@@ -14,6 +14,7 @@ use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Check\CheckTime;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeProblem;
+use Thallo\Render\Themes\Store\DeletedFolder;
 use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeCleanup;
 use Thallo\Render\Themes\Store\ThemeCopy;
@@ -300,8 +301,8 @@ final class ThemeChanges
             );
         }
         $folder = null;
-        foreach (ThemeReviewFacts::foldersIn($review->binding()) as $entry => $is) {
-            $folder = ['name' => (string) $entry, 'is' => $is];
+        foreach (array_keys(ThemeReviewFacts::foldersIn($review->binding())) as $entry) {
+            $folder = (string) $entry;
             $stays = ThemeRights::whyNotRemovable("{$this->themesDir}/{$entry}");
             if ($stays !== null) {
                 $isCommand = $review->userUuid === self::TERMINAL;
@@ -309,11 +310,19 @@ final class ThemeChanges
             }
         }
         $this->step('checked');
-        $record = $this->recordAsReviewed($review)->markDeleted($folder);
+        $record = $this->recordAsReviewed($review);
         $this->lock->assertHeld();
+        $own = $folder === null ? null : new DeletedFolder($this->themesDir, $folder);
+        $link = null;
         try {
+            $link = $own?->link();
+            $record = $record->markDeleted($folder === null ? null : ['name' => $folder, 'link' => $link]);
+            $link !== null ?: $own?->mark($record->revision);
+            $this->step('named');
+            $this->lock->assertHeld();
             (new ThemeRecords($this->themesDir))->write($record);
         } catch (\RuntimeException $e) {
+            $link !== null ?: $own?->unmark();
             throw $this->orUnwritable($review, $e);
         }
         $this->step('recorded');

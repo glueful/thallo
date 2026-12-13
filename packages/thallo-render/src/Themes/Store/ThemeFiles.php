@@ -7,7 +7,7 @@ namespace Thallo\Render\Themes\Store;
 /**
  * A theme's folder as a whole. The folder itself may be reached through a link, as a hand-copied
  * theme may be. A link inside it is refused, unless the caller says the folder is a hand-copied one,
- * which may hold them.
+ * which may hold them. What a Delete writes in a folder ({@see DeletedFolder}) is never one of its files.
  */
 final class ThemeFiles
 {
@@ -203,27 +203,30 @@ final class ThemeFiles
      * link in the place of one in it meanwhile. So there each folder is entered, and compared with what was
      * looked at, before anything in it goes.
      *
+     * @param list<string> $last what is removed from the folder itself at the end, in this order, and only where
+     *        nothing else is left; in small letters
      * @throws \RuntimeException naming the first thing left behind
      */
-    public static function remove(string $dir): void
+    public static function remove(string $dir, array $last = []): void
     {
         clearstatcache(true);
         $path = rtrim($dir, '/');
         $isRoot = function_exists('posix_geteuid') && posix_geteuid() === 0;
-        $left = $isRoot ? self::removeFromInside($path) : self::removeAll($path);
+        $left = $isRoot ? self::removeFromInside($path, $last) : self::removeAll($path, $last);
         if ($left !== null) {
             throw new \RuntimeException("Cannot remove {$left}.");
         }
     }
 
-    private static function removeFromInside(string $path): ?string
+    /** @param list<string> $last */
+    private static function removeFromInside(string $path, array $last): ?string
     {
         $from = getcwd();
         if (!@chdir(dirname($path))) {
             return @lstat($path) === false ? null : $path;
         }
         try {
-            $left = self::removeHere(basename($path));
+            $left = self::removeHere(basename($path), $last);
             return $left === null ? null : dirname($path) . "/{$left}";
         } finally {
             $from === false ?: @chdir($from);
@@ -232,10 +235,11 @@ final class ThemeFiles
 
     /**
      * @param string $name of something in the folder that the process is in
+     * @param list<string> $last
      * @return ?string the first path that could not be removed, from there
      * @throws \RuntimeException when a folder was moved meanwhile
      */
-    private static function removeHere(string $name): ?string
+    private static function removeHere(string $name, array $last = []): ?string
     {
         clearstatcache(true);
         $is = @lstat("./{$name}");
@@ -252,11 +256,12 @@ final class ThemeFiles
         }
         $left = null;
         if (self::whereabouts() === [$is['dev'], $is['ino']]) {
-            foreach (@scandir('.') ?: [] as $entry) {
-                if ($entry !== '.' && $entry !== '..') {
-                    $stuck = self::removeHere($entry);
-                    $left ??= $stuck === null ? null : "{$name}/{$stuck}";
+            foreach (self::inOrder(@scandir('.') ?: [], $last) as $entry) {
+                if ($left !== null && in_array(strtolower($entry), $last, true)) {
+                    break;
                 }
+                $stuck = self::removeHere($entry);
+                $left ??= $stuck === null ? null : "{$name}/{$stuck}";
             }
             if (@chdir('..') && self::whereabouts() === $here) {
                 return @rmdir("./{$name}") ? $left : $left ?? $name;
@@ -273,20 +278,37 @@ final class ThemeFiles
         return $is === false ? null : [$is['dev'], $is['ino']];
     }
 
-    /** @return ?string the first path that could not be removed */
-    private static function removeAll(string $path): ?string
+    /**
+     * @param list<string> $last
+     * @return ?string the first path that could not be removed
+     */
+    private static function removeAll(string $path, array $last = []): ?string
     {
         if (is_link($path) || !is_dir($path)) {
             return @unlink($path) || (!is_link($path) && !file_exists($path)) ? null : $path;
         }
         $left = null;
-        foreach (@scandir($path) ?: [] as $entry) {
-            if ($entry !== '.' && $entry !== '..') {
-                $stuck = self::removeAll($path . '/' . $entry);
-                $left ??= $stuck;
+        foreach (self::inOrder(@scandir($path) ?: [], $last) as $entry) {
+            if ($left !== null && in_array(strtolower($entry), $last, true)) {
+                break;
             }
+            $stuck = self::removeAll($path . '/' . $entry);
+            $left ??= $stuck;
         }
         return @rmdir($path) ? $left : $left ?? $path;
+    }
+
+    /**
+     * @param list<string> $entries of a folder
+     * @param list<string> $last
+     * @return list<string>
+     */
+    private static function inOrder(array $entries, array $last): array
+    {
+        $entries = array_values(array_diff($entries, ['.', '..']));
+        $place = static fn (string $entry): int => (int) array_search(strtolower($entry), ['', ...$last], true);
+        usort($entries, static fn (string $a, string $b): int => $place($a) <=> $place($b));
+        return $entries;
     }
 
     /** @param array<string,string> $entries path => what is there */
@@ -358,6 +380,9 @@ final class ThemeFiles
                 }
                 $path = $folder . $entry;
                 $full = $dir . '/' . $path;
+                if ($path === DeletedFolder::MARK) {
+                    continue;
+                }
                 if (is_link($full)) {
                     if ($links) {
                         $found['links'][] = $path;

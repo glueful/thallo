@@ -8,6 +8,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\ChildProcess;
 use Thallo\Core\Tests\Support\ChildProcesses;
+use Thallo\Render\Themes\Check\ThemeCheck;
+use Thallo\Render\Themes\Store\DeletedFolder;
 use Thallo\Render\Themes\Store\ThemeFiles;
 use Thallo\Render\Themes\ThemeChangeRefused;
 use Thallo\Render\Themes\ThemeReview;
@@ -18,7 +20,7 @@ final class ThemeDeleteCrashTest extends AppTestCase
     use ChildProcesses;
     use DeletedThemes;
 
-    private const BEFORE = ['found', 'locked', 'cleaned', 'checked'];
+    private const BEFORE = ['found', 'locked', 'cleaned', 'checked', 'named'];
     private const AFTER = ['recorded', 'switched off', 'taken away', 'versions gone', 'record gone', 'files gone',
         'kept', 'used', 'let go', 'told', 'noted'];
 
@@ -108,19 +110,187 @@ final class ThemeDeleteCrashTest extends AppTestCase
         }
     }
 
-    /** It stays hidden, whole, and its name taken, until somebody lets it go. */
-    public function testAFolderThatCannotBeTakenAwayKeepsTheNameTaken(): void
+    /** The folder of an image in a container, say. Its files can go all the same. */
+    public function testAFolderThatCannotBeMovedIsEmptiedWhereItIs(): void
+    {
+        foreach (['', 'recorded'] as $killedAt) {
+            $name = $this->both();
+            $review = $this->deleteReview($name);
+            if ($killedAt !== '') {
+                $this->killAt($review, $killedAt);
+                $review = $this->deleteReview($this->copiedByHand('another'));
+            }
+            self::assertStringContainsString("\ndone\n", $this->confirm($review, '', 'stuck')->finish());
+            $this->assertNothingLeft($name);
+        }
+        $link = $this->free();
+        symlink($this->copiedByHand('a theme'), $this->themeDir($link));
+        $this->confirm($this->deleteReview($link), '', 'stuck')->finish();
+        $this->assertNothingLeft($link);
+    }
+
+    public function testKilledWhileItIsEmptiedWhereItIsItStaysGone(): void
+    {
+        $name = $this->copiedByHand('x', ['a.txt' => 'a', 'assets/1.css' => '1', 'assets/2.css' => '2',
+            'assets/3.css' => '3', 'assets/4.css' => '4', 'assets/5.css' => '5']);
+        $review = $this->deleteReview($name);
+        $this->killAt($review, 'recorded');
+        $this->nextRequest();
+        $other = $this->deleteReview($this->copiedByHand('another'));
+        $said = $this->confirm($other, '', 'stuck, dies')->finish();
+        self::assertStringNotContainsString("\ncleaned\n", $said);
+        self::assertFileDoesNotExist($this->themeDir($name) . '/a.txt');
+        self::assertFileExists($this->themeDir($name) . '/theme.json');
+        $this->assertGoneForEverybody($name);
+        $this->nextOperation();
+        $this->assertNothingLeft($name);
+    }
+
+    /** The last moment of that: neither its files nor what says that it is the deleted one are there. */
+    public function testAnEmptyFolderThatIsLeftOfItGoes(): void
     {
         $name = $this->copiedByHand('x');
-        $was = self::allOf($this->themeDir($name));
-        $said = $this->confirm($this->deleteReview($name), '', 'stuck')->finish();
-        self::assertStringContainsString("\ndone\n", $said);
+        $this->killAt($this->deleteReview($name), 'recorded');
+        exec('rm -rf ' . escapeshellarg($this->themeDir($name)));
+        mkdir($this->themeDir($name));
+        $this->nextOperation();
+        $this->assertNothingLeft($name);
+    }
+
+    /** It stays hidden and its name taken, until somebody lets it go. */
+    public function testAFolderThatCannotBeRemovedKeepsTheNameTaken(): void
+    {
+        $name = $this->copiedByHand('x');
+        $delete = $this->confirm($this->deleteReview($name), 'recorded', 'stuck');
+        $delete->waitFor('recorded');
+        $closed = $this->themeDir($name) . '/templates';
+        chmod($closed, 0555);
+        clearstatcache();
+        if (is_writable($closed)) {
+            self::markTestSkipped('This user is not held back by file permissions.');
+        }
+        $delete->signal('go');
+        self::assertStringContainsString("\ndone\n", $delete->finish());
         $this->assertGoneForEverybody($name);
-        self::assertSame($was, self::allOf($this->themeDir($name)));
+        self::assertFileExists($this->themeDir($name) . '/theme.json');
         self::assertTrue($this->recordOf($name)?->deleted);
         $review = $this->services()->reviews()->install($this->upload(), self::ADA, $name);
         self::assertNotNull($review->toArray()['taken']);
+        chmod($closed, 0755);
         $this->nextOperation();
+        $this->assertNothingLeft($name);
+    }
+
+    /** Whoever has a shell waits for no lock, and the site may show that theme by now. */
+    #[DataProvider('needed')]
+    public function testAThemeThatNeedsItByNowKeepsItsFolder(string $at, string $part): void
+    {
+        $name = $part === 'only version' ? $this->installNamed('installed')->name : $this->both();
+        $other = $this->copiedByHand('other');
+        exec('rm -rf ' . escapeshellarg($this->themeDir($other) . '/templates'));
+        $need = function () use ($name, $other, $part): void {
+            $version = $this->recordOf($name)?->revisions ?? [];
+            $to = $part === 'folder' ? $name : ".installed/{$name}/" . end($version);
+            symlink("../{$to}/templates", $this->themeDir($other) . '/templates');
+        };
+        $review = $this->deleteReview($name);
+        if ($at === 'killed') {
+            $this->killAt($review, 'recorded');
+            $need();
+        } else {
+            $this->services()->changes(static fn (string $step) => $step !== $at ?: $need())
+                ->delete($review->token, self::ADA);
+        }
+        $this->choose($other);
+        $says = $part === 'folder' ? 'by hand' : 'installed';
+        for ($i = 0; $i < 2; $i++) {
+            self::assertSame($says, $this->homeOf($other));
+            self::assertSame($other, $this->services()->usage()->inEffect($other));
+            self::assertTrue($this->recordOf($name)?->deleted);
+            $this->assertGoneForEverybody($name);
+            $this->nextOperation();
+        }
+        unlink($this->themeDir($other) . '/templates');
+        $this->nextOperation();
+        $this->assertNothingLeft($name);
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function needed(): array
+    {
+        return [
+            'after a kill' => ['killed', 'folder'],
+            'in the same Delete' => ['recorded', 'folder'],
+            'its version, after a kill' => ['killed', 'version'],
+            'its version, where it has no folder' => ['killed', 'only version'],
+        ];
+    }
+
+    /** What links into a later theme of that name needs nothing of the old one. */
+    public function testALaterFolderThatAnotherThemeNeedsDoesNotKeepTheOldOne(): void
+    {
+        foreach (['recorded', 'taken away'] as $step) {
+            $name = $this->both();
+            $this->killAt($this->deleteReview($name), $step);
+            exec('rm -rf ' . escapeshellarg($this->themeDir($name)));
+            rename($this->themeDir($this->copiedByHand('new')), $this->themeDir($name));
+            $link = $this->free();
+            symlink($name, $this->themeDir($link));
+            $this->nextOperation();
+            self::assertNull($this->recordOf($name));
+            self::assertSame([], $this->takenAway());
+            self::assertSame(['new', 'new'], [$this->homeOf($name), $this->homeOf($link)]);
+        }
+    }
+
+    /** It is this folder that was deleted, whatever is in it by now. */
+    public function testADeletedFolderThatChangesDoesNotComeBack(): void
+    {
+        $outside = $this->copiedByHand('outside', ['assets/a.css' => 'a']);
+        $name = $this->both();
+        symlink("../{$outside}/assets/a.css", $this->themeDir($name) . '/a.css');
+        $link = $this->free();
+        symlink($outside, $this->themeDir($link));
+        $changes = [
+            [$name, fn () => $this->put($name, '.DS_Store', 'x')],
+            [$link, fn () => $this->put($outside, 'templates/index.twig', 'changed')],
+        ];
+        foreach ($changes as [$deleted, $change]) {
+            $this->killAt($this->deleteReview($deleted), 'recorded');
+            $change();
+            $this->put($outside, 'assets/a.css', 'changed');
+            $this->nextOperation();
+            $this->assertNothingLeft($deleted);
+            self::assertSame([], $this->services()->usage()->overrides($deleted));
+        }
+        self::assertSame('changed', $this->homeOf($outside));
+    }
+
+    /** The file that names the folder for the Delete means nothing without the mark, and is nobody's business. */
+    public function testWhatAKilledDeleteWroteInTheFolderIsNoPartOfTheTheme(): void
+    {
+        $name = $this->copiedByHand('x');
+        $was = ThemeFiles::fingerprint($this->themeDir($name));
+        $this->killAt($this->deleteReview($name), 'named');
+        $mark = $this->themeDir($name) . '/' . DeletedFolder::MARK;
+        self::assertFileExists($mark);
+        self::assertSame($was, ThemeFiles::fingerprint($this->themeDir($name)));
+        $check = $this->container()->get(ThemeCheck::class)->check($this->themeDir($name), $name);
+        self::assertSame([], $check->problems);
+        $review = $this->services()->reviews()->duplicate($name, self::ADA, $this->free());
+        $copy = $this->services()->changes()->duplicate($review->token, self::ADA, false);
+        self::assertFileExists("{$copy->dir}/theme.json");
+        self::assertFileDoesNotExist("{$copy->dir}/" . DeletedFolder::MARK);
+
+        // Nor may a link of that name have anything written elsewhere.
+        unlink($mark);
+        $outside = $this->themeDir($copy->name) . '/theme.json';
+        $json = file_get_contents($outside);
+        symlink($outside, $mark);
+        $this->killAt($this->deleteReview($name), 'named');
+        self::assertFalse(is_link($mark));
+        self::assertStringEqualsFile($outside, (string) $json);
+        $this->delete($name);
         $this->assertNothingLeft($name);
     }
 
@@ -194,6 +364,7 @@ final class ThemeDeleteCrashTest extends AppTestCase
     {
         return [
             'another, before its own went' => ['recorded', 'new'],
+            'the same files, before its own went' => ['recorded', 'by hand'],
             'another, after it went' => ['taken away', 'new'],
             'the same files, after it went' => ['taken away', 'by hand'],
         ];
@@ -217,8 +388,24 @@ final class ThemeDeleteCrashTest extends AppTestCase
         $this->cleanUpLater();
         self::assertSame($says, $this->homeOf($name));
         self::assertSame($was, self::allOf($this->themeDir($name)));
+        self::assertTrue($this->isShown($name));
         self::assertNull($this->recordOf($name));
         self::assertSame([], $this->takenAway());
+    }
+
+    public function testALinkPutThereAfterAKilledDeleteIsKept(): void
+    {
+        $theme = $this->copiedByHand('a theme');
+        $link = $this->free();
+        symlink($theme, $this->themeDir($link));
+        touch($this->themeDir($theme));
+        $this->killAt($this->deleteReview($link), 'recorded');
+        sleep(1); // as the disk may give it the same number again
+        unlink($this->themeDir($link));
+        symlink($theme, $this->themeDir($link));
+        $this->nextOperation();
+        self::assertNull($this->recordOf($link));
+        self::assertSame('a theme', $this->homeOf($link));
     }
 
     /** Whoever is first: the theme is chosen and stays, or it goes and cannot be chosen. */
@@ -314,6 +501,7 @@ final class ThemeDeleteCrashTest extends AppTestCase
     private function filesOf(string $name): array
     {
         $files = self::allOf($this->themeDir($name));
+        unset($files['/' . DeletedFolder::MARK]); // of a Delete that never reached its mark
         foreach ($this->versionsOnDisk($name) as $version) {
             $dir = "{$this->themesDir()}/.installed/{$name}/{$version}";
             foreach (self::allOf($dir) as $path => $contents) {
