@@ -13,6 +13,8 @@ use Thallo\Render\Themes\Check\ThemeProblem;
 use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeLease;
 use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\ThemeGallery;
+use Thallo\Render\Themes\ThemeUploads;
 
 /** A theme of the site as a zip that another site takes, or that says why one would not. */
 final class ThemeDownloadTest extends AppTestCase
@@ -282,6 +284,35 @@ final class ThemeDownloadTest extends AppTestCase
             ['templates/index.twig' => "\n{% include 'gone.twig' %}"],
             [1_000_000, 1_000_000, 100],
         ];
+    }
+
+    public function testAThemeJsonTooLargeForAnUploadIsSaid(): void
+    {
+        $name = $this->theme(['templates/a.twig' => 'a'], ['notes' => str_repeat('n', 1024 * 1024)]);
+        $answer = $this->write($name);
+        self::assertCount(1, $answer['problems']);
+        self::assertStringContainsString('"theme.json" is too large', $answer['problems'][0]->message);
+        self::assertArrayHasKey('theme.json', $this->files());
+    }
+
+    /** It works on a site, so it comes back as it was. */
+    public function testAThemeOfCssAloneComesBackThroughAnInstall(): void
+    {
+        $name = $this->theme();
+        self::assertSame(['leftOut' => [], 'problems' => []], $this->write($name));
+        self::assertSame(['assets/site.css', 'theme.json'], array_keys($this->files()));
+
+        $copy = $this->free();
+        $services = $this->services();
+        $upload = $this->container()->get(ThemeUploads::class)->stage($this->out . '/a.zip', self::ADA);
+        $review = $services->reviews()->install($upload, self::ADA, $copy);
+        self::assertSame([], $review->toArray()['check']['problems']);
+        self::assertSame(0, $review->toArray()['check']['counts']['templates']);
+        $services->changes()->install($review->token, self::ADA, false);
+
+        $theme = $this->resolved($copy);
+        self::assertDirectoryExists($theme->dir . '/templates');
+        self::assertNotNull($this->container()->get(ThemeGallery::class)->card($copy));
     }
 
     public function testAFolderThatIsNoThemeIsStillGiven(): void

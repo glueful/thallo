@@ -85,6 +85,8 @@ final class ThemeArchiveWriter
                 throw new \RuntimeException("The theme \"{$theme->name}\" is not there.");
             }
             [$files, $leftOut, $isWhole] = $this->copy($root, $overrides, "{$work}/theme");
+            // As the zip is unpacked: with no templates in it, it is a theme with none.
+            is_dir("{$work}/theme/templates") || ThemeIncoming::makeFolder("{$work}/theme/templates");
             $this->zip("{$work}/theme", $files, "{$work}/zip");
             $this->step('zipped');
             $problems = $this->problems($theme->name, $work);

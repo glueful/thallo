@@ -20,9 +20,6 @@ final class ThemeUploads
      */
     public const MOST_PER_USER = 5;
 
-    /** A theme.json is read whole, several times, and one of many MB takes more memory than PHP has. */
-    private const LARGEST_MANIFEST = 1024 * 1024;
-
     public function __construct(
         private readonly ThemeIncoming $incoming,
         private readonly ThemeArchiveReader $reader,
@@ -47,9 +44,6 @@ final class ThemeUploads
         try {
             ThemeIncoming::makeFolder($folder . '/theme');
             $leftOut = $this->reader->extract($zip, $folder . '/theme');
-            if ((int) @filesize($folder . '/theme/theme.json') > self::LARGEST_MANIFEST) {
-                throw new ThemeArchiveRefused('"theme.json" is too large. It may have 1 MB at most.');
-            }
             self::write($folder . '/' . ThemeIncoming::ABOUT, (string) json_encode(
                 ['user' => $userUuid, 'created' => time(), 'left_out' => $leftOut],
                 JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES,
