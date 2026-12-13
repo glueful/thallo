@@ -522,6 +522,17 @@ final class ThemeReviewTest extends AppTestCase
         $this->reviews()->install($this->upload(), self::ADA, $name);
     }
 
+    public function testTheLongestNameMayBeUsedAndEdited(): void
+    {
+        $name = str_pad($this->free(), 64, 'a');
+        $this->installed[] = $name;
+        self::assertTrue($this->reviews()->install($this->upload(), self::ADA, $name)->installable());
+        $this->edit($name, 'a.twig', 'edited');
+        $saved = $this->connection()->table('render_templates')->where(['theme' => $name]);
+        self::assertSame(1, $saved->count());
+        $this->connection()->table('render_templates')->where(['theme' => $name])->delete();
+    }
+
     /** @return iterable<string, array{string}> */
     public static function whatIsNoName(): iterable
     {
@@ -531,7 +542,7 @@ final class ThemeReviewTest extends AppTestCase
         yield 'capitals' => ['Aurora'];
         yield 'a hidden folder' => ['.incoming'];
         yield 'a line break after it' => ["aurora\n"];
-        yield 'very long' => [str_repeat('a', 201)];
+        yield 'longer than the table of edits takes' => [str_repeat('a', 65)];
     }
 
     #[DataProvider('whatIsNoSource')]

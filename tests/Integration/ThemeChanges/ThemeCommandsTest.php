@@ -89,6 +89,14 @@ final class ThemeCommandsTest extends AppTestCase
         foreach (['default', 'Not One', ''] as $bad) {
             self::assertSame(1, $this->install($zip, self::YES + ['--name' => $bad])[0]);
         }
+        $this->installed[] = $long = str_repeat('a', 65);
+        [$exit, $said] = $this->install($zip, self::YES + ['--name' => $long]);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('64 characters at most. Use --name=another-name.', $said);
+        [$exit, $said] = $this->copy($long);
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('64 characters at most.', $said);
+        self::assertStringContainsString('render:theme:clone another-name', $said);
         $this->assertNothingWaits();
     }
 

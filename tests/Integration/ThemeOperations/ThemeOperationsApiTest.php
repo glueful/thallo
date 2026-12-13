@@ -141,6 +141,42 @@ final class ThemeOperationsApiTest extends AppTestCase
         self::assertNull($confirmations->deleted($token, 'eve'));
     }
 
+    /** One from before names had a limit, or that somebody copied to the server. */
+    public function testAThemeWithALongerNameGoesOnWorkingWithoutEdits(): void
+    {
+        $name = str_pad($this->free(), 80, 'a');
+        $this->installed[] = $name;
+        $this->themeDirs[] = $this->themeDir($name);
+        ThemeFixture::write($this->themeDir($name), $name);
+        file_put_contents($this->themeDir($name) . '/templates/index.twig', 'old');
+
+        foreach (['index.twig', 'custom.css'] as $path) {
+            $said = $this->said(422, $this->ada, 'PUT', "/templates/{$path}?theme={$name}", ['source' => 'x']);
+            self::assertStringContainsString('longer than 64 characters', $said['message']);
+            $version = "/templates/{$path}/versions/" . str_repeat('a', 12) . "/restore?theme={$name}";
+            self::assertSame($said['message'], $this->said(422, $this->ada, 'POST', $version)['message']);
+        }
+        $this->choose($name);
+        self::assertSame('old', $this->homeOf($name));
+        $this->said(200, $this->ada, 'GET', "/themes/{$name}/download/check");
+        $live = ['trust' => true, 'live' => true];
+        $token = $this->replacing($name, 'new')['token'];
+        $this->said(200, $this->ada, 'POST', "/themes/{$name}/replace", ['review' => $token] + $live);
+        self::assertSame('new', $this->homeOf($name));
+        $token = $this->reviewOf($name, 'restore')['token'];
+        $this->said(200, $this->ada, 'POST', "/themes/{$name}/restore", ['review' => $token] + $live);
+        self::assertSame('old', $this->homeOf($name));
+        $this->choose(null);
+        $token = $this->reviewOf($name, 'delete')['token'];
+        $this->said(200, $this->ada, 'DELETE', "/themes/{$name}", ['review' => $token]);
+        self::assertNull($this->now($name));
+        $audited = $this->connection()->table('audit_logs')->where(['target_label' => $name])->get();
+        self::assertEqualsCanonicalizing(
+            ['theme.replaced', 'theme.restored', 'theme.deleted'],
+            array_column($audited, 'action'),
+        );
+    }
+
     /** @return iterable<string, array{string, string, array<string,mixed>}> */
     public static function confirmations(): iterable
     {

@@ -293,6 +293,10 @@ final class TemplatesAdminController
         if (!is_string($source)) {
             return Response::error('source must be a string.', 422);
         }
+        $tooLong = $this->whyNoEdits($theme);
+        if ($tooLong !== null) {
+            return Response::error($tooLong, 422);
+        }
         // Type-aware validation (custom-css spec §2): the well-known CSS path
         // skips the Twig policy linter — CSS cannot 500 the site, so only
         // encoding + size gate it. Twig paths lint exactly as before.
@@ -408,11 +412,24 @@ final class TemplatesAdminController
         return $this->whileNoThemeChanges(fn (): Response => $this->restoreNow($request, $path, $uuid));
     }
 
+    /** Why no edit of the theme can be stored, for the owner; null: one can. */
+    private function whyNoEdits(string $theme): ?string
+    {
+        $longest = TemplateRepository::LONGEST_THEME;
+        return strlen($theme) <= $longest ? null
+            : "\"{$theme}\" cannot be edited here, because its name is longer than {$longest} characters: duplicate it "
+                . 'under a shorter name, and edit that.';
+    }
+
     private function restoreNow(Request $request, string $path, string $uuid): Response
     {
         $theme = $this->theme($request);
         if ($theme === null || !$this->pathAllowed($path) || $this->isDiskOnlyPath($path)) {
             return Response::error('Not Found', 404);
+        }
+        $tooLong = $this->whyNoEdits($theme);
+        if ($tooLong !== null) {
+            return Response::error($tooLong, 422);
         }
         $version = $this->templates->findVersion($theme, $path, $uuid);
         if ($version === null) {

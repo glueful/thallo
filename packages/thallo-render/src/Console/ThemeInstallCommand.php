@@ -35,6 +35,11 @@ final class ThemeInstallCommand extends ThemeZipCommand
         return $reviews->install($upload, ThemeChanges::TERMINAL, (string) $name);
     }
 
+    protected function otherName(): string
+    {
+        return 'Use --name=another-name.';
+    }
+
     protected function whyNot(ThemeReview $review): string
     {
         $shown = $review->toArray();
