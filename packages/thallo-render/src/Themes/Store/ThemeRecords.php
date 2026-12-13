@@ -87,9 +87,7 @@ final class ThemeRecords
             @mkdir($themesDir, 0755, true);
             umask($umask);
         }
-        if (ThemeRights::haveFolder($this->dir)) {
-            ThemeRights::handOver($this->dir, $themesDir);
-        }
+        ThemeRights::haveFolderOfTheSite($this->dir, $themesDir);
     }
 
     public function remove(string $name): void

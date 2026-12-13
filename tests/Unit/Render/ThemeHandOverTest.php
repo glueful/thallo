@@ -74,6 +74,42 @@ final class ThemeHandOverTest extends TestCase
         self::assertSame(0, lstat($version . '/theme.json')['uid']);
     }
 
+    public function testAFolderGoesWhenItWasMadeJustNow(): void
+    {
+        $this->asRoot();
+        $cwd = getcwd();
+        $new = $this->themes . '/.installed/aurora';
+        $there = $this->themes . '/.installed/borealis';
+        mkdir($there, 0755, true);
+        chown(dirname($new), self::OWNER);
+        ThemeRights::haveFolderOfTheSite($new, $this->themes);
+        ThemeRights::haveFolderOfTheSite($there, $this->themes);
+
+        self::assertSame([$new => self::OWNER . ':' . self::GROUP], $this->owners($new));
+        self::assertSame([$there => '0:0'], $this->owners($there));
+        self::assertSame($cwd, getcwd());
+    }
+
+    /** Where the folder it is made in is the administrator's, so is what is made there. */
+    public function testAFolderThatALinkPutsAmongTheAdministratorsIsNotGivenAway(): void
+    {
+        $this->asRoot();
+        $private = dirname($this->file('private/secret'));
+        symlink($private, $this->themes . '/.installed');
+        ThemeRights::haveFolderOfTheSite($this->themes . '/.installed/aurora', $this->themes);
+
+        self::assertSame(['0:0'], array_values(array_unique($this->owners($private))));
+    }
+
+    public function testAnybodyElseMakesTheFolderAsWell(): void
+    {
+        $dir = $this->themes . '/.installed';
+        ThemeRights::haveFolderOfTheSite($dir, $this->themes);
+        self::assertDirectoryExists($dir);
+        $this->expectExceptionMessage("Cannot create {$dir}/a/b.");
+        ThemeRights::haveFolderOfTheSite($dir . '/a/b', $this->themes);
+    }
+
     public function testARecordGoesAsWell(): void
     {
         $this->asRoot();

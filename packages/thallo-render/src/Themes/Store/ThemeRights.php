@@ -56,6 +56,41 @@ final class ThemeRights
     }
 
     /**
+     * As haveFolder(). Where a command runs as the administrator of the server, a folder that this makes
+     * goes to whoever has themes/: that folder alone, which is empty. It is made and given away from inside
+     * the folder it is in, and looked at once more when it was entered, so that nothing else can take its
+     * place. Where that folder is the administrator's, as one that a link leads to may be, nothing is given.
+     *
+     * @throws \RuntimeException
+     */
+    public static function haveFolderOfTheSite(string $dir, string $themesDir): void
+    {
+        $owner = self::newOwner($themesDir);
+        $from = getcwd();
+        if ($owner === null || $from === false || !@chdir(dirname($dir))) {
+            self::haveFolder($dir);
+            return;
+        }
+        try {
+            $name = './' . basename($dir);
+            $made = self::haveFolder($name);
+            $is = @lstat($name);
+            $in = @stat('.');
+            if (
+                $made && $is !== false && $is['uid'] === 0 && $in !== false && $in['uid'] !== 0
+                && @chdir($name) && self::identity('.') === [$is['dev'], $is['ino']] && @scandir('.') === ['.', '..']
+            ) {
+                @chown('.', $owner['uid']);
+                @chgrp('.', $owner['gid']);
+            }
+        } catch (\RuntimeException) {
+            throw new \RuntimeException("Cannot create {$dir}.");
+        } finally {
+            chdir($from);
+        }
+    }
+
+    /**
      * Gives a version the rights it has in its place. It is never written again, but whoever may change the
      * folder it is in may clear it away.
      *
@@ -103,9 +138,9 @@ final class ThemeRights
      */
     public static function handOver(string $path, string $themesDir): void
     {
-        $owner = function_exists('posix_geteuid') && posix_geteuid() === 0 ? @stat($themesDir) : false;
+        $owner = self::newOwner($themesDir);
         $from = getcwd();
-        if ($owner === false || $from === false || !function_exists('lchown') || !@chdir(dirname($path))) {
+        if ($owner === null || $from === false || !@chdir(dirname($path))) {
             return;
         }
         try {
@@ -138,6 +173,14 @@ final class ThemeRights
         // Last, so that nobody else could change what is in it until now.
         @lchown($name, $user);
         self::giveTo($name, $group);
+    }
+
+    /** @return ?array{uid: int, gid: int} who has themes/; null: this user gives nothing away */
+    private static function newOwner(string $themesDir): ?array
+    {
+        $isRoot = function_exists('posix_geteuid') && posix_geteuid() === 0 && function_exists('lchown');
+        $is = $isRoot ? @stat($themesDir) : false;
+        return $is === false ? null : ['uid' => $is['uid'], 'gid' => $is['gid']];
     }
 
     /** @return ?array{int, int} */

@@ -513,9 +513,7 @@ final class ThemeChanges
         try {
             $records = new ThemeRecords($this->themesDir);
             $records->makeFolder();
-            if (ThemeRights::haveFolder(dirname($dir))) {
-                ThemeRights::handOver(dirname($dir), $this->themesDir);
-            }
+            ThemeRights::haveFolderOfTheSite(dirname($dir), $this->themesDir);
             $file = ThemeLease::file($dir);
             if (@file_put_contents($file, '') === false || !ThemeRights::give($file, 0644)) {
                 throw new \RuntimeException("Cannot write {$file}.");
