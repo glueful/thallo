@@ -25,12 +25,21 @@ use Thallo\Render\Themes\Store\ThemeResolver;
  * binding is read first, all that it says about workspaces and names comes from that same reading, and
  * {@see changedSince()} reads all of it once more under the lock. Where the two agree, what was shown is
  * how things are, however the first reading fell between the changes of others. The check of the files
- * comes after their fingerprint, so a file changed since then no longer has it.
+ * comes after their fingerprint, so a file changed since then no longer has it. So it is with the
+ * conflicts, which are found in edits read again: one changed since then has another version.
  */
 final class ThemeReviews
 {
-    /** The most that are kept; a further one takes the place of the oldest. One can have 3 MB. */
-    public const MOST = 50;
+    /**
+     * The most that are kept of one user, and of all; a further one takes the place of that user's oldest,
+     * or of the oldest of whoever has the most. Nearly all are a few KB. A screenshot can add 2.7 MB, and
+     * 500 rows in every list some more.
+     */
+    public const MOST_PER_USER = 10;
+    public const MOST = 100;
+
+    /** How a stored review starts ({@see ThemeReview::toStored()}): whose it is, and since when. */
+    private const HEAD = '/\A\{"token":"[0-9a-f]{32}","user":("(?:[^"\\\\]|\\\\.)*"),"created":(\d{1,12}),/';
 
     /** The most rows of one list, and the most characters of one text, that are shown. */
     private const MOST_ROWS = 500;
@@ -80,7 +89,11 @@ final class ThemeReviews
         return $this->review('duplicate', $userUuid, $name, source: $from);
     }
 
-    /** A new review of the same request, with a new token. It throws what the first one could. */
+    /**
+     * A new review of the same request, with a new token. It throws what the first one could. It runs a
+     * whole check and calls {@see ThemeResolver::forget()}, which lets go of the leases, so it is called
+     * after the lock on theme changes is released.
+     */
     public function again(ThemeReview $review): ThemeReview
     {
         return match ($review->action) {
@@ -90,7 +103,11 @@ final class ThemeReviews
         };
     }
 
-    /** The stored review; null when unknown, used, expired, another user's or for another action. */
+    /**
+     * The stored review; null when unknown, used, expired, another user's or for another action. This alone
+     * does not stop a second use, since two requests may both find it: {@see changedSince()} under the lock
+     * does.
+     */
     public function find(string $token, string $userUuid, string $action): ?ThemeReview
     {
         $file = $this->file($token);
@@ -172,18 +189,28 @@ final class ThemeReviews
             : 'The theme to copy is not there, or cannot be read.');
 
         $check = $this->check->check($dir, $source ?? $name, $time);
+        $tookTooLong = $check->tookTooLong;
         $conflicts = [];
         try {
             $time->look();
             $conflicts = $this->overrides->against($dir, $name, $effects, $time);
         } catch (CheckTookTooLong) {
-            $check = ThemeCheckResult::tookTooLong();
+            $tookTooLong = true;
+        }
+        if ($source !== null) {
+            // A theme that is here already is copied whenever it was before there were reviews: the rest of
+            // the check is for what comes from outside. Nothing was ever asked of the shipped one.
+            $stopping = $source === 'default'
+                ? ['stops' => [], 'unread' => []]
+                : $this->check->stops($dir, $source);
+            $stops = [...$stopping['stops'], ...$stopping['unread']];
+            $check = $tookTooLong ? ThemeCheckResult::tookTooLong(...$stopping) : $check;
+        } else {
+            $check = $tookTooLong ? ThemeCheckResult::tookTooLong() : $check;
+            $stops = $check->problems;
         }
         $taken = $this->taken($action, $name, $binding['there']);
         $refused = array_filter($conflicts, static fn (OverrideConflict $conflict): bool => $conflict->refuses);
-        // A theme that is here already may be copied whenever the site can use it, as ever: the rules for
-        // templates are for what comes from outside.
-        $stops = $action === 'duplicate' ? [...$check->stops, ...$check->unread] : $check->problems;
         $card = ThemeCard::fromDir($source ?? $name, $dir);
 
         $shown = [
@@ -199,13 +226,17 @@ final class ThemeReviews
                 'message' => $conflict->problem->message,
                 'refuses' => $conflict->refuses,
             ]),
-            'overridden' => self::rows($this->usage->overriding($name), static fn (WorkspaceUse $use): array => [
-                'workspace' => self::workspace($use),
-                'files' => array_slice(
-                    array_map(strval(...), array_keys($facts['overrides'][(string) $use->uuid] ?? [])),
-                    0,
-                    self::MOST_ROWS,
-                ),
+            'overridden' => self::rows($facts['overriding'], static function (WorkspaceUse $use) use ($facts): array {
+                $files = array_map(strval(...), array_keys($facts['overrides'][(string) $use->uuid] ?? []));
+                return [
+                    'workspace' => self::workspace($use),
+                    'files' => array_slice($files, 0, self::MOST_ROWS),
+                    'more' => max(0, count($files) - self::MOST_ROWS),
+                ];
+            }),
+            'more' => array_filter([
+                'conflicts' => max(0, count($conflicts) - self::MOST_ROWS),
+                'overridden' => max(0, count($facts['overriding']) - self::MOST_ROWS),
             ]),
             'uses' => array_map(self::workspace(...), $uses),
             'reserved' => self::reserved($uses, $binding['render_theme']),
@@ -239,7 +270,7 @@ final class ThemeReviews
      *
      * @return array{
      *   binding: array<string,mixed>, effects: list<WorkspaceEffect>, uses: list<WorkspaceUse>,
-     *   overrides: array<string,array<string,string>>
+     *   overrides: array<string,array<string,string>>, overriding: list<WorkspaceUse>
      * }
      */
     private function facts(
@@ -253,6 +284,7 @@ final class ThemeReviews
         $effects = $this->usage->effects($name, true);
         $uses = $this->usage->of($name);
         $overrides = $this->usage->overrides($name);
+        $overriding = $this->usage->overriding($name);
         $workspaces = [];
         foreach ($uses as $use) {
             $inEffect = $this->usage->inEffect($use->choice);
@@ -290,6 +322,7 @@ final class ThemeReviews
             'effects' => $effects,
             'uses' => $uses,
             'overrides' => $overrides,
+            'overriding' => $overriding,
         ];
     }
 
@@ -558,7 +591,7 @@ final class ThemeReviews
     {
         $this->incoming->make();
         $this->incoming->sweep();
-        $this->makeRoom();
+        $this->makeRoom($review->userUuid);
         $stored = self::encode($review->toStored());
         $file = (string) $this->file($review->token);
         $handle = @fopen($file, 'x');
@@ -571,18 +604,30 @@ final class ThemeReviews
         return ThemeReview::fromStored(json_decode($stored, true, 64, JSON_THROW_ON_ERROR));
     }
 
-    private function makeRoom(): void
+    /** For one more of this user. */
+    private function makeRoom(string $userUuid): void
     {
         $kept = [];
         foreach (@scandir($this->incoming->reviews()) ?: [] as $entry) {
             $path = $this->incoming->reviews() . '/' . $entry;
-            if (str_ends_with($entry, '.json') && $this->file(basename($entry, '.json')) !== null) {
-                $kept[$path] = @lstat($path)['ctime'] ?? 0;
+            if (!str_ends_with($entry, '.json') || $this->file(basename($entry, '.json')) === null) {
+                continue;
             }
+            $isOne = preg_match(self::HEAD, (string) @file_get_contents($path, false, null, 0, 1024), $head) === 1;
+            // One that does not say whose it is can be found by nobody. They count together, and go first.
+            $kept[$isOne ? $head[1] : ''][$path] = $isOne ? (int) $head[2] : 0;
         }
-        asort($kept);
-        foreach (array_slice(array_keys($kept), 0, max(0, count($kept) - self::MOST + 1)) as $path) {
-            @unlink($path);
+        array_walk($kept, static fn (array &$theirs) => asort($theirs));
+        $own = self::encode([$userUuid]);
+        $own = substr($own, 1, -1);
+        while (count($kept[$own] ?? []) >= self::MOST_PER_USER) {
+            @unlink((string) array_key_first($kept[$own]));
+            array_shift($kept[$own]);
+        }
+        for ($all = array_sum(array_map(count(...), $kept)); $all >= self::MOST; $all--) {
+            $most = array_search(max(array_map(count(...), $kept)), array_map(count(...), $kept), true);
+            @unlink((string) array_key_first($kept[$most]));
+            array_shift($kept[$most]);
         }
     }
 

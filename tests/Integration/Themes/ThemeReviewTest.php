@@ -13,6 +13,7 @@ use Thallo\Core\Tests\Support\ThemeFixture;
 use Thallo\Render\RenderContextExtension;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplateRepository;
+use Thallo\Render\Templates\ThemeCloner;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
@@ -71,7 +72,10 @@ final class ThemeReviewTest extends AppTestCase
             $review['conflicts'],
         ));
         $nobody = ['uuid' => null, 'name' => null, 'active' => true, 'chose' => false, 'live' => false];
-        self::assertSame([['workspace' => $nobody, 'files' => ['entry/page.twig']]], $review['overridden']);
+        self::assertSame(
+            [['workspace' => $nobody, 'files' => ['entry/page.twig'], 'more' => 0]],
+            $review['overridden'],
+        );
         self::assertSame(
             ['install', $name, null, null, [], []],
             [
@@ -376,6 +380,95 @@ final class ThemeReviewTest extends AppTestCase
         self::assertTrue($this->reviews()->duplicate('default', self::ADA, $this->free())->installable());
     }
 
+    /**
+     * Whatever is wrong with a theme of the site, Duplicate copies it or not as it did before there were
+     * reviews, also when there is no time for the check.
+     *
+     * @param ?\Closure(string): void $spoil
+     * @param array<string,string> $files
+     * @param array<string,mixed> $json
+     */
+    #[DataProvider('sources')]
+    public function testDuplicateCopiesWhatTheClonerCopies(
+        bool $copies,
+        array $files = [],
+        array $json = [],
+        ?\Closure $spoil = null,
+    ): void {
+        $source = $this->theme($files, $json);
+        $dir = $this->themeDir($source);
+        if ($spoil !== null) {
+            $spoil($dir);
+        }
+        $name = $this->free();
+        $inTime = $this->reviews()->duplicate($source, self::ADA, $name);
+        $late = $this->reviews(seconds: 0.0)->duplicate($source, self::ADA, $name);
+        $this->themeDirs[] = $this->themeDir($name);
+        try {
+            $this->container()->get(ThemeCloner::class)->clone($name, $source);
+            $copied = true;
+        } catch (\InvalidArgumentException) {
+            $copied = false;
+        }
+        self::assertSame($copies, $copied);
+        self::assertSame($copies, $inTime->installable());
+        self::assertSame($copies, $late->installable());
+        $problems = array_column($late->toArray()['check']['problems'], 'message');
+        self::assertStringContainsString('too long', (string) end($problems), 'shown all the same');
+        self::assertCount($copies ? 1 : 2, $problems, 'and why it cannot be copied');
+        self::assertFalse($late->toArray()['check']['passes']);
+    }
+
+    /** @return iterable<string, array{0: bool, 1?: array<string,string>, 2?: array<string,mixed>, 3?: \Closure}> */
+    public static function sources(): iterable
+    {
+        $sheet = ['stylesheets' => ['assets/site.css']];
+        yield 'nothing' => [true];
+        yield 'a template' => [true, ['templates/index.twig' => "{% include 'gone.twig' %}{{ nope() }}"]];
+        yield 'too many styles to check' => [
+            true, ['assets/site.css' => '/*' . str_repeat('x', 9 * 1024 * 1024) . '*/'], $sheet,
+        ];
+        yield 'a stylesheet that is not there' => [true, [], $sheet];
+        yield 'a stylesheet that the site refuses' => [
+            false, ['assets/site.css' => '@import url("other.css");'], $sheet,
+        ];
+        yield 'its settings' => [false, [], ['settings' => ['sidebar' => true]]];
+        yield 'no templates' => [false, [], [], static function (string $dir): void {
+            exec('rm -rf ' . escapeshellarg("{$dir}/templates"));
+        }];
+    }
+
+    /** Not a byte of it could be copied, so there is nothing to review either. */
+    public function testAFileThatCannotBeReadStopsBoth(): void
+    {
+        $source = $this->theme(['assets/site.css' => '.a {}'], ['stylesheets' => ['assets/site.css']]);
+        $file = $this->themeDir($source) . '/assets/site.css';
+        chmod($file, 0);
+        if (is_readable($file)) {
+            self::markTestSkipped('This user is not held back by file permissions.');
+        }
+        $refused = 0;
+        foreach (
+            [
+                fn () => $this->reviews()->duplicate($source, self::ADA, $this->free()),
+                fn () => $this->container()->get(ThemeCloner::class)->clone($this->free(), $source),
+            ] as $copy
+        ) {
+            try {
+                $copy();
+            } catch (\InvalidArgumentException) {
+                $refused++;
+            }
+        }
+        self::assertSame(2, $refused);
+    }
+
+    /** The shipped theme was never checked before it was copied. */
+    public function testTheShippedThemeIsCopiedWithNoTimeLeft(): void
+    {
+        self::assertTrue($this->reviews(seconds: 0.0)->duplicate('default', self::ADA, $this->free())->installable());
+    }
+
     /** It leads nowhere today. A site that is set to it would go live on the copy without a word. */
     public function testDuplicateRefusesANameADanglingLinkLeadsTo(): void
     {
@@ -466,27 +559,144 @@ final class ThemeReviewTest extends AppTestCase
         self::assertStringContainsString('too long', $review->toArray()['check']['problems'][0]['message']);
         self::assertCount(1, $review->toArray()['check']['problems']);
         self::assertNull($this->changed($review));
-        self::assertFalse($this->reviews(seconds: 0.0)->duplicate($this->theme(), self::ADA, $this->free())
-            ->installable());
+        $large = ['assets/site.css' => '/*' . str_repeat('x', 9 * 1024 * 1024) . '*/'];
+        $review = $this->reviews()->install($this->upload($large, [
+            'stylesheets' => ['assets/site.css'],
+        ]), self::ADA, $this->free());
+        self::assertFalse($review->installable());
     }
 
-    /** One can have 3 MB. */
-    public function testOnlySoManyAreKeptAndTheOldestGoes(): void
+    /** A user who looks again and again has only their own oldest to lose. */
+    public function testOneUsersReviewsNeverPushOutAnothers(): void
     {
         $reviews = $this->reviews();
-        $first = $reviews->install($this->upload(), self::ADA, $this->free());
-        $dir = dirname($this->fileOf($first));
-        self::assertTrue(sleep(1) === 0);
-        for ($i = 0; $i < ThemeReviews::MOST - 1; $i++) {
-            file_put_contents("{$dir}/" . bin2hex(random_bytes(16)) . '.json', 'x');
+        $review = $reviews->install($this->upload(), self::ADA, $this->free());
+        $bobs = $this->plant($review, 'bob "the" builder', time() - 3000);
+        $first = $this->plant($review, self::ADA, time() - 2000);
+        for ($i = 0; $i < ThemeReviews::MOST_PER_USER; $i++) {
+            $this->plant($review, self::ADA, time() - 1000 + $i);
         }
-        file_put_contents("{$dir}/notes.txt", 'x');
-        $next = $reviews->again($first);
+        $notes = dirname($this->fileOf($review)) . '/notes.txt';
+        file_put_contents($notes, 'x');
+        $next = $reviews->again($review);
 
-        self::assertCount(ThemeReviews::MOST, glob("{$dir}/*.json") ?: []);
-        self::assertNull($reviews->find($first->token, self::ADA, 'install'));
+        self::assertNotNull($reviews->find($bobs, 'bob "the" builder', 'install'));
+        self::assertNull($reviews->find($first, self::ADA, 'install'));
+        self::assertNotNull($reviews->find($review->token, self::ADA, 'install'), 'the newest but one');
         self::assertNotNull($reviews->find($next->token, self::ADA, 'install'));
-        self::assertFileExists("{$dir}/notes.txt");
+        self::assertCount(ThemeReviews::MOST_PER_USER + 1, $this->kept());
+        self::assertFileExists($notes);
+    }
+
+    /** Many users together: whoever has the most gives way. */
+    public function testASiteKeepsOnlySoManyAndTakesFromWhoeverHasTheMost(): void
+    {
+        $reviews = $this->reviews();
+        $review = $reviews->install($this->upload(), self::ADA, $this->free());
+        $bobs = $this->plant($review, 'bob', time() - 3500);
+        $most = [];
+        for ($i = 0; $i < ThemeReviews::MOST_PER_USER; $i++) {
+            $most[] = $this->plant($review, 'carol', time() - 3000 + $i);
+        }
+        for ($user = 0; count($this->kept()) < ThemeReviews::MOST; $user++) {
+            for ($i = 0; $i < ThemeReviews::MOST_PER_USER - 1 && count($this->kept()) < ThemeReviews::MOST; $i++) {
+                $this->plant($review, "user{$user}", time() - 3400 + $i);
+            }
+        }
+        $reviews->again($review);
+
+        self::assertCount(ThemeReviews::MOST, $this->kept());
+        self::assertNotNull($reviews->find($bobs, 'bob', 'install'), 'the oldest of all');
+        self::assertNull($reviews->find($most[0], 'carol', 'install'));
+        self::assertNotNull($reviews->find($most[1], 'carol', 'install'));
+    }
+
+    /** The edit goes while the review is made. What it says of the workspaces is one moment's all the same. */
+    public function testWhatIsShownOfTheWorkspacesIsWhatWasReadForTheBinding(): void
+    {
+        $name = $this->free();
+        $this->choose($name);
+        $this->edit($name, 'entry/page.twig', 'x');
+        $review = $this->reviews(
+            during: fn (): bool => (new TemplateRepository($this->connection()))
+                ->deactivate($name, 'entry/page.twig'),
+        )->install($this->upload(), self::ADA, $name);
+
+        self::assertNotSame([], $review->binding()['workspaces'][0]['overrides']);
+        self::assertSame(['entry/page.twig'], $review->toArray()['overridden'][0]['files'] ?? null);
+        $this->assertChanged("The Theme editor's changes to", $review);
+    }
+
+    public function testItSaysHowManyConflictsAndEditsAreNotShown(): void
+    {
+        $name = $this->free();
+        $this->edit($name, 'a.twig', str_repeat("{% include 'gone.twig' %}\n", 10));
+        $few = $this->reviews()->install($this->upload(), self::ADA, $name)->toArray();
+        self::assertSame([], $few['more']);
+        self::assertSame(0, $few['overridden'][0]['more']);
+
+        for ($i = 0; $i < 503; $i++) {
+            $this->edit($name, "entry/e{$i}.twig", "{% include 'gone{$i}.twig' %}");
+        }
+        $many = $this->reviews()->install($this->upload(), self::ADA, $name)->toArray();
+        self::assertCount(500, $many['conflicts']);
+        self::assertGreaterThanOrEqual(3, $many['more']['conflicts']);
+        self::assertCount(500, $many['overridden'][0]['files']);
+        self::assertSame(4, $many['overridden'][0]['more']);
+    }
+
+    public function testAReviewWithADamagedPartIsNone(): void
+    {
+        $name = $this->free();
+        $this->choose($name);
+        $this->edit($name, 'a.twig', 'x');
+        $review = $this->reviews()->install($this->upload(), self::ADA, $name);
+        self::assertNotNull($this->reviews()->find($review->token, self::ADA, 'install'));
+        $file = $this->fileOf($review);
+        $stored = json_decode((string) file_get_contents($file), true);
+        $reviews = $this->reviews();
+        foreach (self::damages() as $place => $damage) {
+            file_put_contents($file, json_encode($damage($stored)));
+            self::assertNull($reviews->find($review->token, self::ADA, 'install'), $place);
+        }
+        file_put_contents($file, json_encode($stored));
+        self::assertNotNull($reviews->find($review->token, self::ADA, 'install'));
+    }
+
+    /** @return iterable<string, \Closure(array<string,mixed>): array<string,mixed>> */
+    private static function damages(): iterable
+    {
+        $places = [
+            'binding', 'binding.upload', 'binding.upload.id', 'binding.upload.files', 'binding.source',
+            'binding.there', 'binding.there.revision', 'binding.there.folders', 'binding.there.links',
+            'binding.render_theme', 'binding.workspaces', 'binding.workspaces.0', 'binding.workspaces.0.uuid',
+            'binding.workspaces.0.active', 'binding.workspaces.0.choice', 'binding.workspaces.0.before',
+            'binding.workspaces.0.after', 'binding.workspaces.0.overrides', 'shown', 'shown.installable',
+            'shown.taken', 'shown.uses', 'shown.uses.0', 'shown.uses.0.name', 'shown.goes_live_on',
+            'shown.goes_live_on.0', 'shown.goes_live_on.0.workspace', 'shown.card', 'shown.check',
+            'shown.conflicts', 'shown.overridden', 'shown.reserved', 'shown.screenshot', 'shown.left_out',
+            'shown.more', 'goes_live_on', 'goes_live_on.0', 'goes_live_on.0.workspace',
+            'goes_live_on.0.workspace.uuid', 'goes_live_on.0.before',
+        ];
+        foreach ($places as $place) {
+            yield $place => static function (array $stored) use ($place): array {
+                $at = &$stored;
+                foreach (explode('.', $place) as $step) {
+                    self::assertIsArray($at);
+                    self::assertArrayHasKey($step, $at, $place);
+                    $at = &$at[$step];
+                }
+                $at = 7;
+                return $stored;
+            };
+        }
+        foreach (['binding.there', 'binding.workspaces', 'shown.uses', 'shown.installable'] as $place) {
+            yield "no {$place}" => static function (array $stored) use ($place): array {
+                [$part, $key] = explode('.', $place);
+                unset($stored[$part][$key]);
+                return $stored;
+            };
+        }
     }
 
     /** The services as the site has them, over the shipped default theme. */
@@ -525,8 +735,12 @@ final class ThemeReviewTest extends AppTestCase
         self::assertStringNotContainsString($this->themesDir(), $why);
     }
 
-    private function reviews(string $renderTheme = 'default', float $seconds = 20.0): ThemeReviews
-    {
+    /** @param ?\Closure(): mixed $during what happens once the edits are checked */
+    private function reviews(
+        string $renderTheme = 'default',
+        float $seconds = 20.0,
+        ?\Closure $during = null,
+    ): ThemeReviews {
         $default = $this->themeDir($this->default ??= $this->theme(['templates/layout.twig' => 'x']));
         $themes = $this->container()->get(ThemeResolver::class);
         $usage = new ThemeUsage(
@@ -537,6 +751,10 @@ final class ThemeReviewTest extends AppTestCase
             $renderTheme,
         );
         $graph = fn (): TemplateGraph => $this->container()->get(TemplateGraph::class);
+        $graphOfEdits = static function () use ($graph, $during): TemplateGraph {
+            $during === null ?: $during();
+            return $graph();
+        };
         return new ThemeReviews(
             $this->themesDir(),
             $this->container()->get(ThemeIncoming::class),
@@ -550,7 +768,7 @@ final class ThemeReviewTest extends AppTestCase
                 [],
                 $default,
             ),
-            new OverrideCheck($usage, $themes, $graph, [], $default, static fn (): string => ''),
+            new OverrideCheck($usage, $themes, $graphOfEdits, [], $default, static fn (): string => ''),
             $seconds,
         );
     }
@@ -600,6 +818,21 @@ final class ThemeReviewTest extends AppTestCase
     private function fileOf(ThemeReview $review): string
     {
         return "{$this->themesDir()}/.incoming/reviews/{$review->token}.json";
+    }
+
+    /** A copy of a stored review that another user has, or had some time ago. */
+    private function plant(ThemeReview $review, string $user, int $created): string
+    {
+        $token = bin2hex(random_bytes(16));
+        $stored = ['token' => $token, 'user' => $user, 'created' => $created] + $review->toStored();
+        file_put_contents(dirname($this->fileOf($review)) . "/{$token}.json", json_encode($stored));
+        return $token;
+    }
+
+    /** @return list<string> */
+    private function kept(): array
+    {
+        return glob("{$this->themesDir()}/.incoming/reviews/*.json") ?: [];
     }
 
     /** @param array<string,mixed> $changes */

@@ -51,6 +51,20 @@ final class ThemeCheck
         }
     }
 
+    /**
+     * Only what keeps the site from using a theme that is there, and so from copying it: those of a whole
+     * check's `stops` and `unread`. It has no limit, as whatever asks whether a theme can be used has none.
+     *
+     * @return array{stops: list<ThemeProblem>, unread: list<ThemeProblem>}
+     */
+    public function stops(string $dir, ?string $name = null): array
+    {
+        return [
+            'stops' => $this->load->problems($dir, $this->pageCache, $name),
+            'unread' => ThemeLoadCheck::unreadable($dir),
+        ];
+    }
+
     /** @throws CheckTookTooLong */
     private function whole(string $dir, ?string $name, ?CheckTime $time): ThemeCheckResult
     {
