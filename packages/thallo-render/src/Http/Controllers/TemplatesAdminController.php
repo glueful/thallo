@@ -59,10 +59,11 @@ final class TemplatesAdminController
     #[ApiOperation(
         summary: 'List selectable themes (validator-accepted) and the active one',
         description: 'Each card also says where its theme comes from (`source`: pack, folder or installed), its '
-            . '`revision`, whether it `has_previous`, and whether a hand-copied `hidden_folder` of its name is not '
-            . 'used. `manage` says what you may do with the themes: whether changing them is `allowed` and '
-            . 'whether you may `download` one. Where it is allowed, it also has `writable`, the `reason` why not, '
-            . '`max_bytes` of a zip, and the `command` that installs one from a terminal.',
+            . '`revision`, whether it `has_previous`, a version to go back to, and as `hidden_folder` the '
+            . 'hand-copied folder of its name that is kept and not used, such as `themes/aurora/`, or null. '
+            . '`manage` says what you may do with the themes: whether changing them is `allowed` and whether you '
+            . 'may `download` one. Where it is allowed, it also has `writable`, the `reason` why not, `max_bytes` '
+            . 'of a zip, and the `command` that installs one from a terminal.',
         tags: ['Thallo Templates'],
     )]
     #[ApiResponse(200, description: 'Selectable themes + the currently active theme.')]

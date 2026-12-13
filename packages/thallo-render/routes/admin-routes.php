@@ -79,6 +79,25 @@ $router->whenEnabled('render.db_templates', function (Router $router): void {
                 ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
                 ->middleware('content_permission:templates.manage');
 
+            $router->post('/themes/{name}/replace/review', [ThemesAdminController::class, 'reviewReplace'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes/{name}/replace', [ThemesAdminController::class, 'replace'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes/{name}/restore/review', [ThemesAdminController::class, 'reviewRestore'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes/{name}/restore', [ThemesAdminController::class, 'restore'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes/{name}/delete/review', [ThemesAdminController::class, 'reviewDelete'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+            $router->delete('/themes/{name}', [ThemesAdminController::class, 'delete'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+
             $router->get('/templates', [TemplatesAdminController::class, 'index'])
                 ->middleware('content_permission:templates.manage');
             $router->get('/templates/{path}', [TemplatesAdminController::class, 'show'])

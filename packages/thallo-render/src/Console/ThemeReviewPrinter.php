@@ -23,9 +23,14 @@ final class ThemeReviewPrinter
     public function review(ThemeReview $review): void
     {
         $shown = $review->toArray();
-        if ($review->action === 'install') {
+        $name = $review->destination;
+        $isZip = $review->action === 'install' || $review->action === 'replace';
+        if ($isZip) {
             $this->out->writeln('<comment>A theme can run code in your visitors\' browsers. Only install one if you '
                 . 'trust where it came from.</comment>');
+        } elseif ($review->action === 'delete') {
+            $this->line("This deletes \"{$name}\" for good: every version of it, and the folder that somebody "
+                . 'copied to the server, if it has one. It cannot be undone.');
         }
         $this->section('It would be live at once on:', self::liveOn($review));
         $card = $shown['card'];
@@ -35,11 +40,20 @@ final class ThemeReviewPrinter
             $card['version'] === null ? '' : " {$card['version']}",
             $card['author'] === null ? '' : " by {$card['author']}",
             $review->source === null ? '' : ", a copy of {$review->source}",
-            ", as \"{$review->destination}\"",
+            match ($review->action) {
+                'replace' => ", in the place of \"{$name}\"",
+                'restore' => ", the previous version of \"{$name}\"",
+                'delete' => ", \"{$name}\"",
+                default => ", as \"{$name}\"",
+            },
         ]));
-        $this->check($shown['check'], $review->action === 'install');
+        if ($review->action !== 'delete') {
+            // A version that came from a zip is held to the same when it is put back.
+            $this->check($shown['check'], $isZip || ($review->action === 'restore' && !$review->installable()));
+        }
+        $this->section('It is in use:', $shown['in_use']);
         $this->section('Left out of the zip, because a site uses its own:', $shown['left_out']);
-        $this->section('About the copy:', $shown['notices']);
+        $this->section($review->action === 'duplicate' ? 'About the copy:' : 'Please note:', $shown['notices']);
         $this->section(
             'What was changed in the Theme editor under this name, and does not work with this theme:',
             array_map(static fn (array $c): string => "{$c['file']}:{$c['line']} {$c['message']} (in "
@@ -47,7 +61,10 @@ final class ThemeReviewPrinter
             $shown['more']['conflicts'] ?? 0,
         );
         $this->section(
-            'Templates changed in the Theme editor under this name, used in place of the theme\'s own:',
+            $review->action === 'delete'
+                ? 'Templates changed in the Theme editor under this name. They are switched off, and their history '
+                    . 'stays:'
+                : 'Templates changed in the Theme editor under this name, used in place of the theme\'s own:',
             array_map(static fn (array $o): string => implode(', ', $o['files'])
                 . ($o['more'] > 0 ? ", and {$o['more']} more" : '') . ' (in ' . self::called($o['workspace']) . ')', [
                     ...$shown['overridden'],
@@ -125,7 +142,7 @@ final class ThemeReviewPrinter
     }
 
     /**
-     * Who would have the theme at once, or has chosen its name and would have it later.
+     * Who would have the theme at once. Of a new one also who has chosen its name, and would have it later.
      *
      * @return list<string>
      */
@@ -133,11 +150,12 @@ final class ThemeReviewPrinter
     {
         $shown = $review->toArray();
         $names = [];
-        $chose = $shown['reserved']['workspaces'] ?? [];
+        $reserved = in_array($review->action, ['install', 'duplicate'], true) ? $shown['reserved'] : null;
+        $chose = $reserved['workspaces'] ?? [];
         foreach ([...array_column($shown['goes_live_on'], 'workspace'), ...$chose] as $workspace) {
             $names[(string) $workspace['uuid']] = self::called($workspace);
         }
-        $isRenderTheme = $shown['reserved']['render_theme'] ?? false;
+        $isRenderTheme = $reserved['render_theme'] ?? false;
         return [...array_values($names), ...($isRenderTheme ? ['wherever RENDER_THEME is used'] : [])];
     }
 

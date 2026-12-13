@@ -212,8 +212,11 @@ final class ThemeDeleteCrashTest extends AppTestCase
             $this->killAt($review, 'recorded');
             $need();
         } else {
-            $this->services()->changes(static fn (string $step) => $step !== $at ?: $need())
+            $left = $this->services()->changes(static fn (string $step) => $step !== $at ?: $need())
                 ->delete($review->token, self::ADA);
+            self::assertStringContainsString('still on the server', (string) $left);
+            self::assertStringContainsString("\"{$other}\" has a link that leads into its folder", (string) $left);
+            self::assertStringNotContainsString($this->themesDir(), (string) $left);
         }
         $this->choose($other);
         $says = $part === 'folder' ? 'by hand' : 'installed';

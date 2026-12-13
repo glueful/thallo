@@ -19,8 +19,12 @@ final class ThemeReviewStore
     {
     }
 
-    /** The stored review; null when unknown, used, expired, another user's or for another action. */
-    public function find(string $token, string $userUuid, string $action): ?ThemeReview
+    /**
+     * The stored review; null when unknown, used, expired, another user's or for another action.
+     *
+     * @param ?string $action null: for any
+     */
+    public function find(string $token, string $userUuid, ?string $action): ?ThemeReview
     {
         $file = $this->file($token);
         $json = $file === null || $userUuid === '' || !$this->incoming->isUsable() ? false : @file_get_contents($file);
@@ -32,7 +36,8 @@ final class ThemeReviewStore
         } catch (\JsonException | \TypeError) {
             return null;
         }
-        $isIt = $review->token === $token && $review->userUuid === $userUuid && $review->action === $action
+        $isIt = $review->token === $token && $review->userUuid === $userUuid
+            && ($action === null || $review->action === $action)
             && !ThemeIncoming::isOver($review->created, time());
         return $isIt ? $review : null;
     }

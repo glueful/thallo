@@ -14,10 +14,14 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 use Thallo\Contracts\Themes\ThemeChangeAuthority;
+use Thallo\Render\Http\ThemeDeleteBody;
 use Thallo\Render\Http\ThemeDuplicateBody;
 use Thallo\Render\Http\ThemeDuplicateReviewBody;
 use Thallo\Render\Http\ThemeInstallBody;
 use Thallo\Render\Http\ThemeRefusals;
+use Thallo\Render\Http\ThemeReplaceBody;
+use Thallo\Render\Http\ThemeReplaceReviewBody;
+use Thallo\Render\Http\ThemeRestoreBody;
 use Thallo\Render\Http\ThemeReviewBody;
 use Thallo\Render\Http\ThemeUploadRequest;
 use Thallo\Render\Http\ThemeZip;
@@ -36,10 +40,10 @@ use Thallo\Render\Themes\ThemeUploads;
 use Thallo\Render\Themes\ThemeUsage;
 
 /**
- * Uploading, reviewing, installing, duplicating and downloading a theme. Every route asks for
- * templates.manage; what changes the themes is also asked of {@see ThemeChangeAuthority}, before anything of
- * the request is looked at, since every workspace uses the same files. A confirmation is a review's token and
- * the boxes that were ticked: what is made is what that review showed.
+ * Uploading, reviewing, installing, duplicating, replacing, putting back, deleting and downloading a theme.
+ * Every route asks for templates.manage; what changes the themes is also asked of {@see ThemeChangeAuthority},
+ * before anything of the request is looked at, since every workspace uses the same files. A confirmation is a
+ * review's token and the boxes that were ticked: what is made is what that review showed.
  */
 final class ThemesAdminController
 {
@@ -141,14 +145,8 @@ final class ThemesAdminController
         return $this->change($request, function (string $user) use ($request): Response {
             $body = self::body($request);
             $token = self::token($body);
-            if (($body['trust'] ?? null) !== true) {
-                return ThemeRefusals::say(
-                    422,
-                    'trust',
-                    'A theme can run code in your visitors\' browsers. Say that you trust where this theme came from.',
-                );
-            }
-            return $this->confirm('install', $token, $user, ($body['live'] ?? null) === true);
+            return self::refusedWithoutTrust($body)
+                ?? $this->confirm('install', $token, $user, ($body['live'] ?? null) === true);
         });
     }
 
@@ -197,6 +195,143 @@ final class ThemesAdminController
                 );
             }
             return $this->confirm('duplicate', self::token($body), $user, ($body['live'] ?? null) === true);
+        });
+    }
+
+    #[ApiOperation(
+        summary: 'Review putting an upload in the place of a theme',
+        description: 'The upload is one of `POST /v1/admin/render/themes/uploads`. `review.goes_live_on` has the '
+            . 'workspaces whose visitors get it at once.',
+        tags: ['Thallo Templates'],
+    )]
+    #[ApiRequestBody(schema: ThemeReplaceReviewBody::class)]
+    #[ApiResponse(200, description: '`{review}`.')]
+    #[ApiResponse(403, description: 'Not allowed to change themes.')]
+    #[ApiResponse(404, description: 'The upload is no longer there, or is another user\'s.')]
+    #[ApiResponse(422, description: 'No such theme, or one that cannot be replaced.')]
+    public function reviewReplace(Request $request, string $name): Response
+    {
+        return $this->change($request, function (string $user) use ($request, $name): Response {
+            $upload = self::text(self::body($request), 'upload');
+            if ($upload === '') {
+                throw new \InvalidArgumentException('Send `upload`, the id of the upload to put in its place.');
+            }
+            if ($this->uploads->dir($upload, $user) === null) {
+                return ThemeRefusals::say(404, 'gone', 'The upload is no longer there. Upload the theme again.');
+            }
+            ThemeChanges::takeTime();
+            return Response::success(['review' => $this->reviews->replace($upload, $user, $name)->toArray()]);
+        });
+    }
+
+    #[ApiOperation(
+        summary: 'Put the reviewed upload in the place of the theme',
+        description: 'Takes the review\'s token and the two boxes; `live` is needed where visitors see it at once. '
+            . 'The version served until now can be gone back to. The same confirmation sent again, because its '
+            . 'answer was lost, gets the same answer while the theme is as it was made.',
+        tags: ['Thallo Templates'],
+    )]
+    #[ApiRequestBody(schema: ThemeReplaceBody::class)]
+    #[ApiResponse(200, description: '`{theme, themes}`: its name, and every theme that can be chosen.')]
+    #[ApiResponse(403, description: 'Not allowed to change themes.')]
+    #[ApiResponse(409, description: 'Something changed since the review: `error.details.review` is a new one, or '
+        . 'null where it has to start again. With the reason `busy` another theme change is running.')]
+    #[ApiResponse(422, description: 'Refused, and nothing was changed; `error.details.reason` says why. `invalid`: '
+        . 'the review is of another theme, or of something else, and can still be used for that.')]
+    #[ApiResponse(503, description: 'The database could not keep other theme changes out. Nothing was changed.')]
+    public function replace(Request $request, string $name): Response
+    {
+        return $this->change($request, function (string $user) use ($request, $name): Response {
+            $body = self::body($request);
+            $token = $this->tokenFor('replace', $name, $body, $user);
+            return self::refusedWithoutTrust($body)
+                ?? $this->confirm('replace', $token, $user, ($body['live'] ?? null) === true, $name);
+        });
+    }
+
+    #[ApiOperation(summary: 'Review going back to the previous version of a theme', tags: ['Thallo Templates'])]
+    #[ApiResponse(200, description: '`{review}`.')]
+    #[ApiResponse(403, description: 'Not allowed to change themes.')]
+    #[ApiResponse(422, description: 'No such theme, or it has no previous version.')]
+    public function reviewRestore(Request $request, string $name): Response
+    {
+        return $this->change($request, function (string $user) use ($name): Response {
+            ThemeChanges::takeTime();
+            return Response::success(['review' => $this->reviews->restore($name, $user)->toArray()]);
+        });
+    }
+
+    #[ApiOperation(
+        summary: 'Go back to the previous version of a theme',
+        description: 'The version served until now is then the previous one, so doing it again undoes it. A '
+            . 'confirmation sent twice goes back once.',
+        tags: ['Thallo Templates'],
+    )]
+    #[ApiRequestBody(schema: ThemeRestoreBody::class)]
+    #[ApiResponse(200, description: '`{theme, themes}`: its name, and every theme that can be chosen.')]
+    #[ApiResponse(403, description: 'Not allowed to change themes.')]
+    #[ApiResponse(409, description: 'Something changed since the review: `error.details.review` is a new one, or '
+        . 'null where it has to start again. With the reason `busy` another theme change is running.')]
+    #[ApiResponse(422, description: 'Refused, and nothing was changed; `error.details.reason` says why. `invalid`: '
+        . 'the review is of another theme, or of something else, and can still be used for that.')]
+    #[ApiResponse(503, description: 'The database could not keep other theme changes out. Nothing was changed.')]
+    public function restore(Request $request, string $name): Response
+    {
+        return $this->change($request, function (string $user) use ($request, $name): Response {
+            $body = self::body($request);
+            $token = $this->tokenFor('restore', $name, $body, $user);
+            return $this->confirm('restore', $token, $user, ($body['live'] ?? null) === true, $name);
+        });
+    }
+
+    #[ApiOperation(
+        summary: 'Review deleting a theme',
+        description: '`review.in_use` says what keeps it from being deleted, and `review.notices` what goes with it.',
+        tags: ['Thallo Templates'],
+    )]
+    #[ApiResponse(200, description: '`{review}`.')]
+    #[ApiResponse(403, description: 'Not allowed to change themes.')]
+    #[ApiResponse(422, description: 'No such theme, or one that cannot be deleted.')]
+    public function reviewDelete(Request $request, string $name): Response
+    {
+        return $this->change($request, function (string $user) use ($name): Response {
+            ThemeChanges::takeTime();
+            return Response::success(['review' => $this->reviews->delete($name, $user)->toArray()]);
+        });
+    }
+
+    #[ApiOperation(
+        summary: 'Delete a theme for good',
+        description: 'The body is `{review}`, the review\'s token. The theme goes with every version of it and its '
+            . 'hand-copied folder. Its changes in the Theme editor are switched off, and their history stays.',
+        tags: ['Thallo Templates'],
+    )]
+    #[ApiRequestBody(schema: ThemeDeleteBody::class)]
+    #[ApiResponse(200, description: '`{theme, themes, left_behind}`: its name, every theme that can be chosen, and '
+        . 'where some of its files are on the server still, a sentence that says why; otherwise null.')]
+    #[ApiResponse(403, description: 'Not allowed to change themes.')]
+    #[ApiResponse(409, description: 'Something changed since the review: `error.details.review` is a new one, or '
+        . 'null where it has to start again. With the reason `busy` another theme change is running.')]
+    #[ApiResponse(422, description: 'Refused, and nothing was changed; `error.details.reason` says why. `invalid`: '
+        . 'the review is of another theme, or of something else, and can still be used for that.')]
+    #[ApiResponse(503, description: 'The database could not keep other theme changes out. Nothing was changed.')]
+    public function delete(Request $request, string $name): Response
+    {
+        return $this->change($request, function (string $user) use ($request, $name): Response {
+            $token = $this->tokenFor('delete', $name, self::body($request), $user);
+            try {
+                $leftBehind = $this->changes->delete($token, $user);
+            } catch (ThemeChangeRefused $e) {
+                // Sent again, because the answer to the first one never came.
+                $deleted = $this->confirmations->deleted($token, $user) ?? throw $e;
+                self::refuseAnother('delete', $name, $deleted['name']);
+                $leftBehind = $deleted['left_behind'];
+            }
+            return Response::success([
+                'theme' => $name,
+                'themes' => $this->gallery->names(),
+                'left_behind' => $leftBehind,
+            ], 'Theme deleted.');
         });
     }
 
@@ -268,19 +403,67 @@ final class ThemesAdminController
         }
     }
 
-    /** @param 'install'|'duplicate' $action */
-    private function confirm(string $action, string $token, string $user, bool $live): Response
+    /** @param array<string,mixed> $body */
+    private static function refusedWithoutTrust(array $body): ?Response
+    {
+        return ($body['trust'] ?? null) === true ? null : ThemeRefusals::say(
+            422,
+            'trust',
+            'A theme can run code in your visitors\' browsers. Say that you trust where this theme came from.',
+        );
+    }
+
+    /**
+     * The token of a review for what the address says. One for anything else is left as it is, so that it can
+     * still be confirmed there.
+     *
+     * @param 'replace'|'restore'|'delete' $action
+     * @param array<string,mixed> $body
+     */
+    private function tokenFor(string $action, string $name, array $body, string $user): string
+    {
+        $token = self::token($body);
+        $review = $this->reviews->find($token, $user);
+        $review === null ?: self::refuseAnother($action, $name, $review->destination, $review->action);
+        return $token;
+    }
+
+    /**
+     * @param string $of the theme that the review is of, in any case of its name
+     * @param ?string $for what the review is for; null: for this
+     */
+    private static function refuseAnother(string $action, string $name, string $of, ?string $for = null): void
+    {
+        if (strtolower($of) !== strtolower($name) || ($for ?? $action) !== $action) {
+            $doing = ['replace' => 'replacing', 'restore' => 'going back with', 'delete' => 'deleting'][$action];
+            throw new \InvalidArgumentException(
+                "This is not the token of a review of {$doing} \"{$name}\". Nothing was changed. Review that first.",
+            );
+        }
+    }
+
+    /**
+     * @param 'install'|'duplicate'|'replace'|'restore' $action
+     * @param ?string $name the theme that it has to be of; null: whichever was reviewed
+     */
+    private function confirm(string $action, string $token, string $user, bool $live, ?string $name = null): Response
     {
         try {
             $theme = $this->changes->$action($token, $user, $live);
         } catch (ThemeChangeRefused $e) {
             // Sent again, because the answer to the first one never came.
             $theme = $this->confirmations->made($token, $user, $action) ?? throw $e;
+            $name === null ?: self::refuseAnother($action, $name, $theme->name);
         }
-        return Response::success([
-            'theme' => $theme->name,
-            'themes' => $this->gallery->names(),
-        ], $action === 'install' ? 'Theme installed.' : 'Theme created.');
+        $names = $this->gallery->names();
+        // As the list has it, which may be with capitals.
+        $listed = array_filter($names, static fn (string $one): bool => strtolower($one) === strtolower($theme->name));
+        return Response::success(['theme' => array_values($listed)[0] ?? $theme->name, 'themes' => $names], [
+            'install' => 'Theme installed.',
+            'duplicate' => 'Theme created.',
+            'replace' => 'Theme replaced.',
+            'restore' => 'The previous version is back.',
+        ][$action]);
     }
 
     private function letGo(string $upload, string $user): void

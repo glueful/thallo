@@ -26,31 +26,71 @@ final class ThemeConfirmations
 
     public function keep(ThemeReview $review, ResolvedTheme $made): void
     {
-        $key = self::key($review->token, $review->userUuid, $review->action);
-        try {
-            $this->cache?->set($key, ['name' => $made->name, 'revision' => $made->revision], ThemeIncoming::LIFETIME);
-        } catch (\Throwable) {
-            // The theme is there all the same.
-        }
+        $this->note($review, ['name' => $made->name, 'revision' => $made->revision]);
+    }
+
+    /** @param ?string $leftBehind as {@see ThemeChanges::delete()} answers it */
+    public function keepDeleted(ThemeReview $review, ?string $leftBehind): void
+    {
+        $this->note($review, ['name' => $review->destination, 'left_behind' => $leftBehind]);
     }
 
     /** @return ?ResolvedTheme what this confirmation made, if it is there as it was made; null also when unknown */
     public function made(string $token, string $userUuid, string $action): ?ResolvedTheme
     {
-        try {
-            $made = $this->cache?->get(self::key($token, $userUuid, $action));
-        } catch (\Throwable) {
+        $made = $this->noted($token, $userUuid, $action);
+        if ($made === null) {
             return null;
         }
-        if (!is_array($made) || !is_string($made['name'] ?? null)) {
-            return null;
-        }
+        // Another process made it, maybe since this one looked.
+        $this->themes->forget();
         try {
             $theme = $this->themes->resolve($made['name']);
         } catch (ThemeConfigError) {
             return null;
         }
         return $theme !== null && $theme->revision === ($made['revision'] ?? null) ? $theme : null;
+    }
+
+    /**
+     * @return ?array{name: string, left_behind: ?string} the theme that this confirmation deleted, in small
+     *         letters; null also when unknown, and when there is one of that name again
+     */
+    public function deleted(string $token, string $userUuid): ?array
+    {
+        $made = $this->noted($token, $userUuid, 'delete');
+        if ($made === null) {
+            return null;
+        }
+        $this->themes->forget();
+        try {
+            $isThere = in_array($made['name'], array_map(strtolower(...), $this->themes->names()), true);
+        } catch (ThemeConfigError) {
+            return null;
+        }
+        return $isThere ? null : ['name' => $made['name'], 'left_behind' => $made['left_behind'] ?? null];
+    }
+
+    /** @param array<string,?string> $made */
+    private function note(ThemeReview $review, array $made): void
+    {
+        $key = self::key($review->token, $review->userUuid, $review->action);
+        try {
+            $this->cache?->set($key, $made, ThemeIncoming::LIFETIME);
+        } catch (\Throwable) {
+            // It is done all the same.
+        }
+    }
+
+    /** @return ?array<string,mixed> */
+    private function noted(string $token, string $userUuid, string $action): ?array
+    {
+        try {
+            $made = $this->cache?->get(self::key($token, $userUuid, $action));
+        } catch (\Throwable) {
+            return null;
+        }
+        return is_array($made) && is_string($made['name'] ?? null) ? $made : null;
     }
 
     /** The token is a secret of its user's, so it is not in the key as it is. */

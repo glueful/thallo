@@ -54,7 +54,10 @@ use Thallo\Tenancy\Cache\TenantCacheSegment;
 use Thallo\Tenancy\System\SystemFlags;
 use Thallo\Render\Console\ThemeCheckCommand;
 use Thallo\Render\Console\ThemeCloneCommand;
+use Thallo\Render\Console\ThemeDeleteCommand;
 use Thallo\Render\Console\ThemeInstallCommand;
+use Thallo\Render\Console\ThemeReplaceCommand;
+use Thallo\Render\Console\ThemeRestoreCommand;
 use Thallo\Contracts\Delivery\PreviewSessionVerifier;
 use Thallo\Contracts\Delivery\SeoHeadResolver;
 use Thallo\Contracts\Delivery\StorefrontLinkResolver;
@@ -362,6 +365,18 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ThemeInstallCommand::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeInstallCommand'],
+            ],
+            ThemeReplaceCommand::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeReplaceCommand'],
+            ],
+            ThemeRestoreCommand::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeRestoreCommand'],
+            ],
+            ThemeDeleteCommand::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeDeleteCommand'],
             ],
             ThemeCloneCommand::class => [
                 'shared' => true,
@@ -802,6 +817,34 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
     {
         return new ThemeInstallCommand(
             static fn (): ThemeUploads => $container->get(ThemeUploads::class),
+            static fn (): ThemeReviews => $container->get(ThemeReviews::class),
+            static fn (): ThemeChanges => $container->get(ThemeChanges::class),
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+        );
+    }
+
+    public static function makeThemeReplaceCommand(ContainerInterface $container): ThemeReplaceCommand
+    {
+        return new ThemeReplaceCommand(
+            static fn (): ThemeUploads => $container->get(ThemeUploads::class),
+            static fn (): ThemeReviews => $container->get(ThemeReviews::class),
+            static fn (): ThemeChanges => $container->get(ThemeChanges::class),
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+        );
+    }
+
+    public static function makeThemeRestoreCommand(ContainerInterface $container): ThemeRestoreCommand
+    {
+        return new ThemeRestoreCommand(
+            static fn (): ThemeReviews => $container->get(ThemeReviews::class),
+            static fn (): ThemeChanges => $container->get(ThemeChanges::class),
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+        );
+    }
+
+    public static function makeThemeDeleteCommand(ContainerInterface $container): ThemeDeleteCommand
+    {
+        return new ThemeDeleteCommand(
             static fn (): ThemeReviews => $container->get(ThemeReviews::class),
             static fn (): ThemeChanges => $container->get(ThemeChanges::class),
             $container->get(ApplicationContext::class)->getBasePath() . '/themes',
@@ -1477,6 +1520,9 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ThemeCloneCommand::class,
             ThemeCheckCommand::class,
             ThemeInstallCommand::class,
+            ThemeReplaceCommand::class,
+            ThemeRestoreCommand::class,
+            ThemeDeleteCommand::class,
         ]);
     }
 }

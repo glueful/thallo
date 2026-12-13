@@ -52,24 +52,26 @@ final class ThemeGallery
     /**
      * Where a theme with a card comes from, and what its record still has.
      *
-     * @return array{source: ?string, revision: ?string, has_previous: bool, hidden_folder: bool} `source`:
-     *         `pack`, `folder` or `installed`; `hidden_folder`: a hand-copied folder of its name is there, and
-     *         not used
+     * @return array{source: ?string, revision: ?string, has_previous: bool, hidden_folder: ?string} `source`:
+     *         `pack`, `folder` or `installed`; `has_previous`: it can go back to another version;
+     *         `hidden_folder`: the hand-copied folder of its name that is there and not used, from the site's own
      */
     public function about(string $name): array
     {
         try {
             $theme = $this->themes->resolve($name);
             $record = $theme?->source === 'pack' ? null : $this->records->read($name);
+            $hasPrevious = $record?->previous !== null && $this->themes->previous($name) !== null;
         } catch (ThemeConfigError) {
             $theme = $record = null; // it went since the card was made
+            $hasPrevious = false;
         }
         return [
             'source' => $theme?->source,
             'revision' => $theme?->revision,
-            'has_previous' => $record?->previous !== null,
+            'has_previous' => $hasPrevious,
             'hidden_folder' => $record !== null && $record->current !== ThemeRecord::FOLDER
-                && $this->themes->hasFolder($name),
+                && $this->themes->hasFolder($name) ? "themes/{$name}/" : null,
         ];
     }
 

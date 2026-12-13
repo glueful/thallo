@@ -162,8 +162,10 @@ final class ThemeReviews
      * The stored review; null when unknown, used, expired, another user's or for another action. This alone
      * does not stop a second use, since two requests may both find it: {@see changedSince()} under the lock
      * does.
+     *
+     * @param ?string $action null: for any
      */
-    public function find(string $token, string $userUuid, string $action): ?ThemeReview
+    public function find(string $token, string $userUuid, ?string $action = null): ?ThemeReview
     {
         return $this->store->find($token, $userUuid, $action);
     }
