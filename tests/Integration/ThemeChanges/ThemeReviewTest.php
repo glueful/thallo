@@ -66,6 +66,28 @@ final class ThemeReviewTest extends AppTestCase
         );
     }
 
+    /** The same rules as for a template saved in the Theme editor. */
+    public function testAnUploadWhoseSortFilterHasAnArgumentCannotBeInstalled(): void
+    {
+        $sort = static fn (string $filter): array => [
+            'templates/index.twig' => "<main>\n{{ ['b', 'a']|{$filter}|join }}</main>",
+        ];
+        foreach (["sort('strcmp')", "sort(arrow: 'strcmp')"] as $filter) {
+            $review = $this->reviews()->install($this->upload($sort($filter)), self::ADA, $this->free())->toArray();
+            self::assertFalse($review['installable'], $filter);
+            self::assertSame(
+                [['templates/index.twig', 2, 'Filter "sort" takes no argument here.']],
+                array_map(
+                    static fn (array $problem): array => [$problem['file'], $problem['line'], $problem['message']],
+                    $review['check']['problems'],
+                ),
+                $filter,
+            );
+        }
+        self::assertTrue($this->reviews()->install($this->upload($sort('sort')), self::ADA, $this->free())
+            ->toArray()['installable']);
+    }
+
     public function testAGoodThemeUnderAFreeNameMayBeInstalled(): void
     {
         $name = $this->free();
