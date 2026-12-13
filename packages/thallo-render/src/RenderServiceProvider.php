@@ -62,15 +62,20 @@ use Thallo\Render\Http\Controllers\RenderAdminController;
 use Thallo\Render\Http\Controllers\StyleSchemaController;
 use Thallo\Render\Http\Controllers\RuntimeAssetController;
 use Thallo\Render\Http\Controllers\ThemeScreenshotController;
+use Thallo\Render\Themes\Archive\ThemeArchiveReader;
 use Thallo\Render\Themes\Check\TemplateDependencies;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
 use Thallo\Render\Themes\JobBoundaryMonitor;
 use Thallo\Render\Themes\OverrideCheck;
+use Thallo\Render\Themes\Store\ThemeCleanup;
+use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeGallery;
 use Thallo\Render\Themes\ThemeLock;
+use Thallo\Render\Themes\ThemeReviews;
+use Thallo\Render\Themes\ThemeUploads;
 use Thallo\Render\Themes\ThemeUsage;
 use Thallo\Render\Http\Controllers\TemplatesAdminController;
 use Thallo\Render\Templates\TemplateCatalog;
@@ -269,6 +274,27 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ThemeActivationCheck::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeOverrideCheck'],
+            ],
+            ThemeArchiveReader::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeArchiveReader'],
+            ],
+            ThemeIncoming::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeIncoming'],
+            ],
+            ThemeUploads::class => [
+                'class' => ThemeUploads::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            ThemeReviews::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeReviews'],
+            ],
+            ThemeCleanup::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeCleanup'],
             ],
             TemplateGraph::class => [
                 'shared' => true,
@@ -544,6 +570,49 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             },
             (bool) config($context, 'render.db_templates', true),
             $container->get(RenderContributionRegistry::class)->switchedOffTemplatePaths(),
+        );
+    }
+
+    public static function makeThemeArchiveReader(ContainerInterface $container): ThemeArchiveReader
+    {
+        $context = $container->get(ApplicationContext::class);
+        return new ThemeArchiveReader(
+            (int) config($context, 'render.themes.max_zip_bytes', 20971520),
+            (int) config($context, 'render.themes.max_unpacked_bytes', 52428800),
+            (int) config($context, 'render.themes.max_files', 2000),
+        );
+    }
+
+    public static function makeThemeIncoming(ContainerInterface $container): ThemeIncoming
+    {
+        return new ThemeIncoming(
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+            $container->get(\Psr\Log\LoggerInterface::class),
+        );
+    }
+
+    public static function makeThemeReviews(ContainerInterface $container): ThemeReviews
+    {
+        return new ThemeReviews(
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+            $container->get(ThemeIncoming::class),
+            $container->get(ThemeUploads::class),
+            $container->get(ThemeResolver::class),
+            $container->get(ThemeUsage::class),
+            $container->get(ThemeCheck::class),
+            self::makeOverrideCheck($container),
+        );
+    }
+
+    public static function makeThemeCleanup(ContainerInterface $container): ThemeCleanup
+    {
+        $base = $container->get(ApplicationContext::class)->getBasePath();
+        return new ThemeCleanup(
+            $base . '/themes',
+            $base . '/storage/cache/twig',
+            $container->get(ThemeIncoming::class),
+            $container->get(ThemeChangeLock::class),
+            $container->get(\Psr\Log\LoggerInterface::class),
         );
     }
 

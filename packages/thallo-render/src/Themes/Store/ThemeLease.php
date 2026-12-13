@@ -118,7 +118,8 @@ final class ThemeLease
         return @fopen(self::file($versionDir), 're');
     }
 
-    private static function file(string $versionDir): string
+    /** The lease file of a version, there or not. */
+    public static function file(string $versionDir): string
     {
         return rtrim($versionDir, '/') . '.lease';
     }
