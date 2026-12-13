@@ -140,7 +140,7 @@ trait ReviewedThemes
     private function removeReviewedThemes(): void
     {
         exec('chmod -R u+rwX ' . escapeshellarg($this->themesDir()) . ' && rm -rf '
-            . escapeshellarg($this->incoming()));
+            . escapeshellarg($this->incoming()) . '*');
         $this->removeInstalledThemes();
         $this->connection()->table('audit_logs')->where(['category' => 'themes'])->delete();
         $this->container()->get(SettingsStore::class)->clearCache();

@@ -95,6 +95,7 @@ final class ThemeChanges
             return $this->lock->exclusive(fn (): ResolvedTheme => $this->installNow($review, $copy, $from, $live));
         } finally {
             $copy->remove();
+            $this->incoming->tidy();
         }
     }
 
@@ -124,6 +125,7 @@ final class ThemeChanges
             return $this->duplicateWithoutTheLock($review, $copy, $from);
         } finally {
             $copy->remove();
+            $this->incoming->tidy();
         }
     }
 

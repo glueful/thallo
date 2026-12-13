@@ -63,6 +63,40 @@ final class ThemeDuplicateTest extends AppTestCase
         self::assertSame([], $this->copies());
     }
 
+    /** So a deploy that gives the whole site to another user most often finds nothing of this one's. */
+    public function testNothingIsLeftWhereNothingElseWaits(): void
+    {
+        $name = $this->free();
+        $this->duplicate($this->review($this->theme(), $name));
+        self::assertDirectoryDoesNotExist($this->incoming());
+        // Nor where it was not made.
+        $review = $this->review($this->theme(), $name = $this->free());
+        self::assertDirectoryExists($this->incoming());
+        $changes = $this->services()->changes(function () use ($review): void {
+            @unlink($this->fileOf($review));
+        });
+        $this->refusal(ThemeChangeRefused::CHANGED, fn () => $changes->duplicate($review->token, self::ADA, false));
+        self::assertDirectoryDoesNotExist($this->incoming());
+        self::assertDirectoryDoesNotExist($this->themeDir($name));
+        // Nobody can confirm a review that was made and refused in one call.
+        $this->choose($name);
+        self::assertSame(422, $this->create($name, 'default')['status']);
+        self::assertDirectoryDoesNotExist($this->incoming());
+    }
+
+    /** As where a deploy gave the folder away between the two: what waited is gone, and it starts again. */
+    public function testWhereTheFolderWentSinceTheReviewItStartsAgain(): void
+    {
+        $name = $this->free();
+        $source = $this->theme();
+        $review = $this->review($source, $name);
+        exec('rm -rf ' . escapeshellarg($this->incoming()));
+        touch($this->incoming());
+        $e = $this->refusal(ThemeChangeRefused::CHANGED, fn () => $this->duplicate($review));
+        self::assertStringEndsWith('Start again.', $e->getMessage());
+        self::assertSame($name, $this->duplicate($this->review($source, $name))->name);
+    }
+
     public function testTheCopyIsWhatItAlwaysWas(): void
     {
         $source = $this->theme(

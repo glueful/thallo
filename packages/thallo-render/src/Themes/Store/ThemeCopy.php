@@ -65,6 +65,7 @@ final class ThemeCopy
             $copy->copied = $links ? ThemeFiles::fingerprints($from) : null;
         } catch (\Throwable $e) {
             $copy->remove();
+            $incoming->tidy();
             throw $e;
         }
         return $copy;

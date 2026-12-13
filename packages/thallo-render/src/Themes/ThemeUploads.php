@@ -39,12 +39,12 @@ final class ThemeUploads
         if ($userUuid === '') {
             throw new \InvalidArgumentException('An upload belongs to a user.');
         }
-        $this->incoming->make();
         $this->incoming->sweep();
         $id = bin2hex(random_bytes(16));
-        $folder = $this->folder($id);
+        $folder = $this->incoming->in(
+            static fn (string $dir): ?string => @mkdir("{$dir}/{$id}", 0700) ? "{$dir}/{$id}" : null,
+        );
         try {
-            ThemeIncoming::makeFolder($folder);
             ThemeIncoming::makeFolder($folder . '/theme');
             $leftOut = $this->reader->extract($zip, $folder . '/theme');
             if ((int) @filesize($folder . '/theme/theme.json') > self::LARGEST_MANIFEST) {
@@ -60,6 +60,7 @@ final class ThemeUploads
             } catch (\RuntimeException) {
                 // Why it stopped is what matters; the rest is for the next sweep.
             }
+            $this->incoming->tidy();
             throw $e;
         }
         $this->makeRoom($id, $userUuid);
@@ -88,6 +89,7 @@ final class ThemeUploads
     {
         if ($this->about($id, $userUuid) !== null) {
             ThemeIncoming::remove($this->folder($id));
+            $this->incoming->tidy();
         }
     }
 

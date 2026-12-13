@@ -12,10 +12,14 @@ use Psr\Log\LoggerInterface;
  * nothing in it.
  *
  * The site and a terminal may run as two system users. Each has a folder of its own, which the other can
- * neither open nor be held up by, and needs nothing from: whoever reviews a change also confirms it. One
- * that is there under this user's name and is a link, or somebody else's, is not used. Where PHP cannot say
- * who the user is, the owner of a new file does. On Windows everybody has the number 0 and so the same
- * folder, and may do there what they may do in themes/.
+ * neither open nor be held up by, and needs nothing from: whoever reviews a change also confirms it. Where
+ * PHP cannot say who the user is, the owner of a new file does. On Windows everybody has the number 0 and so
+ * the same folder, and may do there what they may do in themes/.
+ *
+ * Many a deploy gives the whole site to one user, this folder too. One that has become somebody else's, or is
+ * a link, is passed over, and the next name is taken: .incoming-{number}-2, and so on. What waited in it is
+ * gone for this user. So that such folders do not pile up, one is removed as soon as nothing is left in it,
+ * and whoever was given one sweeps it as their own.
  *
  * Each thing goes an hour after it was put there, by the time the system itself keeps of its last change
  * (ctime): unlike the time of its contents nobody can set that back, so neither `touch` nor a restored
@@ -29,6 +33,16 @@ final class ThemeIncoming
     /** In an upload's folder: whose it is and since when. Written last, so without it there is no upload. */
     public const ABOUT = 'upload.json';
 
+    /** The most names that are tried. Each deploy can take one, if something waits just then. */
+    public const MOST = 100;
+
+    /** How often something is made again where the folder went in the meantime. */
+    private const TRIES = 20;
+
+    /** Of anybody. Not one that {@see emptyFolder()} makes: that has a word in the place of the last number. */
+    private const WAITING = '/\A\.incoming-\d+(?:-\d{1,3})?\z/';
+    private const NEW = '/\A\.incoming-\d+-new-[0-9a-f]{16}\z/';
+
     /** How far the clock may have been set back since something was stored, for it to count as new. */
     private const SET_BACK = 60;
 
@@ -38,15 +52,32 @@ final class ThemeIncoming
 
     private readonly string $themesDir;
     private ?int $user = null;
-    private ?bool $hasOwners = null;
+    /** Who gets what this user makes in themes/; 0 or more, and -1 when that cannot be seen. */
+    private ?int $owner = null;
 
     public function __construct(string $themesDir, private readonly ?LoggerInterface $logger = null)
     {
         $this->themesDir = rtrim($themesDir, '/');
     }
 
-    /** Whether or not it is there, and can be used. */
+    /**
+     * The folder that is in use, or else the first name that is free, where it will be. Where every name is
+     * taken by something else, the first: {@see isUsable()}.
+     */
     public function path(): string
+    {
+        $free = null;
+        for ($i = 1; $i <= self::MOST; $i++) {
+            $dir = $this->name() . ($i === 1 ? '' : "-{$i}");
+            if ($this->isOwn($dir)) {
+                return $dir;
+            }
+            $free ??= @lstat($dir) === false ? $dir : null;
+        }
+        return $free ?? $this->name();
+    }
+
+    private function name(): string
     {
         return "{$this->themesDir}/.incoming-" . ($this->user ??= self::user());
     }
@@ -70,10 +101,38 @@ final class ThemeIncoming
 
     /**
      * Makes the folder, and the one for reviews in it, where they are not there, and closes them to others.
+     * Another process of this user may remove it again while nothing is in it: {@see in()}.
      *
      * @throws \RuntimeException
      */
     public function make(): void
+    {
+        $this->in(static fn (string $dir): string => $dir);
+    }
+
+    /**
+     * Makes something in the folder, which is made first where it is not there. While nothing is in it,
+     * another process of this user may remove it, or a deploy give it away. Then it is all done again.
+     *
+     * @template T
+     * @param \Closure(string): ?T $do gets the folder; null: it could not make it. It may be called again.
+     * @return T
+     * @throws \RuntimeException when it cannot be made
+     */
+    public function in(\Closure $do): mixed
+    {
+        for ($try = 1; $try <= self::TRIES; $try++) {
+            $dir = $this->path();
+            $made = $this->isMade($dir) ? $do($dir) : null;
+            if ($made !== null) {
+                return $made;
+            }
+            usleep(random_int(0, 1000));
+        }
+        throw new \RuntimeException("Cannot make anything in {$this->path()}.");
+    }
+
+    private function isMade(string $waiting): bool
     {
         if (!is_dir($this->themesDir)) {
             // As ThemeRecords makes it: the web user opens it on every request.
@@ -81,15 +140,16 @@ final class ThemeIncoming
             @mkdir($this->themesDir, 0755, true);
             umask($umask);
         }
-        foreach ([$this->path(), $this->reviews()] as $dir) {
+        foreach ([$waiting, "{$waiting}/reviews"] as $dir) {
             @mkdir($dir, 0700);
             if (!$this->isOwn($dir)) {
-                throw new \RuntimeException("Cannot create {$dir}, or what is there is not this user's.");
+                return false;
             }
             // As after a `chmod -R` on themes/. What may not be changed on a mount is as closed as that is.
             $rights = (int) @fileperms($dir);
             ($rights & 0077) === 0 ?: @chmod($dir, $rights & 0700);
         }
+        return true;
     }
 
     /** Whether it is there as a folder of this user's own. */
@@ -108,16 +168,23 @@ final class ThemeIncoming
      */
     public function newCopy(): string
     {
-        $this->make();
-        $id = ThemeRecord::newId();
-        $new = "{$this->path()}-{$id}";
-        $dir = "{$this->path()}/{$id}";
-        // Looked at again where only this user can change it: others may write to themes/ as well.
-        if (!@mkdir($new, 0755) || !@rename($new, $dir) || !$this->isOwn($dir)) {
-            @rmdir($new);
-            throw new \RuntimeException("Cannot create {$dir}.");
-        }
-        return $dir;
+        return $this->in(function (string $waiting): ?string {
+            $dir = $waiting . '/' . ThemeRecord::newId();
+            $new = $this->emptyFolder(0755);
+            // Looked at again where only this user can change it: others may write to themes/ as well.
+            if ($new === null || !@rename($new, $dir) || !$this->isOwn($dir)) {
+                $new === null ?: @rmdir($new);
+                return null;
+            }
+            return $dir;
+        });
+    }
+
+    /** In themes/, for a moment. @return ?string null: it cannot be made */
+    private function emptyFolder(int $rights): ?string
+    {
+        $dir = $this->name() . '-new-' . ThemeRecord::newId();
+        return @mkdir($dir, $rights) ? $dir : null;
     }
 
     /** A folder for nobody else. @throws \RuntimeException also when it is there already */
@@ -139,22 +206,21 @@ final class ThemeIncoming
         clearstatcache(true, $dir);
         $is = @lstat($dir);
         return $is !== false && !is_link($dir) && is_dir($dir)
-            && ($is['uid'] === ($this->user ??= self::user()) || !$this->hasOwners($is['uid']));
+            && ($is['uid'] === ($this->user ??= self::user()) || $is['uid'] === $this->owner());
     }
 
     /**
      * Some disks give everything to one owner, whoever made it: a shared drive, or a folder of the host in a
      * container. There that one is no sign of somebody else.
      */
-    private function hasOwners(int $owner): bool
+    private function owner(): int
     {
-        if ($this->hasOwners === null) {
-            $file = "{$this->path()}-" . ThemeRecord::newId();
-            $made = @mkdir($file, 0700) ? @lstat($file) : false;
-            @rmdir($file);
-            $this->hasOwners = $made === false || $made['uid'] !== $owner;
+        if ($this->owner === null) {
+            $new = $this->emptyFolder(0700);
+            $this->owner = $new === null ? -1 : @lstat($new)['uid'] ?? -1;
+            $new === null ?: @rmdir($new);
         }
-        return $this->hasOwners;
+        return $this->owner;
     }
 
     /**
@@ -167,31 +233,53 @@ final class ThemeIncoming
     }
 
     /**
-     * Removes what has been there for an hour. What cannot be removed is logged and passed over. Another
-     * user's folder is theirs to sweep.
+     * Removes the folder that is in use where nothing is left in it, at the end of whatever used it. What
+     * another process of this user makes there at that moment is made again ({@see in()}).
+     */
+    public function tidy(): void
+    {
+        if ($this->isUsable()) {
+            $this->removeIfEmpty($this->path());
+        }
+    }
+
+    /**
+     * Removes what has been there for an hour, in every folder of this user's, also one that had another's
+     * number and was given to them. What cannot be removed is logged and passed over. Of somebody else's only
+     * an empty folder goes.
      */
     public function sweep(?int $now = null): void
     {
         $now ??= time();
         clearstatcache(true);
-        if ($this->isUsable()) {
-            $this->sweepFolder($this->path(), self::FOLDER, $now);
-            $this->sweepFolder($this->reviews(), self::REVIEW, $now);
+        $entries = @scandir($this->themesDir) ?: [];
+        foreach (preg_grep(self::WAITING, $entries) ?: [] as $entry) {
+            $dir = "{$this->themesDir}/{$entry}";
+            if ($this->isOwn($dir)) {
+                $this->sweepFolder($dir, self::FOLDER, $now);
+                // It may have been somebody else's, who could put anything in it.
+                !$this->isOwn("{$dir}/reviews") ?: $this->sweepFolder("{$dir}/reviews", self::REVIEW, $now);
+            }
+            is_link($dir) ?: $this->removeIfEmpty($dir);
         }
         // Left by a process that was killed in newCopy(). There is never anything in one.
-        $left = '/\A' . preg_quote(basename($this->path()), '/') . '-[0-9a-f]{16}\z/';
-        foreach (preg_grep($left, @scandir($this->themesDir) ?: []) ?: [] as $entry) {
+        foreach (preg_grep(self::NEW, $entries) ?: [] as $entry) {
             $changed = @lstat("{$this->themesDir}/{$entry}")['ctime'] ?? $now;
             $now - $changed < self::LIFETIME ?: @rmdir("{$this->themesDir}/{$entry}");
+        }
+    }
+
+    private function removeIfEmpty(string $dir): void
+    {
+        if (array_diff(@scandir($dir) ?: [], ['.', '..', 'reviews']) === []) {
+            @rmdir("{$dir}/reviews");
+            @rmdir($dir);
         }
     }
 
     /** @param string $names what the things to remove are called */
     private function sweepFolder(string $dir, string $names, int $now): void
     {
-        if (!is_dir($dir)) {
-            return;
-        }
         $entries = @scandir($dir);
         if ($entries === false) {
             $this->logger?->warning("[Thallo] {$dir} cannot be read, so nothing old in it was removed.");

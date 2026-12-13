@@ -443,8 +443,7 @@ final class ThemeCleanupTest extends TestCase
         $this->clean(time());
         self::assertCount(3, self::entries("{$this->themes}/" . self::incoming()));
         $this->clean();
-        self::assertSame(['reviews'], self::entries("{$this->themes}/" . self::incoming()));
-        self::assertSame([], self::entries("{$this->themes}/" . self::incoming() . '/reviews'));
+        self::assertDirectoryDoesNotExist("{$this->themes}/" . self::incoming());
     }
 
     public function testWithNothingInstalledItMakesNothing(): void

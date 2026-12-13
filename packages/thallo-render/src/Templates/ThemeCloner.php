@@ -86,11 +86,13 @@ final class ThemeCloner
             throw new \RuntimeException("The themes directory ({$themesDir}) is not writable by the server.");
         }
 
-        $copy = ThemeCopy::ofTheme(new ThemeIncoming($themesDir), $source, $from, $newName);
+        $incoming = new ThemeIncoming($themesDir);
+        $copy = ThemeCopy::ofTheme($incoming, $source, $from, $newName);
         try {
             $copy->moveTo($dest);
         } finally {
             $copy->remove();
+            $incoming->tidy();
         }
         return ['name' => $newName, 'path' => $dest];
     }
@@ -106,7 +108,12 @@ final class ThemeCloner
                 ? ThemeChangeRefused::unwritable($this->appThemesDir, $e, $user === ThemeChanges::TERMINAL)
                 : $e;
         }
-        $theme = ($this->changes)()->duplicate($review->token, $user, false);
+        try {
+            $theme = ($this->changes)()->duplicate($review->token, $user, false);
+        } catch (\Throwable $e) {
+            ($this->reviews)()->used($review); // nobody else has its token
+            throw $e;
+        }
         return ['name' => $theme->name, 'path' => $theme->dir];
     }
 
