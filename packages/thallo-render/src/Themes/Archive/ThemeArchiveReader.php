@@ -13,7 +13,8 @@ use Thallo\Render\Themes\Store\ThemeIncoming;
  * is not believed: bytes are counted as they are read, and each file must turn out to be what the zip
  * said. Only the contents are taken, never a right, an owner or a link.
  *
- * The theme may be in a folder of its own in the zip, whose name does not matter.
+ * The theme may be in a folder of its own in the zip, whose name does not matter. A zip with no templates is
+ * a theme with none, such as one of CSS alone: a zip does not say that a folder is empty.
  */
 final class ThemeArchiveReader
 {
@@ -34,6 +35,9 @@ final class ThemeArchiveReader
 
     /** An empty file, compressed, takes a few bytes. */
     private const NOTHING = 5;
+
+    /** The site reads it whole, several times, and one of many MB takes more memory than PHP has. */
+    private const LARGEST_MANIFEST = 1024 * 1024;
 
     private const KIND = 0170000;
     private const LINK = 0120000;
@@ -237,8 +241,13 @@ final class ThemeArchiveReader
             $left = $this->maxUnpackedBytes;
             foreach ($files as $i => $file) {
                 self::makeFolders($into, dirname($file));
-                $left -= $this->writeFile($archive, $i, $file, $into, $left);
+                $bytes = $this->writeFile($archive, $i, $file, $into, $left);
+                if ($file === 'theme.json' && $bytes > self::LARGEST_MANIFEST) {
+                    throw new ThemeArchiveRefused('"theme.json" is too large. It may have 1 MB at most.');
+                }
+                $left -= $bytes;
             }
+            self::makeFolders($into, 'templates');
         } catch (\Throwable $e) {
             foreach (array_diff(@scandir($into) ?: [], ['.', '..']) as $entry) {
                 try {

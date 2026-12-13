@@ -400,6 +400,38 @@ final class ThemeArchiveReaderTest extends TestCase
         self::assertSame($names, $this->written());
     }
 
+    /** A zip has no folder for it, and a theme may be only CSS. */
+    public function testAZipWithNoTemplatesIsAThemeWithNone(): void
+    {
+        $only = [['name' => 'theme/theme.json'], ['name' => 'theme/assets/a.css']];
+        self::assertSame([], $this->extract(HandMadeZip::bytes($only)));
+        self::assertSame(['assets/a.css', 'theme.json'], $this->written());
+        self::assertDirectoryExists($this->into . '/templates');
+
+        $this->emptyInto();
+        $this->extract(HandMadeZip::bytes([...$only, ['name' => 'theme/templates/blocks/html.twig']]));
+        self::assertSame(['.', '..'], scandir($this->into . '/templates'), 'the one there was is left out');
+    }
+
+    /** It is read whole, several times. */
+    public function testAThemeJsonOfMoreThanOneMegabyteIsRefused(): void
+    {
+        $reader = new ThemeArchiveReader(maxZipBytes: 5_000_000, maxUnpackedBytes: 5_000_000, maxFiles: 20);
+        $json = static fn (int $bytes): string => HandMadeZip::bytes([
+            ['name' => 'theme.json', 'data' => str_repeat(' ', $bytes)],
+            ['name' => 'assets/a.css', 'data' => str_repeat(' ', 1_100_000)],
+        ]);
+        $reader->extract($this->zip($json(1024 * 1024)), $this->into);
+        $this->emptyInto();
+        try {
+            $reader->extract($this->zip($json(1024 * 1024 + 1)), $this->into);
+            self::fail('it was accepted');
+        } catch (ThemeArchiveRefused $e) {
+            self::assertStringContainsString('"theme.json" is too large', $e->getMessage());
+            self::assertSame(['.', '..'], scandir($this->into));
+        }
+    }
+
     public function testMarkdownUnderTemplatesIsRefused(): void
     {
         foreach (['templates/README.md', 'templates/LICENSE', 'templates/a.css', 'templates/a.TWIG'] as $name) {
