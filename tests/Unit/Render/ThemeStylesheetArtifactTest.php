@@ -127,6 +127,16 @@ final class ThemeStylesheetArtifactTest extends TestCase
         self::assertSame("@layer theme {\n/* a.css */\n{$css}\n\n/* b.css */\n{$css}\n}\n", $artifact->css);
     }
 
+    /** A statement that is done leaves nothing open either. */
+    public function testAMentionAfterAStylesheetThatEndsInAStatementIsAccepted(): void
+    {
+        $first = $this->file('a.css', "@layer reset, base;\n/* the order */\n");
+        $card = "/* no @import here */\n.card:not(.thallo-block) { color: red !important }";
+        $artifact = ThemeStylesheetArtifact::build([$first, $this->file('b.css', $card)]);
+
+        self::assertStringContainsString($card, $artifact->css);
+    }
+
     /** @return iterable<string, array{string}> */
     public static function sheetsThatRunOn(): iterable
     {
@@ -137,6 +147,12 @@ final class ThemeStylesheetArtifactTest extends TestCase
         yield 'an open bracket' => ['.a:not('];
         yield 'an open selector' => ['.a { } .thallo-block'];
         yield 'a brace too many' => ['.a { } }'];
+        yield 'a statement that is not done' => ['@layer reset, base'];
+        yield 'a semicolon that ends no statement' => ['.a;'];
+        yield 'a semicolon in a statement' => ['@layer reset (;'];
+        yield 'a second semicolon' => ['@layer reset;;'];
+        yield 'a semicolon after a rule' => ['.a { };'];
+        yield 'a selector after a statement' => ['@layer reset; .a;'];
     }
 
     /** It is read with the end of the one before it, so what is in a comment or a string may not be. */

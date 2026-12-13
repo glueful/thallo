@@ -14,7 +14,7 @@ use Thallo\Render\Themes\Check\CssTokens;
  *
  * Only what is accounted for is struck out. A stylesheet that cannot be read in one way only has no
  * copy at all: one with a comment, string, address, bracket or block left open, a closing one too many,
- * an HTML comment mark, a NUL, or text after its last rule that the next stylesheet would join.
+ * an HTML comment mark, a NUL, or text after its last rule or statement that the next would join.
  */
 final class ThemeCssMentions
 {
@@ -57,6 +57,8 @@ final class ThemeCssMentions
         $closers = '';
         $level = 0;
         $closed = true;
+        // Whether what is being read at the top level is an at-rule: only that ends with a semicolon.
+        $isAtRule = false;
         $to = 0;
         $token = new CssTokens($text);
         while ($token->next()) {
@@ -67,7 +69,10 @@ final class ThemeCssMentions
             if ($type === 'space') {
                 continue;
             }
-            $closed = $type === '}' && $level === 1;
+            if ($closed && $level === 0) {
+                $isAtRule = $type === 'at';
+            }
+            $closed = ($type === '}' && $level === 1) || ($type === ';' && $level === 0 && $isAtRule);
             if ($type === 'bad' || $type === 'mark') {
                 return null;
             }

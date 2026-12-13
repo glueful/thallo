@@ -290,6 +290,32 @@ final class ThemeCheckTest extends AppTestCase
         self::assertTrue($result->passes());
     }
 
+    /** What it says to write is CSS that a browser reads as the same address. */
+    public function testTheAddressToWriteIsValidCssWhateverFollowsTheFile(): void
+    {
+        $theme = $this->theme([
+            'assets/css/a.png' => 'x',
+            'assets/css/site.css' => <<<'CSS'
+                .a { background: url('a.png?x="y"') }
+                .a { background: url("a.png?x=\\y") }
+                .a { background: url("a.png?x=\a y#\"z") }
+                .a { background: url(a.png?x=\'y\)) }
+                CSS,
+        ], ['stylesheets' => ['assets/css/site.css']]);
+
+        $write = array_map(
+            static fn (string $line): string => substr($line, (int) strpos($line, 'Write ')),
+            self::lines($this->check($theme)->warnings),
+        );
+
+        self::assertSame([
+            'Write url("css/a.png?x=%22y%22").',
+            'Write url("css/a.png?x=\\\\y").',
+            'Write url("css/a.png?x=y#%22z").',
+            "Write url(\"css/a.png?x='y)\").",
+        ], $write);
+    }
+
     public function testALongListOfSuchLinksIsCut(): void
     {
         $theme = $this->theme(

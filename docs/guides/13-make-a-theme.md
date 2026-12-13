@@ -112,8 +112,9 @@ has either is not offered as a card:
 Only mentioning one of these is fine: an at-rule's name in a comment or in quotes, and
 `!important` in a rule for elements with a class of your own that leaves every block out
 (`.card:not(.thallo-block)`) or whose class only looks like a block's (`.thallo-blockade`). This
-needs stylesheets that close every comment, quote, bracket and brace they open; after one that does
-not, a mention is refused too.
+needs stylesheets that close every comment, quote, bracket and brace they open and finish their last
+rule, with a `}` or, as in `@layer reset, base;`, a semicolon. After one that does not, a mention is
+refused too.
 
 A relative `url()` in a stylesheet starts from the top of `assets/`, whatever folder the stylesheet
 is in, because the artifact is served from there. In `assets/css/site.css`, write `url(img/a.jpg)`

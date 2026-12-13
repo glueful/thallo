@@ -62,7 +62,7 @@ as the next release, never a mutated tag.
   that leaves blocks out, such as `.card:not(.thallo-block)`, or that only looks like one for a block,
   such as `.thallo-blockade`. These now pass. A real `@import`, and `!important` that overrides what
   you set on a block's Style tab, are refused as before, and so is a mention in CSS that leaves a
-  comment, a quote or a brace open.
+  comment, a quote, a brace or its last rule open.
 - **A theme with a lot of CSS no longer runs the server out of memory.** A few megabytes of ordinary
   CSS were enough to end a page. Five megabytes now take well under a second and little memory. A
   comment of a megabyte or more also hid a forbidden `!important` after it; Thallo now finds it, and
