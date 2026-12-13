@@ -145,8 +145,8 @@ What you changed in the Theme editor for the theme is switched off, and its hist
 [workspace](../concepts/08-workspaces.md) that is suspended does not keep a theme from being deleted: the
 dialog names it, and once it is active again it shows the `RENDER_THEME` theme, or the default one.
 
-Some files may stay on the server for a while, because a page is still reading them, for example. The
-dialog says so, and the next change to a theme removes them.
+Some files may stay on the server for a while, because a page is still reading them, for example, or the
+site may not remove them. The dialog says so, and a later change of a theme tries again.
 
 If your project's code has the theme's folder, the next deploy brings the theme back. Remove it there too.
 
