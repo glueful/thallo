@@ -35,6 +35,7 @@ export function review(more: Partial<ThemeReview> = {}): ThemeReview {
     },
     left_out: [],
     notices: [],
+    in_use: [],
     conflicts: [],
     overridden: [],
     more: [],
@@ -62,6 +63,10 @@ export const liveReview = (name: string | null = 'Shop', more: Partial<ThemeRevi
     goes_live_on: [{ workspace: workspace(name), before: 'default', after: 'aurora' }],
     ...more,
   })
+
+/** A review of deleting a theme, as the server sends it: nothing is checked for that. */
+export const deleteReview = (more: Partial<ThemeReview> = {}) =>
+  review({ action: 'delete', check: [] as never, ...more })
 
 export const ok = (data: unknown, status = 200) =>
   new Response(JSON.stringify({ success: true, message: 'ok', data }), { status })

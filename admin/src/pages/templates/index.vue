@@ -5,6 +5,7 @@ import { useQueryCache } from '@pinia/colada'
 import { qk } from '@/queries/keys'
 import { ApiError } from '@/api/errors'
 import { useNotify } from '@/composables/useNotify'
+import { useAppearanceChanges } from '@/composables/useAppearanceChanges'
 import { useUnsavedNames } from '@/composables/useUnsaved'
 import { useTenantStore } from '@/stores/tenant'
 import {
@@ -157,6 +158,35 @@ async function loadList() {
     if (mine === listTurn) notify.error(err, "Couldn't load templates")
   }
 }
+
+/** The theme that was deleted while a template of it was being edited here. */
+const goneTheme = ref('')
+
+/** The themes were changed in another tab. What is being typed here stays, whatever became of its theme. */
+async function readThemesAgain() {
+  if (theme.value === '') return
+  const was = theme.value
+  const mine = ++listTurn
+  try {
+    const result = await fetchTemplates(was).catch((err: unknown) => {
+      // It is gone; the live one is there.
+      if (err instanceof ApiError && err.status === 404) return fetchTemplates('')
+      throw err
+    })
+    if (mine !== listTurn) return
+    themes.value = result.themes ?? []
+    goneTheme.value = result.theme !== was && isDirty() ? was : ''
+    if (goneTheme.value !== '') return
+    if (result.theme !== was) close()
+    theme.value = result.theme
+    templates.value = result.templates
+  } catch {
+    // Nothing was asked for here. The next thing that is opened says what is wrong.
+  }
+}
+useAppearanceChanges().onChange((change) => {
+  if (change.kind === 'themes') void readThemesAgain()
+})
 
 async function open(path: string) {
   const mine = ++openTurn
@@ -419,6 +449,15 @@ onMounted(async () => {
             />
           </div>
 
+          <p
+            v-if="goneTheme !== '' && from.theme === goneTheme"
+            role="alert"
+            class="text-sm text-error wrap-anywhere"
+            data-test="theme-gone"
+          >
+            The theme “{{ goneTheme }}” was deleted, so this cannot be saved. Copy what you need,
+            then choose another theme.
+          </p>
           <p
             v-if="isReadOnly && readonlyReason"
             class="text-xs text-muted"

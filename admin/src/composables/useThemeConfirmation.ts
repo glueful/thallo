@@ -2,9 +2,9 @@
 // it. What is sent is always the token of THAT review, so nothing is approved that was not shown.
 import { computed, ref, shallowRef } from 'vue'
 import { themeRefusal, type ChangedThemes, type ThemeReview } from '@/queries/themes'
-import { isLost, liveOn } from '@/utils/themeReview'
+import { isLost, isOfExisting, liveOn } from '@/utils/themeReview'
 
-/** @param onTaken the name went to another theme meanwhile: the list of themes is out of date */
+/** @param onTaken somebody else was first, with the name or with the change: the list of themes is out of date */
 export function useThemeConfirmation(onTaken: () => void) {
   const review = shallowRef<ThemeReview | null>(null)
   /** "Make it live on: …": for the name it was ticked for, so a new review clears it. */
@@ -15,6 +15,8 @@ export function useThemeConfirmation(onTaken: () => void) {
   const confirming = ref(false)
   /** An answer to a confirmation never came: the theme may be there. */
   const unsure = ref(false)
+  /** Somebody else did it already, to a theme that was there: the same confirmation changes nothing. */
+  const isDone = ref(false)
 
   const mayBeConfirmed = computed(
     () => review.value?.installable === true && (liveOn(review.value).length === 0 || live.value),
@@ -28,6 +30,7 @@ export function useThemeConfirmation(onTaken: () => void) {
   function show(next: ThemeReview | null, why = ''): void {
     review.value = next
     live.value = false
+    isDone.value = false
     say(why)
     // With a reason, it takes the place of one whose name was free.
     if (why !== '' && next !== null && next.taken !== null) onTaken()
@@ -37,9 +40,9 @@ export function useThemeConfirmation(onTaken: () => void) {
    * @returns what was made; 'changed' when a new review is on the screen; 'again' when one has to be asked
    *          for; null when the same one can be confirmed again
    */
-  async function confirm(
-    send: (token: string, live: boolean) => Promise<ChangedThemes>,
-  ): Promise<ChangedThemes | 'changed' | 'again' | null> {
+  async function confirm<T extends ChangedThemes>(
+    send: (token: string, live: boolean) => Promise<T>,
+  ): Promise<T | 'changed' | 'again' | null> {
     if (confirming.value || !mayBeConfirmed.value) return null
     confirming.value = true
     say()
@@ -48,7 +51,10 @@ export function useThemeConfirmation(onTaken: () => void) {
     } catch (error) {
       const refused = themeRefusal(error)
       if (refused.status === 409 && refused.reason === 'changed') {
-        if (refused.review === null) return 'again'
+        if (refused.review === null) {
+          say(refused.message)
+          return 'again'
+        }
         show(refused.review, refused.message)
         return 'changed'
       }
@@ -60,7 +66,10 @@ export function useThemeConfirmation(onTaken: () => void) {
         )
       } else {
         say(refused.message || 'It did not work, and nothing was changed.', refused.list)
-        if (refused.reason === 'taken') onTaken()
+        if (refused.reason === 'taken') {
+          isDone.value = isOfExisting(review.value!)
+          onTaken()
+        }
       }
       return null
     } finally {
@@ -80,6 +89,7 @@ export function useThemeConfirmation(onTaken: () => void) {
     list,
     confirming,
     unsure,
+    isDone,
     mayBeConfirmed,
     show,
     say,

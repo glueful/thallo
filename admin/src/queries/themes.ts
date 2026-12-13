@@ -6,10 +6,10 @@ import { ApiError, apiErrorDetails, responseError } from '@/api/errors'
 import { runtimeConfig } from '@/runtime/config'
 import type { ThemeCard } from './templates'
 
-// Uploading, reviewing, installing, copying and downloading themes (glueful/thallo-render pack,
-// /v1/admin/render/themes/*). Nothing is changed without a review: the server says what a change would
-// do, with a token, and the token is what is confirmed. Every text in a review may be the theme's own, so it
-// is only ever shown as text.
+// Uploading, reviewing, installing, copying, replacing, restoring, deleting and downloading themes
+// (glueful/thallo-render pack, /v1/admin/render/themes/*). Nothing is changed without a review: the server
+// says what a change would do, with a token, and the token is what is confirmed. Every text in a review may be
+// the theme's own, so it is only ever shown as text.
 
 /** What the server says about taking a theme from this user (`GET /render/themes`, `manage`). */
 export interface ThemeManagement {
@@ -47,7 +47,7 @@ export type NotShown = Record<string, number> | never[]
 
 export interface ThemeReview {
   token: string
-  action: string
+  action: 'install' | 'duplicate' | 'replace' | 'restore' | 'delete'
   destination: string
   source: string | null
   /** Why the name cannot be had. */
@@ -69,6 +69,8 @@ export interface ThemeReview {
   }
   left_out: string[]
   notices: string[]
+  /** What keeps a theme from being deleted, a sentence for each. */
+  in_use: string[]
   conflicts: (ThemeProblem & { workspace: ThemeWorkspace })[]
   overridden: { workspace: ThemeWorkspace; files: string[]; more: number }[]
   more: NotShown
@@ -91,15 +93,37 @@ export interface ThemeRefusal {
   review: ThemeReview | null
 }
 
+/** Nothing is checked for a Delete, and its review says so with an empty list. */
+function whole(review: ThemeReview): ThemeReview {
+  if (!Array.isArray(review.check)) return review
+  return {
+    ...review,
+    check: {
+      passes: true,
+      problems: [],
+      notices: [],
+      scripts: [],
+      disk_only: [],
+      counts: { templates: 0, stylesheets: 0, fonts: 0 },
+      stops: [],
+      stops_with_page_cache: [],
+      warnings: [],
+      unread: [],
+      more: [],
+    },
+  }
+}
+
 export function themeRefusal(error: unknown): ThemeRefusal {
   const details = apiErrorDetails(error)
   const known = typeof details?.reason === 'string'
+  const review = known ? ((details!.review as ThemeReview | null) ?? null) : null
   return {
     status: error instanceof ApiError ? error.status : 0,
     reason: known ? (details!.reason as string) : null,
     message: error instanceof ApiError ? error.message : '',
     list: known && Array.isArray(details!.list) ? (details!.list as string[]) : [],
-    review: known ? ((details!.review as ThemeReview | null) ?? null) : null,
+    review: review && whole(review),
   }
 }
 
@@ -111,7 +135,7 @@ function dataOf(json: Record<string, unknown>): unknown {
   return json.data
 }
 
-const post = (path: string, body: unknown, more: Pick<RequestInit, 'signal'> = {}) =>
+const post = (path: string, body: unknown, more: Pick<RequestInit, 'signal' | 'method'> = {}) =>
   signedIn(async () => {
     const json = await authFetch(`${base()}${path}`, {
       method: 'POST',
@@ -212,6 +236,48 @@ export const installTheme = (review: string, live: boolean): Promise<ChangedThem
 
 export const copyTheme = (review: string, live: boolean): Promise<ChangedThemes> =>
   post('', { review, live })
+
+const of = (theme: string) => `/${encodeURIComponent(theme)}`
+
+/** Of putting an upload in the place of `theme`. */
+export async function reviewThemeReplacement(
+  theme: string,
+  upload: string,
+  signal?: AbortSignal,
+): Promise<ThemeReview> {
+  const { review } = await post(`${of(theme)}/replace/review`, { upload }, { signal })
+  return review
+}
+
+/** `live`: whether the owner allowed visitors to get it at once, where the theme is live. */
+export const replaceTheme = (
+  theme: string,
+  review: string,
+  live: boolean,
+): Promise<ChangedThemes> => post(`${of(theme)}/replace`, { review, trust: true, live })
+
+/** Of going back to the previous version of `theme`, or of deleting it for good. */
+export async function reviewThemeAction(
+  action: 'restore' | 'delete',
+  theme: string,
+  signal?: AbortSignal,
+): Promise<ThemeReview> {
+  const { review } = await post(`${of(theme)}/${action}/review`, {}, { signal })
+  return whole(review)
+}
+
+export const restoreTheme = (
+  theme: string,
+  review: string,
+  live: boolean,
+): Promise<ChangedThemes> => post(`${of(theme)}/restore`, { review, live })
+
+export interface DeletedTheme extends ChangedThemes {
+  /** Why some of its files are on the server still; null: none are. */
+  left_behind: string | null
+}
+export const deleteTheme = (theme: string, review: string): Promise<DeletedTheme> =>
+  post(of(theme), { review }, { method: 'DELETE' })
 
 export interface ThemeDownloadCheck {
   left_out: string[]

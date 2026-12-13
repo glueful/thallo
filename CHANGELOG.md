@@ -16,6 +16,20 @@ as the next release, never a mutated tag.
   already chosen on your site, it would be live at once, so the page says where and asks you for that
   as well. If the server does not let the site add themes, the button is off, and beside it are the
   reason and the command that installs a theme in a terminal.
+- **Replace a theme with a newer version, and go back.** The menu on a theme's card has Replace: choose
+  the new zip, and Thallo checks it and shows what it is, as with an upload. Where the theme is live,
+  visitors get the new version at once, so the page names the sites and asks you for that as well. The
+  version you had is kept, and Restore previous brings it back. Restore again, and you have the newer
+  one. Only one previous version is kept. Your changes in the Theme editor stay. If one of them cannot
+  work with the new version on a live site, nothing is replaced, and the page names the file. A folder
+  that you copied to the server yourself stays there unchanged and is not used, which the card says.
+- **Delete a theme you do not need.** It is in the same menu, with a download offered first. It is for
+  good: every version goes, and the theme's folder in `themes/` too. A theme that a site uses cannot be
+  deleted, and the page says what uses it. Changes made to it in the Theme editor are switched off, and
+  their history stays.
+- **Replace, restore and delete in a terminal.** `render:theme:replace <name> <zip>`,
+  `render:theme:restore <name>` and `render:theme:delete <name>` show what will change and ask first.
+  The first two take `--live` where the theme is live, and all take `--yes` for a script.
 - **Download a theme from its card.** The menu on each card has Download, with or without what you
   changed in the Theme editor. It says first what is left out of the zip, and what another site would
   refuse.
@@ -45,14 +59,15 @@ as the next release, never a mutated tag.
   installed. `render:theme:check` now takes a `.zip` too, so you can look at a theme before it is on
   the site.
 - **Themes over the admin API.** New addresses under `/v1/admin/render/themes` upload the zip of a
-  theme, review it, install what was reviewed, and download a theme as a zip, with what you changed in
-  the Theme editor if you ask for it. They take the permission to manage templates. With workspaces
-  on, all but the download also take somebody who may open every workspace, because every workspace
-  uses the same themes. The API reference lists them, and the answers that saving a template or the
-  settings gives while a theme is being changed. `GET /v1/admin/render/themes` now also says whether
-  you may upload themes, whether the server can take one, and where each theme comes from.
+  theme, review it, install what was reviewed, replace, restore and delete a theme, and download one as a
+  zip, with what you changed in the Theme editor if you ask for it. They take the permission to manage
+  templates. With workspaces on, all but the download also take somebody who may open every workspace,
+  because every workspace uses the same themes. The API reference lists them, and the answers that
+  saving a template or the settings gives while a theme is being changed. `GET /v1/admin/render/themes`
+  now also says whether you may upload themes, whether the server can take one, and where each theme
+  comes from.
 - **The audit log's filters know themes.** There is a Themes category, and an action each for a theme
-  that was installed and one that was duplicated.
+  that was installed, duplicated, replaced, restored or deleted.
 
 ### Changed
 - **Duplicating a theme over the API takes two requests.** `POST /v1/admin/render/themes` took a

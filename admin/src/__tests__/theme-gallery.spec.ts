@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ThemeGallery from '@/pages/appearance/components/ThemeGallery.vue'
 import type { ThemeCard } from '@/queries/templates'
@@ -137,5 +137,86 @@ describe('ThemeGallery', () => {
     await flushPromises()
     expect(w.emitted('download')).toEqual([[AURORA, trigger.element]])
     expect(w.emitted('update:modelValue')).toBeUndefined()
+  })
+
+  describe('what can be changed, in the menu', () => {
+    let last: { unmount(): void } | null = null
+    afterEach(() => {
+      last?.unmount()
+      last = null
+    })
+    const items = async (card: ThemeCard, more: Record<string, unknown> = {}) => {
+      last?.unmount()
+      const w = mount(ThemeGallery, {
+        props: {
+          cards: [card],
+          modelValue: '',
+          live: '',
+          manageable: true,
+          changeable: true,
+          ...more,
+        },
+        attachTo: document.body,
+      })
+      last = w
+      const trigger = w.find(`[data-test="theme-menu-${card.name}"]`)
+      ;(trigger.element as HTMLElement).focus()
+      await trigger.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      return { w, trigger, rows: [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')] }
+    }
+    const names = (rows: HTMLElement[]) => rows.map((row) => row.textContent!.trim())
+
+    it('Download comes first, and Restore is there only with something to go back to', async () => {
+      expect(names((await items(AURORA)).rows)).toEqual(['Download…', 'Replace…', 'Delete…'])
+      expect(names((await items({ ...AURORA, has_previous: true })).rows)).toEqual([
+        'Download…',
+        'Replace…',
+        'Restore previous',
+        'Delete…',
+      ])
+    })
+
+    it('nothing is offered that nobody can do, or that this user may not', async () => {
+      expect(names((await items({ ...DEFAULT, has_previous: true })).rows)).toEqual(['Download…'])
+      expect(names((await items(AURORA, { changeable: false })).rows)).toEqual(['Download…'])
+    })
+
+    it('says which theme is to be changed, and gives the menu’s button along', async () => {
+      const card = { ...AURORA, has_previous: true }
+      for (const [label, action] of [
+        ['Replace', 'replace'],
+        ['Restore', 'restore'],
+        ['Delete', 'delete'],
+      ] as const) {
+        const { w, trigger, rows } = await items(card)
+        rows.find((row) => row.textContent!.includes(label))!.click()
+        await flushPromises()
+        expect(w.emitted('change')).toEqual([[action, card, trigger.element]])
+      }
+    })
+
+    it('where the server cannot write, only Download works', async () => {
+      const { rows } = await items(AURORA, { writable: false })
+      expect(rows.map((row) => row.hasAttribute('data-disabled'))).toEqual([false, true, true])
+    })
+  })
+
+  it('says of a hand-copied folder that it is kept and not used', async () => {
+    const w = mountGallery('default', 'default', [
+      DEFAULT,
+      { ...AURORA, hidden_folder: 'themes/aurora/' },
+    ])
+    expect(theme(w, 'aurora').text()).toContain(
+      'Your own copy in themes/aurora/ is kept, but not used.',
+    )
+    expect(theme(w, 'default').text()).not.toContain('Your own copy')
+  })
+
+  it('a replaced theme gets its own chance to show a screenshot', async () => {
+    const w = mountGallery()
+    await theme(w, 'default').find('img').trigger('error')
+    await w.setProps({ cards: [{ ...DEFAULT, screenshot_url: '/shot?v=2' }, AURORA] })
+    expect(theme(w, 'default').find('img').attributes('src')).toBe('/shot?v=2')
   })
 })

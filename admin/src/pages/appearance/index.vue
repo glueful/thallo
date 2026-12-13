@@ -17,6 +17,7 @@ import type { ThemeManagement } from '@/queries/themes'
 import ThemeGallery from './components/ThemeGallery.vue'
 import ThemeUploadDialog from './components/ThemeUploadDialog.vue'
 import ThemeDownloadDialog from './components/ThemeDownloadDialog.vue'
+import ThemeActionDialog from './components/ThemeActionDialog.vue'
 import CopyButton from '@/components/CopyButton.vue'
 import BrandColorField from './components/BrandColorField.vue'
 import TypefacesCard from './components/TypefacesCard.vue'
@@ -407,6 +408,9 @@ async function loadThemes(): Promise<ThemeCard[]> {
   const cards: unknown = answer.cards
   themeCards.value = Array.isArray(cards) ? (cards as ThemeCard[]) : []
   manage.value = answer.manage ?? null
+  // A theme that was chosen here and is gone cannot be saved: the choice goes back to the live one.
+  const isThere = (name?: string) => themeCards.value.some((card) => card.name === name)
+  if (!isThere(form.theme) && isThere(data.value?.theme)) form.theme = data.value!.theme!
   return themeCards.value
 }
 onMounted(async () => {
@@ -419,29 +423,37 @@ onMounted(async () => {
   }
 })
 
-// ── Uploading and downloading themes ──────────────────────────────────────────────────────────
+// ── Changing and downloading themes ───────────────────────────────────────────────────────────
 const uploading = ref(false)
 const isWritable = computed(() => manage.value?.writable !== false)
 function openUpload(): void {
   uploading.value = true
 }
-/** Counts the themes that went live without Save: the preview shows the live site again. */
-const madeLive = ref(0)
+/** Counts what the preview cannot know of: the theme it shows has other files now. */
+const changedFiles = ref(0)
+/**
+ * Reads again what hangs on the themes. What is being edited here stays, and so does what is shown when it
+ * cannot be read.
+ *
+ * @param isLive whether visitors got another theme, or another version, by it
+ * @param name of the theme that was changed
+ */
+function themesChanged(isLive: boolean, name: string): void {
+  appearanceChanges.notify('themes')
+  if (isLive || name === form.theme) changedFiles.value++
+  if (!isLive) return
+  for (const key of [['settings', 'general'], qk.styleSchema(), qk.blockTypes()]) {
+    queryCache.invalidateQueries({ key }).catch(() => undefined)
+  }
+  appearanceChanges.notify('appearance')
+}
 async function onInstalled(theme: { name: string; title: string; live: boolean }): Promise<void> {
   // The list that is shown stays when it cannot be read again.
   const isListed = await loadThemes().then(
     (cards) => cards.some((card) => card.name === theme.name),
     () => false,
   )
-  if (theme.live) {
-    // The stored choice named it already, so only what hangs on the theme is read again.
-    madeLive.value++
-    for (const key of [['settings', 'general'], qk.styleSchema()]) {
-      // What is shown stays when it cannot be read again.
-      queryCache.invalidateQueries({ key }).catch(() => undefined)
-    }
-    appearanceChanges.notify('appearance')
-  }
+  themesChanged(theme.live, theme.name)
   success(
     theme.live ? `${theme.title} is installed and live` : `${theme.title} is installed`,
     !isListed
@@ -449,6 +461,52 @@ async function onInstalled(theme: { name: string; title: string; live: boolean }
       : theme.live
         ? 'Visitors see it on the next page view.'
         : 'Choose it to see it in the preview. Save makes it live.',
+  )
+}
+
+type ThemeAction = 'replace' | 'restore' | 'delete'
+/** The theme that is changed, and by what; it stays until the next one, for a dialog that is closing. */
+const changing = shallowRef<{
+  action: ThemeAction
+  card: ThemeCard
+  from: HTMLElement | null
+} | null>(null)
+const isChanging = ref(false)
+function openChange(action: ThemeAction, card: ThemeCard, from: HTMLElement | null): void {
+  changing.value = { action, card, from }
+  isChanging.value = true
+}
+/** For a dialog that cannot tell whether a change was made: then it was, as far as this page goes. */
+async function readThemesAgain(): Promise<ThemeCard[]> {
+  const cards = await loadThemes()
+  themesChanged(true, changing.value?.card.name ?? '')
+  return cards
+}
+/** @param left why some files of a deleted theme are on the server still: its dialog says so */
+async function onChanged({ live, left = null }: { live: boolean; left?: string | null }) {
+  const { action, card } = changing.value!
+  const isRead = await loadThemes().then(
+    () => true,
+    () => false,
+  )
+  if (!isRead && action === 'delete') {
+    themeCards.value = themeCards.value.filter((one) => one.name !== card.name)
+  }
+  themesChanged(live, card.name)
+  if (left !== null) return
+  success(
+    {
+      replace: `${card.title} was replaced`,
+      restore: `The previous version of ${card.title} is back`,
+      delete: `${card.title} is deleted`,
+    }[action],
+    action === 'delete'
+      ? undefined
+      : !isRead
+        ? 'Reload this page to see it in the list.'
+        : live
+          ? 'Visitors see it on the next page view.'
+          : undefined,
   )
 }
 const downloading = ref(false)
@@ -546,6 +604,9 @@ const faviconField = { name: 'site_favicon', label: '', type: 'asset' } as const
 
 // A saved appearance changes every stage's head: the admin's other tabs reload theirs.
 const appearanceChanges = useAppearanceChanges()
+appearanceChanges.onChange((change) => {
+  if (change.kind === 'themes') loadThemes().catch(() => undefined)
+})
 
 async function onSave() {
   errorTabs.value = new Set()
@@ -704,7 +765,10 @@ async function onSave() {
                       :cards="themeCards"
                       :live="data?.theme ?? ''"
                       :manageable="mayDownload"
+                      :changeable="mayUpload"
+                      :writable="isWritable"
                       @download="openDownload"
+                      @change="openChange"
                     />
                     <p
                       v-if="themeError"
@@ -721,6 +785,24 @@ async function onSave() {
                       :manage="manage"
                       :reload="loadThemes"
                       @installed="onInstalled"
+                    />
+                    <ThemeUploadDialog
+                      v-if="manage && changing?.action === 'replace'"
+                      v-model:open="isChanging"
+                      :manage="manage"
+                      :reload="readThemesAgain"
+                      :replaces="changing.card"
+                      :from="changing.from"
+                      @replaced="onChanged"
+                    />
+                    <ThemeActionDialog
+                      v-else-if="changing && changing.action !== 'replace'"
+                      v-model:open="isChanging"
+                      :action="changing.action"
+                      :card="changing.card"
+                      :from="changing.from"
+                      :reload="readThemesAgain"
+                      @done="onChanged"
                     />
                     <ThemeDownloadDialog
                       v-if="downloadOf"
@@ -980,7 +1062,7 @@ async function onSave() {
           </div>
           <div class="order-1 xl:sticky xl:top-0 xl:order-2 xl:self-start">
             <AppearancePreview
-              :key="madeLive"
+              :key="changedFiles"
               :entry="data?.homepage_entry ?? ''"
               :locale="data?.default_locale ?? 'en'"
               :look="pendingLook"

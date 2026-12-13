@@ -42,6 +42,16 @@ vi.mock('vue-router/auto', () => ({
   useRouter: () => ({ push: vi.fn(), resolve: vi.fn() }),
 }))
 
+// What another tab of the admin says.
+const heard = vi.hoisted(() => ({ listeners: [] as ((change: { kind: string }) => void)[] }))
+vi.mock('@/composables/useAppearanceChanges', () => ({
+  useAppearanceChanges: () => ({
+    notify: vi.fn(),
+    onChange: (listener: (change: { kind: string }) => void) => heard.listeners.push(listener),
+    dispose: vi.fn(),
+  }),
+}))
+
 import { liveReview, review } from './helpers/themeServer'
 import TemplatesPage from '@/pages/templates/index.vue'
 
@@ -317,7 +327,7 @@ describe('templates page', () => {
       await type('corporate')
       await click('clone-theme-submit')
       expect(copyThemeMock).not.toHaveBeenCalled()
-      expect(at('theme-copy-notices')!.textContent).toContain('link to a folder')
+      expect(at('theme-notices')!.textContent).toContain('link to a folder')
       await click('clone-theme-submit')
       expect(copyThemeMock).toHaveBeenCalledWith('token-1', false)
     })
@@ -369,6 +379,63 @@ describe('templates page', () => {
       answer(copyReview())
       await flushPromises()
       expect(copyThemeMock).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('themes that were changed in another tab', () => {
+    const change = async (kind = 'themes') => {
+      heard.listeners.forEach((listener) => listener({ kind }))
+      await flushPromises()
+    }
+    const opened = async () => {
+      heard.listeners = []
+      routeState.query = { path: 'entry.twig' }
+      fetchTemplatesMock.mockResolvedValue({
+        theme: 'aurora',
+        themes: ['default', 'aurora'],
+        templates: rows(),
+      })
+      const w = mountPage()
+      await flushPromises()
+      return w
+    }
+    const editor = (w: ReturnType<typeof mountPage>) => w.findComponent({ name: 'TemplateEditor' })
+    const isGone = (theme = '') =>
+      theme === 'aurora'
+        ? Promise.reject(new ApiError('Unknown theme.', 404, {}, null))
+        : Promise.resolve({ theme: 'default', themes: ['default'], templates: rows() })
+
+    it('have the list read again, and what is being typed stays', async () => {
+      const w = await opened()
+      editor(w).vm.$emit('update:modelValue', 'typed')
+      fetchTemplatesMock.mockClear()
+      fetchTemplateMock.mockClear()
+      await change('appearance')
+      expect(fetchTemplatesMock).not.toHaveBeenCalled()
+      await change()
+      expect(fetchTemplatesMock).toHaveBeenCalledWith('aurora')
+      expect(fetchTemplateMock).not.toHaveBeenCalled()
+      expect(editor(w).props('modelValue')).toBe('typed')
+    })
+
+    it('where this one was deleted, the text stays to be copied, and the others can be chosen', async () => {
+      const w = await opened()
+      editor(w).vm.$emit('update:modelValue', 'typed')
+      fetchTemplatesMock.mockImplementation(isGone)
+      await change()
+      expect(editor(w).props('modelValue')).toBe('typed')
+      expect(w.find('[data-test="theme-gone"]').text()).toContain('aurora')
+      expect((w.vm as unknown as { themeItems: string[] }).themeItems).toEqual(['default'])
+      expect(notify.error).not.toHaveBeenCalled()
+    })
+
+    it('where this one was deleted and nothing was typed, the live one is opened', async () => {
+      const w = await opened()
+      fetchTemplatesMock.mockImplementation(isGone)
+      await change()
+      expect(editor(w).exists()).toBe(false)
+      expect(w.find('[data-test="theme-gone"]').exists()).toBe(false)
+      expect(w.find('[data-test="theme-select"]').text()).toContain('default')
     })
   })
 

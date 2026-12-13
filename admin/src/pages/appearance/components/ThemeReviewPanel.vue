@@ -13,7 +13,50 @@ const trust = defineModel<boolean>('trust', { default: false })
 /** "Make it live on: …" */
 const live = defineModel<boolean>('live', { default: false })
 
-const isInstall = computed(() => props.review.action === 'install')
+const asksForTrust = computed(() => ['install', 'replace'].includes(props.review.action))
+
+/** What differs between the changes. The server says of which theme, and of a Delete what keeps it. */
+const CORRECT_THERE = 'Correct them before you make it live there:'
+const ofNew = {
+  refusing:
+    'Changes saved under this name in the Theme editor do not work with this theme, and it would be live ' +
+    'with them. Choose another name, or correct them first:',
+  conflicting: `Changes saved under this name in the Theme editor do not work with this theme. ${CORRECT_THERE}`,
+  edited:
+    'Templates were changed under this name in the Theme editor before. Those changes are used in place of ' +
+    'this theme’s own files:',
+}
+const ofOther = (version: string) => ({
+  refusing:
+    `Changes made in the Theme editor do not work with ${version}, and it would be live with them. ` +
+    'Correct them first:',
+  conflicting: `Changes made in the Theme editor do not work with ${version}. ${CORRECT_THERE}`,
+  edited: `Changes made in the Theme editor are kept. They are used in place of these files of ${version}:`,
+  notices: 'Worth knowing first:',
+})
+const WORDS = {
+  install: { ...ofNew, cannot: 'This theme cannot be installed.', has: '', notices: '' },
+  duplicate: {
+    ...ofNew,
+    cannot: 'This theme cannot be copied.',
+    has: 'Problems the copy will have too',
+    notices: 'About the copy:',
+  },
+  replace: { ...ofOther('the new version'), cannot: 'This version cannot be used.', has: '' },
+  restore: {
+    ...ofOther('the previous version'),
+    cannot: 'The previous version cannot be used.',
+    has: 'Problems it has',
+  },
+  delete: {
+    ...ofOther(''),
+    cannot: '',
+    has: '',
+    edited: 'Changes made in the Theme editor are switched off. Their history stays:',
+    notices: 'What else happens:',
+  },
+}
+const words = computed(() => WORDS[props.review.action])
 const check = computed(() => props.review.check)
 const refused = computed(() => isRefused(props.review))
 const liveNames = computed(() => liveOn(props.review))
@@ -69,12 +112,12 @@ const others = computed(() => [
     rows: rows(check.value.warnings),
     more: notShown(check.value.more, 'warnings'),
   },
-  // A copy has what its source has, and this did not stop that one.
-  ...(isInstall.value || hasProblems(props.review)
+  // A copy has what its source has, and this did not stop that one. Nor the version that comes back.
+  ...(words.value.has === '' || hasProblems(props.review)
     ? []
     : [
         {
-          title: 'Problems the copy will have too',
+          title: words.value.has,
           rows: rows(check.value.problems),
           more: notShown(check.value.more, 'problems'),
         },
@@ -105,7 +148,7 @@ const others = computed(() => [
         <p v-if="review.card.description" class="text-sm text-toned wrap-anywhere">
           {{ review.card.description }}
         </p>
-        <p class="text-sm text-muted">{{ counts }}</p>
+        <p v-if="review.action !== 'delete'" class="text-sm text-muted">{{ counts }}</p>
       </div>
       <img
         v-if="picture"
@@ -116,8 +159,27 @@ const others = computed(() => [
       />
     </div>
 
-    <!-- The folder's name. No name helps a theme that has problems of its own. -->
+    <!-- The folder's name, or what becomes of the theme. Neither helps one that has problems of its own. -->
     <slot v-if="!hasProblems(review)" />
+
+    <div
+      v-if="review.in_use.length > 0"
+      class="space-y-2 rounded-lg border border-error/40 bg-error/5 p-3 text-default"
+      data-test="theme-in-use"
+    >
+      <ThemeFindings
+        title="This theme is in use, so it cannot be deleted:"
+        :rows="texts(review.in_use)"
+      />
+      <p class="text-sm">Once that has changed, you can delete it.</p>
+    </div>
+
+    <ThemeFindings
+      v-if="review.notices.length > 0"
+      :title="words.notices"
+      :rows="texts(review.notices)"
+      data-test="theme-notices"
+    />
 
     <div
       v-if="hasProblems(review)"
@@ -125,11 +187,7 @@ const others = computed(() => [
       data-test="theme-problems"
     >
       <ThemeFindings
-        :title="
-          isInstall
-            ? `This theme cannot be installed. ${count(problemCount, 'problem')} to correct first:`
-            : `This theme cannot be copied. ${count(problemCount, 'problem')} to correct first:`
-        "
+        :title="`${words.cannot} ${count(problemCount, 'problem')} to correct first:`"
         :rows="rows(check.problems)"
         :more="notShown(check.more, 'problems')"
       />
@@ -142,11 +200,7 @@ const others = computed(() => [
       data-test="theme-conflicts"
     >
       <ThemeFindings
-        :title="
-          refused
-            ? 'Changes saved under this name in the Theme editor do not work with this theme, and it would be live with them. Choose another name, or correct them first:'
-            : 'Changes saved under this name in the Theme editor do not work with this theme. Correct them before you make it live there:'
-        "
+        :title="refused ? words.refusing : words.conflicting"
         :rows="conflicts"
         :more="notShown(review.more, 'conflicts')"
       />
@@ -158,8 +212,17 @@ const others = computed(() => [
       data-test="theme-live-box"
     >
       <p class="text-sm text-default wrap-anywhere">
-        “{{ review.destination }}” is in use already, so this theme would be live at once, without
-        Save. Choose another name to look at it first.
+        <template v-if="review.action === 'replace'"
+          >This theme is live, so visitors see the new version at once, without Save. To look at it
+          first, install the zip under another name with Upload theme.</template
+        >
+        <template v-else-if="review.action === 'restore'"
+          >This theme is live, so visitors see the previous version at once, without Save.</template
+        >
+        <template v-else
+          >“{{ review.destination }}” is in use already, so this theme would be live at once,
+          without Save. Choose another name to look at it first.</template
+        >
       </p>
       <UCheckbox v-model="live" data-test="theme-live-tick" :ui="{ label: 'wrap-anywhere' }">
         <template #label>
@@ -171,7 +234,7 @@ const others = computed(() => [
     </div>
 
     <div
-      v-if="!refused && isInstall"
+      v-if="!refused && asksForTrust"
       class="space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-3"
       data-test="theme-trust-box"
     >
@@ -200,10 +263,7 @@ const others = computed(() => [
     </div>
 
     <div v-if="overridden.length > 0" class="space-y-2" data-test="theme-overridden">
-      <p class="text-sm text-default">
-        Templates were changed under this name in the Theme editor before. Those changes are used in
-        place of this theme’s own files:
-      </p>
+      <p class="text-sm text-default">{{ words.edited }}</p>
       <div class="max-h-72 space-y-2 overflow-y-auto">
         <ThemeFindings
           v-for="(one, i) in overridden"
@@ -218,13 +278,6 @@ const others = computed(() => [
         </p>
       </div>
     </div>
-
-    <ThemeFindings
-      v-if="review.notices.length > 0"
-      title="About the copy:"
-      :rows="texts(review.notices)"
-      data-test="theme-copy-notices"
-    />
 
     <div v-if="others.some((list) => list.rows.length > 0)" class="space-y-2">
       <template v-for="list in others" :key="list.title">

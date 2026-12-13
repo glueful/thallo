@@ -129,6 +129,12 @@ export interface ThemeCard {
   colors: { background?: string; text?: string; accent?: string } | null
   /** Site-relative, versioned by the file's mtime; null when the theme ships none. */
   screenshot_url: string | null
+  /** Another one with every install, replacement and restore; null for a hand-copied theme. */
+  revision?: string | null
+  /** Whether it can go back to another version. */
+  has_previous?: boolean
+  /** The hand-copied folder of its name that is kept and not used, such as `themes/aurora/`. */
+  hidden_folder?: string | null
 }
 
 export interface RenderThemes {

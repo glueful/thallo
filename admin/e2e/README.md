@@ -51,7 +51,9 @@ What is proven, in Chromium:
 
 - `theme-upload` — a theme goes out and comes back, with nothing captured: the Appearance page
   downloads the default theme with a change made in the Theme editor, uploads the zip, installs it
-  under a free name, chooses it, sees it in the preview and saves; the site then shows it.
+  under a free name, chooses it, sees it in the preview and saves; the site then shows it. Then the
+  live theme is replaced with a newer zip, which the site shows at once, and put back; it cannot be
+  deleted while it is live, and goes once the default theme is.
 
 - `workspace-switch` — a site with two workspaces, with made-up answers: on each page that saves
   something of a workspace, another one is selected by hand, with and without edits, and the workspace
