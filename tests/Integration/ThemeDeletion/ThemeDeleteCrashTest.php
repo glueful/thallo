@@ -157,6 +157,20 @@ final class ThemeDeleteCrashTest extends AppTestCase
         $this->assertNothingLeft($name);
     }
 
+    /** Nobody can say whose an empty folder is, so only an empty one may go. */
+    public function testWhatArrivesInAnEmptyFolderAtThatMomentIsKept(): void
+    {
+        $name = $this->copiedByHand('x');
+        $this->killAt($this->deleteReview($name), 'recorded');
+        exec('rm -rf ' . escapeshellarg($this->themeDir($name)));
+        mkdir($this->themeDir($name));
+        $other = $this->deleteReview($this->copiedByHand('another'));
+        self::assertStringContainsString("\ndone\n", $this->confirm($other, '', 'arrives')->finish());
+        self::assertStringEqualsFile($this->themeDir($name) . '/theme.json', 'new');
+        self::assertNull($this->recordOf($name), 'it is a later theme, which nothing hides');
+        self::assertSame([], $this->takenAway());
+    }
+
     /** It stays hidden and its name taken, until somebody lets it go. */
     public function testAFolderThatCannotBeRemovedKeepsTheNameTaken(): void
     {

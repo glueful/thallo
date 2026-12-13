@@ -18,6 +18,7 @@
  *   dies       the process is killed at the fourth file that it removes below themes/
  *   stuck      no folder can be renamed to be taken away
  *   stuck, dies  both
+ *   arrives    a theme is put into an empty folder at the moment that is to go
  *   reads      nothing; each file that is opened by its name in $themeDiskCounts is printed
  */
 
@@ -32,7 +33,22 @@ namespace Thallo\Render\Themes\Store {
         $isElsewhere = in_array($GLOBALS['themeDisk'], ['no-move', 'altered'], true)
             && is_dir($from) && !str_contains($to, '/.incoming');
         $isStuck = str_starts_with($GLOBALS['themeDisk'], 'stuck') && str_contains($to, '-deleted-');
+        !str_contains($to, '-deleted-') ?: themeArrivesIn($from);
         return !$isElsewhere && !$isStuck && \rename($from, $to);
+    }
+
+    function rmdir(string $dir): bool
+    {
+        themeArrivesIn($dir);
+        return \rmdir($dir);
+    }
+
+    function themeArrivesIn(string $dir): void
+    {
+        $isEmpty = preg_match('~/themes/[a-z0-9]+\z~', $dir) === 1 && \scandir($dir) === ['.', '..'];
+        if ($isEmpty && $GLOBALS['themeDisk'] === 'arrives') {
+            file_put_contents("{$dir}/theme.json", 'new');
+        }
     }
 
     function unlink(string $file): bool
