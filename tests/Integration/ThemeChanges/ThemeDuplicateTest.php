@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Thallo\Core\Tests\Integration\ThemeChanges;
 
 use PHPUnit\Framework\Attributes\DataProvider;
-use Symfony\Component\Console\Tester\CommandTester;
-use Symfony\Component\HttpFoundation\Request;
 use Thallo\Contracts\Themes\ThemeChangeBusy;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockLost;
@@ -14,9 +12,6 @@ use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\ChildProcesses;
 use Thallo\Core\Tests\Support\HeldThemeLock;
-use Thallo\Render\Console\ThemeCloneCommand;
-use Thallo\Render\Http\Controllers\TemplatesAdminController;
-use Thallo\Render\Templates\ThemeCloner;
 use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeResolver;
@@ -78,10 +73,6 @@ final class ThemeDuplicateTest extends AppTestCase
         $this->refusal(ThemeChangeRefused::CHANGED, fn () => $changes->duplicate($review->token, self::ADA, false));
         self::assertDirectoryDoesNotExist($this->incoming());
         self::assertDirectoryDoesNotExist($this->themeDir($name));
-        // Nobody can confirm a review that was made and refused in one call.
-        $this->choose($name);
-        self::assertSame(422, $this->create($name, 'default')['status']);
-        self::assertDirectoryDoesNotExist($this->incoming());
     }
 
     /** As where a deploy gave the folder away between the two: what waited is gone, and it starts again. */
@@ -93,7 +84,7 @@ final class ThemeDuplicateTest extends AppTestCase
         exec('rm -rf ' . escapeshellarg($this->incoming()));
         touch($this->incoming());
         $e = $this->refusal(ThemeChangeRefused::CHANGED, fn () => $this->duplicate($review));
-        self::assertStringEndsWith('Start again.', $e->getMessage());
+        self::assertStringEndsWith('start again.', $e->getMessage());
         self::assertSame($name, $this->duplicate($this->review($source, $name))->name);
     }
 
@@ -482,30 +473,6 @@ final class ThemeDuplicateTest extends AppTestCase
         }
     }
 
-    /** The command and the admin's action review and confirm in one call. */
-    public function testTheCommandAndTheAdminStillCopyInOneCall(): void
-    {
-        $command = new CommandTester(new ThemeCloneCommand($this->container()->get(ThemeCloner::class)));
-        $one = $this->free();
-        self::assertSame(0, $command->execute(['name' => $one]), $command->getDisplay());
-        self::assertFileExists($this->themeDir($one) . '/templates/layout.twig');
-
-        $two = $this->free();
-        $answer = $this->create($two, $one);
-        self::assertSame(200, $answer['status'], json_encode($answer) ?: '');
-        self::assertSame($two, $answer['data']['theme']);
-        self::assertContains($two, $answer['data']['themes']);
-
-        $three = $this->free();
-        $this->choose($three);
-        $answer = $this->create($three, $one);
-        self::assertSame(422, $answer['status']);
-        self::assertStringContainsString('the chosen theme of this site', $answer['message']);
-        self::assertSame(1, $command->execute(['name' => $three]));
-        self::assertStringContainsString('the chosen theme', $command->getDisplay());
-        self::assertDirectoryDoesNotExist($this->themeDir($three));
-    }
-
     /** It worked before the tables were made, so nobody can have chosen a theme or edited one. */
     public function testItCopiesBeforeTheDatabaseIsSetUp(): void
     {
@@ -517,7 +484,7 @@ final class ThemeDuplicateTest extends AppTestCase
         } finally {
             putenv($schema === false ? 'DB_PGSQL_SCHEMA' : "DB_PGSQL_SCHEMA={$schema}");
         }
-        self::assertStringContainsString("made {$name}\n", $child->finish());
+        self::assertStringContainsString("exit 0\n", $child->finish());
         self::assertFileExists($this->themeDir($name) . '/theme.json');
     }
 
@@ -526,16 +493,6 @@ final class ThemeDuplicateTest extends AppTestCase
     {
         $args = [$review->action, $review->token, self::ADA, '0', $this->smallDefault(), '', '', $disk];
         return $this->startChild('theme_change_child.php', $args)->finish();
-    }
-
-    /** @return array<string,mixed> */
-    private function create(string $name, string $from): array
-    {
-        $this->nextRequest();
-        $answer = $this->container()->get(TemplatesAdminController::class)->createTheme(
-            Request::create('/x', 'POST', content: (string) json_encode(['name' => $name, 'from' => $from])),
-        );
-        return ['status' => $answer->getStatusCode()] + json_decode((string) $answer->getContent(), true);
     }
 
     private function review(string $source, string $name): ThemeReview

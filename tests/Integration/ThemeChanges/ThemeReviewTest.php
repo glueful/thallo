@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Core\Tests\Integration\ThemeChanges;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\ThemeFixture;
@@ -12,6 +13,7 @@ use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\Templates\ThemeCloner;
 use Thallo\Render\Themes\Store\ThemeCleanup;
 use Thallo\Render\Themes\Store\ThemeRecord;
+use Thallo\Render\Themes\ThemeChangeRefused;
 use Thallo\Render\Themes\ThemeReview;
 use Thallo\Render\Themes\ThemeReviews;
 use Thallo\Render\Themes\ThemeUploads;
@@ -384,9 +386,9 @@ final class ThemeReviewTest extends AppTestCase
         $late = $this->reviews(seconds: 0.0)->duplicate($source, self::ADA, $name);
         $this->themeDirs[] = $this->themeDir($name);
         try {
-            $this->container()->get(ThemeCloner::class)->clone($name, $source);
+            $this->services()->changes()->duplicate($inTime->token, self::ADA, false);
             $copied = true;
-        } catch (\InvalidArgumentException) {
+        } catch (ThemeChangeRefused) {
             $copied = false;
         }
         self::assertSame($copies, $copied);
@@ -430,7 +432,8 @@ final class ThemeReviewTest extends AppTestCase
         foreach (
             [
                 fn () => $this->reviews()->duplicate($source, self::ADA, $this->free()),
-                fn () => $this->container()->get(ThemeCloner::class)->clone($this->free(), $source),
+                fn () => (new ThemeCloner($this->themesDir(), dirname($this->smallDefault()), $this->container()
+                    ->get(PreviewThemeValidator::class)))->clone($this->free(), $source),
             ] as $copy
         ) {
             try {

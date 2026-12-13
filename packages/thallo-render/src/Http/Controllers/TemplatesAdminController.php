@@ -7,7 +7,9 @@ namespace Thallo\Render\Http\Controllers;
 use Glueful\Bootstrap\ApplicationContext;
 use Glueful\Events\EventService;
 use Glueful\Http\Response;
+use Thallo\Contracts\Authorization\PermissionRequirementAuthority;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\Themes\ThemeChangeAuthority;
 use Thallo\Contracts\Themes\ThemeChangeBusy;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
@@ -18,10 +20,10 @@ use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplatePolicy;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\Templates\TemplateUpdated;
-use Thallo\Render\Templates\ThemeCloner;
 use Thallo\Render\ThemeLocator;
 use Thallo\Render\Themes\ThemeCard;
 use Thallo\Render\Themes\ThemeGallery;
+use Thallo\Render\Themes\ThemeManagement;
 use Glueful\Routing\Attributes\ApiOperation;
 use Glueful\Routing\Attributes\ApiResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -47,54 +49,46 @@ final class TemplatesAdminController
         private readonly EventService $events,
         private readonly ApplicationContext $context,
         private readonly ThemeGallery $gallery,
-        private readonly ?ThemeCloner $themeCloner = null,
+        private readonly ?ThemeManagement $management = null,
         private readonly ?ThemeChangeLock $themeLock = null,
+        private readonly ?PermissionRequirementAuthority $permissions = null,
+        private readonly ?ThemeChangeAuthority $themeAuthority = null,
     ) {
     }
 
     #[ApiOperation(
         summary: 'List selectable themes (validator-accepted) and the active one',
+        description: 'Each card also says where its theme comes from (`source`: pack, folder or installed), its '
+            . '`revision`, whether it `has_previous`, and whether a hand-copied `hidden_folder` of its name is not '
+            . 'used. `manage` says whether themes can be uploaded: `{allowed: false}` to somebody who may not, and '
+            . 'otherwise also `writable`, the `reason` why not, `max_bytes` of a zip, and the `command` that '
+            . 'installs one from a terminal.',
         tags: ['Thallo Templates'],
     )]
     #[ApiResponse(200, description: 'Selectable themes + the currently active theme.')]
-    public function themes(): Response
+    public function themes(?Request $request = null): Response
     {
+        $cards = $this->gallery->cards();
         return Response::success([
-            'themes' => $this->availableThemes(),
+            'themes' => array_map(static fn (ThemeCard $card): string => $card->toArray()['name'], $cards),
             'active' => $this->activeTheme->activePaths()['name'],
             // What each theme says about itself, for the Appearance page's gallery.
-            'cards' => array_map(
-                static fn (ThemeCard $card): array => $card->toArray(),
-                $this->gallery->cards(),
-            ),
+            'cards' => array_map(function (ThemeCard $card): array {
+                $about = $card->toArray();
+                return $about + $this->gallery->about($about['name']);
+            }, $cards),
+            'manage' => $this->mayManageThemes($request)
+                ? ['allowed' => true] + $this->management->toArray()
+                : ['allowed' => false],
         ]);
     }
 
-    #[ApiOperation(
-        summary: 'Clone a theme into a new app theme directory (themes/{name})',
-        tags: ['Thallo Templates'],
-    )]
-    #[ApiResponse(200, description: 'Created; response carries the new theme and the refreshed theme list.')]
-    #[ApiResponse(422, description: 'Invalid name/source, name taken, or the themes directory is not writable.')]
-    public function createTheme(Request $request): Response
+    /** As the routes that change themes ask, {@see ThemesAdminController}: this one asks for less. */
+    private function mayManageThemes(?Request $request): bool
     {
-        if ($this->themeCloner === null) {
-            return Response::error('Theme cloning is unavailable.', 404);
-        }
-        $body = (array) json_decode((string) $request->getContent(), true);
-        $name = is_string($body['name'] ?? null) ? $body['name'] : '';
-        $from = is_string($body['from'] ?? null) && $body['from'] !== '' ? $body['from'] : 'default';
-        try {
-            $created = $this->themeCloner->clone($name, $from, $this->userUuid($request) ?? 'api');
-        } catch (\PDOException $e) {
-            throw $e; // not for the owner, and not about the theme
-        } catch (\InvalidArgumentException | \RuntimeException $e) {
-            return Response::error($e->getMessage(), 422);
-        }
-        return Response::success([
-            'theme' => $created['name'],
-            'themes' => $this->availableThemes(),
-        ], 'Theme created.');
+        return $request !== null && $this->management !== null
+            && $this->permissions?->allows($request, ['templates.manage']) === true
+            && $this->themeAuthority?->allows($request) === true;
     }
 
     /**
@@ -140,23 +134,9 @@ final class TemplatesAdminController
         );
         return Response::success([
             'theme' => $theme,
-            'themes' => $this->availableThemes(),
+            'themes' => $this->gallery->names(),
             'templates' => [...$templates, ...$readonly],
         ]);
-    }
-
-    /**
-     * Selectable themes for the admin switcher: the pack 'default' plus every app theme
-     * directory the validator accepts — the gallery's set, by name.
-     *
-     * @return list<string>
-     */
-    private function availableThemes(): array
-    {
-        return array_map(
-            static fn (ThemeCard $card): string => $card->toArray()['name'],
-            $this->gallery->cards(),
-        );
     }
 
     /**
@@ -266,6 +246,7 @@ final class TemplatesAdminController
     )]
     #[ApiResponse(404, description: 'Unknown theme.')]
     #[ApiResponse(422, description: 'Invalid path/source, or policy violations ({line, message} list).')]
+    #[ApiResponse(409, description: 'A theme is being changed just now. Nothing was saved; try again.')]
     public function save(Request $request, string $path): Response
     {
         return $this->whileNoThemeChanges(fn (): Response => $this->saveNow($request, $path));
@@ -334,6 +315,7 @@ final class TemplatesAdminController
     )]
     #[ApiResponse(200, description: 'Override deactivated.')]
     #[ApiResponse(404, description: 'No active override at this path.')]
+    #[ApiResponse(409, description: 'A theme is being changed just now. Nothing was saved; try again.')]
     public function delete(Request $request, string $path): Response
     {
         return $this->whileNoThemeChanges(fn (): Response => $this->deleteNow($request, $path));
@@ -403,6 +385,7 @@ final class TemplatesAdminController
     #[ApiResponse(200, description: 'Restored; response carries the NEW version uuid.')]
     #[ApiResponse(404, description: 'Unknown version for this path.')]
     #[ApiResponse(422, description: 'The stored version violates the CURRENT policy ({line, message} list).')]
+    #[ApiResponse(409, description: 'A theme is being changed just now. Nothing was saved; try again.')]
     public function restore(Request $request, string $path, string $uuid): Response
     {
         return $this->whileNoThemeChanges(fn (): Response => $this->restoreNow($request, $path, $uuid));

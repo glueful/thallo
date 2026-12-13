@@ -6,6 +6,8 @@ namespace Thallo\Render\Themes;
 
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Render\ThemeConfigError;
+use Thallo\Render\Themes\Store\ThemeRecord;
+use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\ThemeResolver;
 
 /**
@@ -17,6 +19,7 @@ use Thallo\Render\Themes\Store\ThemeResolver;
 final class ThemeGallery
 {
     private readonly ThemeResolver $themes;
+    private readonly ThemeRecords $records;
 
     public function __construct(
         string $appThemesDir,
@@ -25,6 +28,7 @@ final class ThemeGallery
         ?ThemeResolver $themes = null,
     ) {
         $this->themes = $themes ?? new ThemeResolver($appThemesDir, $packThemesDir);
+        $this->records = new ThemeRecords($appThemesDir);
     }
 
     /** @return list<ThemeCard> */
@@ -37,6 +41,36 @@ final class ThemeGallery
             $names = ['default'];
         }
         return array_values(array_filter(array_map(fn (string $name): ?ThemeCard => $this->card($name), $names)));
+    }
+
+    /** @return list<string> the names of the themes with a card */
+    public function names(): array
+    {
+        return array_map(static fn (ThemeCard $card): string => $card->toArray()['name'], $this->cards());
+    }
+
+    /**
+     * Where a theme with a card comes from, and what its record still has.
+     *
+     * @return array{source: ?string, revision: ?string, has_previous: bool, hidden_folder: bool} `source`:
+     *         `pack`, `folder` or `installed`; `hidden_folder`: a hand-copied folder of its name is there, and
+     *         not used
+     */
+    public function about(string $name): array
+    {
+        try {
+            $theme = $this->themes->resolve($name);
+            $record = $theme?->source === 'pack' ? null : $this->records->read($name);
+        } catch (ThemeConfigError) {
+            $theme = $record = null; // it went since the card was made
+        }
+        return [
+            'source' => $theme?->source,
+            'revision' => $theme?->revision,
+            'has_previous' => $record?->previous !== null,
+            'hidden_folder' => $record !== null && $record->current !== ThemeRecord::FOLDER
+                && $this->themes->hasFolder($name),
+        ];
     }
 
     /**

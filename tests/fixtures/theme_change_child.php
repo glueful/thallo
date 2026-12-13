@@ -7,7 +7,7 @@
  *   install|duplicate <token> <user> <live: 0|1> <small default theme's folder> <wait at> [no-lock] [disk]
  *                       confirms a review; prints `done`, or why it was refused. The last is what is
  *                       different about the disk (theme_disk_faults.php)
- *   clone <name>        says it is ready and waits; then copies the shipped theme as the command does
+ *   clone <name>        copies the shipped theme with the command, and prints what it says and its exit code
  *   choose <theme>      holds the lock on theme changes shared, as whoever chooses a theme does; then
  *                       waits, and chooses it
  *   ask <theme>         says it is ready and waits; then chooses it with the admin's own controller, and
@@ -17,13 +17,14 @@
 declare(strict_types=1);
 
 use Glueful\Bootstrap\ApplicationContext;
+use Symfony\Component\Console\Tester\CommandTester;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Core\Http\Controllers\GeneralSettingsController;
 use Thallo\Core\Http\DTOs\UpdateGeneralSettingsData;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Support\ThemeChangeServices;
-use Thallo\Render\Templates\ThemeCloner;
+use Thallo\Render\Console\ThemeCloneCommand;
 use Thallo\Render\Themes\ThemeChangeRefused;
 
 $themeDisk = $argv[8] ?? '';
@@ -37,11 +38,9 @@ $say = static function (string $line): void {
 };
 
 if ($mode === 'clone') {
-    try {
-        $say('made ' . $container->get(ThemeCloner::class)->clone($argv[2])['name']);
-    } catch (\Throwable $e) {
-        $say($e::class . ': ' . $e->getMessage());
-    }
+    $command = new CommandTester($container->get(ThemeCloneCommand::class));
+    $exit = $command->execute(['name' => $argv[2]], ['interactive' => false]);
+    $say($command->getDisplay() . "exit {$exit}");
     exit;
 }
 if ($mode === 'choose') {

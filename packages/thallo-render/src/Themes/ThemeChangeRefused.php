@@ -79,12 +79,44 @@ final class ThemeChangeRefused extends \RuntimeException
                 $message = self::aboutAnothers("themes{$folder}", $path, $isCommand);
                 break;
             }
-            if ($isThere && !(is_dir($path) && is_readable($path) && is_writable($path) && is_executable($path))) {
+            if (self::isClosed($path)) {
                 $message = self::aboutFolder("themes{$folder}", $path, $isCommand) . $more;
                 break;
             }
         }
         return new self(self::UNWRITABLE, $message, [], $review, $why);
+    }
+
+    /**
+     * Which folder the site could not write a theme to, if one was sent now, and what to do about it. It
+     * makes nothing to find out, and what it cannot tell without doing so it passes over.
+     *
+     * @return ?string null: none that it knows of
+     */
+    public static function whyNotWritable(string $themesDir): ?string
+    {
+        $themesDir = rtrim($themesDir, '/');
+        clearstatcache(true);
+        if (!file_exists($themesDir) && !is_link($themesDir)) {
+            return is_writable(dirname($themesDir))
+                ? null
+                : 'There is no folder "themes" on the server, and the site may not make it. Make it, and let the '
+                    . 'user that the site runs as read, write and open it.';
+        }
+        $waiting = basename((new ThemeIncoming($themesDir))->likelyPath());
+        foreach (['', "/{$waiting}", "/{$waiting}/reviews", '/.installed'] as $folder) {
+            if (self::isClosed($themesDir . $folder)) {
+                return self::aboutFolder("themes{$folder}", $themesDir . $folder, false, '. ');
+            }
+        }
+        return null;
+    }
+
+    /** Whether something is there that is no folder this process can use. */
+    private static function isClosed(string $path): bool
+    {
+        return (file_exists($path) || is_link($path))
+            && !(is_dir($path) && is_readable($path) && is_writable($path) && is_executable($path));
     }
 
     /** Every name that this user's own folder for what waits could have is taken, and this is the first. */
@@ -112,12 +144,16 @@ final class ThemeChangeRefused extends \RuntimeException
         return $free !== false && $free < self::NEARLY_FULL;
     }
 
-    private static function aboutFolder(string $folder, string $path, bool $isCommand): string
-    {
+    private static function aboutFolder(
+        string $folder,
+        string $path,
+        bool $isCommand,
+        string $so = ', so nothing was changed. ',
+    ): string {
         $me = function_exists('posix_geteuid') ? posix_geteuid() : null;
         $owner = @fileowner($path);
         $who = $isCommand ? 'this command' : 'the site';
-        $start = ucfirst($who) . " cannot write to the folder \"{$folder}\" on the server, so nothing was changed. ";
+        $start = ucfirst($who) . " cannot write to the folder \"{$folder}\" on the server{$so}";
         if ($me === null || $owner === false) {
             return $start . 'It may belong to another user of the server than the one that '
                 . "{$who} runs as. Let that one read, write and open it.";

@@ -70,6 +70,7 @@ final class ThemeChanges
         private readonly ?LoggerInterface $logger = null,
         private readonly float $seconds = 20.0,
         ?callable $step = null,
+        private readonly ?ThemeConfirmations $confirmations = null,
     ) {
         $this->themesDir = rtrim($themesDir, '/');
         $this->step = $step === null ? null : $step(...);
@@ -144,7 +145,7 @@ final class ThemeChanges
         $this->step('checked');
         $theme = $this->putInstalled($review, $copy);
         $this->step('recorded');
-        $this->finish($review, 'installed', $effects);
+        $this->finish($review, $theme, 'installed', $effects);
         return $theme;
     }
 
@@ -165,7 +166,7 @@ final class ThemeChanges
         $this->step('checked');
         $theme = $this->putFolder($review, $copy, $this->lock->assertHeld(...));
         $this->step('placed');
-        $this->finish($review, 'duplicated', $effects);
+        $this->finish($review, $theme, 'duplicated', $effects);
         return $theme;
     }
 
@@ -195,7 +196,7 @@ final class ThemeChanges
             );
         }
         $this->step('placed');
-        $this->finish($review, 'duplicated', []);
+        $this->finish($review, $theme, 'duplicated', []);
         $this->themes->forget();
         return $theme;
     }
@@ -205,7 +206,8 @@ final class ThemeChanges
         self::takeTime();
         return $this->reviews->find($token, $userUuid, $action) ?? throw new ThemeChangeRefused(
             ThemeChangeRefused::CHANGED,
-            'This review is no longer valid: it was used already, or it is more than an hour old. Start again.',
+            'This review is no longer valid: it was used already, or it is more than an hour old. If you have just '
+                . 'confirmed it, the theme may be there: look for it first. If it is not, start again.',
         );
     }
 
@@ -591,13 +593,14 @@ final class ThemeChanges
      * @param 'installed'|'duplicated' $action
      * @param list<WorkspaceEffect> $effects
      */
-    private function finish(ThemeReview $review, string $action, array $effects): void
+    private function finish(ThemeReview $review, ResolvedTheme $theme, string $action, array $effects): void
     {
         $name = $review->destination;
         $user = $review->userUuid === self::TERMINAL ? null : $review->userUuid;
         $liveOn = array_map(static fn (WorkspaceEffect $effect): string => (string) $effect->workspace->uuid, $effects);
         $this->themes->forget(); // for whoever asks, in what follows
         $rest = [
+            'kept' => fn () => $this->confirmations?->keep($review, $theme),
             'used' => fn () => $this->reviews->used($review),
             'let go' => fn () => $this->letUploadGo($review),
             // Pages are kept by the theme they were made with, so none of these is ever served for the new

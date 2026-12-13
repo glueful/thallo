@@ -26,6 +26,26 @@ as the next release, never a mutated tag.
   template. Such a template could use all of the server's memory. The message names the limit.
   Checking a theme reports the same, and also templates that come to more than 5 MB together. A theme
   or a template you have already goes on working as it did.
+- **Install a theme from a zip, in a terminal.** `php glueful render:theme:install theme.zip` says who
+  made the theme, what is wrong with it and what in it runs in your visitors' browsers, and then asks
+  whether you trust where it came from. `--name=` gives it another name, and `--yes` installs it
+  without asking. Where the name is already chosen by the site, a workspace or `RENDER_THEME`, the
+  theme would be live at once, and that takes `--live` as well. A theme with a problem is not
+  installed. `render:theme:check` now takes a `.zip` too, so you can look at a theme before it is on
+  the site.
+- **Themes over the admin API.** New addresses under `/v1/admin/render/themes` upload the zip of a
+  theme, review it, install what was reviewed, and download a theme as a zip, with what you changed in
+  the Theme editor if you ask for it. They take the permission to manage templates. With workspaces
+  on, all but the download also take somebody who may open every workspace, because every workspace
+  uses the same themes. The API reference lists them, and the answers that saving a template or the
+  settings gives while a theme is being changed. `GET /v1/admin/render/themes` now also says whether
+  you may upload themes, whether the server can take one, and where each theme comes from.
+
+### Changed
+- **Duplicating a theme over the API takes two requests.** `POST /v1/admin/render/themes` took a
+  `name` and the theme to copy `from`. It now takes the token of a review, which
+  `POST /v1/admin/render/themes/duplicate/review` gives for that name and source, and refuses the old
+  request. With workspaces on, it also takes somebody who may open every workspace.
 
 ### Fixed
 - **Choosing a theme checks what you changed for it in the Theme editor.** A template you edited can
@@ -40,13 +60,14 @@ as the next release, never a mutated tag.
 - **A chosen theme that stopped working no longer blocks the Appearance page.** The page sends the
   current theme with every save, so when that theme was broken or gone, no other setting on the page
   could be saved.
-- **Duplicating a theme never changes the live site.** A copy whose name the site, or any workspace,
-  had already chosen, or that `RENDER_THEME` names, went live the moment it was made. Duplicate, and
-  `render:theme:clone`, now refuse such a name and say where it is chosen, also for a workspace that
-  is not active now. They refuse a name that differs only in capitals from a theme you have, and one
-  that a link in the `themes` folder leads to. A copy that fails halfway, on a full disk for example,
-  leaves no folder behind. When the server cannot write to one of its folders, the message names it
-  and says what to do.
+- **Duplicating a theme never changes the live site unasked.** A copy whose name the site, or any
+  workspace, had already chosen, or that `RENDER_THEME` names, went live the moment it was made.
+  Duplicate, and `render:theme:clone`, now say where such a name is chosen, also for a workspace
+  that is not active now, and make the copy only when you say that it may be live there: over the
+  API with `live`, in a terminal with `--live` and a yes to the question, or `--yes`. They refuse a
+  name that differs only in capitals from a theme you have, and one that a link in the `themes`
+  folder leads to. A copy that fails halfway, on a full disk for example, leaves no folder behind.
+  When the server cannot write to one of its folders, the message names it and says what to do.
 - **Template changes and theme changes no longer run into each other.** Saving, restoring or removing
   a template in the Theme editor waits while a theme is being changed, and the other way round. If it
   takes too long you are asked to try again in a moment.
