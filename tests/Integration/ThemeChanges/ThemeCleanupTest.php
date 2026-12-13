@@ -98,6 +98,17 @@ final class ThemeCleanupTest extends TestCase
         self::assertSame([], self::entries("{$this->themes}/.installed"));
     }
 
+    /** The same of a theme that has others. */
+    public function testAVersionBesideARecordThatDoesNotNameItYetStaysForAnHour(): void
+    {
+        $this->threeVersions('aurora');
+        $this->version('aurora', self::D);
+        $this->clean(time());
+        self::assertContains(self::D, $this->installed('aurora'));
+        $this->clean();
+        self::assertNotContains(self::D, $this->installed('aurora'));
+    }
+
     /** The folder's own time stands still while files deep in it are written. */
     public function testAVersionIsAsNewAsTheLastThingPutIntoIt(): void
     {

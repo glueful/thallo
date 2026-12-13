@@ -13,6 +13,7 @@
  *   one-owner  everything belongs to one user, whoever makes it, and this process is another
  *   no-posix   PHP cannot say who the user is
  *   no-group   nothing belongs to the group of themes/, and nothing can be given to it
+ *   an-hour-later  the versions and the copies that were there when the process began are an hour older
  *   reads      nothing; each file that is opened by its name in $themeDiskCounts is printed
  */
 
@@ -48,6 +49,11 @@ namespace Thallo\Render\Themes\Store {
         $isTheirs = preg_match('~/\.incoming-\d+(/reviews)?\z~', $path) === 1;
         if ($is !== false && $isTheirs && $GLOBALS['themeDisk'] === 'others') {
             $is['uid'] = 4711;
+        }
+        $isLeft = $is !== false && $is['ctime'] <= $_SERVER['REQUEST_TIME']
+            && preg_match('~/\.installed/.|/\.incoming-\d+/[0-9a-f]{16}(/|\z)~', $path) === 1;
+        if ($isLeft && $GLOBALS['themeDisk'] === 'an-hour-later') {
+            $is['ctime'] -= 3600;
         }
         if ($is !== false && $GLOBALS['themeDisk'] === 'no-group') {
             $is['gid'] = 4711;
