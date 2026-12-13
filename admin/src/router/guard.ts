@@ -19,6 +19,8 @@ declare module 'vue-router' {
     requiresCapability?: string
     /** The page wants the whole width: the layout collapses the sidebar while it is shown. */
     collapseSidebar?: boolean
+    /** It shows the same in every workspace: switching leaves the address as it is, with its query. */
+    installWide?: boolean
   }
 }
 

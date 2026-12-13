@@ -6,6 +6,7 @@ import { hideMenus, withContentTypes } from '../navigation/hiddenMenus'
 import { useMe } from '@/queries/account'
 import { autoCollapseSidebar } from '../navigation/sidebarAutoCollapse'
 import CapabilityErrorPanel from '@/components/CapabilityErrorPanel.vue'
+import WorkspaceNotices from '@/components/WorkspaceNotices.vue'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useContentTypes } from '@/queries/contentTypes'
 import { useUnreadCount } from '@/queries/formSubmissions'
@@ -196,6 +197,7 @@ const utilityItems = computed(() =>
       data-print-shell
       class="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-white rounded-2xl m-3 ring ring-default dark:bg-default"
     >
+      <WorkspaceNotices />
       <CapabilityErrorPanel v-if="capabilityBlocked" :retrying="retryingCaps" @retry="retryCaps" />
       <RouterView v-else />
     </div>

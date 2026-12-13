@@ -1,8 +1,6 @@
 import { useMutation, useQuery, useQueryCache } from '@pinia/colada'
 import { toValue, type MaybeRefOrGetter } from 'vue'
-import { authFetch } from '@/api/authFetch'
-import { responseError } from '@/api/errors'
-import { useSessionStore } from '@/stores/session'
+import { authFetch, authRequest } from '@/api/authFetch'
 import { runtimeConfig } from '@/runtime/config'
 import { qk } from './keys'
 
@@ -115,11 +113,7 @@ export function submissionsExportUrl(filter: SubmissionFilter = {}): string {
  * can't attach the Authorization header the export route requires (mirrors downloadExport).
  */
 export async function downloadSubmissionsCsv(filter: SubmissionFilter = {}): Promise<void> {
-  const token = useSessionStore().accessToken
-  const res = await fetch(submissionsExportUrl(filter), {
-    headers: token ? { authorization: `Bearer ${token}` } : {},
-  })
-  if (!res.ok) throw await responseError(res, 'Could not download submissions.')
+  const res = await authRequest(submissionsExportUrl(filter), {}, 'Could not download submissions.')
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')

@@ -8,6 +8,7 @@ import piniaPluginPersist from './plugins/pinia-persist-plugin'
 import ui from '@nuxt/ui/vue-plugin'
 import App from './App.vue'
 import router from './router'
+import { restartWith } from './runtime/restart'
 import { loadRuntimeConfig } from './runtime/config'
 
 async function bootstrap() {
@@ -39,6 +40,7 @@ async function bootstrap() {
     .$persistRestored
   if (restored) await restored
 
+  restartWith(router)
   app.use(router)
   app.use(ui)
   app.mount('#app')

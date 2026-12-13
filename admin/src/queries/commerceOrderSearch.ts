@@ -1,8 +1,8 @@
 import { useQuery } from '@pinia/colada'
 import { toValue, type Ref } from 'vue'
+import { authRequest } from '@/api/authFetch'
 import { client } from '@/api/client'
-import { responseError, toApiError } from '@/api/errors'
-import { useSessionStore } from '@/stores/session'
+import { ApiError, toApiError } from '@/api/errors'
 import { runtimeConfig } from '@/runtime/config'
 import { qk } from './keys'
 import {
@@ -19,7 +19,7 @@ import {
 // attributes server-side (AdminOrderSearchController never declared them, unlike e.g. the refunds
 // list), so the schema's `query` type is `never` and the filter object is cast `as never` at the
 // call site — the SAME established idiom `collections.ts`'s `fetchRows()` already uses for an
-// identically untyped query. `export` stays on raw `fetch()` (see `downloadOrdersCsv` below): it
+// identically untyped query. `export` goes through `authRequest()` (see `downloadOrdersCsv` below): it
 // downloads a CSV blob and inspects a 422 JSON body BEFORE ever calling `res.blob()`, a shape the
 // typed client's single `parseAs` per call can't express without duplicating that same dance —
 // moving it would risk changing exactly the error-vs-blob distinction the brief asks to preserve.
@@ -255,19 +255,17 @@ const EXPORT_TOO_LARGE_FALLBACK = 'Export exceeds 10,000 rows — narrow your fi
  * `res.blob()` is ever called — or the 422's JSON body would be consumed as (invalid) CSV bytes.
  */
 export async function downloadOrdersCsv(filters: OrderSearchFilters): Promise<void> {
-  const token = useSessionStore().accessToken
-  const res = await fetch(`${base()}/export?${searchParams(filters).toString()}`, {
-    headers: token ? { authorization: `Bearer ${token}` } : {},
-  })
-  if (res.status === 422) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string }
+  const res = await authRequest(
+    `${base()}/export?${searchParams(filters).toString()}`,
+    {},
+    'Could not export orders.',
+  ).catch((error: unknown) => {
+    if (!(error instanceof ApiError) || error.status !== 422) throw error
+    const message = (error.body as { message?: unknown } | null)?.message
     throw new ExportTooLargeError(
-      typeof body.message === 'string' && body.message.trim() !== ''
-        ? body.message
-        : EXPORT_TOO_LARGE_FALLBACK,
+      typeof message === 'string' && message.trim() !== '' ? message : EXPORT_TOO_LARGE_FALLBACK,
     )
-  }
-  if (!res.ok) throw await responseError(res, 'Could not export orders.')
+  })
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')

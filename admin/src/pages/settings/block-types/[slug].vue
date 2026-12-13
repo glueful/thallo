@@ -12,6 +12,7 @@ import { validateContentTypeFields, type ContentTypeField } from '@/queries/cont
 import { useNotify } from '@/composables/useNotify'
 import BlockTypeLifecycle from './components/BlockTypeLifecycle.vue'
 import BlockTypeStyleSettings from './components/BlockTypeStyleSettings.vue'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
@@ -51,6 +52,18 @@ const styleChanged = computed(
     !codeDeclared.value && JSON.stringify(styleGroups.value) !== JSON.stringify(savedGroups.value),
 )
 
+const edits = useUnsavedForm(
+  () => blockType.value?.label ?? slug.value,
+  () => [
+    label.value,
+    icon.value,
+    category.value,
+    description.value,
+    fields.value,
+    styleGroups.value,
+  ],
+)
+
 // Hydrate ONCE per load (background refetches must not clobber in-progress edits).
 let hydrated = false
 watch(
@@ -65,6 +78,7 @@ watch(
     styleGroups.value = [...(t.style_capabilities ?? [])]
     savedGroups.value = [...styleGroups.value]
     hydrated = true
+    edits.kept()
   },
   { immediate: true },
 )
@@ -76,6 +90,7 @@ async function onSave() {
     return
   }
   styleError.value = null
+  const edited = edits.now()
   const sent = styleChanged.value ? [...styleGroups.value] : null
   try {
     await update.mutateAsync({
@@ -87,6 +102,7 @@ async function onSave() {
       schema: fields.value.map((f) => ({ ...f, name: f.name.trim() })),
       ...(sent === null ? {} : { style_capabilities: sent }),
     })
+    edits.kept(edited)
     if (sent !== null) savedGroups.value = sent
     success('Block type updated', 'Future saves validate against the new schema.')
   } catch (e) {

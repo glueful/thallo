@@ -9,7 +9,7 @@ import {
 } from '@/queries/templates'
 
 const open = defineModel<boolean>('open', { required: true })
-const props = defineProps<{ theme: string; path: string; workspace: string | null }>()
+const props = defineProps<{ theme: string; path: string }>()
 const emit = defineEmits<{ restored: [] }>()
 
 const notify = useNotify()
@@ -37,7 +37,7 @@ async function view(uuid: string) {
 
 async function restore(uuid: string) {
   try {
-    await restoreVersion(props.path, uuid, props.theme, props.workspace)
+    await restoreVersion(props.path, uuid, props.theme)
     open.value = false
     emit('restored')
   } catch (err) {

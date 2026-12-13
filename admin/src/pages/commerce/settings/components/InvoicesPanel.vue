@@ -16,6 +16,7 @@ import {
 import AssetField from '@/fields/components/AssetField.vue'
 import { useNotify } from '@/composables/useNotify'
 import { toApiError } from '@/api/errors'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 defineProps<{ canManage: boolean }>()
 const emit = defineEmits<{ 'edit-store': [] }>()
@@ -51,6 +52,7 @@ const form = reactive({
   paperPreset: 'a4' as InvoicePaperPreset,
 })
 const dirty = ref(false)
+useUnsaved('Invoices & receipts', () => dirty.value)
 let syncing = false
 
 function hydrate(): void {

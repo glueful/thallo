@@ -1,8 +1,9 @@
-import { authFetch, authHeaders, authRequest, type AuthRequestInit } from '@/api/authFetch'
-import { letGoOfLostWorkspace } from '@/api/lostWorkspace'
+import { authFetch, authHeaders, authRequest } from '@/api/authFetch'
+import { checkWorkspace } from '@/api/lostWorkspace'
+import { track } from '@/api/send'
+import { signedIn } from '@/api/signedIn'
 import { ApiError, apiErrorDetails, responseError } from '@/api/errors'
 import { runtimeConfig } from '@/runtime/config'
-import { useSessionStore } from '@/stores/session'
 import type { ThemeCard } from './templates'
 
 // Uploading, reviewing, installing, copying and downloading themes (glueful/thallo-render pack,
@@ -104,31 +105,13 @@ export function themeRefusal(error: unknown): ThemeRefusal {
 
 const base = () => `${runtimeConfig.apiBase}/render/themes`
 
-/**
- * Asks again once with a new access token. A dialog stays open longer than a token lives, and a theme that
- * took a minute to send must not be lost to that.
- */
-async function signedIn<T>(ask: () => Promise<T>): Promise<T> {
-  try {
-    return await ask()
-  } catch (error) {
-    if (!(error instanceof ApiError) || error.status !== 401) throw error
-    if (!(await useSessionStore().refresh())) throw error
-    return ask()
-  }
-}
-
 /** authFetch makes `{}` of an answer that was cut short. That is none: what was asked may have been done. */
 function dataOf(json: Record<string, unknown>): unknown {
   if (json.data === undefined || json.data === null) throw new TypeError('The answer is not whole.')
   return json.data
 }
 
-const post = (
-  path: string,
-  body: unknown,
-  more: Pick<AuthRequestInit, 'signal' | 'workspace'> = {},
-) =>
+const post = (path: string, body: unknown, more: Pick<RequestInit, 'signal'> = {}) =>
   signedIn(async () => {
     const json = await authFetch(`${base()}${path}`, {
       method: 'POST',
@@ -153,27 +136,30 @@ export function uploadTheme(file: File, onProgress: (percent: number) => void): 
 
   const send = async () => {
     const headers = await authHeaders()
-    const answer = await new Promise<Response>((resolve, reject) => {
-      if (cancelled) return reject(new Error('Cancelled.'))
-      isSent = false
-      const xhr = (request = new XMLHttpRequest())
-      xhr.open('POST', `${base()}/uploads`)
-      for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value)
-      xhr.setRequestHeader('accept', 'application/json')
-      xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable) onProgress(Math.floor((event.loaded / event.total) * 100))
-      }
-      xhr.upload.onload = () => {
-        isSent = true
-        onProgress(100)
-      }
-      xhr.onload = () => resolve(new Response(xhr.responseText, { status: xhr.status }))
-      xhr.onerror = () => reject(new TypeError('The connection was lost.'))
-      const form = new FormData()
-      form.append('file', file)
-      xhr.send(form)
-    })
-    if ('X-Tenant-Id' in headers) await letGoOfLostWorkspace(answer)
+    const upload = () =>
+      new Promise<Response>((resolve, reject) => {
+        if (cancelled) return reject(new Error('Cancelled.'))
+        isSent = false
+        const xhr = (request = new XMLHttpRequest())
+        xhr.open('POST', `${base()}/uploads`)
+        for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value)
+        xhr.setRequestHeader('accept', 'application/json')
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) onProgress(Math.floor((event.loaded / event.total) * 100))
+        }
+        xhr.upload.onload = () => {
+          isSent = true
+          onProgress(100)
+        }
+        xhr.onload = () => resolve(new Response(xhr.responseText, { status: xhr.status }))
+        xhr.onerror = () => reject(new TypeError('The connection was lost.'))
+        xhr.onabort = () => reject(new Error('Cancelled.'))
+        const form = new FormData()
+        form.append('file', file)
+        xhr.send(form)
+      })
+    const answer = await track(true, upload)
+    if ('X-Tenant-Id' in headers) await checkWorkspace(answer)
     if (!answer.ok) throw await responseError(answer, '')
     const { data } = (await answer.json().catch(() => ({}))) as {
       data?: { upload: string; review: ThemeReview }
@@ -224,12 +210,8 @@ export interface ChangedThemes {
 export const installTheme = (review: string, live: boolean): Promise<ChangedThemes> =>
   post('/install', { review, trust: true, live })
 
-/** @param workspace the one it was reviewed in: where else it would be live is said for that one */
-export const copyTheme = (
-  review: string,
-  live: boolean,
-  workspace: string | null,
-): Promise<ChangedThemes> => post('', { review, live }, { workspace })
+export const copyTheme = (review: string, live: boolean): Promise<ChangedThemes> =>
+  post('', { review, live })
 
 export interface ThemeDownloadCheck {
   left_out: string[]

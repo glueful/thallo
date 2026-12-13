@@ -7,6 +7,7 @@ import {
   type MemberSignupSettings,
   type MemberSignupScope,
 } from '@/queries/signupSettings'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 const props = withDefaults(defineProps<{ scope?: MemberSignupScope }>(), {
   scope: 'workspace',
@@ -40,6 +41,7 @@ const dirty = computed(
     settings.value !== null &&
     (enabled.value !== settings.value.enabled || role.value !== settings.value.role),
 )
+useUnsaved('Signup for members', () => dirty.value)
 
 async function load(): Promise<void> {
   loading.value = true

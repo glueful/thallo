@@ -6,6 +6,7 @@ import * as z from 'zod'
 import type { Form, FormSubmitEvent } from '@nuxt/ui'
 import { runtimeConfig } from '@/runtime/config'
 import { toApiError, type ApiErrorBody } from '@/api/errors'
+import { send } from '@/api/send'
 import { useNotify } from '@/composables/useNotify'
 
 definePage({ meta: { layout: 'auth' } })
@@ -103,8 +104,8 @@ function onPasswordFocusOut(e: FocusEvent) {
 async function onSubmit(event: FormSubmitEvent<Schema>) {
   loading.value = true
   try {
-    // /admin/setup is UNAUTHENTICATED and OUTSIDE the /v1/admin client surface, so use raw fetch.
-    const res = await fetch('/admin/setup', {
+    // /admin/setup is UNAUTHENTICATED and OUTSIDE the /v1/admin client surface, so use send().
+    const res = await send('/admin/setup', {
       method: 'POST',
       headers: {
         'content-type': 'application/json',

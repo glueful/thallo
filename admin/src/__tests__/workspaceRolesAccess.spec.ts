@@ -2,8 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { ref } from 'vue'
 
-const selectedUuid = ref<string | null>('tenant000001')
-const replace = vi.fn()
 // Route path drives singleStoreMode (/settings/signup/roles) vs workspace mode; set per test.
 const routePath = ref('/workspaces/tenant000001/roles')
 
@@ -14,10 +12,9 @@ vi.mock('vue-router', () => ({
       return routePath.value
     },
   }),
-  useRouter: () => ({ replace }),
 }))
 vi.mock('@/composables/useTenantTarget', () => ({
-  useTenantTarget: () => ({ ensureTargetSelected: vi.fn().mockResolvedValue(true), selectedUuid }),
+  useTenantTarget: () => ({ ensureTargetSelected: vi.fn().mockResolvedValue(true) }),
 }))
 // Mutable access double: tests control WHEN ensureLoaded settles (the hard-refresh race)
 // and what the flags are once it does.
@@ -42,37 +39,12 @@ import { fetchWorkspaceRoles } from '@/queries/tenantRoles'
 
 const mountPage = () => shallowMount(WorkspaceRolesPage)
 
-describe('workspace roles — workspace switch', () => {
+describe('workspace roles — access', () => {
   beforeEach(() => {
-    replace.mockClear()
-    selectedUuid.value = 'tenant000001'
     routePath.value = '/workspaces/tenant000001/roles'
     accessStore.access = { manage_roles: true }
     accessStore.ensureLoaded = vi.fn().mockResolvedValue(undefined)
     ;(fetchWorkspaceRoles as ReturnType<typeof vi.fn>).mockClear()
-  })
-
-  it('follows the switcher: replaces the URL so the roles list reloads for the new workspace', async () => {
-    const wrapper = mountPage()
-    await flushPromises()
-
-    selectedUuid.value = 'tenant000002'
-    await flushPromises()
-
-    expect(replace).toHaveBeenCalledWith('/workspaces/tenant000002/roles')
-    wrapper.unmount()
-  })
-
-  it('never navigates in signup-roles (single-store) mode, which has no workspace', async () => {
-    routePath.value = '/settings/signup/roles'
-    const wrapper = mountPage()
-    await flushPromises()
-
-    selectedUuid.value = 'tenant000002'
-    await flushPromises()
-
-    expect(replace).not.toHaveBeenCalled()
-    wrapper.unmount()
   })
 
   // Regression (blank page on hard refresh): the access store starts EMPTY on a full

@@ -1,6 +1,5 @@
-// A 403 usually means the selected workspace is no longer the user's, so it is let go. The theme routes also
-// answer 403 to somebody who may not change the themes all workspaces share: their workspace is fine, and
-// letting it go would send the next save to another live site.
+// After a 403 the workspaces of the user are read again: the selected one may be lost. The theme routes also
+// answer 403 to somebody who may not change the themes all workspaces share: their workspace is fine.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeUpload, refusal } from './helpers/themeServer'
 
@@ -9,7 +8,6 @@ const stores = vi.hoisted(() => ({
   tenant: {
     selectedUuid: 'tenant00000b' as string | null,
     operatorMode: false,
-    clearSelection: vi.fn(),
     ensureLoaded: vi.fn(),
   },
 }))
@@ -59,29 +57,23 @@ const ways: [string, (answer: Response) => Promise<unknown>][] = [
 ]
 
 describe.each(ways)('a 403 to %s', (_, send) => {
-  const told = vi.fn()
   beforeEach(() => {
     setActivePinia(createPinia())
     stores.tenant.selectedUuid = 'tenant00000b'
-    stores.tenant.clearSelection.mockReset()
     stores.tenant.ensureLoaded.mockReset().mockResolvedValue(undefined)
-    told.mockReset()
-    window.addEventListener('tenant-switch-required', told, { once: true })
   })
 
-  it('that refuses the themes keeps the workspace', async () => {
+  it('that refuses the themes asks nothing', async () => {
     await send(notTheirs()).catch(() => undefined)
-    expect(stores.tenant.clearSelection).not.toHaveBeenCalled()
-    expect(told).not.toHaveBeenCalled()
+    expect(stores.tenant.ensureLoaded).not.toHaveBeenCalled()
   })
 
   it.each([
     ['any other', lost],
     ['one with no JSON', () => new Response('<h1>403</h1>', { status: 403 })],
-  ])('%s lets the workspace go', async (_name, answer) => {
+  ])('%s looks whether the workspace is lost', async (_name, answer) => {
     await send(answer()).catch(() => undefined)
-    expect(stores.tenant.clearSelection).toHaveBeenCalledTimes(1)
     expect(stores.tenant.ensureLoaded).toHaveBeenCalledWith(true)
-    expect(told).toHaveBeenCalledTimes(1)
+    expect(stores.tenant.selectedUuid).toBe('tenant00000b')
   })
 })

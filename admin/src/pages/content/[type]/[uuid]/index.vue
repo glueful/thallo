@@ -29,6 +29,7 @@ import { slugify } from '@/utils/slugify'
 import LocaleSwitcher from './components/LocaleSwitcher.vue'
 import LocaleRoutesModal from './components/LocaleRoutesModal.vue'
 import BulkLocaleMenu from './components/BulkLocaleMenu.vue'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
@@ -263,6 +264,7 @@ const formDirty = computed(
     draft.value !== undefined &&
     JSON.stringify(fields.value) !== JSON.stringify(draft.value?.fields ?? {}),
 )
+useUnsaved('This entry', () => formDirty.value)
 const pendingRestoreName = computed(() =>
   pendingRestore.value?.version === undefined
     ? 'that version'

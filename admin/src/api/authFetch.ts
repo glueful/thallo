@@ -1,5 +1,6 @@
-import { ApiError, responseError } from './errors'
-import { letGoOfLostWorkspace } from './lostWorkspace'
+import { responseError } from './errors'
+import { checkWorkspace } from './lostWorkspace'
+import { send } from './send'
 import { useSessionStore } from '@/stores/session'
 
 type TenantStore = ReturnType<(typeof import('@/stores/tenant'))['useTenantStore']>
@@ -27,33 +28,27 @@ export async function authHeaders(): Promise<Record<string, string>> {
   return headers
 }
 
-export interface AuthRequestInit extends RequestInit {
-  /**
-   * The workspace that what is sent came from; null: a site that has none. With another one selected by
-   * now it is not sent. Left out, a request is for whichever workspace is selected.
-   */
-  workspace?: string | null
-}
-
-/** authFetch for an answer that is not JSON (a file): the Response itself, or an ApiError. */
+/**
+ * authFetch for what is not JSON (a file, either way): the Response itself, or an ApiError, which says
+ * `failure` where the server says nothing.
+ */
 export async function authRequest(
   path: string,
-  { workspace, ...init }: AuthRequestInit = {},
+  init: RequestInit = {},
+  failure = 'Request failed.',
 ): Promise<Response> {
   const headers: Record<string, string> = {
-    'content-type': 'application/json',
+    // The browser names the type of a form itself, with the boundary in it.
+    ...(init.body instanceof FormData ? {} : { 'content-type': 'application/json' }),
     ...(await authHeaders()),
   }
-  if (workspace !== undefined && workspace !== (headers['X-Tenant-Id'] ?? null)) {
-    throw new ApiError('The workspace changed, so nothing was sent.', 409, {}, null)
-  }
-  const res = await fetch(path, {
+  const res = await send(path, {
     ...init,
     headers: { ...headers, ...(init.headers as Record<string, string> | undefined) },
   })
   if (!res.ok) {
-    if ('X-Tenant-Id' in headers) await letGoOfLostWorkspace(res)
-    throw await responseError(res, 'Request failed.')
+    if ('X-Tenant-Id' in headers) await checkWorkspace(res)
+    throw await responseError(res, failure)
   }
   return res
 }
@@ -65,7 +60,7 @@ export async function authRequest(
 // the spec to move these onto the typed client later.
 export async function authFetch(
   path: string,
-  init: AuthRequestInit = {},
+  init: RequestInit = {},
 ): Promise<Record<string, unknown>> {
   const res = await authRequest(path, init)
   return (await res.json().catch(() => ({}))) as Record<string, unknown>

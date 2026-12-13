@@ -4,6 +4,7 @@ import { ApiError } from '@/api/errors'
 import { useNotify } from '@/composables/useNotify'
 import { resetEmailTemplate, saveEmailPartial, type EmailPartialRow } from '@/queries/email'
 import TemplateEditor from '@/pages/templates/components/TemplateEditor.vue'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 // Body-only editing for layout furniture (layout/header/footer/styles). The
 // styles partial edits as CSS — the clean injection point for restyling every
@@ -14,6 +15,10 @@ const emit = defineEmits<{ saved: []; reset: [] }>()
 const notify = useNotify()
 const body = ref(props.partial.body)
 const dirty = ref(false)
+useUnsaved(
+  () => props.partial.label,
+  () => dirty.value,
+)
 const saving = ref(false)
 const violations = ref<string[]>([])
 

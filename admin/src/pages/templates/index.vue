@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
 import { useQueryCache } from '@pinia/colada'
 import { qk } from '@/queries/keys'
 import { ApiError } from '@/api/errors'
 import { useNotify } from '@/composables/useNotify'
-import { useSwitchGuard } from '@/composables/useSwitchGuard'
+import { useUnsavedNames } from '@/composables/useUnsaved'
 import { useTenantStore } from '@/stores/tenant'
 import {
   deleteTemplate,
@@ -17,7 +17,6 @@ import {
   type TemplateDetail,
   type TemplateRow,
 } from '@/queries/templates'
-import UnsavedChangesModal from '@/components/UnsavedChangesModal.vue'
 import TemplateEditor from './components/TemplateEditor.vue'
 import HistoryPanel from './components/HistoryPanel.vue'
 import DuplicateThemeDialog from './components/DuplicateThemeDialog.vue'
@@ -41,34 +40,22 @@ const queryCache = useQueryCache()
 const saving = ref(false)
 const historyOpen = ref(false)
 
-/** The workspace that the list is of; undefined until it is known which one is selected. */
-const workspace = ref<string | null>()
-/** Where the open template came from. It is written there and nowhere else. New with every one opened. */
-const from = shallowRef<{ workspace: string | null; name?: string; theme: string }>({
-  workspace: null,
-  theme: '',
-})
+/** The theme that the open template is of. A new one with every one opened. */
+const from = shallowRef({ theme: '' })
 /** The text as it is stored. */
 const stored = ref('')
 const sameLines = (text: string) => text.replace(/\r\n?/g, '\n')
 const isDirty = () =>
   selectedPath.value !== null && sameLines(source.value) !== sameLines(stored.value)
-/** What is open cannot be written now: its workspace is not the one that requests are for. */
-const isElsewhere = computed(
-  () => selectedPath.value !== null && from.value.workspace !== tenant.selectedUuid,
-)
+useUnsavedNames(() => (isDirty() ? [selectedPath.value!] : []))
 
 /** Answers to what was asked before the last of these are late, and dropped. */
 let openTurn = 0
 let listTurn = 0
 
-function show(path: string, theme: string, detail: TemplateDetail | null, of: string | null) {
+function show(path: string, theme: string, detail: TemplateDetail | null) {
   selectedPath.value = path
-  from.value = {
-    workspace: of,
-    name: tenant.tenants.find((t) => t.uuid === of)?.name,
-    theme: theme || (detail?.theme ?? ''),
-  }
+  from.value = { theme: theme || (detail?.theme ?? '') }
   source.value = stored.value = detail?.source ?? ''
   origin.value = detail?.origin ?? 'empty'
   isReadOnly.value = detail?.readonly === true
@@ -82,41 +69,10 @@ function close() {
   openTurn++
   selectedPath.value = null
   source.value = stored.value = ''
-  from.value = { workspace: null, theme: '' }
+  from.value = { theme: '' }
   historyOpen.value = false
   saving.value = false
 }
-
-// Text that cannot be saved here anyway is not lost by a switch: it stays until it is closed.
-const { switchConfirm, resolveSwitch } = useSwitchGuard(() =>
-  isDirty() && !isElsewhere.value ? [selectedPath.value!] : [],
-)
-function onSwitchAnswer(leave: boolean) {
-  if (leave) close()
-  resolveSwitch(leave)
-}
-
-// null is not a workspace to show: one was just lost, and the next is being looked up. If that is the same
-// one again, nothing changed.
-watch(
-  () => tenant.selectedUuid,
-  (now) => {
-    if (workspace.value === undefined || now === null || now === workspace.value) return
-    workspace.value = now
-    if (isDirty()) {
-      openTurn++
-      historyOpen.value = false
-    } else {
-      close()
-    }
-    cloneOpen.value = false
-    query.value = ''
-    themes.value = []
-    templates.value = []
-    theme.value = isDirty() && !isElsewhere.value ? from.value.theme : ''
-    void loadList()
-  },
-)
 
 const groups = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -137,15 +93,14 @@ const customCssRow = computed(() => templates.value.find((t) => t.path === 'cust
 /** Open custom.css: a 404 (never saved) is the EMPTY state, not an error. */
 async function openCustomCss() {
   const mine = ++openTurn
-  const of = tenant.selectedUuid
   const asked = theme.value
   try {
     const detail = await fetchTemplate('custom.css', asked)
-    if (mine === openTurn) show('custom.css', asked, { ...detail, readonly: false }, of)
+    if (mine === openTurn) show('custom.css', asked, { ...detail, readonly: false })
   } catch (err) {
     if (mine !== openTurn) return
     if (err instanceof ApiError && err.status === 404) {
-      show('custom.css', asked, null, of)
+      show('custom.css', asked, null)
       return
     }
     notify.error(err, "Couldn't load custom.css")
@@ -198,11 +153,10 @@ async function loadList() {
 
 async function open(path: string) {
   const mine = ++openTurn
-  const of = tenant.selectedUuid
   const asked = theme.value
   try {
     const detail = await fetchTemplate(path, asked)
-    if (mine === openTurn) show(path, asked, detail, of)
+    if (mine === openTurn) show(path, asked, detail)
   } catch (err) {
     if (mine === openTurn) notify.error(err, "Couldn't load template")
   }
@@ -234,22 +188,16 @@ async function save() {
   violations.value = []
   warnings.value = []
   try {
-    const saved = await saveTemplate(selectedPath.value, text, mine.theme, mine.workspace)
-    const isOpen = mine === from.value
-    if (isOpen) {
+    const saved = await saveTemplate(selectedPath.value, text, mine.theme)
+    if (mine === from.value) {
       warnings.value = saved.warnings ?? []
       origin.value = 'db'
       stored.value = text
     }
-    const isHere = mine.workspace === tenant.selectedUuid
-    if (isOpen || isHere) notify.success('Template saved — live now')
-    if (isHere) {
-      // Which targets a block offers Custom on follows its template.
-      void queryCache.invalidateQueries({ key: qk.blockTypes() })
-      await loadList()
-    } else if (isOpen && mine.workspace !== workspace.value && !isDirty()) {
-      close() // it was kept for its unsaved text
-    }
+    notify.success('Template saved — live now')
+    // Which targets a block offers Custom on follows its template.
+    void queryCache.invalidateQueries({ key: qk.blockTypes() })
+    await loadList()
   } catch (err) {
     const errs = violationsFrom(err)
     if (mine === from.value && err instanceof ApiError && err.status === 422 && errs.length > 0) {
@@ -266,16 +214,15 @@ async function removeOverride() {
   if (!selectedPath.value) return
   const mine = from.value
   try {
-    await deleteTemplate(selectedPath.value, mine.theme, mine.workspace)
+    await deleteTemplate(selectedPath.value, mine.theme)
     await reopen('Override removed — filesystem template is live', mine)
   } catch (err) {
     notify.error(err, "Couldn't delete the override")
   }
 }
 
-/** Something else of the template is live now: show it, unless the workspace changed meanwhile. */
+/** Something else of the template is live now: show it. */
 async function reopen(what: string, mine = from.value) {
-  if (mine.workspace !== tenant.selectedUuid) return
   notify.success(what)
   await loadList()
   if (selectedPath.value && mine === from.value) await open(selectedPath.value)
@@ -291,13 +238,8 @@ function openHistory(): void {
 const route = useRoute()
 onMounted(async () => {
   await tenant.ensureLoaded()
-  const first = (workspace.value = tenant.selectedUuid)
   await loadList()
-  if (
-    typeof route.query.path === 'string' &&
-    route.query.path !== '' &&
-    workspace.value === first
-  ) {
+  if (typeof route.query.path === 'string' && route.query.path !== '') {
     await open(route.query.path)
   }
 })
@@ -351,7 +293,7 @@ onMounted(async () => {
               <p class="px-2 pb-0.5 text-xs font-semibold text-muted">Site</p>
               <button
                 class="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-sm hover:bg-elevated"
-                :class="{ 'bg-elevated': selectedPath === 'custom.css' && !isElsewhere }"
+                :class="{ 'bg-elevated': selectedPath === 'custom.css' }"
                 data-test="template-item-custom.css"
                 @click="openCustomCss()"
               >
@@ -398,7 +340,7 @@ onMounted(async () => {
                   <li v-for="t in rows" :key="t.path">
                     <button
                       class="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-sm hover:bg-elevated"
-                      :class="{ 'bg-elevated': t.path === selectedPath && !isElsewhere }"
+                      :class="{ 'bg-elevated': t.path === selectedPath }"
                       :data-test="`template-item-${t.path}`"
                       :title="t.path"
                       @click="open(t.path)"
@@ -442,7 +384,7 @@ onMounted(async () => {
               Read-only
             </UBadge>
             <UButton
-              v-if="!isReadOnly && !isElsewhere && origin === 'db'"
+              v-if="!isReadOnly && origin === 'db'"
               data-test="history-button"
               variant="ghost"
               color="neutral"
@@ -451,7 +393,7 @@ onMounted(async () => {
               @click="openHistory()"
             />
             <UButton
-              v-if="!isReadOnly && !isElsewhere && origin === 'db'"
+              v-if="!isReadOnly && origin === 'db'"
               data-test="delete-override"
               color="error"
               variant="ghost"
@@ -460,7 +402,7 @@ onMounted(async () => {
               @click="removeOverride"
             />
             <UButton
-              v-if="!isReadOnly && !isElsewhere"
+              v-if="!isReadOnly"
               data-test="save-template"
               :loading="saving"
               icon="i-lucide-save"
@@ -469,28 +411,8 @@ onMounted(async () => {
             />
           </div>
 
-          <div
-            v-if="isElsewhere && !isReadOnly"
-            class="flex items-center gap-3 text-sm text-warning"
-            role="status"
-            data-test="elsewhere-note"
-          >
-            <p class="flex-1">
-              This text is from {{ from.name ? `the workspace “${from.name}”` : 'a workspace' }},
-              which is not selected any more, so it cannot be saved: copy what you need before you
-              close it.
-            </p>
-            <UButton
-              size="sm"
-              color="neutral"
-              variant="outline"
-              label="Close"
-              data-test="elsewhere-close"
-              @click="close"
-            />
-          </div>
           <p
-            v-else-if="isReadOnly && readonlyReason"
+            v-if="isReadOnly && readonlyReason"
             class="text-xs text-muted"
             data-test="readonly-note"
           >
@@ -534,7 +456,7 @@ onMounted(async () => {
             <!-- An editor for each template: Undo must not bring back the text of the one before. By mode
                  as well, which the editor reads only when it is mounted, as it does the language. -->
             <TemplateEditor
-              :key="`${selectedPath}-${isReadOnly ? 'ro' : 'rw'}-${from.workspace}`"
+              :key="`${selectedPath}-${isReadOnly ? 'ro' : 'rw'}`"
               v-model="source"
               :language="editorLanguage"
               :readonly="isReadOnly"
@@ -567,7 +489,6 @@ onMounted(async () => {
             v-model:open="historyOpen"
             :theme="from.theme"
             :path="selectedPath"
-            :workspace="from.workspace"
             @restored="reopen('Version restored — live now')"
           />
         </main>
@@ -575,16 +496,8 @@ onMounted(async () => {
           Select a template to view or override it.
         </main>
 
-        <UnsavedChangesModal
-          :state="switchConfirm"
-          leaving="Switching to another workspace"
-          @resolve="onSwitchAnswer"
-        />
-        <!-- By workspace: a review that was asked for in another one is not confirmed in this one. -->
         <DuplicateThemeDialog
-          :key="workspace ?? ''"
           v-model:open="cloneOpen"
-          :workspace="workspace ?? null"
           :from="theme"
           @created="onDuplicated"
           @stale="loadList"

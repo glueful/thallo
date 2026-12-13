@@ -1,13 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { useTenantStore } from '@/stores/tenant'
-import { useTenancyAccessStore } from '@/stores/tenancyAccess'
 
 const props = defineProps<{ collapsed?: boolean }>()
 
 const store = useTenantStore()
-const access = useTenancyAccessStore()
 const switcherOpen = ref(false)
 const currentName = computed(
   () => store.tenants.find((tenant) => tenant.uuid === store.selectedUuid)?.name ?? 'Workspace',
@@ -33,16 +31,6 @@ const selected = computed({
     if (value) void store.switchTo(value)
   },
 })
-
-function onSwitchRequired(): void {
-  store.setOperatorMode(false)
-  access.reset()
-  void access.refresh()
-  switcherOpen.value = true
-}
-
-onMounted(() => window.addEventListener('tenant-switch-required', onSwitchRequired))
-onBeforeUnmount(() => window.removeEventListener('tenant-switch-required', onSwitchRequired))
 </script>
 
 <template>

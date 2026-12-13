@@ -9,7 +9,7 @@ import { useNotify } from '@/composables/useNotify'
 import RolesListPane from './components/RolesListPane.vue'
 import RoleDetailPane from './components/RoleDetailPane.vue'
 
-definePage({ meta: { requiresAuth: true } })
+definePage({ meta: { requiresAuth: true, installWide: true } })
 
 const route = useRoute()
 const router = useRouter()

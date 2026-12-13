@@ -6,6 +6,7 @@ import {
   savePublicOrigin,
   type PublicOriginStatus,
 } from '@/queries/publicOrigin'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 // When embedded inside the Domain-routing card, drop the standalone card chrome + header.
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
@@ -44,6 +45,7 @@ const dirty = computed(() => {
     JSON.stringify(desiredHosts.value) !== JSON.stringify(status.value.default_hosts)
   return desiredBase.value !== status.value.base_domain || hostsChanged
 })
+useUnsaved('Public address', () => dirty.value)
 
 // The boot-applied origin (a snapshot) differs from the desired values until the app restarts.
 const appliedDiffers = computed(() => {

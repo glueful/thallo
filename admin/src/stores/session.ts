@@ -303,6 +303,7 @@ export const useSessionStore = defineStore(
       login,
       completeTwoFactor,
       refresh,
+      persistNow,
       logout,
     }
   },
