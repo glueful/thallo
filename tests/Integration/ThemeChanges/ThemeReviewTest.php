@@ -567,6 +567,27 @@ final class ThemeReviewTest extends AppTestCase
         self::assertFalse($review->installable());
     }
 
+    /** Whoever confirms would put edits on the live site that nobody could check. */
+    public function testEditsThatThereWasNoTimeForStopACopyOnlyWhereItGoesLive(): void
+    {
+        $source = $this->theme();
+        $name = $this->free();
+        $late = fn (): ThemeReview => $this->reviews(seconds: 0.0)->duplicate($source, self::ADA, $name);
+        $this->edit($name, 'entry/page.twig', 'works');
+        self::assertTrue($late()->installable(), 'nobody uses the theme');
+
+        $this->choose($name);
+        $review = $late();
+        self::assertFalse($review->installable());
+        $conflict = $review->toArray()['conflicts'][0];
+        self::assertTrue($conflict['refuses']);
+        self::assertStringContainsString('could not be checked', $conflict['message']);
+        self::assertTrue($this->reviews()->duplicate($source, self::ADA, $name)->installable(), 'with time');
+
+        (new TemplateRepository($this->connection()))->deactivate($name, 'entry/page.twig');
+        self::assertTrue($late()->installable(), 'there is nothing to check');
+    }
+
     /** A user who looks again and again has only their own oldest to lose. */
     public function testOneUsersReviewsNeverPushOutAnothers(): void
     {
