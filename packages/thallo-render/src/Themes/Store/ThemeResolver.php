@@ -177,6 +177,21 @@ final class ThemeResolver
         return "{$this->themesDir}/.installed/{$name}/{$version}";
     }
 
+    /**
+     * Whether this is an installed version with nothing at templates/: it is then a theme without templates
+     * of its own. An install makes the folder, and git, which keeps no empty one, loses it in a deploy. A
+     * folder in themes/ without it is a theme that somebody has not finished.
+     */
+    public static function hasNoTemplates(string $dir): bool
+    {
+        $dir = rtrim($dir, '/');
+        $templates = $dir . '/templates';
+        return ThemeRecord::isId(basename($dir))
+            && ThemeRecord::isName(basename(dirname($dir)))
+            && basename(dirname($dir, 2)) === '.installed'
+            && !file_exists($templates) && !is_link($templates);
+    }
+
     /** The name a record would have for what is asked for; no record is found by a path that has none. */
     private function recordName(string $name): string
     {
