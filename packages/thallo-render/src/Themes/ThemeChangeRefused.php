@@ -40,36 +40,68 @@ final class ThemeChangeRefused extends \RuntimeException
     }
 
     /**
-     * The disk did not take something. Often a folder belongs to another user of the server, because a
-     * command was run as that user first: then it says which folder, and what to do.
+     * The disk did not take something. Often a folder belongs to another user of the server: the site and
+     * the terminal may run as two. Then it says which folder, whose it is, and what to do from here.
      *
      * @param string $themesDir the site's themes folder
+     * @param bool $isCommand whether a command in a terminal is told; otherwise the site is
      * @param ?string $name the theme that was to be installed; null when it was not about an installed one
-     * @param string $otherwise the message where every folder can be written to
+     * @param ?string $otherwise the message where every folder can be written to
      */
     public static function unwritable(
         string $themesDir,
         \Throwable $why,
+        bool $isCommand,
         ?string $name = null,
         ?ThemeReview $review = null,
-        string $otherwise = self::NOT_WRITTEN,
+        ?string $otherwise = null,
     ): self {
-        $keeps = 'Everything in it has to stay: the installed themes are there.';
-        $folders = ['' => '', '/.incoming' => 'Or delete it: it only has what waits for a decision.']
-            + ['/.incoming/reviews' => 'Or delete it: it only has what waits for a decision.']
-            + ($name === null ? [] : ['/.installed' => $keeps, "/.installed/{$name}" => $keeps]);
+        $waiting = ' Or delete it: it only has what waits for a decision.';
+        $installed = ' Everything in it has to stay: the installed themes are there.';
+        $folders = ['' => '', '/.incoming' => $waiting, '/.incoming/reviews' => $waiting]
+            + ($name === null ? [] : ['/.installed' => $installed, "/.installed/{$name}" => $installed]);
         clearstatcache(true);
-        $message = $otherwise;
+        $message = $otherwise ?? self::NOT_WRITTEN;
         foreach ($folders as $folder => $more) {
             $path = rtrim($themesDir, '/') . $folder;
             $isThere = file_exists($path) || is_link($path);
             if ($isThere && !(is_dir($path) && is_readable($path) && is_writable($path) && is_executable($path))) {
-                $message = trim("The site cannot write to the folder \"themes{$folder}\" on the server, so nothing "
-                    . 'was changed. It may belong to another user of the server, because a command was run as that '
-                    . 'user. Give the folder, and everything in it, to the user that the site runs as. ' . $more);
+                $message = self::aboutFolder("themes{$folder}", $path, $isCommand) . $more;
                 break;
             }
         }
         return new self(self::UNWRITABLE, $message, [], $review, $why);
+    }
+
+    private static function aboutFolder(string $folder, string $path, bool $isCommand): string
+    {
+        $me = function_exists('posix_geteuid') ? posix_geteuid() : null;
+        $owner = @fileowner($path);
+        $who = $isCommand ? 'this command' : 'the site';
+        $start = ucfirst($who) . " cannot write to the folder \"{$folder}\" on the server, so nothing was changed. ";
+        if ($me === null || $owner === false) {
+            return $start . 'It may belong to another user of the server than the one that '
+                . "{$who} runs as. Let that one read, write and open it.";
+        }
+        [$mine, $theirs] = [self::userName($me), self::userName($owner)];
+        if ($me === $owner) {
+            return $start . "It belongs to \"{$mine}\", the user that {$who} runs as, who is not allowed to use it. "
+                . 'Let that user read, write and open it. If it is allowed already, the disk is read-only.';
+        }
+        $start .= "It belongs to the user \"{$theirs}\", and {$who} runs as \"{$mine}\". ";
+        if (!$isCommand) {
+            return $start . "Give the folder, and everything in it, to \"{$mine}\".";
+        }
+        // It is the site's user who needs it most, and who that is cannot be seen from here.
+        return $start . ($owner !== 0
+            ? "Run the command as \"{$theirs}\"."
+            : 'Give the folder, and everything in it, to the user that the site runs as, and run the command as '
+                . 'that user.');
+    }
+
+    private static function userName(int $id): string
+    {
+        $about = function_exists('posix_getpwuid') ? posix_getpwuid($id) : false;
+        return $about === false ? "number {$id}" : $about['name'];
     }
 }

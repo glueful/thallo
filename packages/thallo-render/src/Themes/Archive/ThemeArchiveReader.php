@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes\Archive;
 
 use Thallo\Render\Themes\Store\ThemeFiles;
+use Thallo\Render\Themes\Store\ThemeRights;
 
 /**
  * Takes a theme out of a zip that a stranger may have made. Every name in it is checked before
@@ -256,10 +257,7 @@ final class ThemeArchiveReader
             return;
         }
         self::makeFolders($into, dirname($folder));
-        // The server's umask may take rights away, so they are set again.
-        if (!@mkdir($into . '/' . $folder, 0755) || !@chmod($into . '/' . $folder, 0755)) {
-            throw new \RuntimeException("Cannot create {$into}/{$folder}.");
-        }
+        ThemeRights::makeFolder($into . '/' . $folder);
     }
 
     /** @return int how many bytes it has */
@@ -276,7 +274,7 @@ final class ThemeArchiveReader
         $out = @fopen($into . '/' . $file, 'x');
         $bytes = 0;
         $checksum = hash_init('crc32b');
-        $written = $out !== false && @chmod($into . '/' . $file, 0644);
+        $written = $out !== false && ThemeRights::giveFile($into . '/' . $file);
         try {
             while ($written && !feof($in)) {
                 $chunk = @fread($in, self::CHUNK);

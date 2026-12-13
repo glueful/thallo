@@ -43,7 +43,7 @@ trait ReviewedThemes
      * @param array<string,string> $files
      * @param array<string,mixed> $json
      */
-    private function upload(array $files = [], array $json = []): string
+    private function upload(array $files = [], array $json = [], string $user = self::ADA): string
     {
         $path = tempnam(sys_get_temp_dir(), 'theme');
         self::assertIsString($path);
@@ -59,7 +59,7 @@ trait ReviewedThemes
         }
         $zip->close();
         try {
-            return $this->container()->get(ThemeUploads::class)->stage($path, self::ADA);
+            return $this->container()->get(ThemeUploads::class)->stage($path, $user);
         } finally {
             unlink($path);
         }
@@ -87,6 +87,28 @@ trait ReviewedThemes
     private function fileOf(ThemeReview $review): string
     {
         return "{$this->themesDir()}/.incoming/reviews/{$review->token}.json";
+    }
+
+    /**
+     * @param array<string,mixed> $details
+     * @return array<string,mixed> the row
+     */
+    private function assertAudited(string $name, string $action, array $details): array
+    {
+        $rows = $this->connection()->table('audit_logs')->where(['target_label' => $name])->get();
+        self::assertCount(1, $rows);
+        $row = (array) $rows[0];
+        self::assertSame([$action, 'themes', 'theme'], [$row['action'], $row['category'], $row['target_type']]);
+        $said = json_decode((string) $row['context'], true);
+        unset($said['event_id']);
+        self::assertEquals($details, $said);
+        return $row;
+    }
+
+    private static function rights(string $path): string
+    {
+        clearstatcache(true);
+        return decoct((int) fileperms($path) & 0777);
     }
 
     /** @param ThemeChangeRefused::* $reason */

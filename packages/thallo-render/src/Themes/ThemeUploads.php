@@ -7,6 +7,7 @@ namespace Thallo\Render\Themes;
 use Thallo\Render\Themes\Archive\ThemeArchiveReader;
 use Thallo\Render\Themes\Archive\ThemeArchiveRefused;
 use Thallo\Render\Themes\Store\ThemeIncoming;
+use Thallo\Render\Themes\Store\ThemeRights;
 
 /**
  * Uploaded themes, unpacked and waiting for a decision. Each belongs to the user who sent it, for an
@@ -44,9 +45,8 @@ final class ThemeUploads
         $id = bin2hex(random_bytes(16));
         $folder = $this->folder($id);
         try {
-            if (!@mkdir($folder, 0700) || !@mkdir($folder . '/theme', 0700)) {
-                throw new \RuntimeException("Cannot create {$folder}.");
-            }
+            ThemeRights::makeFolder($folder);
+            ThemeRights::makeFolder($folder . '/theme');
             $leftOut = $this->reader->extract($zip, $folder . '/theme');
             if ((int) @filesize($folder . '/theme/theme.json') > self::LARGEST_MANIFEST) {
                 throw new ThemeArchiveRefused('"theme.json" is too large. It may have 1 MB at most.');
@@ -144,7 +144,9 @@ final class ThemeUploads
     private static function write(string $file, string $contents): void
     {
         $handle = @fopen($file, 'x');
-        $written = $handle !== false && @chmod($file, 0600) && @fwrite($handle, $contents) === strlen($contents);
+        $written = $handle !== false
+            && ThemeRights::giveFile($file)
+            && @fwrite($handle, $contents) === strlen($contents);
         if ($handle === false || !fclose($handle) || !$written) {
             throw new \RuntimeException("Cannot write {$file}.");
         }

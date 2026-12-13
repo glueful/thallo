@@ -59,7 +59,8 @@ final class ThemeFilesTest extends TestCase
         symlink($this->base . '/outside', $dir . '/assets/folder');
         ThemeFiles::copy($dir, $this->base . '/copy', true);
         $copy = ThemeFiles::fingerprint($this->base . '/copy');
-        self::assertSame($copy, ThemeFiles::fingerprintOfCopy($dir));
+        self::assertSame([ThemeFiles::fingerprint($dir, true), $copy], ThemeFiles::fingerprints($dir));
+        self::assertSame(['assets/folder'], ThemeFiles::linkedFolders($dir));
 
         file_put_contents($this->base . '/copy/10', 'another');
         self::assertNotSame($copy, ThemeFiles::fingerprint($this->base . '/copy'));
@@ -67,10 +68,10 @@ final class ThemeFilesTest extends TestCase
         self::assertSame($copy, ThemeFiles::fingerprint($this->base . '/copy', instead: $instead));
         symlink('nowhere', $dir . '/assets/broken');
         $this->expectException(\RuntimeException::class);
-        ThemeFiles::fingerprintOfCopy($dir);
+        ThemeFiles::fingerprints($dir);
     }
 
-    public function testEverybodyCanReadItWhateverTheRightsWere(): void
+    public function testEverythingInItGetsTheRights(): void
     {
         $dir = $this->theme();
         chmod($dir . '/theme.json', 0600);
@@ -84,10 +85,10 @@ final class ThemeFilesTest extends TestCase
                 ['', '/assets', '/templates', '/theme.json', '/assets/css/site.css'],
             );
         };
-        ThemeFiles::letEverybodyRead($dir, true);
-        self::assertSame(['755', '755', '755', '644', '664'], $rights());
-        ThemeFiles::letEverybodyRead($dir);
+        ThemeFiles::give($dir, 0755, 0644, null);
         self::assertSame(['755', '755', '755', '644', '644'], $rights());
+        ThemeFiles::give($dir, 0775, 0664, filegroup($dir) ?: null);
+        self::assertSame(['775', '775', '775', '664', '664'], $rights());
     }
 
     public function testALinkInsideIsRefused(): void

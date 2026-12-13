@@ -4,8 +4,9 @@
  * A second process that changes the site's themes, or chooses one. It prints each step as it is done, and
  * waits at one of them to be told to go on, or to be killed.
  *
- *   install|duplicate <token> <user> <live: 0|1> <small default theme's folder> <wait at> [no-lock]
- *                       confirms a review; prints `done`, or why it was refused
+ *   install|duplicate <token> <user> <live: 0|1> <small default theme's folder> <wait at> [no-lock] [disk]
+ *                       confirms a review; prints `done`, or why it was refused. The last is what is
+ *                       different about the disk (theme_disk_faults.php)
  *   clone <name>        says it is ready and waits; then copies the shipped theme as the command does
  *   choose <theme>      holds the lock on theme changes shared, as whoever chooses a theme does; then
  *                       waits, and chooses it
@@ -25,6 +26,8 @@ use Thallo\Core\Tests\Support\ThemeChangeServices;
 use Thallo\Render\Templates\ThemeCloner;
 use Thallo\Render\Themes\ThemeChangeRefused;
 
+$themeDisk = $argv[8] ?? '';
+require __DIR__ . '/theme_disk_faults.php';
 $container = require __DIR__ . '/thallo_child_boot.php';
 $mode = $argv[1];
 

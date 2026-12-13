@@ -14,6 +14,7 @@ use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\Store\ThemeRights;
 
 /**
  * Makes and keeps what an owner is shown before a theme is installed or duplicated. Each review is a
@@ -180,7 +181,7 @@ final class ThemeReviews
             default => isset($binding['source']['files']) ? $this->sourceOf((string) $source)?->dir : null,
         } ?? throw new \InvalidArgumentException($upload !== null
             ? 'The upload is no longer there. Upload the theme again.'
-            : 'The theme to copy is not there, or cannot be read.');
+            : $this->whyNotReadable((string) $source));
 
         try {
             $check = $this->check->check($dir, $source ?? $name, $time);
@@ -215,6 +216,11 @@ final class ThemeReviews
             'card' => array_diff_key($card->toArray(), ['screenshot_url' => true]),
             'check' => self::shortened($check->toArray()),
             'left_out' => $upload === null ? [] : $this->uploads->leftOut($upload, $userUuid),
+            'notices' => array_map(
+                static fn (string $folder): string => "\"{$folder}\" is a link to a folder. The copy gets that "
+                    . 'folder with nothing in it.',
+                $source === null ? [] : array_slice(ThemeFiles::linkedFolders($dir), 0, self::MOST_ROWS),
+            ),
             'conflicts' => self::rows($conflicts, static fn (OverrideConflict $conflict): array => [
                 'workspace' => self::workspace($conflict->workspace),
                 'file' => $conflict->problem->file,
@@ -355,6 +361,17 @@ final class ThemeReviews
         } catch (ThemeConfigError) {
             return null;
         }
+    }
+
+    private function whyNotReadable(string $source): string
+    {
+        $dir = $this->sourceOf($source)?->dir;
+        try {
+            $dir === null ?: ThemeFiles::fingerprint($dir, true);
+        } catch (\RuntimeException $e) {
+            return "\"{$source}\" cannot be copied: " . ThemeText::plain($e->getMessage(), [$dir, $this->themesDir]);
+        }
+        return 'The theme to copy is not there, or cannot be read.';
     }
 
     /**
@@ -557,7 +574,7 @@ final class ThemeReviews
         $stored = self::encode($review->toStored());
         $file = (string) $this->file($review->token);
         $handle = @fopen($file, 'x');
-        $written = $handle !== false && @chmod($file, 0600) && @fwrite($handle, $stored) === strlen($stored);
+        $written = $handle !== false && ThemeRights::giveFile($file) && @fwrite($handle, $stored) === strlen($stored);
         if ($handle === false || !fclose($handle) || !$written) {
             @unlink($file);
             throw new \RuntimeException("Cannot write {$file}.");

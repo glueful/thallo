@@ -88,6 +88,7 @@ final class ThemeCloner
 
         $copy = ThemeCopy::ofTheme(new ThemeIncoming($themesDir), $source, $from, $newName);
         try {
+            $copy->makeReadable($themesDir);
             $copy->moveTo($dest);
         } finally {
             $copy->remove();
@@ -103,7 +104,7 @@ final class ThemeCloner
         } catch (\RuntimeException $e) {
             // A disk's fault names a place on the server, which the owner has no use for.
             throw $e::class === \RuntimeException::class
-                ? ThemeChangeRefused::unwritable($this->appThemesDir, $e)
+                ? ThemeChangeRefused::unwritable($this->appThemesDir, $e, $user === ThemeChanges::TERMINAL)
                 : $e;
         }
         $theme = ($this->changes)()->duplicate($review->token, $user, false);

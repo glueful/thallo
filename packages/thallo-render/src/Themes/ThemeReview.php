@@ -41,6 +41,7 @@ final class ThemeReview
      * @return array{
      *   token:string, action:string, destination:string, source:?string, taken:?string, installable:bool,
      *   card:array<string,mixed>, screenshot:?string, check:array<string,mixed>, left_out:list<string>,
+     *   notices:list<string>,
      *   conflicts:list<array<string,mixed>>, overridden:list<array<string,mixed>>, more:array<string,int>,
      *   uses:list<array<string,mixed>>,
      *   reserved:?array<string,mixed>, goes_live_on:list<array<string,mixed>>
@@ -133,6 +134,7 @@ final class ThemeReview
             'installable' => 'bool',
             'uses' => ['*' => $workspace],
             'goes_live_on' => ['*' => ['workspace' => $workspace, 'before' => 'string', 'after' => 'string']],
+            'notices' => ['*' => 'string'],
             'reserved' => '?array',
             'screenshot' => '?string',
         ];
