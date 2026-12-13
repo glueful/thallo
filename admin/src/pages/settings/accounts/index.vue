@@ -34,7 +34,7 @@ useUnsaved(
 const loginInvalid = computed(() => !isSafeReturnPath(afterLogin.value))
 const logoutInvalid = computed(() => !isSafeReturnPath(afterLogout.value))
 const canSave = computed(
-  () => !loading.value && !saving.value && !loginInvalid.value && !logoutInvalid.value,
+  () => settings.value !== null && !saving.value && !loginInvalid.value && !logoutInvalid.value,
 )
 
 async function load(): Promise<void> {

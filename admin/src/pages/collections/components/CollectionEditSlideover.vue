@@ -371,7 +371,7 @@ const menuItems = [
           :disabled="saving"
           @click="emit('update:open', false)"
         />
-        <UButton label="Save changes" :loading="saving" @click="onSave" />
+        <UButton label="Save changes" :loading="saving" :disabled="!collection" @click="onSave" />
       </div>
     </template>
   </USlideover>

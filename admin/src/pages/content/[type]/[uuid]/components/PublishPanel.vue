@@ -49,10 +49,11 @@ watch(
 )
 // No saved route and the user hasn't typed -> the input follows the entry
 // title (slugified); one manual keystroke or a real route stops the sync.
+// Not before the routes are known: publishing saves the suggestion, over the address there is.
 watch(
-  () => props.suggestedSlug,
-  (suggested) => {
-    if (!slugTouched.value && savedSlug.value === '' && suggested) slug.value = suggested
+  [() => props.suggestedSlug, routes],
+  ([suggested, known]) => {
+    if (known && !slugTouched.value && savedSlug.value === '' && suggested) slug.value = suggested
   },
   { immediate: true },
 )

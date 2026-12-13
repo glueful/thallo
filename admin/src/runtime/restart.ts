@@ -35,8 +35,14 @@ export function placeIn(
   return exists(path) ? path : '/'
 }
 
-/** As the path to restart at: the address as it is. */
+/** As the path to restart at: the address as it is, or the one that is being opened. */
 export const HERE = ''
+
+let opening: string | null = null
+/** The router's guard names the address while it waits: the router still has the one before. */
+export function nowOpening(path: string | null): void {
+  opening = path
+}
 
 /** @param path where to; without it, the place of this page in that workspace */
 export async function restart(workspace: string | null, path?: string): Promise<void> {
@@ -46,7 +52,7 @@ export async function restart(workspace: string | null, path?: string): Promise<
   const route = router!.currentRoute.value
   const to =
     path === HERE
-      ? route.fullPath
+      ? (opening ?? route.fullPath)
       : (path ?? placeIn(route, workspace, (p) => router!.resolve(p).matched.length > 0))
   // A browser that keeps a page it left would show this one again, which cannot send anything any more.
   window.addEventListener('pageshow', (shown) => shown.persisted && window.location.reload())

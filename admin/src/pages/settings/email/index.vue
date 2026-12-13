@@ -202,7 +202,13 @@ onMounted(() => {
       <UDashboardNavbar title="Email">
         <template #right>
           <UChip :show="dirty" color="warning" size="sm">
-            <UButton icon="i-lucide-save" :loading="saving" @click="onSave">Save</UButton>
+            <UButton
+              icon="i-lucide-save"
+              :loading="saving"
+              :disabled="status !== 'success'"
+              @click="onSave"
+              >Save</UButton
+            >
           </UChip>
         </template>
       </UDashboardNavbar>

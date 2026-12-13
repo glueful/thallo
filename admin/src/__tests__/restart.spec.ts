@@ -1,8 +1,19 @@
 // Where the admin goes when it is loaded again for another workspace: with the addresses of the real pages.
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { routes } from 'vue-router/auto-routes'
-import { leaveNote, placeIn, takeNote } from '@/runtime/restart'
+import {
+  HERE,
+  leaveNote,
+  nowOpening,
+  placeIn,
+  restart,
+  restartWith,
+  takeNote,
+} from '@/runtime/restart'
+
+const session = vi.hoisted(() => ({ isAuthenticated: true, persistNow: vi.fn() }))
+vi.mock('@/stores/session', () => ({ useSessionStore: () => session }))
 
 const router = createRouter({ history: createMemoryHistory(), routes })
 const exists = (path: string) => router.resolve(path).matched.length > 0
@@ -52,4 +63,49 @@ it('a note is said once', () => {
   leaveNote('gone')
   expect(takeNote()).toBe('gone')
   expect(takeNote()).toBeNull()
+})
+
+describe('loading the admin again', () => {
+  const browser = () => {
+    const win = {
+      addEventListener: vi.fn(),
+      location: { replace: vi.fn(), reload: vi.fn() },
+    }
+    vi.stubGlobal('window', win)
+    return win
+  }
+  afterEach(() => nowOpening(null))
+
+  it('waits until a token that was just renewed is stored', async () => {
+    const { location } = browser()
+    restartWith(router)
+    let stored = () => {}
+    session.persistNow.mockReturnValue(new Promise<void>((done) => (stored = done)))
+    const done = restart('b', '/media')
+    await Promise.resolve()
+    expect(location.replace).not.toHaveBeenCalled()
+    stored()
+    await done
+    expect(location.replace).toHaveBeenCalledWith('/media')
+  })
+
+  it('a page that the browser kept is loaded again when it is shown, and only then', async () => {
+    const { location, addEventListener } = browser()
+    restartWith(router)
+    await restart('b', '/media')
+    const [event, shown] = addEventListener.mock.calls[0]!
+    expect(event).toBe('pageshow')
+    shown({ persisted: false })
+    expect(location.reload).not.toHaveBeenCalled()
+    shown({ persisted: true })
+    expect(location.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('here is the address that is being opened, where one is', async () => {
+    const { location } = browser()
+    restartWith(router)
+    nowOpening('/settings/general?x=1')
+    await restart('b', HERE)
+    expect(location.replace).toHaveBeenCalledWith('/settings/general?x=1')
+  })
 })

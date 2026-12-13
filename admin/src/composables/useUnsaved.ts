@@ -29,9 +29,11 @@ export function useUnsaved(name: MaybeRefOrGetter<string>, isUnsaved: () => bool
 export function useUnsavedForm(name: MaybeRefOrGetter<string>, form: () => unknown) {
   const now = () => JSON.stringify(form())
   let stored: string | null = null
-  useUnsaved(name, () => stored !== null && form() !== null && now() !== stored)
+  const isEdited = () => stored !== null && form() !== null && now() !== stored
+  useUnsaved(name, isEdited)
   return {
     now,
+    isEdited,
     /** @param what `now()` from when it was sent: what is typed during a save is not saved by it */
     kept: (what = now()): void => {
       stored = what

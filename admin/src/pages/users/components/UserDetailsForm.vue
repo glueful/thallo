@@ -5,6 +5,7 @@ import type { Form, FormSubmitEvent } from '@nuxt/ui'
 import { useAssignableRoles, useUserAdminMutations, type UserRow } from '@/queries/users'
 import { toApiError } from '@/api/errors'
 import { useNotify } from '@/composables/useNotify'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 
 const props = defineProps<{ user: UserRow }>()
 
@@ -44,6 +45,11 @@ const originalRoles = ref<string[]>([])
 const formRef = useTemplateRef<Form<Schema>>('formRef')
 const statusItems = ['active', 'inactive']
 
+const edits = useUnsavedForm(
+  () => props.user.username ?? props.user.email ?? 'This user',
+  () => [form, [...roles.value].sort()],
+)
+
 // Prefill from the selected user; re-runs whenever the master list selects a different row.
 watch(
   () => props.user,
@@ -57,6 +63,7 @@ watch(
     })
     roles.value = (u.roles ?? []).map((r) => r.slug)
     originalRoles.value = [...roles.value]
+    edits.kept()
   },
   { immediate: true },
 )
@@ -69,6 +76,7 @@ function rolesChanged(): boolean {
 }
 
 async function onSubmit(e: FormSubmitEvent<Schema>) {
+  const edited = edits.now()
   try {
     await update.mutateAsync({
       uuid: props.user.uuid,
@@ -82,6 +90,7 @@ async function onSubmit(e: FormSubmitEvent<Schema>) {
       },
     })
     originalRoles.value = [...roles.value]
+    edits.kept(edited)
     success('User updated')
   } catch (err) {
     const apiErr = toApiError(err)

@@ -152,7 +152,7 @@ async function onToggleActive() {
           </UButton>
           <UButton
             :loading="update.isLoading.value"
-            :disabled="migrationActive"
+            :disabled="!blockType || migrationActive"
             data-test="block-type-save"
             @click="onSave"
           >

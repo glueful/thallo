@@ -205,6 +205,13 @@ const fields = ref<Record<string, unknown>>({})
 // the next successful save so a fixed field stops showing its error.
 const fieldErrors = ref<Record<string, string>>({})
 const lockVersion = ref(0)
+/** The form as it was filled. Not the draft: PHP sends one without fields as a list. */
+const filled = ref<string | null>(null)
+/** The form holds edits the stored draft does not. */
+const formDirty = computed(
+  () => filled.value !== null && JSON.stringify(fields.value) !== filled.value,
+)
+useUnsaved('This entry', () => formDirty.value)
 // The palette ledger (custom palette spec §5.3): the form has no op history, so a completed
 // replacement's record maps the form model; a reload of the draft starts the ledger over.
 const { data: styleSchema, refetch: refetchStyleSchema } = useStyleSchema()
@@ -214,7 +221,10 @@ const palette = createPaletteReconciler({
   history: null,
   currentFields: () => fields.value,
   replaceFields: (next) => {
+    const isEdited = formDirty.value
     fields.value = next
+    // The same was replaced in the stored draft: that is no edit.
+    if (!isEdited) filled.value = JSON.stringify(next)
   },
   ledger: paletteLedger,
   fetchRange: fetchPaletteReplacements,
@@ -227,6 +237,7 @@ watch(
   (d) => {
     if (d) {
       fields.value = { ...d.fields }
+      filled.value = JSON.stringify(fields.value)
       lockVersion.value = d.lock_version
       paletteLedger.reset(d.palette_generation)
       paletteExpired.value = false
@@ -258,13 +269,6 @@ type RestoreRequest = { uuid: string; version: number | undefined; fields: Recor
  * keeps no history of its own (unlike the Design view, there is no undo here).
  */
 const pendingRestore = ref<RestoreRequest | null>(null)
-/** The form holds edits the stored draft does not. */
-const formDirty = computed(
-  () =>
-    draft.value !== undefined &&
-    JSON.stringify(fields.value) !== JSON.stringify(draft.value?.fields ?? {}),
-)
-useUnsaved('This entry', () => formDirty.value)
 const pendingRestoreName = computed(() =>
   pendingRestore.value?.version === undefined
     ? 'that version'

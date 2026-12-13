@@ -90,9 +90,18 @@ as the next release, never a mutated tag.
   and the Theme editor. Now the admin loads again when you switch, and every page starts afresh. A
   page about one thing, such as an order, leads to its list. With unsaved edits you are asked first on
   these pages and in the entry editor, and can stay. A few smaller forms and dialogs cannot ask: save
-  those before you switch. If you lose access to a workspace while you edit, your text stays on the
-  screen so that you can copy it, with the reason why it cannot be saved, and you go on in another
-  workspace when you choose to.
+  those before you switch. If you lose access to a workspace, the page stays on the screen so that you
+  can copy what you typed. It says why nothing can be saved any more, and you go on in another workspace
+  when you choose to.
+- **A page is no longer empty right after you sign in.** On a site with several workspaces, the first
+  page could ask for its content before the admin knew your workspace, and stayed empty. It now waits.
+- **A form that could not load its values can no longer be saved.** After a failed or interrupted
+  request, some forms stood there empty, and Save replaced what was stored with nothing or with the
+  defaults: Settings › General, Appearance, Email and Accounts, your profile, a block type, a collection,
+  the SEO of an entry and the permissions of a role. Save is now off until the values are there; load the
+  page again to get them. Publishing an entry whose address could not be loaded also no longer replaces
+  that address with one made from the title.
+- **Leaving an entry you did not change asks nothing.** A new entry counted as edited before you typed.
 - **Undo in the Theme editor stays in the template you have open.** After you opened a second template,
   Undo brought back the text of the first, and Save then put it into the second. Each template you open
   now has its own history.

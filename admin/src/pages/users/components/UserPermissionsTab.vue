@@ -9,6 +9,7 @@ import {
 } from '@/queries/rbac'
 import { userDisplayName, type UserRow } from '@/queries/users'
 import { useNotify } from '@/composables/useNotify'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 const props = defineProps<{ user: UserRow }>()
 
@@ -43,6 +44,13 @@ watch(
     if (c) assigned.value = new Set(c)
   },
   { immediate: true },
+)
+
+// As they are stored, in whatever order.
+const listed = (slugs: Iterable<string>) => [...slugs].sort().join()
+useUnsaved(
+  'Permissions',
+  () => current.value !== undefined && listed(assigned.value) !== listed(current.value),
 )
 
 function slugOf(p: Permission): string {

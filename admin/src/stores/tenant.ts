@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useQueryCache } from '@pinia/colada'
 import { ApiError } from '@/api/errors'
 import { closePage, never, writesAnswered } from '@/api/send'
@@ -11,7 +11,9 @@ import type { PersistOptions } from '@/plugins/pinia-persist-plugin'
 const tenantStoreOptions: { persist: PersistOptions } = {
   persist: {
     enabled: true,
-    strategies: [{ key: 'thallo_tenant', storage: localStorage, paths: ['selectedUuid'] }],
+    strategies: [
+      { key: 'thallo_tenant', storage: localStorage, paths: ['selectedUuid', 'isAlone'] },
+    ],
   },
 }
 
@@ -26,8 +28,14 @@ export const useTenantStore = defineStore(
     const operatorMode = ref(false)
     const tenants = ref<TenantSummary[]>([])
     const loaded = ref(false)
-    /** Set while the user may not open the selected workspace any more, and edits made in it are shown. */
+    /** The last list was empty: a site without workspaces, whose pages need not wait for the next one. */
+    const isAlone = ref(false)
+    /** What a request has to name is known: before that a page would ask for nobody's workspace. */
+    const isSettled = computed(() => loaded.value || selectedUuid.value !== null || isAlone.value)
+    /** Set while the user may not open the selected workspace any more, and a page of it is shown. */
     const lost = ref<{ name?: string } | null>(null)
+    /** The server took the user for nobody in the selected workspace: they have to pick another. */
+    const isRefused = ref(false)
     /** The names of what has unsaved edits, while the user is asked whether to switch all the same. */
     const question = ref<string[] | null>(null)
     let inflight: Promise<void> | null = null
@@ -101,12 +109,15 @@ export const useTenantStore = defineStore(
       return leave(tenants.value[0]?.uuid ?? null)
     }
 
-    /** The selected workspace is not among the user's any more. */
-    async function lose(name: string | undefined): Promise<void> {
+    /**
+     * The selected workspace is not among the user's any more. Only while the admin is being loaded is the
+     * next one opened right away: later on something may be typed, on a page that does not say so.
+     */
+    async function lose(name: string | undefined, isLoading: boolean): Promise<void> {
       const of = selectedUuid.value
       await writesAnswered()
       if (isLeaving || of !== selectedUuid.value) return
-      if (unsaved().length > 0) {
+      if (!isLoading || unsaved().length > 0) {
         lost.value = { name }
         return
       }
@@ -123,23 +134,33 @@ export const useTenantStore = defineStore(
     }
 
     async function load(): Promise<void> {
+      const isLoading = !loaded.value
       let mine: TenantSummary[]
       try {
         mine = await fetchMyTenants()
       } catch (error) {
         // Not known is not lost: what is on the screen is of the selected one. Without workspaces
         // (the address does not exist) there is none.
-        if (error instanceof ApiError && error.status === 404) selectedUuid.value = null
+        if (error instanceof ApiError && error.status === 404) {
+          selectedUuid.value = null
+          isAlone.value = true
+        }
         return
       } finally {
         loaded.value = true
       }
       const name = nameOf(selectedUuid.value) ?? lost.value?.name
       tenants.value = mine
-      selectedUuid.value ??= mine[0]?.uuid ?? null
-      if (selectedUuid.value === null) return
+      isAlone.value = mine.length === 0
+      if (isAlone.value) {
+        // There is no other one to go to, and the site may still be theirs (one workspace, and no member of
+        // it). What is on the screen stays of the one it was read for.
+        if (isLoading) selectedUuid.value = null
+        return
+      }
+      selectedUuid.value ??= mine[0]!.uuid
       if (!mine.some((tenant) => tenant.uuid === selectedUuid.value)) {
-        void lose(name)
+        void lose(name, isLoading)
         return
       }
       lost.value = null
@@ -156,6 +177,12 @@ export const useTenantStore = defineStore(
       return inflight
     }
 
+    /** After a 403 that was about the workspace itself, though it is on the list: an operator's is. */
+    async function refuse(): Promise<void> {
+      await ensureLoaded(true)
+      if (lost.value === null && tenants.value.length > 1) isRefused.value = true
+    }
+
     function reset(): void {
       choice++
       answerQuestion(false)
@@ -163,6 +190,8 @@ export const useTenantStore = defineStore(
       tenants.value = []
       selectedUuid.value = null
       lost.value = null
+      isRefused.value = false
+      isAlone.value = false
       loaded.value = false
       inflight = null
     }
@@ -172,7 +201,10 @@ export const useTenantStore = defineStore(
       operatorMode,
       tenants,
       loaded,
+      isAlone,
+      isSettled,
       lost,
+      isRefused,
       question,
       select,
       answerQuestion,
@@ -180,6 +212,7 @@ export const useTenantStore = defineStore(
       leaveLost,
       setOperatorMode,
       ensureLoaded,
+      refuse,
       reset,
     }
   },

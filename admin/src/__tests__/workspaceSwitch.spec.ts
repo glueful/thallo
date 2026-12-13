@@ -2,6 +2,7 @@
 // write it there before, with the real switcher, store and requests. workspace-switch.spec in e2e does the same in a
 // browser, where the admin really is loaded again.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { effectScope } from 'vue'
 import type { VueWrapper } from '@vue/test-utils'
 import {
   A,
@@ -25,6 +26,9 @@ const of = (request: Asked) => NAMES[request.tenant ?? ''] ?? 'one site'
 /** What each workspace has is named after it. */
 function answers(request: Asked): unknown {
   const { method, path } = request
+  // A site with workspaces that is asked for none.
+  if (request.tenant === null && world.members.length > 0)
+    return new Response('{}', { status: 404 })
   if (path.startsWith('/settings/general'))
     return { settings: { site_name: `Site of ${of(request)}`, listing_types: [] } }
   if (path.startsWith('/settings/accounts'))
@@ -60,6 +64,8 @@ function answers(request: Asked): unknown {
         mount_at_root: false,
       },
     }
+  if (path.startsWith('/style-classes') && method === 'GET' && !path.includes('usage'))
+    return { style_classes: [{ id: 'c1', name: 'Card', description: '', style: {}, version: 1 }] }
   return method === 'GET' ? {} : { ok: true }
 }
 
@@ -152,14 +158,33 @@ describe.each(Object.entries(pages))('%s', (_, { load, at, path, holds, save }) 
     expect(writes()).toEqual([])
   })
 
-  it('lost with nothing unsaved: loaded again in the other, which is said', async () => {
-    await open()
+  it('lost with nothing unsaved: the page stays as well, and says so', async () => {
+    const { page } = await open()
     await lose(B)
+    expect(world.restarts).toEqual([])
+    expect(field(page, holds('Beta'))).toBeDefined()
+    expect(inBody('workspace-lost')!.textContent).toContain('“Beta”')
+    await click('workspace-go-on')
+    expect(world.restarts).toEqual([{ workspace: A, path: undefined }])
+  })
+
+  it('lost before the admin was loaded: opened in the other, which is said', async () => {
+    world.members = [B]
+    await open()
+    world.members = [A]
+    await openAgain()
     expect(world.restarts).toEqual([{ workspace: A, path: undefined }])
     await openAgain()
     expect(world.notify.warning).toHaveBeenCalledWith(
-      'You no longer have access to the workspace “Beta”. You are in “Alpha” now.',
+      'You no longer have access to the workspace you were in. You are in “Alpha” now.',
     )
+  })
+
+  it('opened by signing in: every request names the workspace, and the page is filled', async () => {
+    const { page } = await open(null)
+    expect(world.asked[0]!.path).toBe('/tenancy/my-tenants')
+    expect(world.asked.slice(1).filter((a) => a.tenant !== A)).toEqual([])
+    expect(field(page, holds('Alpha'))).toBeDefined()
   })
 
   it('lost with unsaved edits: they stay, unsaveable, until the user goes on', async () => {
@@ -262,7 +287,7 @@ describe('whatever the page', () => {
     await Promise.allSettled([1, 2, 3].map(() => authFetch('/v1/admin/anything')))
     await settle()
     expect(asked()).toBe(before + 1)
-    expect(world.restarts).toHaveLength(1)
+    expect(inBody('workspace-lost')).not.toBeNull()
   })
 
   it('a 403 that is not about the workspace changes nothing, also in the second one', async () => {
@@ -316,5 +341,124 @@ describe('whatever the page', () => {
     await tenant.ensureLoaded()
     await settle()
     expect(world.restarts).toEqual([{ workspace: A, path: '' }])
+  })
+
+  it('a save that failed while the user chose asks about the edits that are left', async () => {
+    const { page, pick } = await general()
+    const { useUnsaved } = await import('@/composables/useUnsaved')
+    let edited = false
+    effectScope().run(() => useUnsaved('A form', () => edited))
+    const arrive = hold('PUT /settings/general')
+    await button(page, 'Save').trigger('click')
+    await settle()
+    await pick(A) // nothing to ask about: the form counts as saved until the answer
+    edited = true
+    await arrive()
+    expect(inBody('unsaved-modal-body')).not.toBeNull()
+    expect(world.restarts).toEqual([])
+    await click('unsaved-discard')
+    expect(world.restarts).toHaveLength(1)
+  })
+
+  it('with no other workspace to go to nobody is sent away or told they lost it', async () => {
+    world.members = [B]
+    const { page, tenant } = await general()
+    await edit(page)
+    await lose(B)
+    expect(world.restarts).toEqual([])
+    expect(inBody('workspace-lost')).toBeNull()
+    expect(tenant.selectedUuid).toBe(B) // what is on the screen is still of that one
+    expect(field(page, 'mine')).toBeDefined()
+  })
+
+  it('a workspace that refuses its operator opens the switcher, once', async () => {
+    const refused = (r: Asked) =>
+      r.tenant === A
+        ? new Response(
+            JSON.stringify({ message: 'You do not have access to the selected workspace.' }),
+            { status: 403 },
+          )
+        : answers(r)
+    world.answers = refused
+    const { switcher } = await start(pages['Settings General']!.load, { workspace: null })
+    const menu = switcher.findComponent({ name: 'SelectMenu' })
+    expect(menu.props('open')).toBe(true)
+    menu.vm.$emit('update:open', false)
+    const { authFetch } = await import('@/api/authFetch')
+    await authFetch('/v1/admin/anything').catch(() => undefined)
+    await settle()
+    expect(menu.props('open')).toBe(false)
+  })
+
+  it('a 403 for a permission does not', async () => {
+    const { switcher } = await general()
+    world.answers = () => new Response(JSON.stringify({ message: 'Forbidden' }), { status: 403 })
+    const { authFetch } = await import('@/api/authFetch')
+    await authFetch('/v1/admin/anything').catch(() => undefined)
+    await settle()
+    expect(switcher.findComponent({ name: 'SelectMenu' }).props('open')).toBe(false)
+  })
+
+  it('settings that could not be read cannot be saved over with the defaults', async () => {
+    world.answers = (r) =>
+      r.path.startsWith('/settings/general') && r.method === 'GET'
+        ? new Response('{}', { status: 500 })
+        : answers(r)
+    const { page } = await general()
+    await button(page, 'Save').trigger('click')
+    await settle()
+    expect(writes()).toEqual([])
+  })
+
+  it('a list of workspaces that cannot be read locks nobody out', async () => {
+    const { page } = await withList(() => new Response('{}', { status: 500 }))
+    expect(page.exists()).toBe(true)
+  })
+
+  it('where there are no workspaces the next page load does not wait for the list', async () => {
+    world.members = []
+    await start(pages['Settings General']!.load, { workspace: null })
+    const arrive = hold('/tenancy/my-tenants')
+    const opened = start(pages['Settings General']!.load)
+    await vi.waitFor(() =>
+      expect(world.asked.filter((a) => a.path === '/settings/general')).toHaveLength(2),
+    )
+    await arrive()
+    await opened
+  })
+})
+
+/** Opened with nothing selected, where the list of workspaces is answered like this. */
+async function withList(list: () => Response) {
+  world.listed = list
+  return start(pages['Settings General']!.load, { workspace: null })
+}
+
+describe('pages that kept typed text to themselves', () => {
+  const typed: [string, Parameters<typeof start>[0], Parameters<typeof start>[1], string][] = [
+    ['a new style class', () => import('@/pages/settings/style-classes/new.vue'), {}, 'input'],
+    [
+      'a style class',
+      () => import('@/pages/settings/style-classes/[id].vue'),
+      { at: '/settings/style-classes/:id', path: '/settings/style-classes/c1' },
+      'input',
+    ],
+  ]
+  it.each(typed)('%s asks', async (_, load, options, input) => {
+    const { pick } = await start(load, {
+      ...options,
+      stubs: { StyleClassEditor: true },
+      workspace: B,
+    })
+    await pick(A)
+    expect(inBody('unsaved-modal-body')).toBeNull()
+    expect(world.restarts).toHaveLength(1)
+
+    const again = await start(load, { ...options, stubs: { StyleClassEditor: true }, workspace: B })
+    world.restarts = []
+    await again.page.find(input).setValue('mine')
+    await again.pick(A)
+    expect(inBody('unsaved-modal-body')).not.toBeNull()
+    expect(world.restarts).toEqual([])
   })
 })
