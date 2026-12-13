@@ -575,6 +575,79 @@ describe('appearance page', () => {
         expect(String(notify.success.mock.calls[0])).toContain('Aurora is deleted')
       })
 
+      it('a deleted card takes no focus with it, however late the list is', async () => {
+        fetchRenderThemesMock.mockResolvedValue(answer())
+        const w = mount(AppearancePage, {
+          attachTo: document.body,
+          global: { stubs: { ThemeActionDialog: Action, AppearancePreview: Preview } },
+        })
+        await flushPromises()
+        await choose(w as unknown as Page, 'delete')
+        const menu = w.find<HTMLElement>('[data-test="theme-menu-aurora"]').element
+        menu.focus() // as the dialog gave it back
+        fetchRenderThemesMock.mockResolvedValue(answer([themeCard('default', 'Default')]))
+        acting(w as unknown as Page).vm.$emit('done', { live: false, left: null })
+        await flushPromises()
+        expect(menu.isConnected).toBe(false)
+        expect(document.activeElement).toBe(w.find('[data-test="theme-option-default"]').element)
+        w.unmount()
+      })
+
+      it('gives every dialog the button that gets the focus back', async () => {
+        const w = await opened()
+        const replaced = await choose(w, 'replace')
+        expect(replacing(w).props('from')).toBe(replaced)
+        const deleted = await choose(w, 'delete')
+        expect(acting(w).props('from')).toBe(deleted)
+      })
+
+      it('a deleted theme goes from the gallery when the list cannot be read', async () => {
+        const w = await opened()
+        await choose(w, 'delete')
+        fetchRenderThemesMock.mockRejectedValue(new Error('offline'))
+        acting(w).vm.$emit('done', { live: false, left: null })
+        await flushPromises()
+        expect(w.find('[data-test="theme-option-aurora"]').exists()).toBe(false)
+        expect(w.find('[data-test="theme-option-default"]').exists()).toBe(true)
+      })
+
+      it('where nobody knows whether it was made, the other tabs read again, list or no list', async () => {
+        for (const read of [
+          () => Promise.resolve(answer()),
+          () => Promise.reject(new Error('off')),
+        ]) {
+          const w = await opened()
+          fetchRenderThemesMock.mockImplementation(read)
+          const dialogs = [w.findComponent({ name: 'ThemeUploadDialog' })]
+          await choose(w, 'restore')
+          dialogs.push(acting(w))
+          for (const dialog of dialogs) {
+            told.mockClear()
+            await (dialog.props('reload') as () => Promise<unknown>)().catch(() => undefined)
+            expect(told.mock.calls).toEqual([['themes'], ['appearance']])
+          }
+          w.unmount()
+        }
+      })
+
+      it('the preview of a chosen theme shows its new files, though it is not live', async () => {
+        const w = await opened()
+        ;(w.vm as unknown as { form: Record<string, string> }).form.theme = 'aurora'
+        await flushPromises()
+        const preview = w.findComponent(Preview).vm
+        await choose(w, 'replace')
+        replacing(w).vm.$emit('replaced', { live: false })
+        await flushPromises()
+        expect(w.findComponent(Preview).vm).not.toBe(preview)
+        // Of a theme that it does not show, it stays as it is.
+        const now = w.findComponent(Preview).vm
+        ;(w.vm as unknown as { form: Record<string, string> }).form.theme = 'default'
+        await choose(w, 'replace')
+        replacing(w).vm.$emit('replaced', { live: false })
+        await flushPromises()
+        expect(w.findComponent(Preview).vm).toBe(now)
+      })
+
       it('what a Delete left behind is said in its dialog, not in a toast', async () => {
         const w = await opened()
         await choose(w, 'delete')

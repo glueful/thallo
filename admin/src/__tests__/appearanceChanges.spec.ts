@@ -21,6 +21,17 @@ describe('useAppearanceChanges', () => {
     b.dispose()
   })
 
+  it('what a page began is told after it was left', async () => {
+    const left = useAppearanceChanges()
+    const b = useAppearanceChanges()
+    const heard = vi.fn()
+    b.onChange(heard)
+    left.dispose()
+    left.notify('themes')
+    await vi.waitFor(() => expect(heard).toHaveBeenCalledTimes(1))
+    b.dispose()
+  })
+
   it('a disposed listener hears nothing more', async () => {
     const a = useAppearanceChanges()
     const b = useAppearanceChanges()

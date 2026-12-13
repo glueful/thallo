@@ -24,6 +24,8 @@ import TypefacesCard from './components/TypefacesCard.vue'
 import FontFamilyPicker from './components/FontFamilyPicker.vue'
 import { useNotify } from '@/composables/useNotify'
 import { useAppearanceChanges } from '@/composables/useAppearanceChanges'
+import { useThemeOutcome } from '@/composables/useThemeOutcome'
+import { focusGallery } from './focusBack'
 import { useStyleSchema } from '@/queries/styleSchema'
 import { qk } from '@/queries/keys'
 import {
@@ -439,13 +441,8 @@ const changedFiles = ref(0)
  * @param name of the theme that was changed
  */
 function themesChanged(isLive: boolean, name: string): void {
-  appearanceChanges.notify('themes')
   if (isLive || name === form.theme) changedFiles.value++
-  if (!isLive) return
-  for (const key of [['settings', 'general'], qk.styleSchema(), qk.blockTypes()]) {
-    queryCache.invalidateQueries({ key }).catch(() => undefined)
-  }
-  appearanceChanges.notify('appearance')
+  themeOutcome.changed(isLive)
 }
 async function onInstalled(theme: { name: string; title: string; live: boolean }): Promise<void> {
   // The list that is shown stays when it cannot be read again.
@@ -483,13 +480,12 @@ function openChange(action: ThemeAction, card: ThemeCard, from: HTMLElement | nu
 }
 /** For a dialog that cannot tell whether a change was made: then it was, as far as this page goes. */
 async function readThemesAgain(): Promise<ThemeCard[]> {
-  const cards = await loadThemes()
-  themesChanged(true, changing.value?.card.name ?? '')
-  return cards
+  // The others are told whether or not the list can be read here.
+  return loadThemes().finally(() => themesChanged(true, ''))
 }
 /** @param left why some files of a deleted theme are on the server still: its dialog says so */
 async function onChanged({ live, left = null }: { live: boolean; left?: string | null }) {
-  const { action, card } = changing.value!
+  const { action, card, from } = changing.value!
   const isRead = await loadThemes().then(
     () => true,
     () => false,
@@ -497,6 +493,8 @@ async function onChanged({ live, left = null }: { live: boolean; left?: string |
   if (!isRead && action === 'delete') {
     themeCards.value = themeCards.value.filter((one) => one.name !== card.name)
   }
+  // Its menu may have had the focus already.
+  if (action === 'delete' && from !== null) void focusGallery()
   themesChanged(live, card.name)
   if (left !== null) return
   success(
@@ -609,6 +607,7 @@ const faviconField = { name: 'site_favicon', label: '', type: 'asset' } as const
 
 // A saved appearance changes every stage's head: the admin's other tabs reload theirs.
 const appearanceChanges = useAppearanceChanges()
+const themeOutcome = useThemeOutcome(appearanceChanges)
 appearanceChanges.onChange((change) => {
   if (change.kind === 'themes') loadThemes().catch(() => undefined)
 })
@@ -788,7 +787,7 @@ async function onSave() {
                       v-if="manage && mayUpload"
                       v-model:open="uploading"
                       :manage="manage"
-                      :reload="loadThemes"
+                      :reload="readThemesAgain"
                       @installed="onInstalled"
                     />
                     <ThemeUploadDialog

@@ -2,10 +2,11 @@
 // Duplicate a theme: its files are copied on the server under a new name. The server reviews the copy
 // first. With nothing in the way that is not seen: one button, one step. Where the name is in use, or
 // something of the copy would surprise, the review is shown and the same button confirms it.
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { copyTheme, reviewThemeCopy, themeRefusal, type ThemeReview } from '@/queries/themes'
 import { useThemeConfirmation } from '@/composables/useThemeConfirmation'
 import { isRefused, liveOn } from '@/utils/themeReview'
+import { keepFocus } from '@/pages/appearance/focusBack'
 import ThemeReviewPanel from '@/pages/appearance/components/ThemeReviewPanel.vue'
 
 const props = defineProps<{
@@ -53,6 +54,7 @@ function startOver(): void {
   if (unsure.value) emit('stale')
   reset()
 }
+onBeforeUnmount(startOver)
 watch(
   () => props.from,
   () => startOver(),
@@ -95,6 +97,7 @@ async function look(why = ''): Promise<boolean> {
   }
 }
 
+const button = useTemplateRef<{ $el: HTMLElement }>('button')
 async function submit(): Promise<void> {
   if (busy.value || !maySubmit.value) return
   if (review.value === null) {
@@ -116,7 +119,9 @@ async function submit(): Promise<void> {
     startOver()
     emit('update:open', false)
     emit('created', { ...made, live: wasLive })
+    return
   }
+  await keepFocus(button.value?.$el)
 }
 
 function onOpen(open: boolean): void {
@@ -174,6 +179,7 @@ function onOpen(open: boolean): void {
           />
           <UButton
             v-if="!(isShown && review && isRefused(review))"
+            ref="button"
             :loading="busy"
             :disabled="!maySubmit"
             icon="i-lucide-copy-plus"

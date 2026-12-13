@@ -217,5 +217,7 @@ test('the live theme is replaced and put back, and deleted once nobody uses it',
   await at(page, 'theme-action').click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(at(page, `theme-option-${site.name}`)).toHaveCount(0)
+  // Its menu went with the card, so the keyboard goes on from the chosen one.
+  await expect(at(page, 'theme-option-default')).toBeFocused()
   expect((await page.request.get(`${site.url}/`)).ok()).toBe(true)
 })

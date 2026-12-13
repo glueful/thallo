@@ -6,6 +6,7 @@ import { qk } from '@/queries/keys'
 import { ApiError } from '@/api/errors'
 import { useNotify } from '@/composables/useNotify'
 import { useAppearanceChanges } from '@/composables/useAppearanceChanges'
+import { useThemeOutcome } from '@/composables/useThemeOutcome'
 import { useUnsavedNames } from '@/composables/useUnsaved'
 import { useTenantStore } from '@/stores/tenant'
 import {
@@ -71,6 +72,7 @@ function show(path: string, theme: string, detail: TemplateDetail | null) {
   storedViolations.value = detail?.violations ?? []
   warnings.value = []
   saving.value = false
+  changed.value = null
 }
 
 function close() {
@@ -98,23 +100,6 @@ const groups = computed(() => {
 /** The saved custom.css row, when one exists (drives the pinned entry's badge). */
 const customCssRow = computed(() => templates.value.find((t) => t.path === 'custom.css'))
 
-/** Open custom.css: a 404 (never saved) is the EMPTY state, not an error. */
-async function openCustomCss() {
-  const mine = ++openTurn
-  const asked = theme.value
-  try {
-    const detail = await fetchTemplate('custom.css', asked)
-    if (mine === openTurn) show('custom.css', asked, { ...detail, readonly: false })
-  } catch (err) {
-    if (mine !== openTurn) return
-    if (err instanceof ApiError && err.status === 404) {
-      show('custom.css', asked, null)
-      return
-    }
-    notify.error(err, "Couldn't load custom.css")
-  }
-}
-
 /** Searching force-opens matching folders; otherwise the user's toggle state rules. */
 const searching = computed(() => query.value.trim() !== '')
 
@@ -136,8 +121,15 @@ const cloneOpen = ref(false)
 /** Not for whoever may not change the themes that every workspace uses; an older answer does not say. */
 const mayDuplicate = ref(true)
 
+/** Nobody can tell whether a theme was made here, or somebody else made it. */
+async function onStale() {
+  themeOutcome.changed(true)
+  await loadList()
+}
+
 async function onDuplicated(made: { theme: string; themes: string[]; live: boolean }) {
   themes.value = made.themes
+  themeOutcome.changed(made.live)
   notify.success(
     `Theme “${made.theme}” created`,
     made.live ? 'It is live now, and you are editing it.' : 'You are now editing the new theme.',
@@ -180,22 +172,73 @@ async function readThemesAgain() {
     if (result.theme !== was) close()
     theme.value = result.theme
     templates.value = result.templates
+    await readOpenAgain(mine)
   } catch {
     // Nothing was asked for here. The next thing that is opened says what is wrong.
   }
 }
-useAppearanceChanges().onChange((change) => {
+const appearanceChanges = useAppearanceChanges()
+const themeOutcome = useThemeOutcome(appearanceChanges)
+appearanceChanges.onChange((change) => {
   if (change.kind === 'themes') void readThemesAgain()
 })
+
+/** Null: custom.css that was never saved, which is empty and no error. */
+async function read(path: string, of: string): Promise<TemplateDetail | null> {
+  if (path !== 'custom.css') return fetchTemplate(path, of)
+  try {
+    return { ...(await fetchTemplate(path, of)), readonly: false }
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null
+    throw err
+  }
+}
 
 async function open(path: string) {
   const mine = ++openTurn
   const asked = theme.value
   try {
-    const detail = await fetchTemplate(path, asked)
+    const detail = await read(path, asked)
     if (mine === openTurn) show(path, asked, detail)
   } catch (err) {
-    if (mine === openTurn) notify.error(err, "Couldn't load template")
+    if (mine !== openTurn) return
+    notify.error(err, path === 'custom.css' ? "Couldn't load custom.css" : "Couldn't load template")
+  }
+}
+
+// ── The open template, changed by somebody else ────────────────────────────────────────────────
+/** What is stored now, where that is not what was opened, and something was typed. */
+const changed = shallowRef<{
+  now: TemplateDetail | null
+  /** A Save was not made because of it. */
+  stopped: boolean
+  /** The theme has no such template any more. */
+  gone?: boolean
+} | null>(null)
+/** Another editor for another text of the same template: its Undo must not bring back the one before. */
+const edition = ref(0)
+const textOf = (detail: TemplateDetail | null) => sameLines(detail?.source ?? '')
+
+function openNew(now: TemplateDetail | null): void {
+  if (textOf(now) !== sameLines(source.value)) edition.value++
+  show(selectedPath.value!, from.value.theme, now)
+}
+
+/** @param turn of the list that this goes with: whatever reads or saves after it knows better */
+async function readOpenAgain(turn: number): Promise<void> {
+  const path = selectedPath.value
+  const mine = from.value
+  const isLate = () => turn !== listTurn || mine !== from.value || saving.value
+  if (path === null || isLate()) return
+  try {
+    const now = await read(path, mine.theme)
+    if (isLate()) return
+    if (!isDirty() || textOf(now) === sameLines(source.value)) openNew(now)
+    else changed.value = textOf(now) === sameLines(stored.value) ? null : { now, stopped: false }
+  } catch (err) {
+    if (isLate() || !(err instanceof ApiError) || err.status !== 404) return
+    if (isDirty()) changed.value = { now: null, stopped: false, gone: true }
+    else close()
   }
 }
 
@@ -217,16 +260,30 @@ const editorLanguage = computed<'twig' | 'css' | 'json' | 'javascript'>(() => {
   return 'twig'
 })
 
-async function save() {
-  if (!selectedPath.value || isReadOnly.value) return
+/**
+ * Another browser says nothing of what it changed, so what is stored is looked at first.
+ *
+ * @param over the text that this one may take the place of
+ */
+async function save(over = stored.value) {
+  const path = selectedPath.value
+  if (path === null || isReadOnly.value) return
   const mine = from.value
   const text = source.value
   saving.value = true
   violations.value = []
   warnings.value = []
   try {
-    const saved = await saveTemplate(selectedPath.value, text, mine.theme)
+    // Where it cannot be read, it is saved all the same.
+    const now = await read(path, mine.theme).catch(() => undefined)
+    if (now !== undefined && ![over, text].some((known) => sameLines(known) === textOf(now))) {
+      if (mine === from.value) changed.value = { now, stopped: true }
+      else notify.error(new Error('It was changed since you opened it.'), `${path} was not saved`)
+      return
+    }
+    const saved = await saveTemplate(path, text, mine.theme)
     if (mine === from.value) {
+      changed.value = null
       warnings.value = saved.warnings ?? []
       origin.value = 'db'
       stored.value = text
@@ -333,7 +390,7 @@ onMounted(async () => {
                 class="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-sm hover:bg-elevated"
                 :class="{ 'bg-elevated': selectedPath === 'custom.css' }"
                 data-test="template-item-custom.css"
-                @click="openCustomCss()"
+                @click="open('custom.css')"
               >
                 <UIcon name="i-lucide-paintbrush" class="size-4 shrink-0 text-muted" />
                 <span class="min-w-0 flex-1 truncate">custom.css</span>
@@ -445,8 +502,44 @@ onMounted(async () => {
               :loading="saving"
               icon="i-lucide-save"
               label="Save"
-              @click="save"
+              @click="() => save()"
             />
+          </div>
+
+          <div
+            v-if="changed"
+            role="alert"
+            class="flex flex-wrap items-center gap-2 text-sm text-warning"
+            data-test="template-changed"
+          >
+            <span class="wrap-anywhere">{{
+              changed.gone
+                ? 'The theme was changed and has no such template any more: your text is based on an earlier version.'
+                : changed.stopped
+                  ? 'This template was changed since you opened it, so your text was not saved.'
+                  : 'This template was changed since you opened it: your text is based on an earlier version.'
+            }}</span>
+            <template v-if="!changed.gone">
+              <UButton
+                v-if="changed.stopped"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                label="Save anyway"
+                :disabled="saving"
+                data-test="save-anyway"
+                @click="() => save(changed!.now?.source ?? '')"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                label="Open the new one"
+                :disabled="saving"
+                data-test="open-new"
+                @click="() => openNew(changed!.now)"
+              />
+            </template>
           </div>
 
           <p
@@ -503,7 +596,7 @@ onMounted(async () => {
             <!-- An editor for each template: Undo must not bring back the text of the one before. By mode
                  as well, which the editor reads only when it is mounted, as it does the language. -->
             <TemplateEditor
-              :key="`${selectedPath}-${isReadOnly ? 'ro' : 'rw'}`"
+              :key="`${selectedPath}-${isReadOnly ? 'ro' : 'rw'}-${edition}`"
               v-model="source"
               :language="editorLanguage"
               :readonly="isReadOnly"
@@ -559,7 +652,7 @@ onMounted(async () => {
           v-model:open="cloneOpen"
           :from="theme"
           @created="onDuplicated"
-          @stale="loadList"
+          @stale="onStale"
         />
       </div>
     </template>

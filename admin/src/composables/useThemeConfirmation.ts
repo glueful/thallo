@@ -1,8 +1,9 @@
 // A change to the themes, as its owner confirms it: the review on the screen, and what came of confirming
 // it. What is sent is always the token of THAT review, so nothing is approved that was not shown.
-import { computed, ref, shallowRef } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { themeRefusal, type ChangedThemes, type ThemeReview } from '@/queries/themes'
 import { isLost, isOfExisting, liveOn } from '@/utils/themeReview'
+import { useThemeOutcome } from './useThemeOutcome'
 
 /** @param onTaken somebody else was first, with the name or with the change: the list of themes is out of date */
 export function useThemeConfirmation(onTaken: () => void) {
@@ -17,6 +18,11 @@ export function useThemeConfirmation(onTaken: () => void) {
   const unsure = ref(false)
   /** Somebody else did it already, to a theme that was there: the same confirmation changes nothing. */
   const isDone = ref(false)
+
+  // The page can be left while a change is made. Nobody is there then to say how it ended, so this does.
+  const outcome = useThemeOutcome()
+  let isLeft = false
+  onScopeDispose(() => (isLeft = true))
 
   const mayBeConfirmed = computed(
     () => review.value?.installable === true && (liveOn(review.value).length === 0 || live.value),
@@ -38,17 +44,25 @@ export function useThemeConfirmation(onTaken: () => void) {
 
   /**
    * @returns what was made; 'changed' when a new review is on the screen; 'again' when one has to be asked
-   *          for; null when the same one can be confirmed again
+   *          for; null when the same one can be confirmed again, or when the page was left
    */
   async function confirm<T extends ChangedThemes>(
     send: (token: string, live: boolean) => Promise<T>,
   ): Promise<T | 'changed' | 'again' | null> {
     if (confirming.value || !mayBeConfirmed.value) return null
+    const confirmed = review.value!
     confirming.value = true
     say()
     try {
-      return await send(review.value!.token, live.value)
+      const made = await send(confirmed.token, live.value)
+      if (!isLeft) return made
+      outcome.done(confirmed, made)
+      return null
     } catch (error) {
+      if (isLeft) {
+        outcome.failed(confirmed, error)
+        return null
+      }
       const refused = themeRefusal(error)
       if (refused.status === 409 && refused.reason === 'changed') {
         if (refused.review === null) {

@@ -122,6 +122,14 @@ as the next release, never a mutated tag.
 - **Undo in the Theme editor stays in the template you have open.** After you opened a second template,
   Undo brought back the text of the first, and Save then put it into the second. Each template you open
   now has its own history.
+- **The Theme editor no longer saves over a newer version without asking.** When somebody else saved
+  the template you have open, or its theme was replaced, your Save took the place of what they had made.
+  Now it is not saved at first: the page says that the template was changed, keeps what you typed, and
+  lets you save it anyway or open the new one. A template you have not typed in is read again when the
+  themes are changed in another tab.
+- **A new theme's name has 64 characters at most.** An edit of a theme with a longer name could not be
+  stored, and saving one in the Theme editor failed with a server error. A theme that has a longer name
+  already goes on working, and the Theme editor now says why a template of it cannot be saved.
 - **The Theme editor names what a template may not use.** It said, for example, that `Template
   construct "Twig\Node\Expression\Filter\RawFilter"` is not allowed. It now says `Filter "raw" is not
   allowed.`, and names a tag, an operator or a test the same way. `render:theme:check` says the same.
