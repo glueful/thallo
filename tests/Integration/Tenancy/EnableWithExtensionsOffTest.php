@@ -17,12 +17,16 @@ use Thallo\Core\Capabilities\Activation\ActivationRecord;
 use Thallo\Core\Capabilities\Activation\ActivationStatus;
 use Thallo\Core\Capabilities\Activation\ActivationStore;
 use Thallo\Core\Capabilities\Activation\EngineActivation;
+use Thallo\Core\Capabilities\CapabilityStateStore;
 use Thallo\Core\Tests\Support\ActivationRunners;
+use Thallo\Core\Tests\Support\CapabilityBaseline;
 use Thallo\Core\Tests\Support\PaymentTenantConstraints;
 use Thallo\Core\Tests\Support\RecordingExtensionActivation;
 use Thallo\Core\Tests\Support\RetrofitHarnessTestCase;
 use Thallo\Tenancy\Adoption\AdoptionContributor;
 use Thallo\Tenancy\Adoption\AdoptionContributorRegistry;
+use Thallo\Tenancy\Adoption\AdoptionGate;
+use Thallo\Tenancy\Adoption\AdoptsLate;
 use Thallo\Tenancy\Adoption\LateAdoption;
 use Thallo\Tenancy\Cache\CacheTransition;
 use Thallo\Tenancy\Cache\TenantCacheSegment;
@@ -282,6 +286,117 @@ final class EnableWithExtensionsOffTest extends RetrofitHarnessTestCase
         self::assertNull($record->error);
         self::assertTrue($engine->isListed(self::COMMERCE_PROVIDER));
         self::assertSame(['from-before' => $this->defaultTenant($app)], $this->productOwners());
+    }
+
+    /** @return iterable<string, array{string, class-string}> */
+    public static function runningEngines(): iterable
+    {
+        yield 'Payments, while a backup reads its tables' => ['thallo.payments', self::PAYMENTS];
+        yield 'Commerce, whose rows the database refuses to move' => ['thallo.commerce', self::COMMERCE_PROVIDER];
+    }
+
+    /** Switching on what is on already must not take it from a site that uses it. */
+    #[DataProvider('runningEngines')]
+    public function testWhatIsOnAlreadyStaysOnWhenItsTablesCannotBePrepared(string $capability, string $provider): void
+    {
+        $this->bootToOnWithExtensionsOff();
+        $app = $this->bootWith([self::TENANCY, $provider]);
+        $this->unguardPayments($app);
+        $this->unassignedProduct('from-before');
+        $states = $app->getContainer()->get(CapabilityStateStore::class);
+        $states->put($capability, true);
+        $backup = $this->connectionOf($app)->newPdo();
+        $backup->exec('BEGIN; LOCK TABLE billing_plans IN ACCESS SHARE MODE');
+        $this->refuseUpdatesOf('commerce_products', 'P0001');
+        $engine = $this->engine([$provider], container: $app->getContainer());
+
+        $this->switchOn($capability, $engine, $app);
+        $generation = $app->getContainer()->get(ActivationStore::class)->find($capability)->generation;
+        $record = $this->runner($engine, $app->getContainer())->run($capability, $generation, true)->record;
+
+        self::assertNull($record->error);
+        self::assertSame(ActivationStatus::SUCCEEDED, $record->status);
+        self::assertTrue($states->storedFresh($capability));
+        $notice = (string) ($record->result['notice'] ?? '');
+        self::assertStringContainsString('It is on as before', $notice);
+        self::assertStringContainsString("php glueful thallo:capabilities:enable {$capability} again", $notice);
+        self::assertStringNotContainsString('stays off', $notice);
+        self::assertSame(['from-before' => ''], $this->productOwners());
+        self::assertNotSame('1', $app->getContainer()->get(SystemFlags::class)->get('tenancy.payments_guarded'));
+
+        // The same, once the cause is gone.
+        $backup->exec('ROLLBACK');
+        $this->pdo()->exec('DROP TRIGGER refuse_updates ON commerce_products');
+        self::assertArrayNotHasKey('notice', $this->switchOn($capability, $engine, $app)->result);
+    }
+
+    /** Switched off, though a deploy lists its engine: a failure leaves it off, and says so. */
+    public function testWhatIsListedButOffStaysOffWhenItsTablesCannotBePrepared(): void
+    {
+        $app = $this->bootToOnWithExtensionsOff();
+        $this->unguardPayments($app);
+        $app->getContainer()->get(CapabilityStateStore::class)->put('thallo.payments', false);
+        $backup = $this->connectionOf($app)->newPdo();
+        $backup->exec('BEGIN; LOCK TABLE billing_plans IN ACCESS SHARE MODE');
+
+        $record = $this->switchOn(
+            'thallo.payments',
+            $this->engine([self::PAYMENTS], container: $app->getContainer()),
+            $app,
+        );
+        $backup->exec('ROLLBACK');
+
+        self::assertSame(ActivationStatus::FAILED, $record->status);
+        self::assertStringContainsString('it stays off and no row was changed', (string) $record->error);
+        self::assertFalse($app->getContainer()->get(CapabilityStateStore::class)->storedFresh('thallo.payments'));
+    }
+
+    /** Nothing may read or write the rows as a single store while they move. */
+    public function testTheGateIsClosedWhileRowsMove(): void
+    {
+        $app = $this->bootToOnWithExtensionsOff();
+        $container = $app->getContainer();
+        $gate = new AdoptionGate($container->get(Connection::class));
+        $contributor = new class ($gate) implements AdoptsLate {
+            public ?bool $closed = null;
+
+            public function __construct(private readonly AdoptionGate $gate)
+            {
+            }
+
+            public function id(): string
+            {
+                return 'stub';
+            }
+
+            public function tables(): array
+            {
+                return [];
+            }
+
+            public function unfinished(): ?string
+            {
+                return 'Rows wait.';
+            }
+
+            public function closesTheGate(): bool
+            {
+                return true;
+            }
+
+            public function adopt(ApplicationContext $context, string $tenantUuid): void
+            {
+                $this->closed = $this->gate->holdsExclusive();
+            }
+        };
+        $registry = new AdoptionContributorRegistry();
+        $registry->register($contributor);
+        $flags = $container->get(SystemFlags::class);
+
+        (new LateAdoption($app, $flags, $registry, $container->get(Connection::class), $gate))->adopt('stub');
+
+        self::assertTrue($contributor->closed);
+        self::assertFalse($gate->holdsExclusive(), 'and open again after it');
     }
 
     /** A site that runs as a user who does not own the tables has its payments as before, and is told. */
@@ -638,6 +753,7 @@ final class EnableWithExtensionsOffTest extends RetrofitHarnessTestCase
         foreach (self::FLAGS as $flag) {
             $app->getContainer()->get(SystemFlags::class)->forget($flag);
         }
+        CapabilityBaseline::restore($this->pdo());
         PaymentTenantConstraints::drop($app->getContainer()->get(Connection::class));
         $this->pdo()->exec('DELETE FROM tenant_memberships');
         $this->pdo()->exec('DELETE FROM tenants');

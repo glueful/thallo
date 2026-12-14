@@ -120,7 +120,8 @@ When you switch either on later, what it still has from before the site had work
 first workspace then. That is not possible where the workspaces have newer shop data or payments that
 it clashes with. The feature is on all the same, nothing is moved or deleted, and the card, the
 command and `thallo:tenancy:diagnose` say how much belongs to no workspace and is not shown. Anything
-unexpected leaves the feature off with the reason, and you can try again.
+unexpected leaves the feature as it was: off with the reason, or on with a notice if it was on
+already. Nothing is moved, and you can run the same command again.
 
 Until Commerce or Payments has been on for the first time, `php glueful tenant:diagnose` warns that
 its tables do not exist. That is normal.
