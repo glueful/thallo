@@ -1,80 +1,30 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { resolve } from 'node:path'
-import { createInterface } from 'node:readline'
 import { test, expect as baseExpect, type Page, type TestInfo } from '@playwright/test'
-import { routeWorld, signInAndOpen } from '../helpers'
+import { signInAndOpen } from '../helpers'
+import { routeSite as routeTo, startSite, START_TIMEOUT, type Site } from '../site'
 
 // A theme goes out of the site as a zip and comes back as another theme, for real: the Appearance page
 // against a site that runs on the test database (scripts/theme-upload-proof), which checks the zip, writes
 // the theme into themes/ and shows it. Then that theme, live, is replaced, put back and, once the site has
 // another one, deleted. The script takes everything away again when its input closes.
-const ROOT = resolve(__dirname, '../../..')
 // The site really checks and copies a theme here, beside seven other browsers: 5 seconds is too few.
 const expect = baseExpect.configure({ timeout: 60_000 })
-const PORT = process.env.THEME_PROOF_PORT || '4794'
 
-interface Site {
-  url: string
-  name: string
-  key: string
-  template: string
-  mark: string
-}
-let script: ChildProcess
-let site: Site
+let site: Site<{ name: string; template: string; mark: string }>
+let stop: (() => Promise<void>) | undefined
 
 // One real site, one proof of it at a time.
 test.describe.configure({ mode: 'serial', timeout: 180_000 })
 
 test.beforeAll(async () => {
-  test.setTimeout(120_000)
-  script = spawn('php', ['-d', 'error_log=/dev/stderr', 'scripts/theme-upload-proof', PORT], {
-    cwd: ROOT,
-    env: {
-      ...process.env,
-      APP_ENV: 'testing',
-      DB_PGSQL_DATABASE: 'app_test',
-      CACHE_DRIVER: 'array',
-    },
-    stdio: ['pipe', 'pipe', 'pipe'],
-  })
-  let complaints = ''
-  script.stderr!.on('data', (text: Buffer) => (complaints = (complaints + text).slice(-4000)))
-  site = await new Promise<Site>((ready, failed) => {
-    createInterface({ input: script.stdout! }).on('line', (line) => {
-      if (line.startsWith('{"url"')) ready(JSON.parse(line) as Site)
-    })
-    script.on('error', failed)
-    script.on('exit', (code) =>
-      failed(new Error(`The site did not start (exit ${code}).\n${complaints}`)),
-    )
-  })
+  test.setTimeout(START_TIMEOUT)
+  ;({ site, stop } = await startSite())
 })
 
 test.afterAll(async () => {
-  if (!script || script.exitCode !== null) return
-  const gone = new Promise((done) => script.on('exit', done))
-  script.stdin!.end()
-  await gone
+  await stop?.()
 })
 
-/** The admin's own requests about themes, settings and the preview go to the real site. */
-async function routeSite(page: Page): Promise<void> {
-  await routeWorld(page)
-  const real = new RegExp(
-    '/v1/admin/(render/(themes|style-schema|templates)|settings/general|palette|entries/[^/]+/preview)' +
-      '|/_preview/|/_thallo/|/theme-assets/',
-  )
-  await page.route(real, (route) => {
-    const asked = new URL(route.request().url())
-    if (asked.origin === site.url) return route.continue()
-    return route.continue({
-      url: site.url + asked.pathname + asked.search,
-      headers: { ...route.request().headers(), 'x-api-key': site.key },
-    })
-  })
-}
-
+const routeSite = (page: Page) => routeTo(page, site)
 const at = (page: Page, name: string) => page.locator(`[data-test="${name}"]`)
 const pageSource = async (page: Page) => (await page.request.get(`${site.url}/`)).text()
 

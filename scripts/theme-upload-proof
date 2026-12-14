@@ -3,20 +3,25 @@
 /**
  * The site that admin/e2e/tests/theme-upload.spec.ts uploads a theme to: the real one, on the test
  * database and PHP's own web server, with a published homepage, somebody who may manage themes and the
- * settings, and a change made to the default theme in the Theme editor.
+ * settings, and a change made to the default theme in the Theme editor. With `blocks` it is the site of
+ * appearance-page.spec.ts: two themes, and a block on the homepage that only the live one shows.
  *
- *   DB_PGSQL_DATABASE=app_test APP_ENV=testing CACHE_DRIVER=array php scripts/theme-upload-proof {port}
+ *   DB_PGSQL_DATABASE=app_test APP_ENV=testing CACHE_DRIVER=array php scripts/theme-upload-proof {port} [blocks]
  *
- * Writes one line of JSON when the site answers: its address, the key that signs in, a theme name that is
- * free, and the template that was changed. It runs until its input is closed, which it also is when the
- * proof dies, and then removes everything it and the proof made: the theme, the key, the user and the rows.
+ * Writes one line of JSON when the site answers: its address, the key that signs in, and what the proof has
+ * to know of it. It runs until its input is closed, which it also is when the proof dies, and then removes
+ * everything it and the proof made: the themes, the key, the user and the rows. There is one such site at a
+ * time, as there is one test database: another one waits until it is gone.
  */
 
 declare(strict_types=1);
 
+use Thallo\Core\Content\Repositories\RouteRepository;
 use Thallo\Core\Tests\Integration\Seo\Concerns\SeedsPublishedContent;
+use Thallo\Core\Tests\Integration\ThemeBlocks\ChangesOfTheme;
 use Thallo\Core\Tests\Integration\ThemeChanges\ThemesApi;
 use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Core\Tests\Support\Rbac\SignsInWithApiKeys;
 
 require __DIR__ . '/../vendor/autoload.php';
 
@@ -39,7 +44,7 @@ if ($database !== 'app_test' && !str_ends_with($database, '_test')) {
 }
 $port = (int) ($argv[1] ?? 0);
 if ($port < 1024 || $port > 65535) {
-    fwrite(STDERR, "Usage: php scripts/theme-upload-proof {port}\n");
+    fwrite(STDERR, "Usage: php scripts/theme-upload-proof {port} [blocks]\n");
     exit(1);
 }
 
@@ -80,13 +85,63 @@ final class ThemeUploadProof extends AppTestCase
     }
 }
 
+/** Two themes, and the homepage with a block that only the first of them shows; that one is live. */
+final class ThemeBlocksProof extends AppTestCase
+{
+    use ChangesOfTheme;
+    use SignsInWithApiKeys;
+
+    public const MARK = 'Open every day';
+
+    /** @return array<string,mixed> */
+    public function begin(): array
+    {
+        self::setUpBeforeClass();
+        $this->setUp();
+        $this->blocksToLose();
+        $this->draws = $this->theme(
+            ['templates/blocks/lostcard.twig' => '<p class="card">{{ data.title }}</p>'] + self::NEST,
+            ['title' => 'Meadow'],
+        );
+        $this->hides = $this->theme(self::NEST, ['title' => 'Harbour']);
+        $this->choose($this->draws);
+        $home = $this->publishedWith([self::card(self::MARK)], 'About us');
+        (new RouteRepository($this->connection()))->assign($home, $this->replaceType, 'en', 'about');
+        $this->repo()->discardDraft($home, 'en');
+        $this->draft([self::card()]);
+        $this->container()->get(Thallo\Core\Settings\SettingsStore::class)->putMany(['homepage_entry' => $home]);
+        $user = $this->signIn('theme-blocks-proof', ['templates.manage', 'content.manage', 'content.view']);
+        return [
+            'key' => $user['headers']['HTTP_X_API_KEY'],
+            'shows' => $this->draws,
+            'hides' => $this->hides,
+            'mark' => self::MARK,
+        ];
+    }
+
+    public function end(): void
+    {
+        $this->signEveryoneOut();
+        $this->removeThemes();
+        $this->tearDown();
+        self::tearDownAfterClass();
+    }
+}
+
+// Held until this process ends, after its clean-up. Not handed down to the web server (`e`).
+$turn = fopen(sys_get_temp_dir() . "/thallo-theme-proof-{$database}.lock", 'ce');
+if ($turn === false || !flock($turn, LOCK_EX)) {
+    fwrite(STDERR, "Cannot tell whether another proof uses the test database.\n");
+    exit(1);
+}
+
 if (is_resource($taken = @fsockopen('127.0.0.1', $port))) {
     fclose($taken);
     fwrite(STDERR, "Something answers on port {$port} already. Stop it, or set THEME_PROOF_PORT.\n");
     exit(1);
 }
 
-$proof = new ThemeUploadProof('proof');
+$proof = ($argv[2] ?? '') === 'blocks' ? new ThemeBlocksProof('proof') : new ThemeUploadProof('proof');
 $server = null;
 register_shutdown_function(static function () use ($proof, &$server): void {
     if (is_resource($server)) {
@@ -126,7 +181,7 @@ if ($i === 100) {
     exit(1);
 }
 // A server that does not show what was just made reads another database than this one.
-if (!str_contains((string) $home, ThemeUploadProof::MARK)) {
+if (!str_contains((string) $home, $proof::MARK)) {
     fwrite(STDERR, "The site that answers is not the one on the test database.\n");
     exit(1);
 }

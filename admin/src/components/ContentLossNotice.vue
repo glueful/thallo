@@ -1,0 +1,234 @@
+<script setup lang="ts">
+// What a change of theme would hide: the blocks, every place that has them, and the tick that agrees to it.
+// It shows what it is given and says what was pressed; useContentLoss does the rest.
+import { computed, nextTick, useId, useTemplateRef, watch } from 'vue'
+import { useLocales } from '@/queries/locales'
+import { placesIn, type ContentLoss, type ContentLossRow } from '@/queries/contentLoss'
+
+const props = defineProps<{
+  loss: ContentLoss
+  /** What is different about this list, for whoever agreed to one before. */
+  note?: string
+  /** Why it did not go on. */
+  problem?: string
+  /** Whether there are more places than the rows. */
+  more?: boolean
+  loading?: boolean
+}>()
+/** "Hide these blocks from visitors." */
+const hide = defineModel<boolean>('hide', { default: false })
+const emit = defineEmits<{
+  /** Try again what did not work. */
+  again: []
+  /** Show all places. */
+  all: []
+}>()
+
+const root = useTemplateRef<HTMLElement>('root')
+function focus(): void {
+  root.value?.focus({ preventScroll: true })
+  root.value?.scrollIntoView({ block: 'start' })
+}
+defineExpose({ focus })
+
+/** A button that goes, or is switched off while it works, takes the focus with it. */
+async function keepFocus(): Promise<void> {
+  await nextTick()
+  const now = document.activeElement
+  if (now === null || now === document.body || now.matches(':disabled')) {
+    root.value?.focus({ preventScroll: true })
+  }
+}
+let hasAsked = false
+function again(): void {
+  emit('again')
+  void keepFocus()
+}
+function all(): void {
+  hasAsked = true
+  emit('all')
+}
+watch(
+  () => props.loading,
+  (isLoading) => {
+    if (isLoading || !hasAsked) return
+    hasAsked = false
+    void keepFocus()
+  },
+)
+
+const id = useId()
+const places = computed(() => placesIn(props.loss) - props.loss.rows_hidden)
+const count = (number: number, what: string) => `${number} ${what}${number === 1 ? '' : 's'}`
+const names = computed(() => Object.values(props.loss.blocks).map((name) => `“${name}”`))
+const headline = computed(() => {
+  if (!props.loss.complete) {
+    return props.problem
+      ? 'Thallo could not look through all of your content.'
+      : 'Looking for content that this theme would hide…'
+  }
+  return names.value.length === 1
+    ? `This theme does not show the ${names.value[0]} block.`
+    : `This theme does not show these blocks: ${names.value.join(', ')}.`
+})
+
+const lists = computed(() => {
+  const { totals, rows } = props.loss
+  return [
+    {
+      title: `What visitors would no longer see (${totals.seen})`,
+      rows: rows.filter((row) => row.seen),
+    },
+    {
+      title: `Drafts and saved sections, not visible to visitors now (${totals.drafts + totals.saved_sections})`,
+      rows: rows.filter((row) => !row.seen),
+    },
+  ].filter((list) => list.rows.length > 0)
+})
+
+const { data: locales } = useLocales()
+const languages = computed(() => (locales.value ?? []).filter((locale) => locale.enabled))
+function language(row: ContentLossRow): string | null {
+  if (row.locale === null || languages.value.length < 2) return null
+  return languages.value.find((locale) => locale.code === row.locale)?.name ?? row.locale
+}
+
+function when(date: string): string {
+  const at = new Date(date)
+  return Number.isNaN(at.getTime())
+    ? date
+    : at.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+}
+function kind(row: ContentLossRow): string | null {
+  switch (row.source) {
+    case 'entry_published':
+      return 'Page'
+    case 'entry_draft':
+      return row.scheduled_for ? `Scheduled page, ${when(row.scheduled_for)}` : 'Draft'
+    case 'layout':
+      return 'Layout'
+    case 'saved_section':
+      return 'Saved section'
+    default:
+      return null // the header and the footer: their title says it
+  }
+}
+const about = (row: ContentLossRow) => [kind(row), language(row)].filter(Boolean).join(' · ')
+</script>
+
+<template>
+  <div
+    ref="root"
+    role="group"
+    aria-label="Content that this theme would hide"
+    :aria-describedby="`${id}-what`"
+    tabindex="-1"
+    class="scroll-mt-20 space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm text-default focus-visible:outline-2 focus-visible:outline-warning"
+    data-test="content-loss"
+  >
+    <div class="space-y-1">
+      <!-- The same element throughout, so that a screen reader says what becomes of the search. -->
+      <p :id="`${id}-what`" role="status" class="font-medium wrap-anywhere">{{ headline }}</p>
+      <p v-if="note" role="status" class="font-medium wrap-anywhere" data-test="content-loss-note">
+        {{ note }}
+      </p>
+      <p v-if="loss.complete && loss.asks">
+        {{ names.length === 1 ? 'It is' : 'They are' }} used in
+        {{ count(loss.totals.seen, 'place') }} that visitors see. The content is not deleted: it
+        shows again when you choose a theme that has
+        {{ names.length === 1 ? 'this block' : 'these blocks' }}.
+      </p>
+    </div>
+
+    <div v-if="!loss.complete && !problem" class="space-y-1.5">
+      <div class="flex items-center gap-3">
+        <UProgress
+          :model-value="loss.progress"
+          color="warning"
+          aria-label="How much was looked through"
+          class="flex-1"
+        />
+        <span class="w-10 text-right tabular-nums text-muted" aria-hidden="true"
+          >{{ loss.progress }}%</span
+        >
+      </div>
+      <p class="text-muted">
+        Nothing has changed yet. On a large site this can take a while; please keep this page open.
+      </p>
+    </div>
+
+    <div
+      v-if="lists.length > 0"
+      role="region"
+      aria-label="The places"
+      :tabindex="loss.rows.length > 5 ? 0 : undefined"
+      class="max-h-80 space-y-3 overflow-y-auto rounded focus-visible:outline-2 focus-visible:outline-primary"
+    >
+      <div v-for="(list, i) in lists" :key="list.title" class="space-y-1.5">
+        <p :id="`${id}-list-${i}`" class="font-medium">{{ list.title }}</p>
+        <ul :aria-labelledby="`${id}-list-${i}`" class="space-y-2">
+          <li
+            v-for="row in list.rows"
+            :key="`${row.source}:${row.id}:${row.locale}`"
+            class="wrap-anywhere"
+            data-test="content-loss-row"
+          >
+            <RouterLink
+              v-if="row.link"
+              :to="row.link"
+              target="_blank"
+              class="font-medium text-primary hover:underline"
+              >{{ row.title ?? 'Untitled'
+              }}<UIcon
+                name="i-lucide-external-link"
+                class="ms-1 inline-block size-3 align-baseline"
+                aria-hidden="true"
+              /><span class="sr-only"> (opens in a new tab)</span></RouterLink
+            >
+            <span v-else class="font-medium">{{ row.title ?? 'Deleted meanwhile' }}</span>
+            <span class="block text-xs text-muted">
+              <template v-if="about(row)">{{ about(row) }} · </template>Hides
+              {{ row.blocks.join(', ') }}
+            </span>
+          </li>
+        </ul>
+      </div>
+    </div>
+    <p v-if="loss.complete && loss.rows_hidden > 0" class="text-muted">
+      {{
+        loss.rows_hidden === 1
+          ? '1 place is not listed'
+          : `${loss.rows_hidden} places are not listed`
+      }}, because you may not view that content.
+    </p>
+
+    <p v-if="problem" role="alert" class="text-error wrap-anywhere">{{ problem }}</p>
+    <UButton
+      v-if="!loss.complete && problem"
+      size="xs"
+      color="neutral"
+      variant="outline"
+      label="Try again"
+      data-test="content-loss-again"
+      @click="again"
+    />
+    <UButton
+      v-if="more"
+      size="xs"
+      color="neutral"
+      variant="outline"
+      :label="`Show all (${places})`"
+      :loading="loading"
+      data-test="content-loss-all"
+      @click="all"
+    />
+
+    <UCheckbox
+      v-if="loss.complete && loss.asks"
+      v-model="hide"
+      label="Hide these blocks from visitors"
+      data-test="content-loss-tick"
+    />
+    <slot />
+  </div>
+</template>

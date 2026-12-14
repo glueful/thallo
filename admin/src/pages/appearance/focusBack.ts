@@ -4,7 +4,7 @@ const inGallery = () =>
   document.querySelector<HTMLElement>('[data-test="theme-gallery"] [tabindex="0"]')
 
 /** A button that is switched off loses the focus too, only not at once in every browser. */
-function isFocusLost(): boolean {
+export function isFocusLost(): boolean {
   const now = document.activeElement
   return now === null || now === document.body || now.matches(':disabled')
 }
