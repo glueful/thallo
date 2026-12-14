@@ -28,6 +28,7 @@ export interface ContentTypeField {
   label?: string | null
   type: FieldType
   required: boolean
+  default?: string | number | boolean
   localized: boolean
   filterable: boolean
   filter_type?: string | null

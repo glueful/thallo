@@ -22,12 +22,17 @@ export function enumItems(field: FieldDef): { label: string; value: string }[] {
     label: field.enumLabels?.[v] ?? (own && v === 'default' ? 'Default' : v),
     value: v,
   }))
+  if (field.default !== undefined) {
+    const label = field.enumLabels?.[String(field.default)] ?? String(field.default)
+    return [{ label: 'Default: ' + label, value: UNSET }, ...values]
+  }
   if (field.required || own) return values
   return [{ label: 'Default', value: UNSET }, ...values]
 }
 
 export function toSelected(value: string | null | undefined, field?: FieldDef): string {
-  if (value === null || value === undefined) return ownDefault(field) ? 'default' : UNSET
+  if (value === null || value === undefined || (value === '' && field?.default !== undefined))
+    return ownDefault(field) ? 'default' : UNSET
   return value
 }
 

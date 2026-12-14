@@ -55,6 +55,8 @@ const pairedSize = computed<boolean>(() => {
   const schema = props.type?.schema ?? []
   const i = schema.findIndex((f) => f.name === 'width')
   const next = i >= 0 ? schema[i + 1] : undefined
+  // The paired pixel widget assumes both values are optional and default to auto.
+  if (schema[i]?.default !== undefined || next?.default !== undefined) return false
   return i >= 0 && schema[i]!.type === 'number' && next?.name === 'height' && next.type === 'number'
 })
 

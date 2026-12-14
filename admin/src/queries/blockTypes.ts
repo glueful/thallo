@@ -4,6 +4,7 @@ import { authFetch } from '@/api/authFetch'
 import { toApiError } from '@/api/errors'
 import { runtimeConfig } from '@/runtime/config'
 import { qk } from './keys'
+import { resetBlockFactoryCache } from './blockFactory'
 import type { ContentTypeField } from './contentTypes'
 
 // The global block-type registry (block-builder spec §1): reusable block schemas the
@@ -112,7 +113,10 @@ export function useBlockTypeStyleOptions() {
 
 export function useBlockTypeMutations() {
   const cache = useQueryCache()
-  const invalidate = () => cache.invalidateQueries({ key: qk.blockTypes() })
+  const invalidate = () => {
+    resetBlockFactoryCache()
+    return cache.invalidateQueries({ key: qk.blockTypes() })
+  }
 
   const create = useMutation({
     mutation: async (body: BlockTypePayload & { slug: string }) => {

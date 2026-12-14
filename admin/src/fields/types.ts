@@ -18,6 +18,7 @@ export interface FieldDef {
     | 'box'
     | 'token'
   required?: boolean
+  default?: string | number | boolean
   enum?: string[]
   /** Display labels per enum value (presentation only — stored values stay bare). */
   enumLabels?: Record<string, string>

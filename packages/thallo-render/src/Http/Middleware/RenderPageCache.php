@@ -44,6 +44,7 @@ final class RenderPageCache implements RouteMiddleware
         private readonly int $ttl,
         private readonly ?TenantCacheSegment $tenantCache = null,
         private readonly ?ApplicationContext $context = null,
+        private readonly ?\Thallo\Contracts\ThemeBlocks\BlockDefaults $blockDefaults = null,
     ) {
     }
 
@@ -129,6 +130,10 @@ final class RenderPageCache implements RouteMiddleware
 
         $theme = is_string($this->theme) ? $this->theme : ($this->theme)();
         $appearance = ($this->appearance)();
+        $mark = $this->blockDefaults?->cacheMark() ?? '';
+        if ($mark !== '') {
+            $appearance .= '-d' . $mark;
+        }
         return $prefix . "render:{$theme}:{$appearance}:"
             . rawurlencode(self::normalizePath($path));
     }

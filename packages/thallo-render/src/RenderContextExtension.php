@@ -317,6 +317,7 @@ final class RenderContextExtension extends AbstractExtension
         private readonly ?ThemeLocator $activeTheme = null,
         /** Soft-bound: null → a block that the stage cannot draw goes by its slug. */
         private readonly ?BlockTypeLabels $blockLabels = null,
+        private readonly ?\Thallo\Contracts\ThemeBlocks\BlockDefaults $blockDefaults = null,
     ) {
         $this->locale = $defaultLocale;
     }
@@ -2243,6 +2244,7 @@ final class RenderContextExtension extends AbstractExtension
                     continue;
                 }
                 $data = is_array($item['data'] ?? null) ? $item['data'] : [];
+                $data = $this->blockDefaults?->fill($type, $data) ?? $data;
                 // Settings (visual builder spec §1.2): every stored block carries them; the frame
                 // and the block context expose them to the style helpers and templates.
                 $settings = is_array($item['settings'] ?? null) ? $item['settings'] : [];

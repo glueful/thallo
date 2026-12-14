@@ -7,6 +7,12 @@ as the next release, never a mutated tag.
 
 ## [Unreleased]
 
+### Added
+- **Required block fields can have a default.** In Settings → Block types, set a default for a
+  required text, number, date and time, yes or no, or choice field. An empty field uses that value
+  on the site and in the delivery API. Changing the default updates published pages without
+  rewriting their content. A value an author entered always wins.
+
 ### Changed
 - **A theme that would hide content asks first.** If the theme you choose does not show a block that your
   site uses, Thallo now looks for that block in your pages, layouts, header and footer, in every language.

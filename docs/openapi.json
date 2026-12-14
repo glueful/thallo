@@ -34707,6 +34707,14 @@
                                                         "null"
                                                     ],
                                                     "description": "What the entry form calls the field (80 characters at most)."
+                                                },
+                                                "default": {
+                                                    "type": [
+                                                        "string",
+                                                        "number",
+                                                        "boolean"
+                                                    ],
+                                                    "description": "Used when a required block field has no value. Omit for no default."
                                                 }
                                             }
                                         }
@@ -35868,6 +35876,14 @@
                                                         "null"
                                                     ],
                                                     "description": "What the entry form calls the field (80 characters at most)."
+                                                },
+                                                "default": {
+                                                    "type": [
+                                                        "string",
+                                                        "number",
+                                                        "boolean"
+                                                    ],
+                                                    "description": "Used when a required block field has no value. Omit for no default."
                                                 }
                                             }
                                         }

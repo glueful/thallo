@@ -22,6 +22,7 @@ function onInput(value: string | number): void {
 <template>
   <UFormField :label="field.label ?? field.name" :required="field.required" :name="field.name">
     <UInput
+      :placeholder="field.default !== undefined ? 'Default: ' + field.default : undefined"
       :model-value="text"
       inputmode="decimal"
       autocomplete="off"

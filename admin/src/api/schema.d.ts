@@ -7657,6 +7657,8 @@ export interface operations {
             max?: number | null
             /** @description What the entry form calls the field (80 characters at most). */
             label?: string | null
+            /** @description Used when a required block field has no value. Omit for no default. */
+            default?: string | number | boolean
           }[]
           /** @description The setting groups the block supports (its Style and Layout tabs), */
           style_capabilities?: unknown[] | null
@@ -8122,6 +8124,8 @@ export interface operations {
             max?: number | null
             /** @description What the entry form calls the field (80 characters at most). */
             label?: string | null
+            /** @description Used when a required block field has no value. Omit for no default. */
+            default?: string | number | boolean
           }[]
           /** @description The setting groups the block supports (its Style and Layout tabs), */
           style_capabilities?: unknown[] | null

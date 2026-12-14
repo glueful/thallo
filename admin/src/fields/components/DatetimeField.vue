@@ -10,5 +10,8 @@ const model = defineModel<string>()
 <template>
   <UFormField :label="field.label ?? field.name" :required="field.required" :name="field.name">
     <DateTimePicker v-model="model" />
+    <p v-if="field.default !== undefined" class="text-xs text-muted">
+      Default: {{ field.default }}
+    </p>
   </UFormField>
 </template>

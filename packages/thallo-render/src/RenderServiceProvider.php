@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Render;
 
+use Thallo\Contracts\ThemeBlocks\BlockDefaults;
 use Thallo\Contracts\Capability\AvailabilityFingerprint;
 use Glueful\Extensions\DeclaresLoadOrder;
 use Glueful\Bootstrap\ApplicationContext;
@@ -1003,6 +1004,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             (int) config($context, 'render.cache_ttl', 3600),
             $container->get(TenantCacheSegment::class),
             $context,
+            $container->has(BlockDefaults::class) ? $container->get(BlockDefaults::class) : null,
         );
     }
 
@@ -1450,6 +1452,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 ? $container->get(BlockStyleRegistry::class)
                 : null,
             // The stage's box for a block without a template: soft-bound; null = named by its slug.
+            blockDefaults: $container->has(BlockDefaults::class) ? $container->get(BlockDefaults::class) : null,
             blockLabels: $container->has(BlockTypeLabels::class) ? $container->get(BlockTypeLabels::class) : null,
         );
     }
