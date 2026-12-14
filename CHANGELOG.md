@@ -12,6 +12,8 @@ as the next release, never a mutated tag.
   published pages. It now counts layouts, the header and footer, and saved sections too. A block type that
   is used only in one of those can no longer be deleted, because that place would lose the block: take it
   out there first.
+- **`thallo:account:retire-account-link` also stops for layouts and saved sections.** They can hold the
+  block it removes, and it does not clean them. It now changes nothing there, and says what still uses it.
 
 ## [1.0.0-beta.122] - 2026-12-14 — Developer Preview
 

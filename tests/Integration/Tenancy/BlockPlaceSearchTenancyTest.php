@@ -8,9 +8,13 @@ use Thallo\Core\Content\Blocks\BlockTypeRepository;
 use Thallo\Core\Content\Blocks\Loss\BlockPlaceSearch;
 use Thallo\Core\Content\Blocks\Loss\SearchRepository;
 use Thallo\Core\Content\Blocks\Loss\SearchState;
+use Thallo\Core\Content\Layouts\LayoutRepository;
+use Thallo\Core\Content\Layouts\LayoutWriteLock;
 use Thallo\Core\Content\Patterns\SavedSectionRepository;
+use Thallo\Core\Content\Regions\RegionRepository;
 use Thallo\Core\Content\Repositories\ContentTypeRepository;
 use Thallo\Core\Content\Repositories\EntryRepository;
+use Thallo\Core\Content\Services\PublishService;
 use Thallo\Core\Tests\Support\RetrofittedTenantTestCase;
 
 /**
@@ -43,6 +47,9 @@ final class BlockPlaceSearchTenancyTest extends RetrofittedTenantTestCase
         }
 
         [$a, $b] = array_keys($expected);
+        foreach (['region:footer', 'layout:entry:lost'] as $sameName) {
+            self::assertNotSame($states[$a]->marks[$sameName], $states[$b]->marks[$sameName]);
+        }
         $others = $this->runAsTenant($a, static fn (): SearchState => $search->reread($states[$a], $expected[$b]));
         self::assertEquals($states[$a], $others, "another workspace's places are not there");
 
@@ -74,8 +81,13 @@ final class BlockPlaceSearchTenancyTest extends RetrofittedTenantTestCase
         $entries = $this->container()->get(EntryRepository::class);
         $entry = $entries->createEntry($type, 'en', 1, 'user00000001');
         $entries->saveDraft($entry, 'en', ['title' => 'Page', 'body' => [$nest]], 1, 0, 'user00000001');
+        $this->container()->get(PublishService::class)->publish($entry, 'en', 'user00000001');
+        $this->container()->get(LayoutWriteLock::class)->within('entry', 'lost', fn () => $this->container()
+            ->get(LayoutRepository::class)->saveExpected('entry', 'lost', [$nest], [], 0, null));
+        $this->container()->get(RegionRepository::class)->save('footer', [$nest], [], null);
         $section = $this->container()->get(SavedSectionRepository::class)
             ->create('Section', 'Saved', null, $nest, null, null);
-        return ["entry_draft:{$entry}:en", "saved_section:{$section}"];
+        return ["entry_published:{$entry}:en", "entry_draft:{$entry}:en", 'layout:entry:lost', 'region:footer',
+            "saved_section:{$section}"];
     }
 }
