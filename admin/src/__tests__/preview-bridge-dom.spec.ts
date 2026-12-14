@@ -280,6 +280,37 @@ function proseWrapper(id: string, field = 'body', html = '<p>hello</p>'): HTMLEl
   )
 }
 
+describe('a block that the theme cannot show', () => {
+  // What the server puts in its place (RenderContextExtension::undrawnBlock()).
+  const box = (id: string): HTMLElement =>
+    wrapper(id, '<div class="thallo-undrawn">Till: the current theme cannot show this block</div>')
+
+  it('is a leaf: selected and handled as any block, with nothing to write in or drop into', () => {
+    const w = box('undrawn00001')
+    document.body.append(w)
+    const inner = w.querySelector<HTMLElement>('.thallo-undrawn')!
+    inner.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+
+    expect(lastPost('thallo:block-select')).toMatchObject({ id: 'undrawn00001' })
+    expect(w.classList.contains('thallo-canvas-selected')).toBe(true)
+    const toolbar = inner.querySelector(':scope > .thallo-canvas-toolbar')!
+    expect(
+      [...toolbar.querySelectorAll('[data-action]')].map((b) => b.getAttribute('data-action')),
+    ).toEqual(['drag', 'move-up', 'move-down', 'duplicate', 'delete', 'add-after'])
+
+    posted.mockClear()
+    inner.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    expect(lastPost('thallo:edit-request')).toBeUndefined()
+    expect(document.querySelector('[contenteditable]')).toBeNull()
+    expect(w.querySelector('[data-thallo-slot], [data-thallo-edit-field]')).toBeNull()
+
+    toolbar
+      .querySelector('[data-action="delete"]')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(lastPost('thallo:block-delete-request')).toMatchObject({ id: 'undrawn00001' })
+  })
+})
+
 describe('tabs on the canvas', () => {
   // The runtime's tabs module skips the canvas, so the CSS radio floor drives the panels; the
   // bridge must let a label click reach its radio (every other in-block click is inert) and

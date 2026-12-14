@@ -39,13 +39,14 @@ looks healthy, or some checks failed. The command's exit status follows: a FAIL 
 | `environment` | `APP_ENV` against the host in `BASE_URL` | WARN when a public host runs in anything but production mode |
 | `database` | Connects with the credentials in `.env` | FAIL, with the connection error |
 | `workspaces` | Turning workspaces on or off that has stopped halfway. The row appears only then, because content cannot be changed until it is finished | WARN when the next step only has to be run, naming the command. FAIL when a step failed or something is missing, and it says what |
+| `undrawn-blocks` | Published pages, layouts, the header and the footer, for blocks that the theme in use has no template for. With workspaces on, each is looked at with its own theme | WARN, with the number of places and the blocks, for each workspace. Visitors see nothing in their place: switch the extension that has the block on again, put back a template deleted in the Theme editor, or choose a theme that shows it. It takes 10 seconds at most, and says when not all content was looked at. A workspace that is suspended or in the trash is not looked at, and is named |
 
 Five of those rows are conditional. `environment`, `document-root`, `asset-routing` and
 `api-routing` need a `.env` to read. The three web probes run only when `BASE_URL` names a public host — `localhost`,
 `127.0.0.1`, `::1`, `0.0.0.0` and any host ending in `.localhost`, `.local` or `.test` are treated
 as local and skipped — and they give no verdict at all when the host cannot be reached from the
 machine you run the command on. The `database` row appears only once the database is configured
-in `.env`.
+in `.env`, and `undrawn-blocks` only when it can be reached and is set up.
 
 `theme-vocabulary` checks the theme chosen on the **Appearance** page when the database can be
 reached, and the one `RENDER_THEME` names otherwise; the row says which it checked. `RENDER_THEME`

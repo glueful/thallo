@@ -25,6 +25,8 @@ use Thallo\Core\Content\Services\PublishService;
 use Thallo\Core\Http\Controllers\GeneralSettingsController;
 use Thallo\Core\Http\DTOs\UpdateGeneralSettingsData;
 use Thallo\Core\Settings\SettingsStore;
+use Thallo\Core\Setup\Doctor\Check;
+use Thallo\Core\Setup\Doctor\UndrawnBlocksCheck;
 use Thallo\Core\Tests\Integration\Themes\ThemeFolders;
 use Thallo\Core\Tests\Support\RetrofittedTenantTestCase;
 
@@ -169,6 +171,36 @@ final class ContentLossTenancyTest extends RetrofittedTenantTestCase
             $bodies[] = $body;
         }
         self::assertSame([$bodies[2], $bodies[2]], [$bodies[0], $bodies[1]]);
+    }
+
+    /** Each by its own theme, block types and content; a suspended one cannot be read, and is named. */
+    public function testDoctorCountsTheBlocksOfEachWorkspaceThatTheThemeCannotShow(): void
+    {
+        [$a, $b] = [self::$tenantAUuid, self::$tenantBUuid];
+        $names = $this->connection()->table('tenants')->get();
+        $names = array_column($names, 'name', 'uuid');
+        $check = $this->container()->get(UndrawnBlocksCheck::class);
+
+        $said = $check->run();
+        self::assertSame(Check::WARN, $said->status);
+        self::assertStringContainsString("{$names[$a]}: 2 places (", $said->message);
+        self::assertStringContainsString("{$names[$b]}: 2 places (", $said->message);
+        self::assertStringNotContainsString('Not looked at', $said->message);
+
+        self::assertSame(200, $this->choose($a, $this->theme(['templates/blocks/lostcard.twig' => 'card']))
+            ->getStatusCode());
+        $this->connection()->getPDO()->prepare("UPDATE tenants SET status = 'suspended' WHERE uuid = ?")
+            ->execute([$b]);
+        try {
+            $said = $check->run();
+        } finally {
+            $this->connection()->getPDO()->exec("UPDATE tenants SET status = 'active'");
+        }
+        self::assertSame(Check::OK, $said->status, $said->message);
+        self::assertStringContainsString(
+            "Not looked at, because suspended or in the trash: {$names[$b]}.",
+            $said->message,
+        );
     }
 
     public function testAThemeIsChosenAndConfirmedForOneWorkspace(): void

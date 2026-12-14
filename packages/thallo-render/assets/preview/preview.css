@@ -177,6 +177,26 @@
   font: 12px/1.4 system-ui, sans-serif;
   color: rgba(180, 83, 9, 0.95);
 }
+/* A block the theme has no template for: the stage's stand-in, which visitors never get. In the colours
+   of the text around it, so that it reads on a light page, a dark one and a coloured section alike. */
+.thallo-undrawn {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 8rem;
+  margin: 0.5rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px dashed currentColor;
+  border-color: color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: inherit;
+  font: 13px/1.5 system-ui, sans-serif;
+  letter-spacing: normal;
+  text-align: center;
+  text-transform: none;
+  overflow-wrap: anywhere;
+  cursor: default;
+}
 [data-thallo-block].thallo-canvas-hover > *,
 .thallo-canvas-hover-target { outline: 2px dashed rgba(37, 99, 235, 0.6); outline-offset: 2px; }
 [data-thallo-block].thallo-canvas-selected > *,

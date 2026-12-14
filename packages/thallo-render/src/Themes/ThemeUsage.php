@@ -287,8 +287,12 @@ final class ThemeUsage
         }
     }
 
-    /** @return list<array{uuid:?string, name:?string, active:bool, choice:string}> */
-    private function workspaces(): array
+    /**
+     * Every one, whatever it uses; `choice` is its stored setting, '' = none.
+     *
+     * @return list<array{uuid:?string, name:?string, active:bool, choice:string}>
+     */
+    public function workspaces(): array
     {
         if (!$this->hasWorkspaces()) {
             // The last one, as SettingsStore has it.

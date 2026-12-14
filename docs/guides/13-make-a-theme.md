@@ -226,6 +226,11 @@ The copy carries all of this already. Keep it as you rewrite the markup.
 - **Leave the block wrapper alone.** The engine marks blocks with `data-thallo-block` on the
   canvas; the editor finds them by that, never by your classes, which is why the classes are
   yours to change.
+- **A template for every block the site uses.** Thallo's own blocks fall back to the default theme's
+  templates, and a pack's to the pack's. A block type that someone made has only the template you give
+  it, `templates/blocks/<type>.twig`. Without one, visitors get nothing in its place, the stage shows a
+  box that says the theme cannot show the block, and choosing your theme asks first, with a list of the
+  places that use it.
 - **Behaviour is the pack's.** Keep `{{ runtime_script() }}` in a copied `layout.twig`: the
   carousel, tabs, navigation, colour mode and forms all run from it, so a theme needs no JavaScript
   of its own.

@@ -28,6 +28,7 @@ use Thallo\Contracts\Capability\Capability;
 use Thallo\Contracts\Capability\DeclaresCapabilities;
 use Thallo\Contracts\Capability\CapabilityRegistry;
 use Thallo\Contracts\Content\BlockEditableFieldResolver;
+use Thallo\Contracts\Content\BlockTypeLabels;
 use Thallo\Contracts\Content\FormSealer;
 use Thallo\Contracts\Content\LiveContentLock;
 use Thallo\Contracts\Content\RegionReader;
@@ -49,6 +50,7 @@ use Thallo\Contracts\Themes\ThemeActivationCheck;
 use Thallo\Contracts\Themes\ThemeBlockLoss;
 use Thallo\Contracts\Themes\ThemeChangeAuthority;
 use Thallo\Contracts\Themes\ThemeChangeLock;
+use Thallo\Contracts\Themes\UndrawnBlocks;
 use Thallo\Contracts\Navigation\MenuReader;
 use Thallo\Contracts\Content\RegionUpdated;
 use Thallo\Contracts\Navigation\MenuUpdated;
@@ -95,6 +97,7 @@ use Thallo\Render\Themes\ThemeGallery;
 use Thallo\Render\Themes\ThemeLock;
 use Thallo\Render\Themes\ThemeManagement;
 use Thallo\Render\Themes\ThemeReviews;
+use Thallo\Render\Themes\ThemeUndrawnBlocks;
 use Thallo\Render\Themes\ThemeUploads;
 use Thallo\Render\Themes\ThemeUsage;
 use Thallo\Render\Http\Controllers\TemplatesAdminController;
@@ -306,6 +309,10 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ThemeBlockLoss::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeBlockLoss'],
+            ],
+            UndrawnBlocks::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeUndrawnBlocks'],
             ],
             ThemeArchiveReader::class => [
                 'shared' => true,
@@ -701,6 +708,15 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
     public static function makeThemeBlockLoss(ContainerInterface $container): ThemeBlockLoss
     {
         return $container->get(TemplateBlockLoss::class);
+    }
+
+    public static function makeUndrawnBlocks(ContainerInterface $container): UndrawnBlocks
+    {
+        return new ThemeUndrawnBlocks(
+            $container->get(ThemeUsage::class),
+            $container->get(ThemeResolver::class),
+            $container->get(BlockTemplates::class),
+        );
     }
 
     /**
@@ -1433,6 +1449,8 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             styleRegistry: $container->has(BlockStyleRegistry::class)
                 ? $container->get(BlockStyleRegistry::class)
                 : null,
+            // The stage's box for a block without a template: soft-bound; null = named by its slug.
+            blockLabels: $container->has(BlockTypeLabels::class) ? $container->get(BlockTypeLabels::class) : null,
         );
     }
 

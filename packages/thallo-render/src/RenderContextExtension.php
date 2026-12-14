@@ -13,6 +13,7 @@ use Thallo\Contracts\Style\StyleSchema;
 use Thallo\Contracts\Style\StyleTargets;
 use Thallo\Contracts\Style\Vocabulary;
 use Thallo\Contracts\Content\BlockEditableFieldResolver;
+use Thallo\Contracts\Content\BlockTypeLabels;
 use Thallo\Contracts\Content\FormSealer;
 use Thallo\Contracts\Content\RegionReader;
 use Thallo\Contracts\Content\RichHtmlSanitizer;
@@ -170,6 +171,9 @@ final class RenderContextExtension extends AbstractExtension
      */
     private array $blockFrames = [];
 
+    /** @var array<string,string> what this render has asked for: slug => label ({@see undrawnBlock()}) */
+    private array $labelsOfUndrawn = [];
+
     /** @var array<string,bool> block types already logged this process (log ONCE per type) */
     private array $loggedBlockMisses = [];
 
@@ -311,6 +315,8 @@ final class RenderContextExtension extends AbstractExtension
         private readonly ?\Thallo\Render\Style\ColorsArtifacts $colorsArtifacts = null,
         /** The theme the site serves: its assets and its revision. Null = $themeAssetsDir, and no revision. */
         private readonly ?ThemeLocator $activeTheme = null,
+        /** Soft-bound: null → a block that the stage cannot draw goes by its slug. */
+        private readonly ?BlockTypeLabels $blockLabels = null,
     ) {
         $this->locale = $defaultLocale;
     }
@@ -2186,9 +2192,9 @@ final class RenderContextExtension extends AbstractExtension
      * Context per block: {block, data, entry, index, site} — `entry` and `site` are
      * the CALLER's (needs_context), read-only ambient state (`site` so identity
      * blocks like `logo` can fall back to the site name). Missing templates: prod = HTML comment,
-     * debug = visible placeholder; logged once per type per process. Malformed items
-     * and path-unsafe type slugs are skipped with the same once-per-type logging — a
-     * template never explodes over data. The block-type REGISTRY is never consulted
+     * debug = visible placeholder, the editor's stage = a labelled box whichever of the two;
+     * logged once per type per process. Malformed items and path-unsafe type slugs are skipped with
+     * the same once-per-type logging — a template never explodes over data. The block-type REGISTRY is never consulted
      * here: rendering is a pure template convention.
      *
      * Reference values inside `data` arrive EXPANDED (the target's published item —
@@ -2226,6 +2232,10 @@ final class RenderContextExtension extends AbstractExtension
                 $template = "blocks/{$type}.twig";
                 if (!$env->getLoader()->exists($template)) {
                     $this->logBlockMiss($type, "no template at {$template}");
+                    if ($this->annotateBlocks && is_string($item['id'] ?? null)) {
+                        $html[] = self::annotated($item['id'], $this->undrawnBlock($type));
+                        continue;
+                    }
                     $html[] = $this->debug
                         ? '<div style="border:1px dashed red;padding:.5rem">Missing block template: '
                             . htmlspecialchars($template, ENT_QUOTES) . '</div>'
@@ -2285,18 +2295,34 @@ final class RenderContextExtension extends AbstractExtension
                 } finally {
                     array_pop($this->blockFrames);
                 }
-                // Preview-only annotation (visual-canvas spec §2): successfully
-                // rendered instances with a string id only — missing-template
-                // comments/placeholders carry nothing selectable.
+                // Preview-only annotation (visual-canvas spec §2): without a string id there is
+                // nothing to select.
                 $html[] = $this->annotateBlocks && is_string($item['id'] ?? null)
-                    ? '<div class="thallo-preview-block" data-thallo-block="'
-                        . htmlspecialchars((string) $item['id'], ENT_QUOTES) . '">' . $rendered . '</div>'
+                    ? self::annotated($item['id'], $rendered)
                     : $rendered;
             }
             return implode('', $html);
         } finally {
             $this->blockDepth--;
         }
+    }
+
+    /** The element the stage finds, selects and drags a block by. */
+    private static function annotated(string $id, string $html): string
+    {
+        return '<div class="thallo-preview-block" data-thallo-block="' . htmlspecialchars($id, ENT_QUOTES) . '">'
+            . $html . '</div>';
+    }
+
+    /**
+     * What the editor's stage has in place of a block without a template: a box to select, edit, move and delete
+     * it by. What is inside the block has no place there; the outline has it.
+     */
+    private function undrawnBlock(string $type): string
+    {
+        $label = $this->labelsOfUndrawn[$type] ??= $this->blockLabels?->labelOf($type) ?? $type;
+        return '<div class="thallo-undrawn">' . htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+            . ': the current theme cannot show this block</div>';
     }
 
     /**
@@ -2347,6 +2373,7 @@ final class RenderContextExtension extends AbstractExtension
         $this->resetBlockFrames();
         $this->resetPriorityImageClaim();
         $this->emittedBlockScripts = [];
+        $this->labelsOfUndrawn = [];
         $this->motionNeeded = false;
         $this->markdownMemo = [];
         $this->setAssetContext(null, null);

@@ -60,6 +60,11 @@ What is proven, in Chromium:
   names the page, goes through once the list is confirmed, and the block is gone from the page until
   the old theme is chosen again.
 
+- `undrawn-block` — a page with a block that the theme has no template for: its labelled box on the
+  stage is selected, its field edited in the panel, the block is moved by the keyboard and by its
+  grip, and deleted. Nothing in the box can be typed in, and the box reads on a light page and a dark
+  one.
+
 - `workspace-switch` — a site with two workspaces, with made-up answers: on each page that saves
   something of a workspace, another one is selected by hand, with and without edits, and the workspace
   is lost. Nothing is ever written to the other workspace, edits are asked about or kept on the

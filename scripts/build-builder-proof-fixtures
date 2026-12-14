@@ -1310,6 +1310,56 @@ try {
     $shopSeed->restoreTenant($shopTenant);
 }
 
+// A page with a block that the theme has no template for (undrawn-block.spec.ts): the same entry's draft,
+// seeded, captured and rolled back, so that no other proof has the block or its type.
+$undrawnOut = $out . '/undrawn';
+if (!is_dir($undrawnOut) && !mkdir($undrawnOut, 0755, true)) {
+    fwrite(STDERR, "cannot create {$undrawnOut}\n");
+    exit(1);
+}
+try {
+    $db->transaction(static function () use ($container, $blockTypes, $entries, $entryUuid, $page, $undrawnOut, $get, $post): void {
+        $blockTypes->create(['slug' => 'till', 'label' => 'Till', 'schema' => [
+            ['name' => 'title', 'type' => 'string'],
+            ['name' => 'inner', 'type' => 'blocks'],
+        ]]);
+        $heading = static fn (string $id, string $text): array => ['id' => $id, 'type' => 'heading',
+            'data' => ['text' => $text, 'level' => '2'], 'settings' => []];
+        $entries->saveDraft($entryUuid, 'en', ['title' => 'With a till', 'body' => [
+            $heading('tillhead0001', 'Before the till'),
+            ['id' => 'till00000001', 'type' => 'till', 'data' => [
+                'title' => 'Counter one',
+                'inner' => [$heading('tillinner001', 'In the till')],
+            ], 'settings' => []],
+            $heading('tillhead0002', 'After the till'),
+        ]], (int) $page['schema_version'], (int) ($entries->findDraft($entryUuid, 'en')['lock_version'] ?? 0), null);
+
+        $mint = (string) $container->get(PreviewController::class)
+            ->mint(new MintPreviewData(), $post('/x'), $entryUuid, 'en')->getContent();
+        $token = (string) (json_decode($mint, true)['data']['token'] ?? '');
+        $canvas = $container->get(RenderController::class)
+            ->preview(Request::create('/_preview/' . $token . '?canvas=1', 'GET'), $token);
+        if ($canvas->getStatusCode() !== 200) {
+            throw new RuntimeException("the canvas answered {$canvas->getStatusCode()}");
+        }
+        foreach ([
+            'mint.json' => $mint,
+            'canvas.html' => (string) $canvas->getContent(),
+            'draft.json' => (string) $container->get(EntryController::class)
+                ->getDraft($get('/x'), $entryUuid, 'en')->getContent(),
+            'block-types.json' => (string) $container->get(BlockTypeController::class)->index($get('/x'))->getContent(),
+        ] as $name => $body) {
+            file_put_contents("{$undrawnOut}/{$name}", $body);
+        }
+        throw new LayoutFixturesWritten();
+    });
+} catch (LayoutFixturesWritten) {
+    // Written, and rolled back.
+} catch (Throwable $e) {
+    fwrite(STDERR, 'the undrawn block fixtures failed: ' . $e::class . ': ' . $e->getMessage() . "\n");
+    exit(1);
+}
+
 // The library with Commerce off (shop-patterns.spec.ts): the server's own answer from a second boot
 // under a capability override — the same boot the integration tests use for it — restored after.
 // Commerce is an activation capability, so its stored switch wins over the override: the boot

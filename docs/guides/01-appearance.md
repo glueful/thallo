@@ -40,6 +40,19 @@ on an install whose renderer serves no theme list, and Appearance then opens on 
 theme does not have. The message under the cards names the template and what it is missing. Correct
 the template, or delete your change, and save again.
 
+**A theme may not show every block you use.** Thallo's own blocks show in every theme. A block type
+that came with your old theme, or that you made, may have no template in the new one. **Save** then looks
+for those blocks in your pages, layouts, header and footer, and lists what visitors would no longer see.
+Nothing is saved yet. Tick **Hide these blocks from visitors** and press **Save** again to go on, or
+press the **Keep** button to stay with the theme you have. Your content is never changed, so choosing the
+old theme again brings everything back.
+
+In the [Design view](../concepts/03-design-view.md) such a block is a box that says, for example,
+**Testimonial: the current theme cannot show this block**. Visitors do not see the box. Select it to edit
+its fields, to move it or to delete it, as you would any other block. Blocks inside it are not on the
+stage; open them in the **Outline** tab. `php glueful thallo:doctor` counts the published blocks that the
+theme cannot show.
+
 What a theme is, and how to make one: [themes](../concepts/04-themes.md) and
 [make your own theme](13-make-a-theme.md).
 
