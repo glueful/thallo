@@ -143,6 +143,7 @@ vi.mock('@/composables/useAppearanceChanges', () => ({
 }))
 
 import AppearancePage from '@/pages/appearance/index.vue'
+import { unsaved } from '@/composables/useUnsaved'
 
 config.global.stubs = { ...config.global.stubs, Tooltip: { template: '<div><slot /></div>' } }
 
@@ -631,6 +632,111 @@ describe('Appearance › Theme colors › palette', () => {
     expect(rowNames(w)).toEqual(['Amber', 'Blush'])
     expect(w.find('[data-test="appearance-tab-dirty-colours"]').exists()).toBe(true)
     expect(sentList(await savedPayload(w)).base).toBe(4)
+  })
+
+  /** Saves the list with `Amber` in it; `meanwhile` happens before the answer. */
+  async function saveSlowly(
+    meanwhile: (w: ReturnType<typeof mount>) => Promise<void>,
+    hasSky = false,
+  ) {
+    const w = await mountAppearance({ theme_brand_colors: STORED }, { schemaPalette: GOLD_ROSE })
+    await rename(w, 4, 'Amber')
+    if (hasSky) await addSky(w)
+    let resolve!: (v: unknown) => void
+    saveMock.mockReset().mockReturnValue(new Promise((r) => (resolve = r)))
+    await w.find('[data-test="appearance-save"]').trigger('click')
+    await meanwhile(w)
+    await flushPromises()
+    resolve({
+      ...settings(),
+      theme_brand_colors: stored(
+        4,
+        [
+          [4, 'Amber', '#8a6a2a'],
+          [1, 'Rose', '#c98a8a'],
+          ...(hasSky ? [[8, 'Sky', '#38bdf8'] as [number, string, string]] : []),
+        ],
+        [[7, 'Teal']],
+      ),
+    })
+    await flushPromises()
+    return w
+  }
+  const reversed = async (w: ReturnType<typeof mount>) => {
+    const draggable = w.findComponent({ name: 'VueDraggable' })
+    draggable.vm.$emit('update:modelValue', [...draggable.props('modelValue')].reverse())
+  }
+
+  it.each([
+    ['edited', (w) => rename(w, 1, 'Blush'), ['Amber', 'Blush']],
+    ['edited again', (w) => rename(w, 4, 'Honey'), ['Honey', 'Rose']],
+    ['put back to what it was', (w) => rename(w, 4, 'Gold'), ['Gold', 'Rose']],
+    ['added', (w) => addSky(w), ['Amber', 'Rose', 'Sky']],
+    ['moved', reversed, ['Rose', 'Amber']],
+  ] as [string, (w: ReturnType<typeof mount>) => Promise<void>, string[]][])(
+    'asks before the page is left, where a row was %s while a save ran',
+    async (_, change, names) => {
+      const w = await saveSlowly(change)
+      expect(rowNames(w)).toEqual(names)
+      expect(unsaved()).toEqual(['Appearance'])
+      expect(w.find('[data-test="appearance-tab-dirty-colours"]').exists()).toBe(true)
+    },
+  )
+
+  it('has nothing unsaved where a row came back that was removed while a save ran', async () => {
+    const w = await saveSlowly(
+      (page) => page.find('[data-test="brand-row-remove"]').trigger('click'),
+      true,
+    )
+    expect(rowNames(w)).toEqual(['Amber', 'Rose', 'Sky'])
+    expect(unsaved()).toEqual([])
+    expect(w.find('[data-test="appearance-tab-dirty-colours"]').exists()).toBe(false)
+  })
+
+  it('has nothing unsaved where nothing was changed while a save ran', async () => {
+    await saveSlowly(async () => {}, true)
+    expect(unsaved()).toEqual([])
+  })
+
+  it('keeps an edit unsaved that was made while another row was removed', async () => {
+    const w = await saveSlowly(async (page) => {
+      await page.find('[data-test="brand-row-remove"]').trigger('click')
+      await rename(page, 1, 'Blush')
+    }, true)
+    expect(rowNames(w)).toEqual(['Amber', 'Blush', 'Sky'])
+    expect(unsaved()).toEqual(['Appearance'])
+  })
+
+  it('keeps a row unsaved that a save left out, as it has no colour yet', async () => {
+    const w = await mountAppearance({ theme_brand_colors: STORED }, { schemaPalette: GOLD_ROSE })
+    await w.find('[data-test="brand-add"]').trigger('click')
+    await lastName(w).setValue('Sky')
+    await w.find('[data-test="appearance-save"]').trigger('click')
+    await flushPromises()
+    expect(rowNames(w)).toEqual(['Gold', 'Rose', 'Sky'])
+    expect(unsaved()).toEqual(['Appearance'])
+  })
+
+  it.each([
+    ['nothing else', false, []],
+    ['another row changed too', true, ['Appearance']],
+  ])('a colour cleared while a save ran is not unsaved work: %s', async (_, isRenamed, names) => {
+    const w = await mountAppearance({ theme_brand_colors: STORED }, { schemaPalette: GOLD_ROSE })
+    let resolve!: (v: unknown) => void
+    saveMock.mockReset().mockReturnValue(new Promise((r) => (resolve = r)))
+    await w.find('[data-test="appearance-save"]').trigger('click') // sends no colours
+    if (isRenamed) await rename(w, 1, 'Blush')
+    await w.find('[data-test="brand-row-clear"]').trigger('click')
+    await flushPromises()
+    w.findComponent({ name: 'ClearBrandDialog' }).vm.$emit('done', {
+      cleared: 4,
+      brandColors: stored(4, [[1, 'Rose', '#c98a8a']], [[4, 'Gold']]),
+    })
+    await flushPromises()
+    resolve(settings())
+    await flushPromises()
+    expect(rowNames(w)).toEqual([isRenamed ? 'Blush' : 'Rose'])
+    expect(unsaved()).toEqual(names)
   })
 
   it('settings arriving after mount install the rows and their revision together', async () => {

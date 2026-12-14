@@ -744,6 +744,8 @@ async function store(confirmation: string | null, isPressed = false): Promise<vo
       seen.value = newer(seen.value, committed)
     }
     saved(sent)
+    // adopt() above took in the rows with what was changed in them while the save ran.
+    if (!matches(brandRows.value, editBase.value)) dirty.value = true
     appearanceChanges.notify('appearance')
     success('Appearance saved', 'Changes apply on the next page view.')
   } catch (e) {

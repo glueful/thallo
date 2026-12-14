@@ -138,6 +138,7 @@ export function useContentLoss(
     note.value = ''
     problem.value = ''
     isGone = false
+    isOld.value = false
     if (!found.complete) return
     asked.value = FIRST_ROWS
     if (found.asks) {

@@ -42,6 +42,7 @@ vi.mock('vue-router/auto', async (importOriginal) => ({
 
 import AppearancePage from '@/pages/appearance/index.vue'
 import ContentLossNotice from '@/components/ContentLossNotice.vue'
+import { unsaved } from '@/composables/useUnsaved'
 
 const RouterLink = { props: ['to'], template: '<a :href="to"><slot /></a>' }
 config.global.stubs = {
@@ -107,7 +108,16 @@ const would = (found: ContentLoss) =>
     code: 'CONTENT_WOULD_DISAPPEAR',
     loss: found,
   })
-const saved = () => ok({ settings: SETTINGS })
+/** The stored brand colours, where a spec has any. */
+let brands: Record<string, string> = {}
+const brandList = (revision: number, name: string) => ({
+  theme_brand_colors: JSON.stringify({
+    revision,
+    colors: [{ id: 4, name, hex: '#8a6a2a' }],
+    removed: [],
+  }),
+})
+const saved = () => ok({ settings: { ...SETTINGS, ...brands } })
 const gone = () => no(404, 'This search is not there any more. Start again.')
 
 type Answer = Response | Promise<Response>
@@ -141,6 +151,7 @@ let languages = [{ code: 'en', name: 'English', enabled: true }]
 beforeEach(() => {
   calls = []
   noThemes = false
+  brands = {}
   answers = { save: [], goOn: [], rows: [] }
   languages = [{ code: 'en', name: 'English', enabled: true }]
   nav.route.query = {}
@@ -619,6 +630,56 @@ describe('saving a theme', () => {
     answers.save = [saved()]
     await press(SAVE)
     expect(saves()[3]).toMatchObject({ theme: 'aurora', site_logo: 'blob00000042' })
+  })
+
+  it('keeps a brand colour unsaved that was changed while it looked', async () => {
+    const late = pending()
+    brands = brandList(1, 'Gold')
+    answers.save = [would(looking('search000001', 10))]
+    answers.goOn = [late.promise]
+    const { choose, press, at } = await open()
+    const rename = async (name: string) => {
+      const field = at('brand-row-4-name')
+      await (field.element.matches('input') ? field : field.find('input')).setValue(name)
+      await settle()
+    }
+    await rename('Amber')
+    await choose('aurora')
+    await press(SAVE)
+    await rename('Honey')
+    brands = brandList(2, 'Amber')
+    answers.save = [saved()]
+    late.answer(ok({ loss: loss({ asks: false }) }))
+    await settle()
+    const names = () =>
+      saves().map((body) => JSON.parse(String(body.theme_brand_colors)).colors[0].name)
+    expect(names()).toEqual(['Amber', 'Amber'])
+    expect(notify.success).toHaveBeenCalledOnce()
+    expect(unsaved()).toEqual(['Appearance'])
+    answers.save = [saved()]
+    await press(SAVE)
+    expect(names()[2]).toBe('Honey')
+  })
+
+  it('shows the new list where the old one was given up while it was saved', async () => {
+    const [refusal, more] = [pending(), pending()]
+    answers.save = [would(loss({ totals: { seen: 60, drafts: 0, saved_sections: 0 } }))]
+    answers.rows = [more.promise]
+    const { choose, press, tick, at, said, isSaveOff } = await open()
+    await choose('aurora')
+    await press(SAVE)
+    await press('content-loss-all')
+    await tick()
+    answers.save = [refusal.promise]
+    await press(SAVE)
+    more.answer(gone())
+    await settle()
+    refusal.answer(would(loss({ search: 'search000002', rows: [row({ title: 'Prices' })] })))
+    await settle()
+    expect(said()).not.toContain('too old')
+    expect(said()).toContain('Prices')
+    expect(at('content-loss-tick').exists()).toBe(true)
+    expect(isSaveOff()).toBe(true)
   })
 
   it('saves the form as it is by then, where Save is pressed after the tick', async () => {
