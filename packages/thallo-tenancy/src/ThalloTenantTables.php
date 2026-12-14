@@ -31,6 +31,10 @@ namespace Thallo\Tenancy;
  *      reconciles only a `content_type_uuid` it reached through the owning tenant's context, so
  *      registry access is gated by owned-table authorization, not by the weaker assumption that a
  *      tenant "only knows" its own uuids.
+ *
+ * `block_searches` is not owned either: one search for what a change of theme would hide covers every
+ * workspace the change reaches. A row is found only by the user who started it, has ids and no content, and
+ * lives an hour; titles are looked up per request, inside the workspace they belong to.
  */
 final class ThalloTenantTables
 {

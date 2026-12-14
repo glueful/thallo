@@ -35,6 +35,15 @@ const activeMigration = computed(
 )
 defineExpose({ activeMigration })
 
+/** Where else it is used, beside entries. */
+const otherPlaces = computed(() =>
+  [
+    { label: 'Layouts', count: usage.value?.layouts ?? 0 },
+    { label: 'Header and footer', count: usage.value?.regions ?? 0 },
+    { label: 'Saved sections', count: usage.value?.saved_sections ?? 0 },
+  ].filter((place) => place.count > 0),
+)
+
 const deletable = computed(() => (usage.value?.total ?? 1) === 0 && activeMigration.value === null)
 
 // ── Hard delete ────────────────────────────────────────────────────────────────
@@ -139,17 +148,19 @@ async function declareMigration() {
       <div v-if="usageStatus === 'pending'"><USkeleton class="h-8" /></div>
       <template v-else-if="usage">
         <p class="text-sm text-muted" data-testid="block-usage-total">
-          Used in <strong>{{ usage.total }}</strong> current draft{{
-            usage.total === 1 ? '' : 's'
-          }}/publication{{ usage.total === 1 ? '' : 's' }}.
+          Used in <strong>{{ usage.total }}</strong> place{{ usage.total === 1 ? '' : 's' }}.
         </p>
-        <ul v-if="usage.per_type.length" class="space-y-1 text-sm">
+        <ul v-if="usage.per_type.length || otherPlaces.length" class="space-y-1 text-sm">
           <li v-for="row in usage.per_type" :key="row.type">
             <span class="font-medium">{{ row.type }}</span
             >: {{ row.drafts }} draft(s), {{ row.publications }} publication(s)
             <span v-if="row.sample.length" class="text-muted">
               — e.g. {{ row.sample.map((s) => s.title ?? s.entry_uuid).join(', ') }}
             </span>
+          </li>
+          <li v-for="place in otherPlaces" :key="place.label" data-testid="block-usage-other">
+            <span class="font-medium">{{ place.label }}</span
+            >: {{ place.count }}
           </li>
         </ul>
         <p v-if="usage.allowlists.length" class="text-xs text-muted">

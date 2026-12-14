@@ -396,7 +396,7 @@ export interface paths {
     post?: never
     /**
      * Hard-delete an UNUSED block type
-     * @description Destructive cleanup for unused/mistaken types only (block-migrations spec §6): refuses while any current draft/publication uses the type (the usage scan re-runs server-side) or while a migration is active. No force flag — deactivate is the editorial path.
+     * @description Destructive cleanup for unused/mistaken types only (block-migrations spec §6): refuses while any current draft/publication, layout, region or saved section uses the type (the usage scan re-runs server-side) or while a migration is active. No force flag — deactivate is the editorial path.
      */
     delete: operations['deleteV1AdminBlocktypesBySlug']
     options?: never
@@ -506,7 +506,7 @@ export interface paths {
     }
     /**
      * Block type usage across current content
-     * @description On-demand scan of current drafts + pinned publications (non-deleted entries, archived included, nested blocks counted). Historical versions never count. Content-type blockTypes picker allowlists are reported but never gate deletion.
+     * @description On-demand scan of current drafts + pinned publications (non-deleted entries, archived included, nested blocks counted), layouts, the header and footer, and saved sections. Historical versions never count. Content-type blockTypes picker allowlists are reported but never gate deletion.
      */
     get: operations['getV1AdminBlocktypesBySlugUsage']
     put?: never
@@ -9000,7 +9000,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description Usage counts per content type, samples, and allowlist appearances. */
+      /** @description Usage counts per content type with samples, counts of `layouts`, `regions` and `saved_sections`, the `total`, and allowlist appearances. */
       200: {
         headers: {
           [name: string]: unknown

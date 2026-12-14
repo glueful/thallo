@@ -39,6 +39,8 @@ final class ThalloTenantTablesTest extends TestCase
         self::assertNotContains('thallo_system_flags', ThalloTenantTables::tableNames());
         // Scheduled-task outcomes are install-wide: one scheduler serves every tenant.
         self::assertNotContains('thallo_scheduler_task_outcomes', ThalloTenantTables::tableNames());
+        // One search for what a change would hide can cover several workspaces, and a command has none.
+        self::assertNotContains('block_searches', ThalloTenantTables::tableNames());
     }
 
     public function testSettingsIsInstanceNotDefinition(): void

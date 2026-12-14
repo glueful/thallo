@@ -5,6 +5,14 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [Unreleased]
+
+### Changed
+- **The usage of a block type counts every place it is used.** Settings › Block types showed only drafts and
+  published pages. It now counts layouts, the header and footer, and saved sections too. A block type that
+  is used only in one of those can no longer be deleted, because that place would lose the block: take it
+  out there first.
+
 ## [1.0.0-beta.122] - 2026-12-14 — Developer Preview
 
 Upload a theme in the admin, replace it with a newer version, go back, download it or delete it.

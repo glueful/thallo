@@ -153,6 +153,7 @@ export function useBlockTypeMutations() {
 const base = () => `${runtimeConfig.apiBase}/block-types`
 
 export interface BlockTypeUsage {
+  /** Every place that uses it: deleting needs 0. */
   total: number
   per_type: {
     type: string
@@ -161,6 +162,10 @@ export interface BlockTypeUsage {
     sample: { entry_uuid: string; title: string | null }[]
   }[]
   allowlists: string[]
+  layouts: number
+  /** The header and the footer. */
+  regions: number
+  saved_sections: number
 }
 
 export async function fetchBlockTypeUsage(slug: string): Promise<BlockTypeUsage> {
