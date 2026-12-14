@@ -1,6 +1,6 @@
 # Blocks and starter pages in a theme — design
 
-Status: direction approved 2026-12-14, with six corrections, which are worked in. Follows
+Status: direction approved 2026-12-14, with six corrections and eight amendments to the plan, which are worked in. Follows
 [theme upload and download](2026-12-12-theme-upload-design.md), whose non-goal "carrying content in a
 theme" this replaces for blocks and starter pages alone.
 
@@ -261,7 +261,7 @@ order, under the lock on theme changes:
 2. Any conflict refuses the change. The message names the workspace, the block and why. The theme
    selection, the theme's files and every block stay as they were.
    A block migration that is running or has failed for one of these blocks refuses it too, until it is done.
-3. For a new version, put its files in place and note it in the theme's record as **waiting** (below).
+3. For a new version, put its files in place and note it beside the theme's record as **waiting** (below).
    Visitors get nothing of it yet.
 4. In one transaction: take the lock on live content (see *Before content disappears*) and look again at what
    would disappear; read the block types again and lock them, and stop if one is no longer as it was in step
@@ -274,15 +274,18 @@ order, under the lock on theme changes:
 The choice of a theme is in the database, so it commits together with the blocks. The version of a theme is
 in a file, `themes/.installed/{name}.json`, and the two cannot be written as one. So the file never decides:
 
-- The record gets `pending`: the version, its revision, and the id of the change. `current` stays what it was.
+- A note beside the record, `themes/.installed/{name}.waiting.json`, says what is waiting: the version, its
+  revision, and the id of the change. The record itself is not touched, so a Thallo from before this, which
+  does not know the note, reads it as ever.
 - A new table, one for the whole installation, has a row with that id **only once the transaction has
   committed**, because the transaction writes it.
-- Whoever opens a theme with a `pending` looks for the row. There: the waiting version is served. Not there,
+- Whoever opens a theme with such a note looks for the row. There: the waiting version is served. Not there,
   or the database cannot be asked: **the last confirmed version is.** That is one query, and only while
   something is waiting. A request keeps its answer to its end, as today.
 - Whoever next holds the lock on theme changes exclusively settles the record first. Holding it, they know
-  that nobody is in the middle of one: with the row, the waiting version becomes current; without it, it is
-  taken out of the record and its files are cleared away. Thallo's scheduled tasks do this too, and
+  that nobody is in the middle of one: with the row, the waiting version becomes current; without it, the
+  note goes, and the files that were copied for it. A version that was only to be restored stays. Where the
+  database cannot say, nothing is settled. Thallo's scheduled tasks do this too, and
   `thallo:doctor` names a version that waits for long. A public request never writes.
 
 So wherever it stops, the site is whole:
@@ -294,7 +297,7 @@ So wherever it stops, the site is whole:
 | After the commit, before the record is settled | The new version, with its blocks | On the Appearance page, the new version |
 
 The transaction writes only to the database, so the framework may repeat it after a deadlock; the files are
-not touched again. A record without `pending` is read as now. A new version that writes no block to any
+not touched again. A theme without a note is read as now. A new version that writes no block to any
 workspace has nothing to keep in step and is put in place as now, without the table: one that is live
 nowhere, and one without block changes. Where it would hide something, its record is written while the lock
 on live content is held.
@@ -397,13 +400,13 @@ workspace would really use them. This covers every theme, also those with none o
   a link to it. The first 50 are shown, with the totals and **Show all**. A block that the current theme cannot show either is listed
   apart, and asks for nothing.
 - If anything that visitors see is affected, the owner ticks **Hide these blocks from visitors**. A draft that
-  is scheduled to be published counts as seen, and is listed with its date: a schedule publishes the draft as
+  is scheduled to be published counts as seen, also while the scheduler has begun with it, and is listed with its date: a schedule publishes the draft as
   it is then. Other drafts and saved sections are listed and need no tick.
 - Whoever may not read content, or not that workspace, gets the numbers and the names of the blocks, but no
   titles and no links. A Replace needs `templates.manage` alone.
 
 The confirmation is tied to **everything that visitors would lose**, also beyond the first 50: each place and
-the version of it that was read. If that is no longer the same, Thallo shows the new list and asks again.
+what was read there, down to a version that an import rewrote without giving it another id. If that is no longer the same, Thallo shows the new list and asks again.
 
 ### Nothing is published in between
 
@@ -414,7 +417,7 @@ content**, a PostgreSQL advisory lock that lasts as long as the transaction:
 - Everything that changes what visitors see takes it **shared**, in the transaction that writes: publish,
   scheduled publish, going back to an older version, saving or removing a layout, saving the header or
   footer, importing content, starter content, and the jobs that rewrite published content. So do scheduling
-  a page, and saving or restoring a draft that has a schedule. They do not wait for one another.
+  a page, and every save of a draft: one without a schedule may get one in the same moment. They do not wait for one another.
 - A change of theme that could hide something takes it **exclusively**, as the first thing in its
   transaction. It then looks again, at what has changed since the list was made, and only then writes and
   commits. A publish that came first is in the list, which then asks again. One that comes later waits for
@@ -495,6 +498,9 @@ author that the page's words and pictures go to whoever gets the zip.
 Downloading a theme needs `templates.manage`, and that stays enough for the theme's own files, as now. A page,
 a draft, a picture, and a block as the site has it are the workspace's content. Choosing them **also** needs
 the permission that opens them elsewhere in the admin, `content.view` today, in the workspace they are in.
+
+The zip holds exactly what was reviewed: if a page, draft, block, template or picture has changed since, there
+is no zip, and the review is asked for again.
 
 The server decides this, separately for each request: the list to choose from, the review, and the zip. It
 asks for every entry and every picture, and again when the zip is made, so neither a page's id sent by hand
@@ -597,7 +603,7 @@ fit to release. Part 2 starts after Part 1 is approved.
 **1C**
 - With three workspaces on a theme and a conflict in the last, nothing has changed in any of them, nor the
   choice, nor the files. The same for a failure at each step.
-- **A public request between the note in the theme's record and the commit** gets the old version, whole; one
+- **A public request between the note and the commit** gets the old version, whole; one
   right after the commit gets the new version with its blocks, though the record is not settled. The same with
   the process killed at each of these points, and for a page, an asset and a cached page. The next change, and
   the scheduled tasks, settle the record.

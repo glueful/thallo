@@ -8,7 +8,7 @@
 
 **Tech Stack:** PHP 8.4, Twig 3, PostgreSQL, PHPUnit, Vue 3 + TypeScript (vitest), Playwright (`admin/e2e`).
 
-**Spec:** `docs/internal/superpowers/specs/2026-12-14-theme-blocks-and-pages-design.md` (direction approved 2026-12-14; the six corrections are worked in). Where this plan and the spec differ, the spec wins.
+**Spec:** `docs/internal/superpowers/specs/2026-12-14-theme-blocks-and-pages-design.md` (direction approved 2026-12-14; the six corrections, and the eight amendments to this plan, are worked in). Where this plan and the spec differ, the spec wins.
 
 ## Global Constraints
 
@@ -17,7 +17,7 @@
 - **The boundary:** `packages/thallo-render` never imports `Thallo\Core\`, and core never imports `Thallo\Render\` (`scripts/check-pack-boundaries.php`). What crosses is an interface or value object in `packages/thallo-contracts/src/`.
 - **Lock order:** theme changes (outside any transaction) → palette row → **live content** → document locks → rows. `docs/internal/palette-lock-order.md` is the authority and is updated in the same commit as the code.
 - **Nothing decided under a lock uses a value read before it.**
-- **A transaction here writes only to the database**, because `Connection::transaction()` may run its callback again. Files are moved before it and settled after it.
+- **A transaction here writes only to the database**, because `Connection::transaction()` runs its callback again after a deadlock and after a lost connection. Files are moved before it and settled after it. The one exception goes through `LiveContentLock::changeFilesWhileNobodyWrites()`, which never repeats anything (Tasks 1 and 5).
 - **A public request never writes** and never repairs.
 - **Limits:** 100 block files, 50 page files, 262144 bytes each, 500 blocks in a page, `BlockDepth::MAX` nesting. Wait for the live content lock: 10 s. List shown: 50 rows.
 - **`default`:** only with `required: true`, only on `string`, `text` (plain), `number`, `boolean`, `datetime`, `enum`, never with `multiple`. "No value" = absent, null, `''`, `[]`. `false` and `0` are values. Never written to content.
@@ -32,7 +32,7 @@
 
 Likely to bite someone, and each pinned by a test in the named task:
 
-1. A publish that lands in the instant between the last look and the commit (Task 4).
+1. A publish that lands in the instant between the last look and the commit, also one that the scheduler has claimed already (Task 4).
 2. PHP killed, or the database gone, between noting a waiting version and the commit, with visitors arriving (Task 12).
 3. Going A → B → A after somebody published under B without A's required field (Task 11).
 4. Somebody with `templates.manage` alone reading the title of a draft out of a review, or a page out of a zip (Tasks 5, 20).
@@ -43,7 +43,7 @@ Likely to bite someone, and each pinned by a test in the named task:
 
 | Where | File | Responsibility |
 |---|---|---|
-| contracts `Content/` | `LiveContentLock`, `LiveContentBusy` | The lock both sides meet on |
+| contracts `Content/` | `LiveContentLock`, `LiveContentBusy`, `LiveContentLost` | The lock both sides meet on |
 | contracts `Themes/` | `ThemeBlockLoss`, `ContentLossSearch`, `ContentLoss`, `ContentWouldDisappear` | What a change would hide, and its confirmation |
 | contracts `ThemeBlocks/` | `BlockDefinition`, `StarterPage`, `ThemeParts`, `ThemePartsReader`, `BlockRegistry`, `BlockPlan`, `BlockConflict`, `BlockDefaults`, `ThemeBlocksOfChoice`, `ThemeBlockOffer`, `ThemeInEffect`, `ContentExport` | What a theme brings, and what core does with it |
 | core `Content/Live/` | `PgLiveContentLock` | The lock |
@@ -67,8 +67,8 @@ Likely to bite someone, and each pinned by a test in the named task:
 ### Task 1: The lock on live content
 
 **Files:**
-- Create: `packages/thallo-contracts/src/Content/LiveContentLock.php`, `LiveContentBusy.php`; `core/src/Content/Live/PgLiveContentLock.php`
-- Modify: `VersionRepository` (`pin`, `unpin`), `RegionRepository` (`saveExpected`, `save`), `LayoutRepository` (every write), `ScheduleRepository::schedule`, `EntryRepository` (`saveDraft`, `discardDraft` and the restore, only for an entry and locale with a pending schedule), `ContentImporter`, `RegionsSource::persist`, `LayoutsSource::persist`, `EntryDraftsSource::persist`; `PublishService::publishInternal`, `rollback`, `unpublish`, `RegionSaver`, `LayoutSaver`, `BackfillRunner`, `BlockBackfillRunner` (first in their transaction); `docs/internal/palette-lock-order.md`; `.github/workflows/ci.yml` (shard N)
+- Create: `packages/thallo-contracts/src/Content/LiveContentLock.php`, `LiveContentBusy.php`, `LiveContentLost.php`; `core/src/Content/Live/PgLiveContentLock.php`
+- Modify: `VersionRepository` (`pin`, `repoint`, `unpin`), `RegionRepository` (`saveExpected`, `save`), `RegionKind` (its own `update`), `LayoutRepository` (every write), `ScheduleRepository::schedule`, `EntryRepository` (`saveDraft`, `createLocaleDraft` with and without `$overwrite`, `discardDraft`), `ContentImporter` (every record: one of an entry can also take it out of the trash), `BackfillRunner`'s own draft update, `RegionsSource::persist`, `LayoutsSource::persist`, `EntryDraftsSource::persist`, `EntryVersionsSource::persist` (rewrites a version in place); `PublishService::publishInternal`, `rollback`, `unpublish`, `RegionSaver`, `LayoutSaver`, `BackfillRunner`, `BlockBackfillRunner` (first in their transaction); `docs/internal/palette-lock-order.md`; `.github/workflows/ci.yml` (shard N)
 - Test: `tests/Integration/ThemeBlocks/LiveContentLockTest.php`; extend `tests/Unit/Content/Palette/LockOrderDocTest.php`
 
 **Interfaces, produces:**
@@ -83,10 +83,22 @@ interface LiveContentLock
      * @throws LiveContentBusy after 10 s; @throws \LogicException when this transaction already holds it shared
      */
     public function whileNobodyWrites(callable $work): mixed;
+    /**
+     * For a change that is a file. Holds it exclusively in a transaction of its own that writes nothing, and
+     * NEVER repeats anything: `$check` runs once, the database is asked whether the lock is still held, and
+     * `$change` runs at most once. Lost before `$change`: LiveContentLost, nothing changed. Lost during or
+     * after it: the change stands, its answer is returned, and `$wasLost` is called.
+     * @throws LiveContentBusy; @throws LiveContentLost; @throws \LogicException when a transaction is open
+     */
+    public function changeFilesWhileNobodyWrites(callable $check, callable $change, ?callable $wasLost = null): mixed;
 }
 ```
 
 Key `crc32('thallo:live-content') & 0x7FFFFFFF`, with no tenant in it, like the region lock. `whileWriting` uses `pg_advisory_xact_lock_shared`; `whileNobodyWrites` polls `pg_try_advisory_xact_lock` every 100 ms, so that a waiting change never holds up a publish. The storage classes take it themselves, so a writer cannot forget it; the writers take it first as well, so that the order holds.
+
+`changeFilesWhileNobodyWrites` uses `getTransactionManager()->begin()`, `commit()` and `rollback()` directly. `Connection::transaction()` would repeat the callback after a deadlock or a reconnect.
+
+**Every draft write takes it shared, with or without a schedule.** Skipping it for a draft without one would be a decision that a schedule made in the same moment proves wrong. It costs one statement and waits only while a theme change commits. So there is nothing left to coordinate. The only exception is `createEntry()`: nobody can schedule an entry that is not committed yet.
 
 - [ ] **Step 1: Write the failing tests** (two real connections through `ChildProcesses`)
 
@@ -95,7 +107,9 @@ public function testWritersDoNotWaitForOneAnother(): void
 public function testAnExclusiveHolderKeepsEveryWriterWaiting(string $writer): void  // provider: every writer in the inventory that is marked "live"
 public function testAWriterInTheMiddleMakesTheChangeBusyAfterTheWait(): void         // LiveContentBusy; nothing written
 public function testItIsTakenAfterThePaletteRowAndBeforeDocumentLocks(string $writer): void // order of statements, read with CountingPdoStatement
-public function testADraftWithoutAScheduleDoesNotTakeIt(): void                     // and saves with the same number of statements
+public function testADraftIsSavedWithOneStatementMoreThanBefore(): void
+public function testAScheduleAndADraftWriteInEitherOrderAreBothKeptOut(string $write, string $first): void // save, overwrite, discard × which of the two starts first
+public function testAFileChangeRunsOnceWhateverFails(string $when): void // the connection lost before the check, after it, in the change, at the commit; a deadlock in the check
 public function testSharedThenExclusiveInOneTransactionIsALogicException(): void
 ```
 
@@ -115,9 +129,19 @@ In `LockOrderDocTest`: each row of the writer inventory has a **Live content** c
 
 **Interfaces:**
 - Consumes: `BlockDocumentSources`, `BlockInstanceWalker::slugsIn()`.
-- Produces: `BlockPlaceSearch::go(SearchState $state, float $seconds): SearchState`; `SearchState` has `marks` (place ⇒ the version read), `places` (`{source, id, locale, version, blocks, seen, scheduled_for}`), `at`, `complete`, `progress` (0–100). `BlockPlaceSearch::marks(): array<string,string>` (no content read). `SearchRepository::{create, find, save, expire}`; a row lives 3600 s and belongs to one user.
+- Produces: `BlockPlaceSearch::go(SearchState $state, float $seconds): SearchState`; `SearchState` has `marks` (place ⇒ what was read, below), `places` (`{source, id, locale, version, blocks, seen, scheduled_for}`), `at`, `complete`, `progress` (0–100). `BlockPlaceSearch::marks(): array<string,string>` (no content read). `SearchRepository::{create, find, save, expire}`; a row lives 3600 s and belongs to one user.
 
-Sources: `entry_published`, `entry_draft`, `layout`, `region`, `saved_section`. `seen` is true for the first, for `layout` and `region`, and for a draft with a pending publish. Ordered by source and id, so that a step can go on after the last one read.
+Sources: `entry_published`, `entry_draft`, `layout`, `region`, `saved_section`. `seen` is true for the first, for `layout` and `region`, and for a draft whose publish is **`pending` or `processing`**: `ScheduleRepository::claimDuePending()` commits `processing` before the publish starts.
+
+**A mark says which row was read and whether it has been written since**, never only a version's uuid or a `lock_version`: an import rewrites a published version under its uuid, `EntryVersionsSource` too, and a draft that was discarded and made again has the same `lock_version`. It is the row's `id` and PostgreSQL's `xmin` (every write to a row gives it another), which needs no new column and reads no content:
+
+| Place | Mark |
+|---|---|
+| `entry_published` | publication `id` and `version_uuid`, the version row's `id` and `xmin`, the entry's status |
+| `entry_draft` | draft `id` and `xmin`, the entry's status, and `uuid`, status and `run_at` of each publish that is `pending` or `processing` |
+| `layout`, `region`, `saved_section` | `id` and `xmin` |
+
+The mark and the content of a document come from **one statement**, so that they belong together, and a draft's schedule comes from it as well. Ordered by source and id, so that a step can go on after the last one read.
 
 `block_searches`: `uuid`, `user_uuid`, `about` (what change it is for), `state` (json), `created_at`. `BlockUsageScanner::usage()` keeps its keys and adds `layouts`, `regions`, `saved_sections` (counts) to `total`.
 
@@ -125,11 +149,14 @@ Sources: `entry_published`, `entry_draft`, `layout`, `region`, `saved_section`. 
 
 ```php
 public function testItFindsABlockNestedThreeDeepInTheSecondLanguage(string $source): void // all five sources
-public function testAScheduledDraftIsSeenAndAnotherIsNot(): void
+public function testAScheduledDraftIsSeenAndAnotherIsNot(string $status): void // pending, processing: seen; done, failed, canceled: not
+#[DataProvider('silent')] // an import over the same version uuid; a version rewritten in place; a draft scheduled, unscheduled, claimed; discarded and made again at the same lock_version; repointed; unpublished; trashed
+public function testEachChangeGivesAnotherMark(string $change): void
+public function testWhatDidNotChangeKeepsItsMark(): void               // after a VACUUM as well
 public function testStepsOfNoTimeStillEndAndFindTheSameAsOne(): void    // seconds: 0.0 → at least one document each step
 public function testTrashedEntriesAndOldVersionsAreNotPlaces(): void
 public function testABlockUsedOnlyInAFooterCannotBeDeleted(): void      // 409 BLOCK_TYPE_IN_USE
-public function testMarksReadNoContent(): void                          // no statement selects `fields` or `blocks`
+public function testMarksReadNoContent(): void                          // no statement selects `fields`, `blocks` or `settings`
 ```
 
 - [ ] **Step 2:** Run. Expected: FAIL. **Step 3:** Implement. **Step 4:** Run, with `tests/Integration/Blocks`. Expected: PASS.
@@ -185,17 +212,31 @@ interface ContentLossSearch
     public function start(string $user, string $about, array $lost, float $seconds = 5.0): ContentLoss;
     public function resume(string $search, string $user, float $seconds = 5.0): ?ContentLoss;
     /**
-     * Under LiveContentLock::whileNobodyWrites(). Reads only what changed since the search.
-     * @throws ContentWouldDisappear with a new ContentLoss: none confirmed, not complete, for another change, or no longer true
+     * Under the exclusive lock on live content. Only READS: compares all marks, reads again what changed (at most 200
+     * documents; more means "search again"), and never starts a search. Can be repeated with its transaction.
+     * @param bool $isConfirmed whether the owner ticked it; without, a complete search that asks nothing is enough
+     * @throws ContentWouldDisappear not complete, for another change or user, or no longer true. It holds the state in
+     *         memory; nothing is stored
      */
-    public function assertConfirmed(?string $search, string $user, string $about, array $lost): void;
+    public function assertConfirmed(string $search, bool $isConfirmed, string $user, string $about, array $lost): void;
+    /**
+     * After the refused transaction has ENDED: stores what the refusal found as a new search, goes on with it for
+     * $seconds, and answers what to show. @throws \LogicException inside a transaction
+     */
+    public function keep(ContentWouldDisappear $refusal, float $seconds = 5.0): ContentLoss;
 }
 ContentLoss: search, complete, progress, blocks (slug => label), totals {seen, drafts, saved_sections}, rows (≤ 50), asks (bool)
 ```
 
 Routes, `content_permission:content.manage,templates.manage` (either): `POST /v1/admin/content-loss/{search}/continue`, `GET /v1/admin/content-loss/{search}?offset=&limit=`. A row's `title` and `link` are null without `content.view` in its workspace; that is decided for each request and never stored.
 
-**The save.** `PUT /settings/general` takes `hide_blocks: string|null`, the search. Without it, where content that visitors see would go: 409, `{"code": "CONTENT_WOULD_DISAPPEAR", "loss": {…}}`. The theme's key moves into `$first`, the transaction that already refuses a whole save, after the palette and the locale: `whileNobodyWrites` → `assertConfirmed` → save the theme. So a refusal stores nothing. `paletteFence->within($first)` runs whenever the theme changes as well. Where nothing is lost, the theme is saved there under `whileWriting` and no content is read. `LiveContentBusy` → 409 "Content is being published just now. Nothing was saved; try again."
+**The save.** `PUT /settings/general` takes `hide_blocks: string|null`, the search. Without it, where content that visitors see would go: 409, `{"code": "CONTENT_WOULD_DISAPPEAR", "loss": {…}}`. 
+
+1. **Before any transaction**, where `onChoosing()` names a block: `resume()` the confirmed search, or `start()` one. It is stored at once, in a transaction of its own. Not complete, or it asks and nobody confirmed: 409 with it, and nothing else is run.
+2. **In the transaction** of the save, under the lock: `assertConfirmed()`, which stores nothing.
+3. **Where that refuses**, the transaction is rolled back and ends, and only then `keep()` stores the new search that the 409 names. So the search an answer names is always there.
+
+The theme's key moves into `$first`, the transaction that already refuses a whole save, after the palette and the locale: `whileNobodyWrites` → `assertConfirmed` → save the theme. So a refusal stores nothing. `paletteFence->within($first)` runs whenever the theme changes as well. Where nothing is lost, the theme is saved there under `whileWriting` and no content is read. `LiveContentBusy` → 409 "Content is being published just now. Nothing was saved; try again."
 
 **Without the lock on theme changes** (`ThemeChangeLockUnavailable`): the save goes on as today only if `onChoosing()` is empty; otherwise 409 *"The theme cannot be changed safely just now. Try again."* (Task 13 adds the rule about blocks, here and for `whileNoThemeChanges`.)
 
@@ -205,6 +246,9 @@ Routes, `content_permission:content.manage,templates.manage` (either): `POST /v1
 public function testEachPlaceAloneAsks(string $place): void       // published page, layout, header, footer, scheduled draft; each nested, in a second language
 public function testADraftOrASavedSectionIsListedAndNotAskedAbout(): void
 public function testARefusedSaveStoresNothingAtAll(): void        // send a new colour, language, logo and theme together
+public function testTheWholeWayOverHttp(string $refusedAt): void  // before the transaction, inside it: 409 → continue the search it names until complete → confirm → 200, with the colour, language and logo of the first request stored too
+public function testAnImportThatAddsTheBlockUnderTheSameVersionAsksAgain(): void // between the list and the tick
+public function testADraftScheduledAfterTheListAsksAgain(): void
 public function testTheAnswerToAnotherThemeOrUserOrAnHourOldDoesNotCount(): void
 public function testAnIncompleteSearchIsNoConfirmation(): void
 public function testOneMorePageBeyondTheFirstFiftyAsksAgain(): void
@@ -216,7 +260,9 @@ public function testTitlesNeedContentView(): void                 // the raw JSO
 // ContentLossRaceTest, two processes, stopped at `looked` (after assertConfirmed) and before it:
 public function testAWriterBeforeTheLookMakesItAskAgain(string $writer): void
 public function testAWriterAfterTheLookWaitsAndIsPublishedUnderTheNewTheme(string $writer): void
-// writers: publish, scheduled publish, rollback, layout save, region save, import, save of a scheduled draft
+// writers: publish, scheduled publish, rollback, repoint, layout save, region save, import, save, overwrite and discard of a scheduled draft, schedule
+public function testASchedulerStoppedRightAfterItsClaimIsCounted(): void // `processing`, not published yet: it asks; let go of after the change, it publishes under the new theme
+public function testADraftSaveAndAScheduleInEitherOrderNeverSlipThrough(string $first): void
 public function testABrandColourPublishAndAThemeChangeDoNotDeadlock(): void
 ```
 
@@ -233,7 +279,9 @@ Admin: the notice lists the rows with links, the totals and **Show all**; a prog
 
 **Interfaces:** A review's `toArray()` gains `disappears: ?ContentLoss`. `ThemeChanges::{install,replace,restore,duplicate,delete}()` gain a trailing `?string $hideBlocks = null`. `ThemeChangeRefused::WOULD_HIDE`. The body key is `hide_blocks`; commands take `--hide-blocks`, which runs the search to its end, prints all of it and confirms what it printed. `--yes` alone does not.
 
-Where something is lost, the record is written (`ThemeRecords::write`) inside `whileNobodyWrites`, after `assertConfirmed`. Where nothing is, as now.
+Where something is lost, the change is made by `changeFilesWhileNobodyWrites($check, $change, $wasLost)`: `$check` is `assertConfirmed()` and the lock on theme changes' `assertHeld()`; `$change` is the one step that is the change today, the rename of the record (`ThemeRecords::write`) or of a copy's folder. `useUploadNow` moves the version's folder into place **before** it, as now, where nobody sees it. Where nothing is lost, as now. Files are never written inside `Connection::transaction()` or `whileNobodyWrites()`.
+
+A refusal is answered like the save's: `keep()` after it has ended, and a new review with it. After `$change` the change stands whatever the connection does, as `ThemeChanges` promises today; `$wasLost` logs it and adds to the answer that content may have been published in that moment, and to look at the pages.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -242,6 +290,9 @@ public function testEachActionAsksOnEveryWorkspaceItReaches(string $action): voi
 public function testNothingIsReplacedWithoutTheTick(): void            // record, folder and revision unchanged
 public function testAPagePublishedSinceTheReviewAsksAgain(): void
 public function testTemplatesManageAloneSeesNumbersAndNoTitles(): void // raw JSON of the review and of the rows
+public function testALostConnectionMakesOneChangeOrNone(string $action, string $when): void // lost before the check, after it, right after the write, at the commit: one write of the record, one new revision, or none and the old one; the answer says which
+public function testADeadlockInTheCheckRefusesAndWritesNothing(): void
+public function testTheSearchARefusalNamesCanBeContinued(): void
 public function testYesDoesNotStandInForHideBlocks(): void
 public function testAReplacementThatLosesNothingReviewsAsBefore(): void // the same JSON but for disappears: null
 ```
@@ -279,7 +330,7 @@ e2e: select the box, edit a field in the panel, move it, delete it.
 
 **Files:**
 - Create: `packages/thallo-contracts/src/ThemeBlocks/BlockDefaults.php`; `core/src/Content/Blocks/BlockDefaultResolver.php`
-- Modify: `FieldDefinition`, `ContentTypeSchema`, `BlockTypeRepository` (one row memo, shared with `EngineBlockStyleRegistry`), `FieldValidator`, `BlockFactory`, `RenderContextExtension::blocks()`, `DeliveryItemShaper`, `EnginePublishedEntryBlocksReader`, `DeliveryController` and `DeliveryEtag`, `BlockTypeController::update`, the admin's field form and block inspector, `admin/src/queries/blockFactory.ts`
+- Modify: `FieldDefinition`, `ContentTypeSchema`, `BlockTypeRepository` (one row memo, shared with `EngineBlockStyleRegistry`), `FieldValidator`, `BlockFactory`, `RenderContextExtension::blocks()`, `DeliveryItemShaper`, `EnginePublishedEntryBlocksReader`, `DeliveryController` and `DeliveryEtag`, `FieldDefinitionData` (constructor and `toArray()`), `RenderPageCache`, `ShopPageCache`, `BlockTypeController::update`, the admin's field form and block inspector, `admin/src/queries/blockFactory.ts`
 - Test: `tests/Unit/Content/FieldDefaultTest.php`, `tests/Integration/ThemeBlocks/BlockDefaultsTest.php`; `admin/src/__tests__/block-defaults.spec.ts`
 
 **Interfaces, produces:**
@@ -294,10 +345,14 @@ interface BlockDefaults
 }
 FieldDefinition::$default (mixed, null = none)   // a content type's own fields refuse the key: block fields only
 DeliveryEtag::forItem(…, string $defaults = '')  // '' gives the validator of today, byte for byte; forList likewise
-BlockTypeDefaultsChanged (event, core)           // purges thallo:render:page and thallo:type:{slug} for the types that hold the block
+BlockTypeDefaultsChanged (event, core)           // purges thallo:render:page, thallo:shop:catalog and thallo:type:{slug} for the types that hold the block
 ```
 
-`FieldValidator` with `$strict`: a required field without a value is satisfied by its default, and **the cleaned payload does not get it**. `fill()` is applied for each block at every depth, in `blocks()` before `$env->render` and in the delivery reader, and nowhere else. The inspector shows `Default: {value}` as the placeholder, and for a choice as a first entry that stores nothing.
+`FieldValidator` with `$strict`: a required field without a value is satisfied by its default, and **the cleaned payload does not get it**. `fill()` is applied for each block at every depth, in `blocks()` before `$env->render` and in the delivery reader, and nowhere else. `FieldDefinitionData` takes `mixed $default = null` and gives the key back only when it was sent: the array of a field without one stays as it is.
+
+**A page that is being drawn while a default changes.** It would be put back after the purge with the old value. So both page caches have a mark of the workspace's defaults in their key, read before anything of the page: `''` where no block has a default, which gives the key of today, otherwise a new random value, written to the cache after each commit that changes one and worked out from the database where the cache has none. A drawing that began before the change is stored under the old mark, which nobody reads again.
+
+The inspector shows `Default: {value}` as the placeholder, and for a choice as a first entry that stores nothing.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -310,6 +365,10 @@ public function testFalseAndZeroAreValues(): void
 public function testANewBlockLeavesAChoiceWithADefaultEmpty(): void // default = the second option; shown second on page and API
 public function testANewBlockStillTakesTheFirstOptionWithoutOne(): void
 public function testAChangedDefaultReachesACachedPageAndAnOldEtag(): void // 200 with the new value, not 304; nothing published
+public function testADefaultSetInTheAdminIsStoredAndReadBack(): void    // through HTTP, and one that is not sent stays away
+public function testAShopPageShowsAChangedDefault(): void
+public function testADrawingThatEndsAfterTheChangeIsNotServedAgain(string $cache): void // page, shop; stopped between reading the block and storing the page
+public function testWithoutDefaultsTheCacheKeysAreTheSameAsBefore(): void
 public function testWithoutDefaultsTheEtagIsTheSameAsBefore(): void       // the literal value, taken before the change
 public function testTheSameQueriesAsBeforeWithoutDefaults(): void         // shipped default theme's pages, counted with CountingPdoStatement
 ```
@@ -465,31 +524,33 @@ public function testAPackThatComesLaterLeavesTheThemesBlock(): void // and docto
 
 **Files:**
 - Create: migration `053_CreateThemeConfirmationsTable.php` (`theme_confirmations`: `uuid`, `theme`, `version`, `confirmed_at`; the installation's, no tenant); `packages/thallo-render/src/Themes/Store/{WaitingVersion,WaitingVersions}.php`
-- Modify: `ThemeRecord` (`pending`, optional when read), `ThemeRecords`, `ThemeResolver`, `ThemePlacement`, `ThemeCleanup`, `ThemeLock::exclusive`, `RenderServiceProvider`
+- Modify: `ThemeRecord`, `ThemeRecords`, `ThemeResolver`, `ThemePlacement`, `ThemeCleanup`, `ThemeLock::exclusive`, `RenderServiceProvider`
 - Test: `tests/Unit/Render/ThemeRecordsTest.php`, `ThemeResolverTest.php`; `tests/Integration/ThemeBlocksLive/WaitingVersionTest.php`, `WaitingVersionCrashTest.php`
 
 **Interfaces, produces:**
 
 ```php
-ThemeRecord::waitingFor(string $version, string $id, bool $isCurrentGone = false): self // `current` as it was; pending {version, revision, id, restores: bool}
-ThemeRecord::settled(bool $isConfirmed): self        // becomes replacedBy()/restored() with the pending revision, or loses the pending
+WaitingVersion: theme, version, revision, id, isCopied (bool: its folder was made for this change), since
+                                                     // a file of its own: themes/.installed/{name}.waiting.json
+ThemeRecord::withWaiting(?self $record, WaitingVersion $waiting): self // replacedBy(), restored() or the first record, with the waiting revision
 WaitingVersions::confirm(string $id, string $theme, string $version): void   // the caller's transaction writes the row
 WaitingVersions::isConfirmed(string $id): ?bool      // on a connection of its own; null = the database cannot be asked
 WaitingVersions::settle(): list<string>              // under the exclusive lock; themes it settled
 new ThemeResolver($themesDir, $packThemesDir, ?\Closure $isConfirmed = null)
 ```
 
-- The resolver asks only for a record with a `pending`, once for each unit of work. True → the pending version and its revision. False, null or no closure → `current`. `resolveRevision()` knows the pending revision only when it is confirmed.
+- **The note is a file beside the record, and the record is not touched until it is settled.** `ThemeRecord::fromArray()` refuses a record that is not deleted and has no `current`, so a first installation could not be noted in one, and a record marked as deleted would have an older Thallo clear the theme away and switch off its edits. An older Thallo does not know the file, and serves what the record says.
+- The resolver reads the note **before** the record: settling writes the record first and removes the note last, so whoever finds no note reads a settled record.
+- It asks only where there is a note, once for each unit of work. True → the waiting version and its revision. False, null or no closure → what the record says, and without a record there is no theme. `resolveRevision()` knows the waiting revision only when it is confirmed. A confirmed version whose folder is gone is not served, and doctor says so.
 - `isConfirmed` never uses the site's connection while that has a transaction open: it would see its own row.
-- `ThemeLock::exclusive()` settles first, before the work. Settling writes the record, then removes the row, then clears an unconfirmed version's folder under its lease.
+- `ThemeLock::exclusive()` settles first, before the work. Settling a confirmed one writes the record, then removes the note, then the row. Settling one that is **known not to be** confirmed removes the note, then clears its folder under its lease, but only where `isCopied` is true and the record names the version nowhere. **A Restore's version was installed before: its folder always stays**, to be restored again.
+- **An answer that could not be had is no answer.** Where `isConfirmed()` is null, note, record, row and folder all stay, whatever is asked next: the theme change that wanted to settle is refused with "The database cannot say yet whether the last change of this theme was made. Try again.", and the scheduled run tries again.
 - `ThemeCleanup` never takes a pending version's folder.
-- A theme that had no version (an install that goes live) has a record with `current: null` while it waits, which reads as no theme until it is confirmed and never hides a folder.
-- An older Thallo reads such a record and serves `current`, because it ignores the key. Test that with the parser as it is today.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```php
-public function testARecordWithoutPendingReadsAsTodayAndAsksNothing(): void
+public function testAThemeWithNothingWaitingIsReadAsTodayAndAsksNothing(): void
 public function testARequestBetweenTheNoteAndTheCommitGetsTheOldVersionWhole(string $what): void // page, cached page, asset, delivery answer
 public function testOneRightAfterTheCommitGetsTheNewOneThoughNothingIsSettled(string $what): void
 public function testWithNoDatabaseTheLastConfirmedVersionIsServed(): void
@@ -497,6 +558,9 @@ public function testWithNoDatabaseTheLastConfirmedVersionIsServed(): void
 public function testKilledAtEachStepIsWholeAndTheNextChangeSettlesIt(string $step, bool $isNew): void
 public function testARequestKeepsItsAnswerThroughTheCommit(): void
 public function testSettlingTwiceAtOnceIsOne(): void
+public function testAnOlderThalloServesWhatItServedBefore(string $what): void // a first installation, a Replace, a Restore, each waiting; with the record classes of beta.122 kept as a fixture
+public function testAFailedRestoreKeepsThePreviousVersionAndCanBeRepeated(string $step): void
+public function testADatabaseThatDoesNotAnswerSettlesNothing(string $who): void // the next change, the scheduled run; afterwards each outcome is settled as the database has it
 public function testACommitNobodyCanConfirmEndsAsTheDatabaseHasIt(bool $wasCommitted): void
 public function testADeadlockRepeatsTheTransactionAndMovesNoFile(): void
 ```
@@ -560,14 +624,19 @@ public function testChoosingShowsTheBlocksInTheNextListOfBlockTypes(): void
 
 **Files:**
 - Create: `core/src/Content/Blocks/Theme/{ThemeBlockRepair,RunThemeBlockRepairJob}.php`; `packages/thallo-render/src/Console/ThemeBlocksCommand.php`; `admin/src/components/ThemeBlockWarning.vue`
-- Modify: `ProvisionCommand`, the workspace created and restored events, `BlockTypeController::index`, `config/schedule.php` (`theme_blocks`, `*/5 * * * *`, also settles waiting versions) with the skeleton's copy, `Doctor` (conflicts, and a version that has waited for more than 15 minutes), the admin's shell, `docs/guides/13-make-a-theme.md`, `docs/guides/01-appearance.md`
+- Modify: `ProvisionCommand`, the workspace created and restored events, `BlockTypeController::index`, a provision step `core/src/Content/Blocks/Theme/ThemeBlocksScheduleStep.php` (below), `Doctor` (conflicts, and a version that has waited for more than 15 minutes), the admin's shell, `docs/guides/13-make-a-theme.md`, `docs/guides/01-appearance.md`
 - Test: `tests/Integration/ThemeBlocksLive/ThemeBlockRepairTest.php`; `admin/src/__tests__/theme-block-warning.spec.ts`
 
 **Interfaces:** `ThemeBlockRepair::run(bool $restoreDeleted = false, bool $dryRun = false): RepairResult{added, changed, conflicts}` for the workspace in effect. It takes the lock on theme changes `shared`, and gives up quietly when it is busy. What it did last is kept as `theme, digest, applied_at, conflicts` in the workspace's cache, with the tables as the truth. `GET /v1/admin/block-types/theme-warning` → `{conflicts: [{block, with, why, solve}]}`, for `content.manage` or `templates.manage`.
 
+**The schedule reaches every installation.** A task in `config/schedule.php` would not reach a site that keeps its own copy of that file. `ThemeBlocksScheduleStep` does what `DocsSyncScheduleStep` does, from `thallo:provision`: it registers `theme_blocks` (`*/5 * * * *`, `RunThemeBlockRepairJob`, which also settles waiting versions) with `JobScheduler::registerInDatabase()`. That is idempotent, and keeps a task that an operator switched off as it is. Without the scheduler's database storage it registers nothing and provision says: *"A theme's blocks are repaired only by provision, the admin's block list and `render:theme:blocks`: the scheduler's database store is off (SCHEDULE_DATABASE_STORE)."* The task is in neither `config/schedule.php` nor the skeleton, so it cannot run twice.
+
 - [ ] **Step 1: Write the failing tests**
 
 ```php
+public function testProvisionRegistersTheTaskOnceOnASiteWithItsOwnSchedule(): void // twice → one row, the same uuid
+public function testATaskThatAnOperatorSwitchedOffStaysOff(): void
+public function testWithoutTheSchedulersStoreProvisionSaysWhatRemains(): void
 #[DataProvider('ways')] // RENDER_THEME, a changed folder, a new workspace, one that returns × provision, schedule, block list, command
 public function testItAddsWhatIsMissing(string $cause, string $runner): void
 public function testAListWithNothingToDoCostsNoQueryMore(): void
@@ -687,9 +756,10 @@ The card shows the `preview`. Choosing asks the server, then `allocateIds` as fo
 ContentExport::choices(Request $request): ExportChoices       // pages {uuid, title, locale, draft}, blocks {slug, label}; empty without the right
 ContentExport::read(Request $request, ExportSelection $s): ExportedContent // @throws NotFoundHttpException for whatever may not be read
 ExportSelection: pages (uuid => {name, label, locale}), blocks (slugs)
+ExportedContent::$sources     // what was read, each with a sha256: page versions, draft revisions, block definitions, template edits, pictures
 ```
 
-`templates.manage` on each route **and** `content.view` in the workspace, asked in the code for each request, for every page, block and picture. The review gives a token for the selection; the zip reads and asks everything again. The plain `GET /themes/{name}/download` is not touched.
+`templates.manage` on each route **and** `content.view` in the workspace, asked in the code for each request, for every page, block and picture. The review gives a token for the selection **and for everything that was reviewed** (Task 22); the zip reads and asks everything again. The plain `GET /themes/{name}/download` is not touched.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -739,6 +809,8 @@ public function testAPageMadeOfClassesLooksTheSameWithoutThem(): void // compute
 - Modify: `ThemeArchiveWriter`, `ThemesAdminController`, `ThemeDownloadDialog.vue`, `admin/src/queries/themes.ts`, OpenAPI, both guides
 - Test: `tests/Integration/ThemeBlocks/ThemeExportTest.php`; `admin/src/__tests__/theme-export.spec.ts`
 
+**The zip is what was reviewed.** The review makes every file that the zip would have and stores, with its token, the sha256 of each of them and of each source: the page version or the draft's content, each block definition, each template with its edits, each picture's bytes, and the theme's own files. The zip is made from one snapshot of the database (`REPEATABLE READ`), and compared before a byte is sent. Anything else than before: 409 `EXPORT_CHANGED`, which names what changed, and the dialog opens a new review. No zip is sent.
+
 `WorkspaceIds::in()` runs over every file made for the zip, as the last thing before it is closed; one that is found stops it with its place. Then `ThemeCheck` over the folder, whose problems are said as Download says them. Nothing is written to the theme on the server.
 
 The dialog: **Blocks and pages** only with the right and for the theme in effect; a block that a page uses is ticked and cannot be left out; the review lists every note with its page or block; a name and label for each page; the reminder that words and pictures go to whoever gets the zip. With nothing ticked, the zip is today's.
@@ -748,6 +820,8 @@ The dialog: **Blocks and pages** only with the right and for the theme in effect
 ```php
 public function testTheZipPassesThisSitesOwnCheck(): void
 public function testWithNothingChosenTheBytesAreTodays(): void
+#[DataProvider('sources')] // a page published again, a draft saved, a block's label and field, a Theme editor template, a picture replaced, a theme replaced
+public function testWhatChangedSinceTheReviewNeedsANewOne(string $source): void // 409, no zip, and it names it
 public function testABlockInTheAdminBecomesAFileWithItsTemplate(): void  // edits of the Theme editor included; without a template: refused
 public function testTheThemeOnTheServerIsUntouched(): void
 public function testAnIdThatIsLeftStopsTheZip(): void
