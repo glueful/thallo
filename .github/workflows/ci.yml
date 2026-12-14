@@ -107,11 +107,12 @@ env:
   INTEGRATION_SHARD_M: >-
     tests/Integration/ThemeDeletion
     tests/Integration/ThemeOperations
-  # ~110s alone (2026-12-14). The lock on live content against every writer, with a real process for each.
-  # Blocks and starter pages in a theme add to it.
+  # ~140s alone (2026-12-14). The lock on live content against every writer, with a real process for each,
+  # and what a theme draws. Blocks and starter pages in a theme add to it.
   INTEGRATION_SHARD_N: >-
     tests/Integration/ThemeBlocks
-  # ~70s alone (2026-12-14). Changing the files of a theme that visitors see, where it would hide content.
+  # ~95s alone (2026-12-14). Choosing a theme, or changing the files of the one visitors see, where that
+  # would hide content. The first came from N, which had reached three minutes with it.
   INTEGRATION_SHARD_O: >-
     tests/Integration/ThemeBlocksLive
 

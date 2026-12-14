@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Thallo\Core\Tests\Integration\ThemeBlocks;
+namespace Thallo\Core\Tests\Integration\ThemeBlocksLive;
 
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -13,6 +13,7 @@ use Thallo\Core\Content\Blocks\Loss\LossWorkspaces;
 use Thallo\Core\Http\Controllers\GeneralSettingsController;
 use Thallo\Core\Http\DTOs\UpdateGeneralSettingsData;
 use Thallo\Core\Settings\SettingsStore;
+use Thallo\Core\Tests\Integration\ThemeBlocks\LostBlocks;
 use Thallo\Core\Tests\Integration\Themes\ThemeFolders;
 
 /** A site on a theme that draws both of {@see LostBlocks}, and another theme that draws only one of them. */

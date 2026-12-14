@@ -18,7 +18,7 @@ declare(strict_types=1);
 
 use Thallo\Core\Content\Repositories\RouteRepository;
 use Thallo\Core\Tests\Integration\Seo\Concerns\SeedsPublishedContent;
-use Thallo\Core\Tests\Integration\ThemeBlocks\ChangesOfTheme;
+use Thallo\Core\Tests\Integration\ThemeBlocksLive\ChangesOfTheme;
 use Thallo\Core\Tests\Integration\ThemeChanges\ThemesApi;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\Rbac\SignsInWithApiKeys;

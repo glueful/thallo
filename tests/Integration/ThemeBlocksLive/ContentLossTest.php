@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Thallo\Core\Tests\Integration\ThemeBlocks;
+namespace Thallo\Core\Tests\Integration\ThemeBlocksLive;
 
 use Glueful\Application;
 use Glueful\Cache\CacheStore;

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Thallo\Core\Tests\Integration\ThemeBlocks;
+namespace Thallo\Core\Tests\Integration\ThemeBlocksLive;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use Thallo\Contracts\Themes\ContentLossSearch;
