@@ -47,10 +47,11 @@ final class TemplateBlockLoss implements ThemeBlockLoss
      * @param ?string $dirAfter the folder that holds its theme.json afterwards; null = it is gone or does not
      *        work, and the workspace gets what is served instead
      * @param list<WorkspaceEffect> $effects what the change does ({@see ThemeUsage::effects()})
+     * @param bool $hasBlocks false = the theme does not get the templates of blocks that this folder has
      * @return array<string,list<string>> workspace uuid ('' on a single site) => the slugs of its block types
      *         that it draws now and would not then, sorted; only the workspaces that lose any
      */
-    public function onChange(string $name, ?string $dirAfter, array $effects): array
+    public function onChange(string $name, ?string $dirAfter, array $effects, bool $hasBlocks = true): array
     {
         $slugs = $effects === [] ? [] : $this->usage->blockTypes();
         $every = array_values(array_unique(array_merge(...array_values($slugs))));
@@ -62,7 +63,11 @@ final class TemplateBlockLoss implements ThemeBlockLoss
             // The effect has the changing theme by the name it was asked about, not by the workspace's.
             $before = $this->usage->inEffect($choice);
             $after = $this->usage->inEffect($choice, $name, $dirAfter !== null);
-            $afterDir = $dirAfter !== null && $this->themes->means($after, $name) ? $dirAfter : $this->dirOf($after);
+            $afterDir = match (true) {
+                $dirAfter === null || !$this->themes->means($after, $name) => $this->dirOf($after),
+                $hasBlocks => $dirAfter,
+                default => null, // what is below every theme, as for the default one
+            };
             $drawnByFiles[(string) $afterDir] ??= $this->templates->of($afterDir, [], $every);
             $gone = array_values(array_diff($slugs[$workspace] ?? [], $drawnByFiles[(string) $afterDir]));
             $missing = $this->lost($workspace, $gone, [$before, $this->dirOf($before)], [$after, $afterDir]);

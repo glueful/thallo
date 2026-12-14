@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Thallo\Core\Content\Blocks\Loss;
+namespace Thallo\Contracts\Themes;
 
 /**
  * A search names a workspace that this request cannot work in: it is suspended or gone, the key is for another

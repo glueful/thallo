@@ -367,6 +367,17 @@ final class LiveContentLockTest extends AppTestCase
         );
     }
 
+    /** If the process hangs in it, nobody can publish until the database ends it. */
+    public function testAFileChangeHasALimitOfItsOwn(): void
+    {
+        $said = [];
+        $ask = function () use (&$said): void {
+            $said[] = $this->connection()->getPDO()->query('SHOW idle_in_transaction_session_timeout')->fetchColumn();
+        };
+        $this->live()->changeFilesWhileNobodyWrites($ask, $ask);
+        self::assertSame(['2min', '2min'], $said);
+    }
+
     public function testSharedThenExclusiveInOneTransactionIsALogicException(): void
     {
         $live = $this->live();

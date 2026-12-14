@@ -29,6 +29,7 @@ use Thallo\Contracts\Capability\DeclaresCapabilities;
 use Thallo\Contracts\Capability\CapabilityRegistry;
 use Thallo\Contracts\Content\BlockEditableFieldResolver;
 use Thallo\Contracts\Content\FormSealer;
+use Thallo\Contracts\Content\LiveContentLock;
 use Thallo\Contracts\Content\RegionReader;
 use Thallo\Contracts\Content\RichHtmlSanitizer;
 use Thallo\Contracts\Delivery\MediaUrlResolver;
@@ -42,6 +43,8 @@ use Thallo\Contracts\Delivery\EntryListReader;
 use Thallo\Contracts\Delivery\EntryTargetResolver;
 use Thallo\Contracts\Delivery\FacetCountsReader;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\Themes\ContentLossSearch;
+use Thallo\Contracts\Themes\ContentLossTitles;
 use Thallo\Contracts\Themes\ThemeActivationCheck;
 use Thallo\Contracts\Themes\ThemeBlockLoss;
 use Thallo\Contracts\Themes\ThemeChangeAuthority;
@@ -78,6 +81,7 @@ use Thallo\Render\Themes\Check\TemplateDependencies;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
+use Thallo\Render\Themes\HiddenContent;
 use Thallo\Render\Themes\JobBoundaryMonitor;
 use Thallo\Render\Themes\OverrideCheck;
 use Thallo\Render\Themes\OverrideSwitch;
@@ -543,6 +547,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 $container->get(ThemeReviews::class),
                 $container->get(ApplicationContext::class)->getBasePath() . '/themes',
                 $logger,
+                $container->has(ContentLossTitles::class) ? $container->get(ContentLossTitles::class) : null,
             ),
             $container->get(ThemeGallery::class),
             $container->get(ThemeResolver::class),
@@ -752,6 +757,24 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ThemeUsage::class),
             $container->get(ThemeCheck::class),
             self::makeOverrideCheck($container),
+            hidden: self::makeHiddenContent($container),
+        );
+    }
+
+    /** Null without a core that can look through the content. */
+    private static function makeHiddenContent(ContainerInterface $container): ?HiddenContent
+    {
+        foreach ([ContentLossSearch::class, ContentLossTitles::class, LiveContentLock::class] as $needed) {
+            if (!$container->has($needed)) {
+                return null;
+            }
+        }
+        return new HiddenContent(
+            $container->get(TemplateBlockLoss::class),
+            $container->get(ContentLossSearch::class),
+            $container->get(ContentLossTitles::class),
+            $container->get(LiveContentLock::class),
+            $container->get(\Psr\Log\LoggerInterface::class),
         );
     }
 

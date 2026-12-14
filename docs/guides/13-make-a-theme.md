@@ -393,7 +393,9 @@ $ php glueful render:theme:delete my-theme
 
 Each shows what will change and asks before it does anything. Where the theme is live, `replace` and
 `restore` change what visitors see at once, so they stop unless you add `--live`. `--yes` answers the
-question for a script, which has nobody to ask, and does not stand in for `--live`. `replace` ends with
+question for a script, which has nobody to ask, and does not stand in for `--live`. Where the other version
+does not show a block that visitors see now, both print every place that uses it and ask about that
+separately; a script needs `--hide-blocks`. `replace` ends with
 the command that takes you back. Ctrl-C at the question leaves everything as it was. `delete` has no
 `--live`: a theme that is in use is not deleted.
 

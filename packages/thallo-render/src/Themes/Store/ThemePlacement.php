@@ -26,9 +26,12 @@ final class ThemePlacement
      * that names it. Without the record it is nothing, and is cleared away in time.
      *
      * @param \Closure(string): ThemeRecord $record the theme's record once it has this version
+     * @param ?\Closure(\Closure(): void): ?string $commit calls what it is given, which puts the record there and
+     *        is the change itself, or throws to stop it; it answers the theme's notice. Null: the lock is asked
+     *        for, and nothing else
      * @throws \Throwable nothing was changed then
      */
-    public function put(ThemeCopy $copy, string $name, \Closure $record): ResolvedTheme
+    public function put(ThemeCopy $copy, string $name, \Closure $record, ?\Closure $commit = null): ResolvedTheme
     {
         $version = ThemeRecord::newId();
         $dir = $this->themes->versionDir($name, $version);
@@ -47,8 +50,12 @@ final class ThemePlacement
             $this->move($copy, $dir);
             ($this->step)('placed');
             $new = $record($version);
-            $this->lock->assertHeld();
-            $records->write($new);
+            $commit ??= function (\Closure $write): ?string {
+                $this->lock->assertHeld();
+                $write();
+                return null;
+            };
+            $notice = $commit(static fn () => $records->write($new));
         } catch (\Throwable $e) {
             foreach ([$dir, ThemeLease::file($dir)] as $left) {
                 try {
@@ -62,7 +69,7 @@ final class ThemePlacement
         } finally {
             $lease?->release();
         }
-        return new ResolvedTheme($name, $dir, $new->revision, $version, 'installed');
+        return new ResolvedTheme($name, $dir, $new->revision, $version, 'installed', $notice);
     }
 
     /**

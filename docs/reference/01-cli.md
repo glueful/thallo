@@ -877,6 +877,7 @@ workspace or `RENDER_THEME` already uses the name, the copy would be live at onc
 |---|---|
 | `--from=FROM` | Source theme to copy [default: `"default"`] |
 | `--live` | Allow a name that is in use: the theme is live there at once |
+| `--hide-blocks` | Allow it where visitors lose content, because the theme does not show a block that they see now. Every place is printed first, with its title |
 | `--yes` | Do not ask |
 
 ```bash
@@ -901,9 +902,16 @@ installed.
 |---|---|
 | `--name=NAME` | The name to install it under, in place of the one in its `theme.json` |
 | `--live` | Allow a name that is in use: the theme is live there at once |
+| `--hide-blocks` | Allow it where visitors lose content, because the theme does not show a block that they see now. Every place is printed first, with its title |
 | `--yes` | Do not ask. Without a terminal to ask in, nothing is installed unless you add it |
 
 `--yes` does not stand in for `--live`: a name that is in use takes `--live` as well.
+
+Where the theme does not show a block that your content uses, the command looks through all of it, however
+long that takes, and prints every place. If visitors would lose any of them, it asks about that separately.
+In a script that takes `--hide-blocks`, and `--yes` does not stand in for it: without it nothing is changed,
+and the command says how many places there are. With workspaces on, the places and titles of **every**
+workspace that uses the theme are printed, since whoever can run commands on the server can read all of it.
 
 ```bash
 $ php glueful render:theme:install my-theme.zip --name=my-theme
@@ -929,9 +937,11 @@ nothing was changed.
 | Option | What it does |
 |---|---|
 | `--live` | Allow it where the theme is live: visitors get the new version at once |
+| `--hide-blocks` | Allow it where visitors lose content, because the theme does not show a block that they see now. Every place is printed first, with its title |
 | `--yes` | Do not ask. Without a terminal to ask in, nothing is changed unless you add it |
 
-`--yes` does not stand in for `--live`.
+`--yes` does not stand in for `--live`, nor for `--hide-blocks`, which is explained at
+[`render:theme:install`](#renderthemeinstall).
 
 ```bash
 $ php glueful render:theme:replace my-theme my-theme-2.zip
@@ -950,6 +960,7 @@ nothing was changed.
 | Option | What it does |
 |---|---|
 | `--live` | Allow it where the theme is live: visitors get the previous version at once |
+| `--hide-blocks` | Allow it where visitors lose content, because the theme does not show a block that they see now. Every place is printed first, with its title |
 | `--yes` | Do not ask. Without a terminal to ask in, nothing is changed unless you add it |
 
 ```bash

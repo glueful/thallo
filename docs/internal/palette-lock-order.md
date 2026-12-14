@@ -24,7 +24,11 @@ transaction. The lock on theme changes is taken before the transaction starts.
    exclusively in a transaction that holds it shared is refused (`LogicException`). A rollback to a
    savepoint lets go of what was taken after it, so nobody remembers having it: the database is asked.
    A change that is a file holds it in a transaction of its own that writes nothing and is never repeated
-   (`changeFilesWhileNobodyWrites()`).
+   (`changeFilesWhileNobodyWrites()`), and in which the connection may stand idle for two minutes at most. No
+   other `Connection` of the process may have a transaction open then: where this one is lost, the framework
+   rolls back all that it knows of. The connection of (0) is not one of them.
+   A workspace's seed holds it shared from its first row to its last, because all of it is one transaction. A
+   change of theme that could hide something waits for it like for any writer, and is refused after ten seconds.
 2. Advisory document locks, each path's existing order unchanged:
    - entry versions: `pg_advisory_xact_lock(thallo:entry_versions:{entry}:{locale})` (VersionRepository::reserveNextVersionNumber)
    - regions: `pg_advisory_xact_lock(crc32('thallo:regions'))` (RegionWriteLock)
@@ -48,8 +52,14 @@ content is looked at again, and the choice is stored only if its owner has confi
 that also changes the palette or the default language; such a save can hold up everybody who writes a brand
 colour for that long, and any other does not.
 
+A change to the files of a theme that is in use (`ThemeChanges`) takes (0), and then (1b) exclusively where a
+block loses its template in an active workspace, around its last look and the one rename that is the change.
+Everything slow comes before (1b): the copies, the checks, the version's folder. Where no block is lost it takes
+no more than (0).
+
 A search through the content runs without any of these locks, (0) included. Where it finds nothing that
-visitors see, the save takes (0) once more and works everything out again; it never does so a second time.
+visitors see, the save or the change takes (0) once more and works everything out again; it never does so a
+second time.
 
 ## Writer inventory
 

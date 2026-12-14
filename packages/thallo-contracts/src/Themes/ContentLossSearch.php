@@ -13,6 +13,9 @@ namespace Thallo\Contracts\Themes;
  *
  * `$about` says what the change is, in words that are the same each time. It is compared here, so that the id
  * alone confirms nothing. `$lost` is workspace => block types, where '' is the workspace of the request.
+ *
+ * Only a workspace that is active, and that this request may work in, can be searched. For another one
+ * {@see start()}, {@see assertConfirmed()} and {@see keep()} throw {@see WorkspaceOutOfReach}.
  */
 interface ContentLossSearch
 {
@@ -23,6 +26,7 @@ interface ContentLossSearch
      * Stored at once, and then gone on with for that long.
      *
      * @param array<string,list<string>> $lost
+     * @throws WorkspaceOutOfReach
      */
     public function start(string $user, string $about, array $lost, float $seconds = 5.0): ContentLoss;
 
@@ -49,6 +53,7 @@ interface ContentLossSearch
      * @param array<string,list<string>> $lost
      * @throws ContentWouldDisappear when the search is not complete, is for another change or user, or is no
      *         longer true; nothing is stored
+     * @throws WorkspaceOutOfReach
      */
     public function assertConfirmed(
         string $search,
@@ -63,6 +68,7 @@ interface ContentLossSearch
      * for that long, and answers what to show.
      *
      * @throws \LogicException inside a transaction, whose end could take the search away again
+     * @throws WorkspaceOutOfReach
      */
     public function keep(ContentWouldDisappear $refusal, float $seconds = 5.0): ContentLoss;
 }

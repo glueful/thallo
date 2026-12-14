@@ -9917,6 +9917,8 @@ export interface operations {
                   saved_sections?: number
                 }
                 rows?: {
+                  /** @description The name of the workspace it is in; null where that is the one of this request. */
+                  workspace?: string | null
                   /** @description One of entry_published, entry_draft, layout, region, saved_section. */
                   source?: string
                   /** @description An entry's uuid, `surface:target` of a layout, a region's slug, or a section's id. */
@@ -9930,7 +9932,7 @@ export interface operations {
                   scheduled_for?: string | null
                   /** @description Null for a saved section that is gone by now. */
                   title?: string | null
-                  /** @description Its path in the admin; null for a saved section, and for an entry that is gone by now. */
+                  /** @description Its path in the admin; null for a saved section, an entry that is gone, another workspace. */
                   link?: string | null
                 }[]
                 /** @description How many of all the places have no row here, because you may not view content there. */
@@ -10039,6 +10041,8 @@ export interface operations {
                   saved_sections?: number
                 }
                 rows?: {
+                  /** @description The name of the workspace it is in; null where that is the one of this request. */
+                  workspace?: string | null
                   /** @description One of entry_published, entry_draft, layout, region, saved_section. */
                   source?: string
                   /** @description An entry's uuid, `surface:target` of a layout, a region's slug, or a section's id. */
@@ -10052,7 +10056,7 @@ export interface operations {
                   scheduled_for?: string | null
                   /** @description Null for a saved section that is gone by now. */
                   title?: string | null
-                  /** @description Its path in the admin; null for a saved section, and for an entry that is gone by now. */
+                  /** @description Its path in the admin; null for a saved section, an entry that is gone, another workspace. */
                   link?: string | null
                 }[]
                 /** @description How many of all the places have no row here, because you may not view content there. */

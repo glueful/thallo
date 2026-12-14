@@ -170,6 +170,23 @@ final class ThemeUsage
         return $slugs;
     }
 
+    /**
+     * What a workspace calls its block types.
+     *
+     * @param string $workspace its uuid; '' on a single site
+     * @param list<string> $slugs
+     * @return list<string> in the order of the slugs
+     */
+    public function blockLabels(string $workspace, array $slugs): array
+    {
+        $labels = array_column($this->rowsOf(
+            'block_types',
+            'SELECT slug, label FROM block_types' . ($this->hasWorkspaces() ? ' WHERE tenant_uuid = ?' : ''),
+            $this->hasWorkspaces() ? [$workspace] : [],
+        ), 'label', 'slug');
+        return array_map(static fn (string $slug): string => (string) ($labels[$slug] ?? $slug), $slugs);
+    }
+
     /** @param array{uuid:?string, name:?string, active:bool, choice:string} $workspace */
     private function useOf(string $name, array $workspace, string $inEffect): WorkspaceUse
     {

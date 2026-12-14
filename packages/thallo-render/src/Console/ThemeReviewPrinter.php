@@ -6,6 +6,7 @@ namespace Thallo\Render\Console;
 
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Output\OutputInterface;
+use Thallo\Contracts\Themes\ContentLoss;
 use Thallo\Render\Themes\ThemeReview;
 use Thallo\Render\Themes\ThemeText;
 
@@ -71,6 +72,38 @@ final class ThemeReviewPrinter
                 ]),
             $shown['more']['overridden'] ?? 0,
         );
+    }
+
+    /**
+     * What the theme would hide: the blocks, and every place they are in.
+     *
+     * @param iterable<array<string,mixed>> $places as the rows of {@see ContentLoss} are
+     */
+    public function hidden(ContentLoss $loss, iterable $places): void
+    {
+        $this->section('This theme does not show these blocks, which the site shows now:', array_values($loss->blocks));
+        ['seen' => $seen, 'drafts' => $drafts, 'saved_sections' => $sections] = $loss->totals;
+        if ($seen + $drafts + $sections === 0) {
+            $this->line('No content uses them.');
+            return;
+        }
+        $this->out->writeln('');
+        $this->line('They are used in ' . self::count($seen, 'place') . ' that visitors see, '
+            . self::count($drafts, 'draft') . ' and ' . self::count($sections, 'saved section') . ':');
+        foreach ($places as $place) {
+            $this->line('  ' . implode('', [
+                $place['title'] ?? $place['id'],
+                $place['locale'] === null ? '' : " ({$place['locale']})",
+                $place['workspace_name'] === null ? '' : " in \"{$place['workspace_name']}\"",
+                ': ' . implode(', ', $place['blocks']),
+                match (true) {
+                    $place['scheduled_for'] !== null => ", to be published on {$place['scheduled_for']}",
+                    $place['seen'] => '',
+                    $place['source'] === 'saved_section' => ', a saved section',
+                    default => ', a draft',
+                },
+            ]));
+        }
     }
 
     /**

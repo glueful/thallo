@@ -17,6 +17,15 @@ as the next release, never a mutated tag.
   shows all your blocks works as before. **If you have a script that switches themes over the API, it may
   now be refused** with a 409 and the code `CONTENT_WOULD_DISAPPEAR`: go on with the search it names until
   that is complete, then send the same settings again with its id as `hide_blocks`.
+- **Replacing a live theme asks before it hides content.** The same question now comes when you install,
+  replace, restore or duplicate a theme where visitors get it at once: if it does not show a block they see
+  now, nothing is changed until the whole list is confirmed. With workspaces on, the list has the places of
+  every workspace that uses the theme, and says which one each is in. A workspace that is not active asks for
+  nothing, and the review names it and the blocks it would lose. In a terminal, `render:theme:install`,
+  `render:theme:replace`, `render:theme:restore` and `render:theme:clone` print every place and ask about it
+  separately. **A script that does this needs the new option `--hide-blocks`** where content would be hidden;
+  `--yes` and `--live` do not stand in for it. Over the API the change is refused with a 409 and the same
+  code, and its confirmation takes `hide_blocks` too. A theme that shows all your blocks is changed as before.
 - **The usage of a block type counts every place it is used.** Settings › Block types showed only drafts and
   published pages. It now counts layouts, the header and footer, and saved sections too. A block type that
   is used only in one of those can no longer be deleted, because that place would lose the block: take it

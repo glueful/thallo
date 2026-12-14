@@ -50,6 +50,15 @@ final class ThemesAdminController
     /** The most rows of one list about a download. */
     private const MOST_ROWS = 500;
 
+    private const REVIEW = '`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss '
+        . 'routes answer it, and not always complete yet; null where they lose none.';
+
+    private const ASK_AGAIN = 'Something changed since the review: `error.details.review` is a new one, or null '
+        . 'where it has to start again. With the reason `busy` another theme change is running, or content is being '
+        . 'published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` '
+        . 'is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is '
+        . 'complete, then confirm `error.details.review` with it as `hide_blocks`.';
+
     /** @param \Closure(): string $workspace the uuid of the one that asks; '' on a single site */
     public function __construct(
         private readonly ThemeChangeAuthority $authority,
@@ -101,7 +110,10 @@ final class ThemesAdminController
                 $this->letGo($upload, $user); // nobody is told its id
                 throw $e;
             }
-            return Response::created(['upload' => $upload, 'review' => $review->toArray()], 'Theme uploaded.');
+            return Response::created([
+                'upload' => $upload,
+                'review' => $this->refusals->shown($review, $request),
+            ], 'Theme uploaded.');
         });
     }
 
@@ -111,7 +123,7 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeReviewBody::class)]
-    #[ApiResponse(200, description: '`{review}`.')]
+    #[ApiResponse(200, description: self::REVIEW)]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
     #[ApiResponse(404, description: 'The upload is no longer there, or is another user\'s.')]
     #[ApiResponse(422, description: 'No theme may have this name.')]
@@ -123,7 +135,7 @@ final class ThemesAdminController
             }
             ThemeChanges::takeTime();
             $review = $this->reviews->install($id, $user, self::text(self::body($request), 'name'));
-            return Response::success(['review' => $review->toArray()]);
+            return Response::success(['review' => $this->refusals->shown($review, $request)]);
         });
     }
 
@@ -134,10 +146,10 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeInstallBody::class)]
-    #[ApiResponse(200, description: '`{theme, themes}`: its name, and every theme that can be chosen.')]
+    #[ApiResponse(200, description: '`{theme, themes, notice}`: its name, every theme that can be chosen, and '
+        . 'what to look at where content may have been published in that very moment; otherwise null.')]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
-    #[ApiResponse(409, description: 'Something changed since the review: `error.details.review` is a new one, or '
-        . 'null where it has to start again. With the reason `busy` another theme change is running.')]
+    #[ApiResponse(409, description: self::ASK_AGAIN)]
     #[ApiResponse(422, description: 'Refused, and nothing was changed; `error.details.reason` says why.')]
     #[ApiResponse(503, description: 'The database could not keep other theme changes out. Nothing was changed.')]
     public function install(Request $request): Response
@@ -146,7 +158,7 @@ final class ThemesAdminController
             $body = self::body($request);
             $token = self::token($body);
             return self::refusedWithoutTrust($body)
-                ?? $this->confirm('install', $token, $user, ($body['live'] ?? null) === true);
+                ?? $this->confirm('install', $token, $user, $body);
         });
     }
 
@@ -155,7 +167,7 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeDuplicateReviewBody::class)]
-    #[ApiResponse(200, description: '`{review}`.')]
+    #[ApiResponse(200, description: self::REVIEW)]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
     #[ApiResponse(422, description: 'No such theme, or no theme may have this name.')]
     public function reviewDuplicate(Request $request): Response
@@ -164,7 +176,7 @@ final class ThemesAdminController
             $body = self::body($request);
             ThemeChanges::takeTime();
             $review = $this->reviews->duplicate(self::text($body, 'from'), $user, self::text($body, 'name'));
-            return Response::success(['review' => $review->toArray()]);
+            return Response::success(['review' => $this->refusals->shown($review, $request)]);
         });
     }
 
@@ -175,10 +187,10 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeDuplicateBody::class)]
-    #[ApiResponse(200, description: '`{theme, themes}`: its name, and every theme that can be chosen.')]
+    #[ApiResponse(200, description: '`{theme, themes, notice}`: its name, every theme that can be chosen, and '
+        . 'what to look at where content may have been published in that very moment; otherwise null.')]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
-    #[ApiResponse(409, description: 'Something changed since the review: `error.details.review` is a new one, or '
-        . 'null where it has to start again. With the reason `busy` another theme change is running.')]
+    #[ApiResponse(409, description: self::ASK_AGAIN)]
     #[ApiResponse(422, description: 'Refused, and nothing was changed; `error.details.reason` says why.')]
     #[ApiResponse(503, description: 'The database could not keep other theme changes out. Nothing was changed.')]
     public function duplicate(Request $request): Response
@@ -194,7 +206,7 @@ final class ThemesAdminController
                         . 'and send its token here.',
                 );
             }
-            return $this->confirm('duplicate', self::token($body), $user, ($body['live'] ?? null) === true);
+            return $this->confirm('duplicate', self::token($body), $user, $body);
         });
     }
 
@@ -205,7 +217,7 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeReplaceReviewBody::class)]
-    #[ApiResponse(200, description: '`{review}`.')]
+    #[ApiResponse(200, description: self::REVIEW)]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
     #[ApiResponse(404, description: 'The upload is no longer there, or is another user\'s.')]
     #[ApiResponse(422, description: 'No such theme, or one that cannot be replaced.')]
@@ -220,7 +232,8 @@ final class ThemesAdminController
                 return ThemeRefusals::say(404, 'gone', 'The upload is no longer there. Upload the theme again.');
             }
             ThemeChanges::takeTime();
-            return Response::success(['review' => $this->reviews->replace($upload, $user, $name)->toArray()]);
+            $review = $this->reviews->replace($upload, $user, $name);
+            return Response::success(['review' => $this->refusals->shown($review, $request)]);
         });
     }
 
@@ -232,10 +245,10 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeReplaceBody::class)]
-    #[ApiResponse(200, description: '`{theme, themes}`: its name, and every theme that can be chosen.')]
+    #[ApiResponse(200, description: '`{theme, themes, notice}`: its name, every theme that can be chosen, and '
+        . 'what to look at where content may have been published in that very moment; otherwise null.')]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
-    #[ApiResponse(409, description: 'Something changed since the review: `error.details.review` is a new one, or '
-        . 'null where it has to start again. With the reason `busy` another theme change is running.')]
+    #[ApiResponse(409, description: self::ASK_AGAIN)]
     #[ApiResponse(422, description: 'Refused, and nothing was changed; `error.details.reason` says why. `invalid`: '
         . 'the review is of another theme, or of something else, and can still be used for that.')]
     #[ApiResponse(503, description: 'The database could not keep other theme changes out. Nothing was changed.')]
@@ -245,19 +258,20 @@ final class ThemesAdminController
             $body = self::body($request);
             $token = $this->tokenFor('replace', $name, $body, $user);
             return self::refusedWithoutTrust($body)
-                ?? $this->confirm('replace', $token, $user, ($body['live'] ?? null) === true, $name);
+                ?? $this->confirm('replace', $token, $user, $body, $name);
         });
     }
 
     #[ApiOperation(summary: 'Review going back to the previous version of a theme', tags: ['Thallo Templates'])]
-    #[ApiResponse(200, description: '`{review}`.')]
+    #[ApiResponse(200, description: self::REVIEW)]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
     #[ApiResponse(422, description: 'No such theme, or it has no previous version.')]
     public function reviewRestore(Request $request, string $name): Response
     {
-        return $this->change($request, function (string $user) use ($name): Response {
+        return $this->change($request, function (string $user) use ($request, $name): Response {
             ThemeChanges::takeTime();
-            return Response::success(['review' => $this->reviews->restore($name, $user)->toArray()]);
+            $review = $this->reviews->restore($name, $user);
+            return Response::success(['review' => $this->refusals->shown($review, $request)]);
         });
     }
 
@@ -268,10 +282,10 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeRestoreBody::class)]
-    #[ApiResponse(200, description: '`{theme, themes}`: its name, and every theme that can be chosen.')]
+    #[ApiResponse(200, description: '`{theme, themes, notice}`: its name, every theme that can be chosen, and '
+        . 'what to look at where content may have been published in that very moment; otherwise null.')]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
-    #[ApiResponse(409, description: 'Something changed since the review: `error.details.review` is a new one, or '
-        . 'null where it has to start again. With the reason `busy` another theme change is running.')]
+    #[ApiResponse(409, description: self::ASK_AGAIN)]
     #[ApiResponse(422, description: 'Refused, and nothing was changed; `error.details.reason` says why. `invalid`: '
         . 'the review is of another theme, or of something else, and can still be used for that.')]
     #[ApiResponse(503, description: 'The database could not keep other theme changes out. Nothing was changed.')]
@@ -280,7 +294,7 @@ final class ThemesAdminController
         return $this->change($request, function (string $user) use ($request, $name): Response {
             $body = self::body($request);
             $token = $this->tokenFor('restore', $name, $body, $user);
-            return $this->confirm('restore', $token, $user, ($body['live'] ?? null) === true, $name);
+            return $this->confirm('restore', $token, $user, $body, $name);
         });
     }
 
@@ -294,9 +308,10 @@ final class ThemesAdminController
     #[ApiResponse(422, description: 'No such theme, or one that cannot be deleted.')]
     public function reviewDelete(Request $request, string $name): Response
     {
-        return $this->change($request, function (string $user) use ($name): Response {
+        return $this->change($request, function (string $user) use ($request, $name): Response {
             ThemeChanges::takeTime();
-            return Response::success(['review' => $this->reviews->delete($name, $user)->toArray()]);
+            $review = $this->reviews->delete($name, $user);
+            return Response::success(['review' => $this->refusals->shown($review, $request)]);
         });
     }
 
@@ -399,7 +414,7 @@ final class ThemesAdminController
         try {
             return $do($user);
         } catch (\Throwable $e) {
-            return $this->refusals->answer($e);
+            return $this->refusals->answer($e, $request);
         }
     }
 
@@ -444,12 +459,15 @@ final class ThemesAdminController
 
     /**
      * @param 'install'|'duplicate'|'replace'|'restore' $action
+     * @param array<string,mixed> $body with the boxes that were ticked
      * @param ?string $name the theme that it has to be of; null: whichever was reviewed
      */
-    private function confirm(string $action, string $token, string $user, bool $live, ?string $name = null): Response
+    private function confirm(string $action, string $token, string $user, array $body, ?string $name = null): Response
     {
+        $live = ($body['live'] ?? null) === true;
+        $hideBlocks = self::text($body, 'hide_blocks');
         try {
-            $theme = $this->changes->$action($token, $user, $live);
+            $theme = $this->changes->$action($token, $user, $live, $hideBlocks === '' ? null : $hideBlocks);
         } catch (ThemeChangeRefused $e) {
             // Sent again, because the answer to the first one never came.
             $theme = $this->confirmations->made($token, $user, $action) ?? throw $e;
@@ -458,7 +476,11 @@ final class ThemesAdminController
         $names = $this->gallery->names();
         // As the list has it, which may be with capitals.
         $listed = array_filter($names, static fn (string $one): bool => strtolower($one) === strtolower($theme->name));
-        return Response::success(['theme' => array_values($listed)[0] ?? $theme->name, 'themes' => $names], [
+        return Response::success([
+            'theme' => array_values($listed)[0] ?? $theme->name,
+            'themes' => $names,
+            'notice' => $theme->notice,
+        ], [
             'install' => 'Theme installed.',
             'duplicate' => 'Theme created.',
             'replace' => 'Theme replaced.',

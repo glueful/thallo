@@ -6,6 +6,10 @@ namespace Thallo\Render\Http;
 
 use Glueful\Http\Response;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\HttpFoundation\Request;
+use Thallo\Contracts\Content\LiveContentBusy;
+use Thallo\Contracts\Content\LiveContentLost;
+use Thallo\Contracts\Themes\ContentLossTitles;
 use Thallo\Contracts\Themes\ThemeChangeBusy;
 use Thallo\Contracts\Themes\ThemeChangeLockLost;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
@@ -17,7 +21,8 @@ use Thallo\Render\Themes\ThemeReviews;
 
 /**
  * What the admin API answers when a theme was not uploaded, reviewed or changed: always the same four things
- * under `error.details`, and never a place on the server's disk.
+ * under `error.details`, and never a place on the server's disk. Where visitors would lose content, `code` and
+ * `loss` come with them, as they do where a theme is chosen in the settings.
  */
 final class ThemeRefusals
 {
@@ -25,20 +30,41 @@ final class ThemeRefusals
         private readonly ThemeReviews $reviews,
         private readonly string $themesDir,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?ContentLossTitles $titles = null,
     ) {
     }
 
-    /** @throws \Throwable what is no refusal, as it is */
-    public function answer(\Throwable $e): Response
+    /**
+     * A review as whoever asks may read it: content is named only to those who may view it in its workspace.
+     *
+     * @return array<string,mixed>
+     */
+    public function shown(ThemeReview $review, ?Request $request): array
+    {
+        $loss = $review->disappears;
+        return $review->toArray(
+            $loss === null || $request === null ? null : $this->titles?->for($loss, $request),
+        );
+    }
+
+    /**
+     * @param ?Request $request the one that is answered; without it no place in the content is named
+     * @throws \Throwable what is no refusal, as it is
+     */
+    public function answer(\Throwable $e, ?Request $request = null): Response
     {
         return match (true) {
+            $e instanceof ThemeChangeRefused && $e->loss !== null => $this->wouldHide($e, $request),
             $e instanceof ThemeChangeRefused => $e->reason === ThemeChangeRefused::CHANGED
-                ? self::say(409, $e->reason, $e->getMessage(), $e->list, $this->newReview($e->review))
+                ? self::say(409, $e->reason, $e->getMessage(), $e->list, $this->again($e, $request))
                 : self::say(422, $e->reason, $e->getMessage(), $e->list),
             $e instanceof ThemeUploadRefused => self::say($e->status, $e->reason, $e->getMessage()),
             $e instanceof ThemeArchiveRefused,
             $e instanceof \InvalidArgumentException => self::say(422, 'invalid', $e->getMessage()),
             $e instanceof ThemeChangeBusy => self::say(409, 'busy', $e->getMessage()),
+            $e instanceof LiveContentBusy => self::say(409, 'busy', 'Content is being published just now, so nothing '
+                . 'was changed. Try again in a moment.'),
+            $e instanceof LiveContentLost,
             $e instanceof ThemeChangeLockLost,
             $e instanceof ThemeChangeLockUnavailable => $this->logged($e, 503, 'lock', $e->getMessage()),
             $e instanceof ThemeConfigError => $this->logged(
@@ -59,27 +85,47 @@ final class ThemeRefusals
         };
     }
 
-    /** @param list<string> $list */
+    /**
+     * @param list<string> $list
+     * @param ?array<string,mixed> $review as {@see shown()} has it
+     * @param array<string,mixed> $more
+     */
     public static function say(
         int $status,
         string $reason,
         string $message,
         array $list = [],
-        ?ThemeReview $review = null,
+        ?array $review = null,
+        array $more = [],
     ): Response {
         return Response::error($message, $status, [
             'reason' => $reason,
             'message' => $message,
             'list' => $list,
-            'review' => $review?->toArray(),
+            'review' => $review,
+        ] + $more);
+    }
+
+    private function wouldHide(ThemeChangeRefused $e, ?Request $request): Response
+    {
+        $loss = $request === null ? null : $this->titles?->for($e->loss, $request);
+        return self::say(409, $e->reason, $e->getMessage(), $e->list, $this->again($e, $request), [
+            'code' => 'CONTENT_WOULD_DISAPPEAR',
+            'loss' => ($loss ?? $e->loss->withoutRows())->toArray(),
         ]);
     }
 
-    /** Of what is there now. Where that cannot be made, why the old one is no good still stands. */
-    private function newReview(?ThemeReview $review): ?ThemeReview
+    /**
+     * A review of what is there now. Where that cannot be made, why the old one is no good still stands.
+     *
+     * @return ?array<string,mixed>
+     */
+    private function again(ThemeChangeRefused $e, ?Request $request): ?array
     {
         try {
-            return $review === null ? null : $this->reviews->again($review);
+            return $e->review === null
+                ? null
+                : $this->shown($this->reviews->again($e->review, $e->loss), $request);
         } catch (\InvalidArgumentException) {
             return null; // what it was made from is gone
         } catch (\Throwable $e) {

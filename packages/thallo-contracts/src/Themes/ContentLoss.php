@@ -10,7 +10,7 @@ namespace Thallo\Contracts\Themes;
  * away those that the user may not read; it adds the titles and links too.
  *
  * @phpstan-type Row array{workspace: string, source: string, id: string, locale: ?string, blocks: list<string>,
- *     seen: bool, scheduled_for: ?string, title: ?string, link: ?string}
+ *     seen: bool, scheduled_for: ?string, title: ?string, link: ?string, workspace_name: ?string}
  */
 final readonly class ContentLoss
 {
@@ -22,7 +22,8 @@ final readonly class ContentLoss
      * @param array{seen: int, drafts: int, saved_sections: int} $totals places, not blocks; `seen` are those
      *        visitors see, and `drafts` those that no schedule publishes
      * @param list<Row> $rows places, in an order that stays the same, what visitors see first; `blocks` are
-     *        labels, and `workspace` is for whoever has the object and not in {@see toArray()}
+     *        labels. `workspace` is its uuid, for whoever has the object: {@see toArray()} says its name, where
+     *        the row has one
      * @param bool $asks whether visitors would lose anything, so that somebody has to confirm it
      * @param array<string,int> $places workspace => how many places it has, whichever of them are in the rows
      * @param int $rowsHidden how many of all the places this user gets no row for
@@ -58,6 +59,12 @@ final readonly class ContentLoss
         );
     }
 
+    /** For whoever may not be told of any place, or where nobody can say whether they may. */
+    public function withoutRows(): self
+    {
+        return $this->withRows([], array_sum($this->places));
+    }
+
     /** @return array<string,mixed> as the admin API answers it */
     public function toArray(): array
     {
@@ -69,7 +76,8 @@ final readonly class ContentLoss
             'blocks' => (object) $this->blocks,
             'totals' => $this->totals,
             'rows' => array_map(
-                static fn (array $row): array => array_diff_key($row, ['workspace' => true]),
+                static fn (array $row): array => ['workspace' => $row['workspace_name']]
+                    + array_diff_key($row, ['workspace_name' => true]),
                 $this->rows,
             ),
             'rows_hidden' => $this->rowsHidden,

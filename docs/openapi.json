@@ -39492,6 +39492,13 @@
                                                             "items": {
                                                                 "type": "object",
                                                                 "properties": {
+                                                                    "workspace": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ],
+                                                                        "description": "The name of the workspace it is in; null where that is the one of this request."
+                                                                    },
                                                                     "source": {
                                                                         "type": "string",
                                                                         "description": "One of entry_published, entry_draft, layout, region, saved_section."
@@ -39536,7 +39543,7 @@
                                                                             "string",
                                                                             "null"
                                                                         ],
-                                                                        "description": "Its path in the admin; null for a saved section, and for an entry that is gone by now."
+                                                                        "description": "Its path in the admin; null for a saved section, an entry that is gone, another workspace."
                                                                     }
                                                                 }
                                                             }
@@ -39745,6 +39752,13 @@
                                                             "items": {
                                                                 "type": "object",
                                                                 "properties": {
+                                                                    "workspace": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ],
+                                                                        "description": "The name of the workspace it is in; null where that is the one of this request."
+                                                                    },
                                                                     "source": {
                                                                         "type": "string",
                                                                         "description": "One of entry_published, entry_draft, layout, region, saved_section."
@@ -39789,7 +39803,7 @@
                                                                             "string",
                                                                             "null"
                                                                         ],
-                                                                        "description": "Its path in the admin; null for a saved section, and for an entry that is gone by now."
+                                                                        "description": "Its path in the admin; null for a saved section, an entry that is gone, another workspace."
                                                                     }
                                                                 }
                                                             }
@@ -81941,6 +81955,13 @@
                                     },
                                     "live": {
                                         "type": "boolean"
+                                    },
+                                    "hide_blocks": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "The search whose complete list of content that visitors lose is confirmed."
                                     }
                                 }
                             }
@@ -81949,7 +81970,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{theme, themes}`: its name, and every theme that can be chosen."
+                        "description": "`{theme, themes, notice}`: its name, every theme that can be chosen, and what to look at where content may have been published in that very moment; otherwise null."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -82019,7 +82040,7 @@
                         }
                     },
                     "409": {
-                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running."
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`."
                     },
                     "422": {
                         "description": "Refused, and nothing was changed; `error.details.reason` says why."
@@ -82062,7 +82083,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{review}`."
+                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -82165,6 +82186,13 @@
                                     },
                                     "live": {
                                         "type": "boolean"
+                                    },
+                                    "hide_blocks": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "The search whose complete list of content that visitors lose is confirmed."
                                     }
                                 }
                             }
@@ -82173,7 +82201,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{theme, themes}`: its name, and every theme that can be chosen."
+                        "description": "`{theme, themes, notice}`: its name, every theme that can be chosen, and what to look at where content may have been published in that very moment; otherwise null."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -82243,7 +82271,7 @@
                         }
                     },
                     "409": {
-                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running."
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`."
                     },
                     "422": {
                         "description": "Refused, and nothing was changed; `error.details.reason` says why."
@@ -82509,7 +82537,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{review}`."
+                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -83138,6 +83166,13 @@
                                     },
                                     "live": {
                                         "type": "boolean"
+                                    },
+                                    "hide_blocks": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "The search whose complete list of content that visitors lose is confirmed."
                                     }
                                 }
                             }
@@ -83146,7 +83181,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{theme, themes}`: its name, and every theme that can be chosen."
+                        "description": "`{theme, themes, notice}`: its name, every theme that can be chosen, and what to look at where content may have been published in that very moment; otherwise null."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -83216,7 +83251,7 @@
                         }
                     },
                     "409": {
-                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running."
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`."
                     },
                     "422": {
                         "description": "Refused, and nothing was changed; `error.details.reason` says why. `invalid`: the review is of another theme, or of something else, and can still be used for that."
@@ -83269,7 +83304,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{review}`."
+                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -83384,6 +83419,13 @@
                                     },
                                     "live": {
                                         "type": "boolean"
+                                    },
+                                    "hide_blocks": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "The search whose complete list of content that visitors lose is confirmed."
                                     }
                                 }
                             }
@@ -83392,7 +83434,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{theme, themes}`: its name, and every theme that can be chosen."
+                        "description": "`{theme, themes, notice}`: its name, every theme that can be chosen, and what to look at where content may have been published in that very moment; otherwise null."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -83462,7 +83504,7 @@
                         }
                     },
                     "409": {
-                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running."
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`."
                     },
                     "422": {
                         "description": "Refused, and nothing was changed; `error.details.reason` says why. `invalid`: the review is of another theme, or of something else, and can still be used for that."
@@ -83499,7 +83541,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "`{review}`."
+                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none."
                     },
                     "401": {
                         "description": "Unauthenticated.",

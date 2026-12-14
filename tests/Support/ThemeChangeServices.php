@@ -9,21 +9,27 @@ use Glueful\Events\EventService;
 use Glueful\Extensions\Contracts\Tenancy\TenantContextRunner;
 use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
+use Thallo\Contracts\Content\LiveContentLock;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Contracts\Tenancy\WriteBarrier;
+use Thallo\Contracts\Themes\ContentLossSearch;
+use Thallo\Contracts\Themes\ContentLossTitles;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Render\RenderContextExtension;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Themes\Archive\ThemeArchiveReader;
 use Thallo\Render\Themes\Archive\ThemeArchiveWriter;
+use Thallo\Render\Themes\BlockTemplates;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
+use Thallo\Render\Themes\HiddenContent;
 use Thallo\Render\Themes\OverrideCheck;
 use Thallo\Render\Themes\OverrideSwitch;
 use Thallo\Render\Themes\Store\ThemeCleanup;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\TemplateBlockLoss;
 use Thallo\Render\Themes\ThemeChanges;
 use Thallo\Render\Themes\ThemeReviews;
 use Thallo\Render\Themes\ThemeUploads;
@@ -50,7 +56,7 @@ final class ThemeChangeServices
     }
 
     /** @param ?\Closure(): mixed $during what happens once the edits are checked */
-    public function reviews(?\Closure $during = null): ThemeReviews
+    public function reviews(?\Closure $during = null, ?HiddenContent $hidden = null): ThemeReviews
     {
         return new ThemeReviews(
             $this->themesDir,
@@ -61,6 +67,27 @@ final class ThemeChangeServices
             $this->check(),
             $this->overrides($during),
             $this->seconds,
+            $hidden ?? $this->hidden(),
+        );
+    }
+
+    /** What visitors would lose, looked for and confirmed as the site does it, but for what is given. */
+    public function hidden(
+        ?ContentLossSearch $searches = null,
+        ?LiveContentLock $live = null,
+        ?LoggerInterface $logger = null,
+    ): HiddenContent {
+        return new HiddenContent(
+            new TemplateBlockLoss(
+                $this->usage(),
+                $this->container->get(ThemeResolver::class),
+                $this->container->get(BlockTemplates::class),
+                static fn (): string => '',
+            ),
+            $searches ?? $this->container->get(ContentLossSearch::class),
+            $this->container->get(ContentLossTitles::class),
+            $live ?? $this->container->get(LiveContentLock::class),
+            $logger,
         );
     }
 
@@ -74,6 +101,7 @@ final class ThemeChangeServices
         ?EventService $events = null,
         ?LoggerInterface $logger = null,
         ?\Closure $during = null,
+        ?HiddenContent $hidden = null,
     ): ThemeChanges {
         $lock ??= $this->container->get(ThemeChangeLock::class);
         $incoming = $this->container->get(ThemeIncoming::class);
@@ -81,7 +109,7 @@ final class ThemeChangeServices
             $this->themesDir,
             $incoming,
             $this->container->get(ThemeUploads::class),
-            $this->reviews(),
+            $this->reviews(hidden: $hidden),
             $this->container->get(ThemeResolver::class),
             $this->usage(),
             $this->check(),

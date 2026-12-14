@@ -24,6 +24,7 @@ final class ThemeReviewFacts
         private readonly ThemeUploads $uploads,
         private readonly ThemeResolver $themes,
         private readonly ThemeUsage $usage,
+        private readonly ?HiddenContent $hidden = null,
     ) {
     }
 
@@ -85,6 +86,7 @@ final class ThemeReviewFacts
                 'there' => $this->thereNow($name, $action),
                 'render_theme' => $this->usage->isRenderTheme($name),
                 'workspaces' => $bound,
+                'loses' => $this->losesNow($action, $userUuid, $name, $upload, $source, $effects),
             ],
             'effects' => $effects,
             'uses' => $uses,
@@ -112,6 +114,58 @@ final class ThemeReviewFacts
         $was = $review->binding();
         $is = self::asStored($facts['binding']);
         return $was === $is ? null : $this->difference($review, $was, $is, $facts['uses']);
+    }
+
+    /**
+     * Whether it would take the same blocks from the same workspaces as when it was reviewed, and no more is
+     * asked: this is for the moment in which nobody can publish anything.
+     */
+    public function losesTheSame(ThemeReview $review): bool
+    {
+        if ($this->hidden === null) {
+            return true;
+        }
+        $loses = $this->losesNow(
+            $review->action,
+            $review->userUuid,
+            $review->destination,
+            $review->upload,
+            $review->source,
+            $this->usage->effects($review->destination, $review->action !== 'delete'),
+        );
+        return $review->binding()['loses'] === self::asStored(['loses' => $loses])['loses'];
+    }
+
+    /**
+     * @param list<WorkspaceEffect> $effects
+     * @return array{visitors: array<string,list<string>>, inactive: array<string,list<string>>}
+     */
+    private function losesNow(
+        string $action,
+        string $userUuid,
+        string $name,
+        ?string $upload,
+        ?string $source,
+        array $effects,
+    ): array {
+        if ($this->hidden === null || $effects === []) {
+            return ['visitors' => [], 'inactive' => []];
+        }
+        return $this->hidden->blocks($action, $name, match (true) {
+            $action === 'delete' => null,
+            $upload !== null => $this->uploads->dir($upload, $userUuid),
+            $source !== null => $this->sourceOf($source)?->dir,
+            default => $this->previousDir($name),
+        }, $effects);
+    }
+
+    private function previousDir(string $name): ?string
+    {
+        try {
+            return $this->themes->previous($name)?->dir;
+        } catch (ThemeConfigError) {
+            return null;
+        }
     }
 
     /** @return array{id: string, files: ?string} no files: it is gone, or what is there is no upload's */
@@ -224,11 +278,43 @@ final class ThemeReviewFacts
         }
         foreach ($effects as $effect) {
             if (!$effect->workspace->active) {
+                $blocks = $this->blocksOf($binding, (string) $effect->workspace->uuid);
                 $said[] = "\"{$effect->workspace->name}\" is not active now and uses this theme. Once it is active "
-                    . 'again, its visitors will see "' . basename($effect->after) . '".';
+                    . 'again, its visitors will see "' . basename($effect->after) . '"'
+                    . ($blocks === '' ? '.' : ", which does not show these blocks: {$blocks}.");
             }
         }
         return $said;
+    }
+
+    /**
+     * What a workspace that nobody can visit now would lose: it asks for nothing, and cannot be searched.
+     *
+     * @param array<string,mixed> $binding
+     * @param list<WorkspaceEffect> $effects
+     * @return list<string>
+     */
+    public function noticesOfBlocks(array $binding, array $effects): array
+    {
+        $said = [];
+        foreach ($effects as $effect) {
+            $blocks = $this->blocksOf($binding, (string) $effect->workspace->uuid);
+            if ($blocks !== '') {
+                $said[] = "\"{$effect->workspace->name}\" is not active now and uses this theme. Once it is active "
+                    . "again, its visitors will no longer see these blocks: {$blocks}.";
+            }
+        }
+        return $said;
+    }
+
+    /**
+     * @param array<string,mixed> $binding
+     * @return string the names of the blocks that this workspace loses, where it is not active now
+     */
+    private function blocksOf(array $binding, string $workspace): string
+    {
+        $lost = $binding['loses']['inactive'][$workspace] ?? [];
+        return $lost === [] ? '' : implode(', ', $this->usage->blockLabels($workspace, $lost));
     }
 
     /**
@@ -465,6 +551,10 @@ final class ThemeReviewFacts
                     => "{$where} would no longer use \"{$name}\" as its theme.",
                 default => "{$where} has changed its theme, or whether it is active, after you opened this review.",
             };
+        }
+        if ($was['loses'] !== $is['loses']) {
+            return 'The blocks that visitors would no longer see are not the ones they were when you opened this '
+                . 'review.';
         }
         return 'Something that this review was made from has changed.';
     }

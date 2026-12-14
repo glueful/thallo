@@ -41,7 +41,11 @@ interface LiveContentLock
      * For a change that is a file. Held in a transaction of its own that writes nothing, and nothing is
      * ever repeated: `$check` runs once, the database is asked whether the lock is still held, and
      * `$change` runs at most once. If the lock is lost during or after it, the change stands: its answer
-     * is returned, after `$wasLost` was called.
+     * is returned, after `$wasLost` was called. Everybody who publishes waits meanwhile, so whatever can be
+     * done before it is. The database ends one in which it is asked nothing for two minutes.
+     *
+     * No other connection of this process may have a transaction open that the framework knows of: where this
+     * one is lost, the framework's way out rolls back all of them.
      *
      * @template T
      * @param callable():mixed $check the last look at the content; it throws to stop the change
