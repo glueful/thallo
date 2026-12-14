@@ -661,6 +661,46 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/content-loss/{search}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The places where content would disappear
+     * @description What a search has found so far, and the rows from `offset` on, those that visitors see first. Only for the user who started it, for an hour. `title` and `link` of a row are null for a user without `content.view`. Requires `content.manage` or `templates.manage`.
+     */
+    get: operations['getV1AdminContentlossBySearch']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/content-loss/{search}/continue': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Go on with a search for content that would disappear
+     * @description A change of theme that would hide content is refused with a search. On a large site it takes several requests: send this until `complete` is true, and go on with the id of the last answer, which is another one where the block types have changed. Only for the user who started it, for an hour. `title` and `link` of a row are null for a user without `content.view`. Requires `content.manage` or `templates.manage`.
+     */
+    post: operations['postV1AdminContentlossBySearchContinue']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/collections': {
     parameters: {
       query?: never
@@ -4252,7 +4292,7 @@ export interface paths {
     get: operations['getV1AdminSettingsGeneral']
     /**
      * Update general settings
-     * @description Persists the submitted settings to settings (only supplied fields change). Applies on the next request — no restart. Requires `content.manage`.
+     * @description Persists the submitted settings to settings (only supplied fields change). Applies on the next request — no restart. A theme that would hide content that visitors see is refused until `hide_blocks` confirms the complete list. Requires `content.manage`.
      */
     put: operations['putV1AdminSettingsGeneral']
     post?: never
@@ -9813,6 +9853,251 @@ export interface operations {
             }
           }
         }
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  getV1AdminContentlossBySearch: {
+    parameters: {
+      query?: {
+        /** @description The first row, from 0. Default 0. */
+        offset?: number
+        /** @description How many rows, 1 to 200. Default 50. */
+        limit?: number
+      }
+      header?: never
+      path: {
+        search: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The search, and those rows. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success: boolean
+            message: string
+            data: {
+              loss?: {
+                /** @description The search: to go on with, or to confirm as `hide_blocks`. */
+                search?: string
+                complete?: boolean
+                /** @description 0 to 100; 100 only when it is complete. */
+                progress?: number
+                /** @description Whether visitors see any of it, so that somebody has to confirm it. */
+                asks?: boolean
+                /** @description Every block type that would not be shown any more: slug => label. */
+                blocks?: Record<string, never>
+                totals?: {
+                  /** @description Those that visitors see, or will when a schedule publishes them. */
+                  seen?: number
+                  /** @description Drafts that no schedule publishes. */
+                  drafts?: number
+                  saved_sections?: number
+                }
+                rows?: {
+                  /** @description One of entry_published, entry_draft, layout, region, saved_section. */
+                  source?: string
+                  /** @description An entry's uuid, `surface:target` of a layout, a region's slug, or a section's id. */
+                  id?: string
+                  /** @description Null where the place is the same for every language. */
+                  locale?: string | null
+                  /** @description The labels of the blocks that it would lose. */
+                  blocks?: string[]
+                  seen?: boolean
+                  /** @description When a schedule publishes this draft, in UTC; else null. */
+                  scheduled_for?: string | null
+                  /** @description Null for a user without `content.view`. */
+                  title?: string | null
+                  /** @description Its path in the admin; null without `content.view`, and for a saved section. */
+                  link?: string | null
+                }[]
+              }
+            }
+          }
+        }
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description No such search: unknown, another user's, or more than an hour old. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postV1AdminContentlossBySearchContinue: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        search: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description What it has found so far. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success: boolean
+            message: string
+            data: {
+              loss?: {
+                /** @description The search: to go on with, or to confirm as `hide_blocks`. */
+                search?: string
+                complete?: boolean
+                /** @description 0 to 100; 100 only when it is complete. */
+                progress?: number
+                /** @description Whether visitors see any of it, so that somebody has to confirm it. */
+                asks?: boolean
+                /** @description Every block type that would not be shown any more: slug => label. */
+                blocks?: Record<string, never>
+                totals?: {
+                  /** @description Those that visitors see, or will when a schedule publishes them. */
+                  seen?: number
+                  /** @description Drafts that no schedule publishes. */
+                  drafts?: number
+                  saved_sections?: number
+                }
+                rows?: {
+                  /** @description One of entry_published, entry_draft, layout, region, saved_section. */
+                  source?: string
+                  /** @description An entry's uuid, `surface:target` of a layout, a region's slug, or a section's id. */
+                  id?: string
+                  /** @description Null where the place is the same for every language. */
+                  locale?: string | null
+                  /** @description The labels of the blocks that it would lose. */
+                  blocks?: string[]
+                  seen?: boolean
+                  /** @description When a schedule publishes this draft, in UTC; else null. */
+                  scheduled_for?: string | null
+                  /** @description Null for a user without `content.view`. */
+                  title?: string | null
+                  /** @description Its path in the admin; null without `content.view`, and for a saved section. */
+                  link?: string | null
+                }[]
+              }
+            }
+          }
+        }
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description No such search: unknown, another user's, or more than an hour old. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Unexpected server error. */
       500: {
@@ -34711,7 +34996,8 @@ export interface operations {
          *       "theme_dark_base": "example",
          *       "theme_brand_colors": "example",
          *       "admin_url": "example",
-         *       "listing_types": "example"
+         *       "listing_types": "example",
+         *       "hide_blocks": "example"
          *     }
          */
         'application/json': {
@@ -34758,6 +35044,8 @@ export interface operations {
           admin_url?: string | null
           /** @description Content types with public listings/archives; */
           listing_types?: string[] | null
+          /** @description Confirms what the theme hides: the `search` of the complete list in the last answer. */
+          hide_blocks?: string | null
         }
       }
     }
@@ -34825,6 +35113,13 @@ export interface operations {
             }
           }
         }
+      }
+      /** @description Nothing was saved. Either a theme or content is being changed just now: try again. Or `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what the chosen theme would hide, as the content-loss routes answer it: go on with its `search` until it is complete, then send the same settings with it as `hide_blocks`. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Invalid value (non-positive page size, max < default, …). */
       422: {

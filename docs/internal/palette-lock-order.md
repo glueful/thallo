@@ -36,8 +36,15 @@ transaction. The lock on theme changes is taken before the transaction starts.
 
 `PaletteFence` refuses to take (1) inside a transaction that has not already taken it
 (`LogicException`), so a path that would take (1) after (1b)–(5) fails in tests, not in production.
-Settings writes (`settings` table, `AppearanceLock`) are never taken while (1) is held, except the
-palette mutations' own settings write, which happens after (1) and takes no other lock.
+Settings writes (`settings` table, `AppearanceLock`) are never taken while (1) is held, except three that
+commit together in one transaction (`GeneralSettingsController::store()`): the palette mutations' own, the
+default language, and then the chosen theme. The first two take no other lock.
+
+The chosen theme takes (1b), and nothing after it: shared where no block loses its template, exclusively
+where one does. In the second case the content is looked at again under the lock, and the choice is stored
+only if its owner has confirmed what is there now (`ContentLossSearch::assertConfirmed()`). It may wait ten
+seconds for (1b). So it takes (1) only in a save that also changes the palette or the default language; such a
+save can hold up everybody who writes a brand colour for that long, and any other does not.
 
 ## Writer inventory
 

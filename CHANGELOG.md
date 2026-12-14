@@ -8,6 +8,15 @@ as the next release, never a mutated tag.
 ## [Unreleased]
 
 ### Changed
+- **A theme that would hide content asks first.** If the theme you choose does not show a block that your
+  site uses, Thallo now looks for that block in your pages, layouts, header and footer, in every language.
+  The save is refused with the list of what visitors would no longer see, and nothing of it is stored until
+  you confirm that list. A draft that is scheduled counts too; other drafts and saved sections are listed,
+  and do not need confirming. If something is published in the meantime, you are asked again. Your content
+  itself is never changed, so choosing the old theme again brings everything back. Choosing a theme that
+  shows all your blocks works as before. **If you have a script that switches themes over the API, it may
+  now be refused** with a 409 and the code `CONTENT_WOULD_DISAPPEAR`: go on with the search it names until
+  that is complete, then send the same settings again with its id as `hide_blocks`.
 - **The usage of a block type counts every place it is used.** Settings › Block types showed only drafts and
   published pages. It now counts layouts, the header and footer, and saved sections too. A block type that
   is used only in one of those can no longer be deleted, because that place would lose the block: take it

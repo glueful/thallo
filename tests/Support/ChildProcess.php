@@ -23,23 +23,22 @@ final class ChildProcess
 
     public function waitFor(string $marker, int $timeoutSeconds = 30): void
     {
+        $this->waitForMatch('/^' . preg_quote($marker, '/') . '$/m', $timeoutSeconds);
+    }
+
+    /** @return string what the first group of the pattern matched in all that it has printed; '' without one */
+    public function waitForMatch(string $pattern, int $timeoutSeconds = 30): string
+    {
         $deadline = microtime(true) + $timeoutSeconds;
-        while (microtime(true) < $deadline) {
+        do {
+            $isLast = $this->isFinished() || microtime(true) >= $deadline;
             $this->seen .= (string) stream_get_contents($this->pipes[1]);
-            if (preg_match('/^' . preg_quote($marker, '/') . '$/m', $this->seen) === 1) {
-                return;
+            if (preg_match($pattern, $this->seen, $match) === 1) {
+                return $match[1] ?? '';
             }
-            if (!$this->isFinished()) {
-                usleep(20_000);
-                continue;
-            }
-            $this->seen .= (string) stream_get_contents($this->pipes[1]);
-            if (preg_match('/^' . preg_quote($marker, '/') . '$/m', $this->seen) === 1) {
-                return;
-            }
-            break;
-        }
-        Assert::fail("child never printed {$marker}; stdout: {$this->seen}; stderr: "
+            $isLast || usleep(20_000);
+        } while (!$isLast);
+        Assert::fail("child never printed {$pattern}; stdout: {$this->seen}; stderr: "
             . (string) stream_get_contents($this->pipes[2]));
     }
 

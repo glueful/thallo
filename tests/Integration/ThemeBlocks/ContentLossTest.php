@@ -1,0 +1,854 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Core\Tests\Integration\ThemeBlocks;
+
+use Glueful\Application;
+use Glueful\Cache\CacheStore;
+use Glueful\Helpers\Utils;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpFoundation\Response;
+use Thallo\Contracts\Content\LiveContentBusy;
+use Thallo\Contracts\Content\LiveContentLock;
+use Thallo\Contracts\Themes\ContentLoss;
+use Thallo\Contracts\Themes\ContentLossSearch;
+use Thallo\Contracts\Themes\ContentWouldDisappear;
+use Thallo\Contracts\Themes\ThemeChangeLock;
+use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
+use Thallo\Core\Content\Blocks\Loss\SearchRepository;
+use Thallo\Core\Content\Enums\ScheduleAction;
+use Thallo\Core\Content\Http\Controllers\ContentLossController;
+use Thallo\Core\Content\Repositories\RouteRepository;
+use Thallo\Core\Content\Repositories\ScheduleRepository;
+use Thallo\Core\Http\Controllers\GeneralSettingsController;
+use Thallo\Core\Settings\SettingsStore;
+use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Core\Tests\Support\CountingPdoStatement;
+use Thallo\Core\Tests\Support\Rbac\SignsInWithApiKeys;
+
+/** A theme that would hide what visitors see is not stored until its owner has confirmed the whole list. */
+final class ContentLossTest extends AppTestCase
+{
+    use ChangesOfTheme;
+    use SignsInWithApiKeys;
+
+    private const CONTENT = ['entries', 'entry_drafts', 'entry_versions', 'entry_publications', 'entry_schedules',
+        'regions', 'layouts', 'saved_sections'];
+    private const UNSAFE = 'The theme cannot be changed safely just now. Try again.';
+
+    /** @var array<string,mixed> the container's own definitions of what a test replaced */
+    private array $replaced = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->themesToChoose();
+        $this->speak(['en', 'fr']);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->container()->load($this->replaced);
+        $this->signEveryoneOut();
+        $this->removeThemes();
+        $this->speak([]);
+        CountingPdoStatement::$sql = null;
+        $this->connection()->getPDO()->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [\PDOStatement::class]);
+        $this->container()->get(SettingsStore::class)->clearCache();
+        parent::tearDown();
+    }
+
+    /** @return array<string,array{string}> */
+    public static function places(): array
+    {
+        $places = ['a published page', 'a layout', 'the header', 'the footer', 'a scheduled draft'];
+        return array_combine($places, array_map(static fn (string $place): array => [$place], $places));
+    }
+
+    /** Nested, and in the second language where a place has languages. */
+    #[DataProvider('places')]
+    public function testEachPlaceAloneAsks(string $place): void
+    {
+        $blocks = [self::nested()];
+        $expected = match ($place) {
+            'a published page' => (function () use ($blocks): array {
+                $entry = $this->inFrench($blocks);
+                $this->publisher()->publish($entry, 'fr', self::USER);
+                $this->repo()->discardDraft($entry, 'fr');
+                return ['entry_published', $entry, 'fr', null];
+            })(),
+            'a layout' => (function () use ($blocks): array {
+                $this->layout('pfrep', $blocks);
+                return ['layout', 'entry:pfrep', null, null];
+            })(),
+            'the header' => (function () use ($blocks): array {
+                $this->region('header', $blocks);
+                return ['region', 'header', null, null];
+            })(),
+            'the footer' => (function () use ($blocks): array {
+                $this->region('footer', $blocks);
+                return ['region', 'footer', null, null];
+            })(),
+            'a scheduled draft' => (function () use ($blocks): array {
+                $entry = $this->inFrench($blocks);
+                $this->container()->get(ScheduleRepository::class)
+                    ->schedule($entry, 'fr', ScheduleAction::Publish, '2030-01-01T09:30:00Z', self::USER);
+                return ['entry_draft', $entry, 'fr', '2030-01-01T09:30:00Z'];
+            })(),
+        };
+        $before = $this->stored();
+
+        $loss = self::loss($this->save(['theme' => $this->hides]));
+
+        self::assertSame([true, 100, true], [$loss['complete'], $loss['progress'], $loss['asks']]);
+        self::assertSame(['lostcard' => 'Card'], $loss['blocks']);
+        self::assertSame(['seen' => 1, 'drafts' => 0, 'saved_sections' => 0], $loss['totals']);
+        self::assertCount(1, $loss['rows']);
+        $row = $loss['rows'][0];
+        self::assertSame(
+            [...$expected, ['Card'], true],
+            [$row['source'], $row['id'], $row['locale'], $row['scheduled_for'], $row['blocks'], $row['seen']],
+        );
+        self::assertSame($before, $this->stored());
+
+        self::assertSame(200, $this->confirm($loss)->getStatusCode());
+        self::assertSame($this->hides, $this->stored()['theme']);
+    }
+
+    public function testADraftOrASavedSectionIsListedAndNotAskedAbout(): void
+    {
+        $seen = $this->publishedWith([self::card()]);
+        $this->repo()->discardDraft($seen, 'en');
+        $draft = $this->draft([self::card()]);
+        $section = $this->section(self::card());
+
+        $loss = self::loss($this->save(['theme' => $this->hides]));
+        self::assertSame(['seen' => 1, 'drafts' => 1, 'saved_sections' => 1], $loss['totals']);
+        self::assertSame(
+            [['entry_published', $seen, true], ['entry_draft', $draft, false], ['saved_section', $section, false]],
+            array_map(static fn (array $row): array => [$row['source'], $row['id'], $row['seen']], $loss['rows']),
+        );
+
+        $this->publisher()->unpublish($seen, 'en');
+        self::assertSame(200, $this->save(['theme' => $this->hides])->getStatusCode(), 'nobody sees the rest');
+        self::assertSame($this->hides, $this->stored()['theme']);
+    }
+
+    public function testARefusedSaveStoresNothingAtAll(): void
+    {
+        $this->region('footer', [self::card()]);
+        $everything = fn (): array => [
+            'theme' => $this->hides, 'site_name' => 'New name', 'site_logo' => 'logo00000001',
+            'theme_accent' => 'violet', 'default_locale' => 'fr',
+            'theme_brand_colors' => $this->brandList([[null, 'Gold', '#8a6a2a']]),
+        ];
+        $before = [$this->stored(), $this->languages()];
+
+        $loss = self::loss($this->save($everything()));
+        self::assertSame($before, [$this->stored(), $this->languages()]);
+
+        // And refused in the middle, when the colour and the language are written already.
+        $this->region('header', [self::card()]);
+        $now = self::loss($this->save($everything() + ['hide_blocks' => $loss['search']]));
+        self::assertSame($before, [$this->stored(), $this->languages()]);
+        self::assertSame(2, $now['totals']['seen']);
+
+        self::assertSame(200, $this->save($everything() + ['hide_blocks' => $now['search']])->getStatusCode());
+        $stored = $this->stored();
+        self::assertSame(
+            [$this->hides, 'New name', 'logo00000001', 'violet'],
+            [$stored['theme'], $stored['site_name'], $stored['site_logo'], $stored['theme_accent']],
+        );
+        self::assertStringContainsString('#8a6a2a', $stored['theme_brand_colors']);
+        self::assertSame('fr', $this->languages());
+    }
+
+    /** @return array<string,array{string}> */
+    public static function moments(): array
+    {
+        return ['before the transaction' => ['before'], 'inside it' => ['inside']];
+    }
+
+    #[DataProvider('moments')]
+    public function testTheWholeWayOverHttp(string $refusedAt): void
+    {
+        $owner = $this->signIn('loss-owner', ['content.manage', 'content.view']);
+        $this->region('footer', [self::card()]);
+        $this->publishedWith([self::card()], 'About us');
+        $settings = [
+            'theme' => $this->hides, 'site_logo' => 'logo00000001', 'default_locale' => 'fr',
+            'theme_brand_colors' => $this->brandList([[null, 'Gold', '#8a6a2a']]),
+        ];
+        $before = [$this->stored(), $this->languages()];
+        $confirmed = null;
+        $meanwhile = 0;
+        if ($refusedAt === 'inside') {
+            $list = self::loss($this->send($owner, 'PUT', '/settings/general', $settings));
+            self::assertTrue($list['complete']);
+            $confirmed = $list['search'];
+        }
+        $this->slowly(function (string $step) use ($refusedAt, &$meanwhile): void {
+            if ($step === 'found' && $refusedAt === 'inside' && $meanwhile++ === 0) {
+                // All that the search remembers is stale now, so it has to look through everything again.
+                $this->connection()->table('block_types')->where(['slug' => 'lostnest'])
+                    ->update(['schema' => json_encode([['name' => 'within', 'type' => 'blocks']])]);
+            }
+        });
+
+        $loss = self::loss($this->send($owner, 'PUT', '/settings/general', $settings + ['hide_blocks' => $confirmed]));
+        self::assertSame($refusedAt === 'inside' ? 1 : 0, $meanwhile);
+        self::assertNotSame($confirmed, $loss['search']);
+        self::assertFalse($loss['complete']);
+        self::assertSame($before, [$this->stored(), $this->languages()]);
+
+        $steps = 0;
+        while (!$loss['complete']) {
+            self::assertLessThan(20, $steps++);
+            $answer = $this->send($owner, 'POST', "/content-loss/{$loss['search']}/continue");
+            self::assertSame(200, $answer->getStatusCode(), (string) $answer->getContent());
+            $next = json_decode((string) $answer->getContent(), true)['data']['loss'];
+            self::assertSame($loss['search'], $next['search']);
+            self::assertGreaterThanOrEqual($loss['progress'], $next['progress']);
+            $loss = $next;
+        }
+        self::assertGreaterThan(2, $steps);
+        self::assertSame(2, $loss['totals']['seen']);
+        self::assertTrue($loss['asks']);
+        $titles = array_column($loss['rows'], 'title');
+        self::assertContains('About us', $titles);
+
+        $settings['hide_blocks'] = $loss['search'];
+        $saved = $this->send($owner, 'PUT', '/settings/general', $settings);
+        self::assertSame(200, $saved->getStatusCode(), (string) $saved->getContent());
+        $stored = $this->stored();
+        self::assertSame([$this->hides, 'logo00000001'], [$stored['theme'], $stored['site_logo']]);
+        self::assertStringContainsString('#8a6a2a', $stored['theme_brand_colors']);
+        self::assertSame('fr', $this->languages());
+    }
+
+    public function testAnImportThatAddsTheBlockUnderTheSameVersionAsksAgain(): void
+    {
+        $this->region('footer', [self::card()]);
+        $entry = $this->publishedWith([]);
+        $version = $this->publishedVersionUuid($entry);
+        $loss = self::loss($this->save(['theme' => $this->hides]));
+        self::assertSame(1, $loss['totals']['seen']);
+
+        $this->import('entry_version', [
+            'uuid' => $version, 'entry_uuid' => $entry, 'locale' => 'en',
+            'fields' => ['title' => 'Imported', 'body' => [self::card()]],
+        ]);
+        self::assertSame($version, $this->publishedVersionUuid($entry));
+
+        $now = self::loss($this->confirm($loss));
+        self::assertNotSame($loss['search'], $now['search']);
+        self::assertSame([$entry, 'footer'], array_column($now['rows'], 'id'));
+        self::assertSame($this->draws, $this->stored()['theme']);
+        self::assertSame(200, $this->confirm($now)->getStatusCode());
+    }
+
+    public function testADraftScheduledAfterTheListAsksAgain(): void
+    {
+        $this->region('footer', [self::card()]);
+        $draft = $this->draft([self::card()]);
+        $loss = self::loss($this->save(['theme' => $this->hides]));
+        self::assertSame(['seen' => 1, 'drafts' => 1, 'saved_sections' => 0], $loss['totals']);
+
+        $this->schedule($draft);
+
+        $now = self::loss($this->confirm($loss));
+        self::assertSame(['seen' => 2, 'drafts' => 0, 'saved_sections' => 0], $now['totals']);
+        self::assertSame(200, $this->confirm($now)->getStatusCode());
+    }
+
+    /** What nobody sees may come and go: it was never asked about. */
+    public function testWhatVisitorsDoNotSeeMayChangeMeanwhile(): void
+    {
+        $this->region('footer', [self::card()]);
+        $loss = self::loss($this->save(['theme' => $this->hides]));
+        $this->draft([self::card()]);
+        $this->section(self::card());
+        $this->publishedWith([], 'Without the block');
+
+        self::assertSame(200, $this->confirm($loss)->getStatusCode());
+    }
+
+    public function testTheAnswerToAnotherThemeOrUserOrAnHourOldDoesNotCount(): void
+    {
+        $this->region('footer', [self::card()]);
+        $other = $this->theme(self::NEST);
+        $loss = self::loss($this->save(['theme' => $this->hides]));
+        $isNew = function (Response $answer) use ($loss): void {
+            $now = self::loss($answer);
+            self::assertNotSame($loss['search'], $now['search']);
+            self::assertSame($this->draws, $this->stored()['theme']);
+        };
+
+        $isNew($this->save(['theme' => $other, 'hide_blocks' => $loss['search']]));
+        $isNew($this->save(['theme' => $this->hides, 'hide_blocks' => $loss['search']], user: 'user00000002'));
+        $isNew($this->save(['theme' => $this->hides, 'hide_blocks' => 'nothing00000']));
+        $this->age($loss['search'], 3601);
+        $isNew($this->confirm($loss));
+
+        // Under the lock the server compares them again, whatever the caller did.
+        $lost = ['' => ['lostcard']];
+        $searches = $this->searches();
+        $id = $searches->start(self::USER, 'a theme', $lost)->search;
+        $searches->assertConfirmed($id, true, self::USER, 'a theme', $lost);
+        foreach (
+            [
+                [$id, true, 'user00000002', 'a theme', $lost],
+                [$id, true, self::USER, 'another theme', $lost],
+                [$id, true, self::USER, 'a theme', ['' => ['lostcard', 'lostnest']]],
+                [$id, false, self::USER, 'a theme', $lost],
+            ] as $wrong
+        ) {
+            try {
+                $searches->assertConfirmed(...$wrong);
+                self::fail((string) json_encode($wrong));
+            } catch (ContentWouldDisappear $e) {
+                self::assertSame([$wrong[2], $wrong[3]], [$e->user, $e->about]);
+            }
+        }
+    }
+
+    /** A block that keeps its inner blocks elsewhere makes other content count, though nothing was written to it. */
+    public function testAChangedBlockTypeMakesTheSearchStartAgain(): void
+    {
+        $this->region('footer', [self::nested()]);
+        $loss = self::loss($this->save(['theme' => $this->hides]));
+        $this->connection()->table('block_types')->where(['slug' => 'lostnest'])
+            ->update(['label' => 'Another name']);
+        self::assertSame(
+            $loss['search'],
+            $this->searches()->resume($loss['search'], self::USER)?->search,
+            'a label changes nothing',
+        );
+        $this->connection()->table('block_types')->where(['slug' => 'lostnest'])
+            ->update(['schema' => json_encode([['name' => 'other', 'type' => 'blocks']])]);
+
+        $again = $this->searches()->resume($loss['search'], self::USER);
+        self::assertNotSame($loss['search'], $again?->search);
+        self::assertTrue($again->complete);
+        self::assertFalse($again->asks, 'nothing is found in the field that went');
+        self::assertTrue($this->searches()->find($loss['search'], self::USER)?->asks, 'the list shown stays as it was');
+        self::assertSame(200, $this->confirm($loss)->getStatusCode(), 'and there is nothing left to ask');
+    }
+
+    public function testAnIncompleteSearchIsNoConfirmation(): void
+    {
+        $this->region('footer', [self::card()]);
+        $this->publishedWith([self::card()]);
+        $slow = $this->settingsApi(['contentLoss' => $this->slow()]);
+        $loss = self::loss($this->save(['theme' => $this->hides], $slow));
+        self::assertFalse($loss['complete']);
+        self::assertLessThan(100, $loss['progress']);
+
+        // Finished while the save waits, it has a list that nobody has seen yet.
+        $now = self::loss($this->confirm($loss));
+        self::assertTrue($now['complete']);
+        self::assertSame($this->draws, $this->stored()['theme']);
+        self::assertSame(200, $this->confirm($now)->getStatusCode());
+
+        $searches = $this->slow();
+        $id = $searches->start(self::USER, 'a theme', ['' => ['lostcard']])->search;
+        $this->expectException(ContentWouldDisappear::class);
+        $searches->assertConfirmed($id, true, self::USER, 'a theme', ['' => ['lostcard']]);
+    }
+
+    public function testOneMorePageBeyondTheFirstFiftyAsksAgain(): void
+    {
+        for ($i = 0; $i < 52; $i++) {
+            $this->publishedWith([self::card()], "Page {$i}");
+        }
+        $loss = self::loss($this->save(['theme' => $this->hides]));
+        self::assertSame(52, $loss['totals']['seen']);
+        self::assertCount(50, $loss['rows']);
+        $rest = $this->searches()->find($loss['search'], self::USER, 50, 50);
+        self::assertCount(50, $rest->rows);
+        $all = [...array_column($loss['rows'], 'source'), ...array_column($rest->rows, 'source')];
+        self::assertSame([...array_fill(0, 52, 'entry_published'), ...array_fill(0, 48, 'entry_draft')], $all);
+
+        $this->publishedWith([self::card()], 'One more');
+        $now = self::loss($this->confirm($loss));
+        self::assertSame(53, $now['totals']['seen']);
+        self::assertSame($this->draws, $this->stored()['theme']);
+
+        // The order is the same however it was searched, so that the next fifty follow the first.
+        $again = $this->searches()->start(self::USER, 'again', ['' => ['lostcard']]);
+        self::assertSame(array_column($now['rows'], 'id'), array_column($again->rows, 'id'));
+    }
+
+    /** Under the lock everybody who publishes waits, so a long look is made before the next one. */
+    public function testMoreThanTwoHundredChangesAreNotReadUnderTheLock(): void
+    {
+        $this->region('footer', [self::card()]);
+        $searches = $this->searches();
+        $lost = ['' => ['lostcard']];
+        $id = $searches->start(self::USER, 'a theme', $lost)->search;
+        $add = function (int $from, int $count): void {
+            $rows = [];
+            for ($i = $from; $i < $from + $count; $i++) {
+                $rows[] = ['id' => sprintf('many%08d', $i), 'name' => 'Many', 'category' => 'Saved',
+                    'block' => json_encode(self::card())];
+            }
+            $this->connection()->table('saved_sections')->insertBatch($rows);
+        };
+        $add(0, 200);
+        $searches->assertConfirmed($id, true, self::USER, 'a theme', $lost);
+        $add(200, 1);
+        $this->watch();
+        try {
+            $searches->assertConfirmed($id, true, self::USER, 'a theme', $lost);
+            self::fail('it read more than two hundred');
+        } catch (ContentWouldDisappear $e) {
+            self::assertSame([], $this->readsOfContent());
+            self::assertSame(202, $searches->keep($e)->totals['saved_sections'] + 1);
+        }
+    }
+
+    public function testThereAndBackGivesTheSameBytesAndTouchesNoContentRow(): void
+    {
+        $entry = $this->publishedWith([self::card('Read me')], 'About us');
+        $this->container()->get(RouteRepository::class)->assign($entry, $this->replaceType, 'en', 'about-us');
+        $this->region('footer', [self::nested()]);
+        $this->section(self::card());
+        $this->schedule($this->draft([self::card()]));
+        $rows = $this->rows();
+        $bytes = fn (): string => $this->page($entry);
+        $first = $bytes();
+        self::assertStringContainsString('card', $first);
+
+        self::assertSame(200, $this->confirm(self::loss($this->save(['theme' => $this->hides])))->getStatusCode());
+        self::assertNotSame($first, $bytes());
+        self::assertSame(200, $this->save(['theme' => $this->draws])->getStatusCode(), 'nothing is lost that way');
+
+        self::assertSame($first, $bytes());
+        self::assertSame($rows, $this->rows());
+    }
+
+    public function testNothingLostReadsNoContent(): void
+    {
+        $this->region('footer', [self::card()]);
+        $this->publishedWith([self::card()]);
+        $other = $this->theme(['templates/blocks/lostcard.twig' => 'another card'] + self::NEST);
+        $this->save(['theme' => $other]);
+        $this->save(['theme' => $this->draws]); // both are compiled and known now
+
+        $counted = function (string $theme, array $without = []): array {
+            $api = $this->settingsApi(array_fill_keys($without, null));
+            $this->watch();
+            self::assertSame(200, $this->save(['theme' => $theme, 'site_name' => 'Name'], $api)->getStatusCode());
+            return $this->watched();
+        };
+        $before = $counted($other, ['blockLoss', 'contentLoss', 'liveContent']);
+        $counted($this->draws);
+        $after = $counted($other);
+
+        self::assertSame([], $this->readsOfContent($after));
+        $new = $after;
+        foreach ($before as $sql) {
+            $at = array_search($sql, $new, true);
+            $at === false || array_splice($new, (int) $at, 1);
+        }
+        $lock = preg_grep('/pg_advisory_xact_lock_shared|pg_locks/', $new);
+        self::assertCount(1, preg_grep('/pg_advisory_xact_lock_shared/', $new));
+        // What is left is the comparison of the block templates: the choices and the block types.
+        foreach (array_diff($new, $lock) as $sql) {
+            self::assertMatchesRegularExpression('/\b(thallo_system_flags|settings|block_types)\b/', $sql);
+        }
+
+        // Without a choice of another theme, nothing at all is different.
+        $same = fn (array $without): int => count($counted($other, $without));
+        self::assertSame($same(['blockLoss', 'contentLoss', 'liveContent']), $same([]));
+        self::assertSame(0, $this->connection()->table('block_searches')->count());
+    }
+
+    public function testWithoutALockAnOrdinaryThemeIsStillSaved(): void
+    {
+        $this->region('footer', [self::card()]);
+        $other = $this->theme(['templates/blocks/lostcard.twig' => 'another card'] + self::NEST);
+        $api = $this->settingsApi(['themeLock' => $this->noLock()]);
+        $this->watch();
+
+        self::assertSame(200, $this->save(['theme' => $other], $api)->getStatusCode());
+
+        self::assertSame($other, $this->stored()['theme']);
+        self::assertCount(1, preg_grep('/pg_advisory_xact_lock_shared/', $this->watched()));
+    }
+
+    public function testWithoutALockALossIsRefused(): void
+    {
+        $api = $this->settingsApi(['themeLock' => $this->noLock()]);
+        $before = $this->stored();
+
+        // Whether anybody sees the block is not even looked at.
+        $answer = $this->save(['theme' => $this->hides, 'site_name' => 'New name'], $api);
+
+        self::assertSame(409, $answer->getStatusCode());
+        self::assertSame(self::UNSAFE, json_decode((string) $answer->getContent(), true)['message']);
+        self::assertSame($before, $this->stored());
+        self::assertSame(200, $this->save(['site_name' => 'New name'], $api)->getStatusCode());
+    }
+
+    public function testWhileSomebodyPublishesItIsBusyAndSavesNothing(): void
+    {
+        $this->region('footer', [self::card()]);
+        $loss = self::loss($this->save(['theme' => $this->hides]));
+        $api = $this->settingsApi(['liveContent' => new class implements LiveContentLock {
+            public function whileWriting(callable $write): mixed
+            {
+                return $write();
+            }
+
+            public function whileNobodyWrites(callable $work): mixed
+            {
+                throw new LiveContentBusy();
+            }
+
+            public function changeFilesWhileNobodyWrites(
+                callable $check,
+                callable $change,
+                ?callable $wasLost = null,
+            ): mixed {
+                throw new \LogicException();
+            }
+        }]);
+        $before = $this->stored();
+
+        $answer = $this->save(
+            ['theme' => $this->hides, 'site_name' => 'New name', 'hide_blocks' => $loss['search'],
+                'theme_brand_colors' => $this->brandList([[null, 'Gold', '#8a6a2a']])],
+            $api,
+        );
+
+        self::assertSame(409, $answer->getStatusCode());
+        self::assertSame(
+            'Content is being published just now. Nothing was saved; try again.',
+            json_decode((string) $answer->getContent(), true)['message'],
+        );
+        self::assertSame($before, $this->stored());
+    }
+
+    /** Waiting for whoever publishes takes seconds, and a brand colour's writers would wait all that time. */
+    public function testThePaletteRowIsTakenOnlyWhereThisSaveNeedsIt(): void
+    {
+        $this->region('footer', [self::card()]);
+        $loss = self::loss($this->save(['theme' => $this->hides]));
+        $this->watch();
+        self::assertSame(200, $this->confirm($loss)->getStatusCode());
+        $sql = $this->watched();
+        self::assertSame([], array_values(preg_grep('/UPDATE\s+"?palette_state/i', $sql)));
+
+        $this->choose($this->draws);
+        $loss = self::loss($this->save(['theme' => $this->hides]));
+        $brand = $this->brandList([[null, 'Gold', '#8a6a2a']]);
+        $this->watch();
+        self::assertSame(200, $this->confirm($loss, ['theme_brand_colors' => $brand])->getStatusCode());
+        $sql = $this->watched();
+        $palette = array_key_first(preg_grep('/UPDATE\s+"?palette_state/i', $sql));
+        $live = array_key_first(preg_grep('/pg_try_advisory_xact_lock/', $sql, 0));
+        self::assertNotNull($palette);
+        // The lock on theme changes has a connection of its own, so this is the one on live content.
+        self::assertLessThan($live, $palette);
+    }
+
+    public function testTitlesNeedContentView(): void
+    {
+        $this->publishedWith([self::card()], 'Very secret');
+        $this->region('footer', [self::card()]);
+        $this->layout('pfrep', [self::card()]);
+        $this->section(self::card());
+        $owner = $this->signIn('loss-viewer', ['content.manage', 'content.view']);
+        $blind = $this->signIn('loss-blind', ['content.manage']);
+        $this->connection()->table('entry_routes')->where('id', '>', 0)->delete();
+
+        $hidden = $this->send($blind, 'PUT', '/settings/general', ['theme' => $this->hides]);
+        $loss = self::loss($hidden);
+        $answers = [
+            $hidden,
+            $this->send($blind, 'POST', "/content-loss/{$loss['search']}/continue"),
+            $this->send($blind, 'GET', "/content-loss/{$loss['search']}"),
+        ];
+        foreach ($answers as $answer) {
+            $said = (string) $answer->getContent();
+            foreach (['secret', 'Section', 'Footer', 'Page', '/content/', '/layouts/', '/regions'] as $word) {
+                self::assertStringNotContainsString($word, str_replace(['\/', 'Very'], ['/', ''], $said));
+            }
+            self::assertStringContainsString('"title":null', $said);
+        }
+        self::assertSame(['seen' => 3, 'drafts' => 1, 'saved_sections' => 1], $loss['totals']);
+
+        $seen = self::loss($this->send($owner, 'PUT', '/settings/general', ['theme' => $this->hides]));
+        $entry = $seen['rows'][0]['id'];
+        self::assertSame([
+            ['Very secret', "/content/pfrep/{$entry}?locale=en"],
+            [$seen['rows'][1]['title'], '/layouts/entry/pfrep'],
+            ['Footer', '/regions'],
+            ['Very secret', "/content/pfrep/{$entry}?locale=en"],
+            ['Section', null],
+        ], array_map(static fn (array $row): array => [$row['title'], $row['link']], $seen['rows']));
+        self::assertNotNull($seen['rows'][1]['title']);
+        $stored = (string) json_encode($this->row('block_searches', ['uuid' => $seen['search']]));
+        self::assertStringNotContainsString('secret', $stored);
+    }
+
+    public function testTheRoutesAreForWhoeverStartedTheSearch(): void
+    {
+        $this->publishedWith([self::card()]);
+        $this->region('footer', [self::card()]);
+        $owner = $this->signIn('loss-owner', ['content.manage']);
+        $other = $this->signIn('loss-other', ['content.manage']);
+        $themes = $this->signIn('loss-themes', ['templates.manage']);
+        $author = $this->signIn('loss-author', ['content.view', 'content.edit']);
+        $loss = self::loss($this->send($owner, 'PUT', '/settings/general', ['theme' => $this->hides]));
+        $of = fn (array $who, string $search): array => [
+            $this->send($who, 'GET', "/content-loss/{$search}"),
+            $this->send($who, 'POST', "/content-loss/{$search}/continue"),
+        ];
+
+        $page = $this->send($owner, 'GET', "/content-loss/{$loss['search']}?offset=1&limit=1");
+        $read = json_decode((string) $page->getContent(), true)['data']['loss'];
+        self::assertSame([$loss['rows'][1]], $read['rows']);
+        self::assertSame($loss['totals'], $read['totals']);
+        foreach (['offset=-4&limit=0', 'offset=x&limit=99999', 'offset=999'] as $odd) {
+            $answer = $this->send($owner, 'GET', "/content-loss/{$loss['search']}?{$odd}");
+            self::assertSame(200, $answer->getStatusCode(), $odd);
+        }
+
+        $notFound = null;
+        $this->age($loss['search'], 10);
+        $refused = [...$of($other, $loss['search']), ...$of($owner, 'nothing00000'), ...$of($themes, $loss['search'])];
+        $this->age($loss['search'], 3601);
+        foreach ([...$refused, ...$of($owner, $loss['search'])] as $answer) {
+            self::assertSame(404, $answer->getStatusCode());
+            $body = json_decode((string) $answer->getContent(), true);
+            unset($body['error']['timestamp'], $body['error']['request_id']);
+            $notFound ??= $body;
+            self::assertSame($notFound, $body);
+        }
+        foreach ($of($author, $loss['search']) as $answer) {
+            self::assertSame(403, $answer->getStatusCode());
+        }
+    }
+
+    public function testWhatARefusalFoundIsStoredOnlyAfterItsTransaction(): void
+    {
+        $this->region('footer', [self::card()]);
+        $searches = $this->searches();
+        $lost = ['' => ['lostcard']];
+        $id = $searches->start(self::USER, 'a theme', $lost)->search;
+        $this->region('header', [self::card()]);
+        $refusal = null;
+        $this->watch();
+        try {
+            $searches->assertConfirmed($id, true, self::USER, 'a theme', $lost);
+        } catch (ContentWouldDisappear $refusal) {
+        }
+        self::assertSame([], array_values(preg_grep('/^\s*(INSERT|UPDATE|DELETE)/i', $this->watched())));
+        self::assertNotNull($refusal);
+        $kept = $searches->keep($refusal);
+        self::assertTrue($kept->complete);
+        self::assertSame(2, $kept->totals['seen']);
+        $searches->assertConfirmed($kept->search, true, self::USER, 'a theme', $lost);
+
+        $this->expectException(\LogicException::class);
+        $this->connection()->transaction(static fn (): ContentLoss => $searches->keep($refusal));
+    }
+
+    /** Two windows go on with one search: the slower one must not put back what it read before. */
+    public function testASlowerStepDoesNotUndoAFasterOne(): void
+    {
+        $this->region('footer', [self::card()]);
+        $this->region('header', [self::card()]);
+        $id = $this->slow()->start(self::USER, 'a theme', ['' => ['lostcard']])->search;
+        $searches = $this->container()->get(SearchRepository::class);
+        $read = $searches->find($id, self::USER);
+
+        self::assertTrue($this->searches()->resume($id, self::USER)?->complete);
+        self::assertFalse($searches->save($id, self::USER, $read['states'], $read['revision']));
+        self::assertTrue($this->searches()->find($id, self::USER)?->complete);
+    }
+
+    /** @param array<string,mixed> $loss */
+    private function confirm(array $loss, array $settings = []): Response
+    {
+        return $this->save(['theme' => $this->hides, 'hide_blocks' => $loss['search']] + $settings);
+    }
+
+    private function searches(): ContentLossSearch
+    {
+        return $this->container()->get(ContentLossSearch::class);
+    }
+
+    /** One that takes a step at a time, however long it is given. */
+    private function slow(): ContentLossSearch
+    {
+        return new class ($this->searches()) implements ContentLossSearch {
+            public function __construct(private readonly ContentLossSearch $searches)
+            {
+            }
+
+            public function start(string $user, string $about, array $lost, float $seconds = 5.0): ContentLoss
+            {
+                return $this->searches->start($user, $about, $lost, 0.0);
+            }
+
+            public function resume(string $search, string $user, float $seconds = 5.0): ?ContentLoss
+            {
+                return $this->searches->resume($search, $user, 0.0);
+            }
+
+            public function find(
+                string $search,
+                string $user,
+                int $offset = 0,
+                int $limit = self::ROWS,
+            ): ?ContentLoss {
+                return $this->searches->find($search, $user, $offset, $limit);
+            }
+
+            public function assertConfirmed(
+                string $search,
+                bool $isConfirmed,
+                string $user,
+                string $about,
+                array $lost,
+            ): void {
+                $this->searches->assertConfirmed($search, $isConfirmed, $user, $about, $lost);
+            }
+
+            public function keep(ContentWouldDisappear $refusal, float $seconds = 5.0): ContentLoss
+            {
+                return $this->searches->keep($refusal, 0.0);
+            }
+        };
+    }
+
+    /**
+     * The same for what the container gives to the next requests.
+     *
+     * @param \Closure(string): void $step told what the save does
+     */
+    private function slowly(\Closure $step): void
+    {
+        $slow = $this->slow();
+        $settings = $this->settingsApi(['contentLoss' => $slow, 'step' => $step]);
+        $api = ContentLossController::class;
+        $definitions = (new \ReflectionProperty($this->container(), 'definitions'))->getValue($this->container());
+        foreach ([ContentLossSearch::class, GeneralSettingsController::class, $api] as $id) {
+            $this->replaced[$id] = $definitions[$id];
+        }
+        $this->container()->load([
+            ContentLossSearch::class => static fn (): ContentLossSearch => $slow,
+            GeneralSettingsController::class => static fn (): GeneralSettingsController => $settings,
+            $api => $definitions[$api], // made again, with it
+        ]);
+    }
+
+    private function noLock(): ThemeChangeLock
+    {
+        return new class implements ThemeChangeLock {
+            public function exclusive(callable $work): mixed
+            {
+                throw new ThemeChangeLockUnavailable();
+            }
+
+            public function shared(callable $work): mixed
+            {
+                throw new ThemeChangeLockUnavailable();
+            }
+
+            public function assertHeld(): void
+            {
+                throw new \LogicException();
+            }
+        };
+    }
+
+    /**
+     * @param array{uuid: string, headers: array<string,string>} $who
+     * @param array<string,mixed> $body
+     */
+    private function send(array $who, string $method, string $path, array $body = []): Response
+    {
+        $this->container()->get(SettingsStore::class)->clearCache();
+        $request = Request::create(
+            "/v1/admin{$path}",
+            $method,
+            server: $who['headers'] + ['CONTENT_TYPE' => 'application/json'],
+            content: $method === 'GET' ? null : (string) json_encode((object) $body),
+        );
+        $app = new Application($this->appContext());
+        $answer = $app->handle($request);
+        $app->terminate($request, $answer);
+        return $answer;
+    }
+
+    /** The public page of the entry, as a visitor gets it now. */
+    private function page(string $entry): string
+    {
+        $this->container()->get(SettingsStore::class)->clearCache();
+        $this->connection()->table('settings')->where(['key' => 'homepage_entry'])->delete();
+        $this->connection()->table('settings')->insert(['key' => 'homepage_entry', 'value' => $entry]);
+        $this->container()->get(CacheStore::class)->deletePattern('render:*');
+        $answer = (new Application($this->appContext()))->handle(Request::create('/'));
+        self::assertSame(200, $answer->getStatusCode());
+        return (string) $answer->getContent();
+    }
+
+    /** @param list<string> $languages the first is the default */
+    private function speak(array $languages): void
+    {
+        $this->connection()->table('i18n_locales')->whereIn('code', ['en', 'fr'])->forceDelete();
+        foreach ($languages as $at => $code) {
+            $this->connection()->table('i18n_locales')->insert([
+                'uuid' => Utils::generateNanoID(), 'code' => $code, 'name' => strtoupper($code),
+                'enabled' => true, 'is_default' => $at === 0, 'fallback_locale' => $at === 0 ? null : $languages[0],
+                'created_at' => gmdate('Y-m-d H:i:s'), 'updated_at' => gmdate('Y-m-d H:i:s'),
+            ]);
+        }
+    }
+
+    private function languages(): string
+    {
+        return (string) $this->connection()->table('i18n_locales')->where(['is_default' => true])->first()['code'];
+    }
+
+    /** @return array<string,list<array<string,mixed>>> every content row, and which transaction wrote it */
+    private function rows(): array
+    {
+        $rows = [];
+        foreach (self::CONTENT as $table) {
+            $rows[$table] = $this->connection()->getPDO()
+                ->query("SELECT t.*, t.xmin, t.ctid FROM {$table} t ORDER BY t.ctid")->fetchAll(\PDO::FETCH_ASSOC);
+        }
+        return $rows;
+    }
+
+    private function watch(): void
+    {
+        $this->connection()->getPDO()->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [CountingPdoStatement::class]);
+        CountingPdoStatement::$sql = [];
+    }
+
+    /** @return list<string> the statements since {@see watch()} */
+    private function watched(): array
+    {
+        $this->connection()->getPDO()->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [\PDOStatement::class]);
+        $sql = CountingPdoStatement::$sql ?? [];
+        CountingPdoStatement::$sql = null;
+        return $sql;
+    }
+
+    /**
+     * @param ?list<string> $sql null = since {@see watch()}
+     * @return list<string> those that read what is in a document
+     */
+    private function readsOfContent(?array $sql = null): array
+    {
+        return array_values(preg_grep('/\b(fields|blocks|block) AS content\b/', $sql ?? $this->watched()));
+    }
+}
