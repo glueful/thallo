@@ -71,7 +71,8 @@ second time.
 
 **Live content** says whether the writer takes lock 1b: `yes`, `yes, through` the rows that take it for it, or
 `no` with the reason. `LockOrderDocTest` finds the classes that write live content in the source and fails
-for one that is in no row, or whose row does not say what the class does. `LiveContentLockTest` makes one
+for one that is in no row, or whose row does not say what the class does. It looks at each method too: one that
+writes without `LiveWrite::under()` needs a row of its own that names it (`Class::method`) and says why. `LiveContentLockTest` makes one
 write for every `yes`.
 
 | Writer | Path | Fenced | Live content | Basis on mismatch | Notes |
@@ -107,7 +108,9 @@ write for every `yes`.
 | Schedule | ScheduleRepository::schedule | no | yes | — | writes no style values; visitors will see the draft as it is then |
 | Schedule cancelled, claimed, finished | ScheduleRepository::cancel / claimDuePending / reclaimStale / markOutcome | no | no: shows nothing new, and a draft that is being published still counts as seen | — | writes no style values |
 | Content type delete | ContentTypeController::destroy → LayoutBindings::tombstoneType | no | yes | — | writes no style values |
-| Old versions pruned | VersionPruner | no | no: deletes only versions that are not published | — | writes no style values |
+| Old versions pruned | VersionPruner::deleteGuarded | no | no: deletes only versions that are not published | — | writes no style values |
+| Version appended | VersionRepository::appendVersion | no | no: a version is on no page until it is pinned, and `pin()` and `repoint()` take the lock | — | its callers hold the lock already, because they pin it in the same transaction |
+| Version annotated | VersionRepository::annotate | no | no: writes only the note that says what appended a version, never its content | — | the replace job |
 | Workspace deleted or moved | TablesPurgeHandler / TableRebuilder / AdditiveRetrofit | no | no: the workspace is gone, or its rows stay as they are | — | writes no style values |
 | Replace job | PaletteReplaceRunner (queued as RunPaletteReplaceJob, inside its workspace) | yes (forced, job id asserted; every status change a guarded transition) | yes, through EntryDraftsSource, PublishedEntriesSource, EntryVersionsSource, RegionsSource, LayoutsSource, RegionSettingsSource, LayoutRepository | current document | Task 14 |
 | Palette mutations | PaletteMutations (configure, rename, re-colour, clear, reset) | takes and bumps the row | no: changes colours, not which blocks are there | — | Task 13 |
