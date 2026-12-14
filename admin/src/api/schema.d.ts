@@ -9983,6 +9983,13 @@ export interface operations {
         }
         content?: never
       }
+      /** @description The server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
       /** @description Unexpected server error. */
       500: {
         headers: {
@@ -10102,6 +10109,13 @@ export interface operations {
       }
       /** @description No such search: unknown, another user's, or more than an hour old. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -35122,7 +35136,7 @@ export interface operations {
           }
         }
       }
-      /** @description Nothing was saved. Either a theme or content is being changed just now: try again. Or `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what the chosen theme would hide, as the content-loss routes answer it: go on with its `search` until it is complete, then send the same settings with it as `hide_blocks`. */
+      /** @description Nothing was saved. Either a theme or content is being changed just now: try again. Or the server has to be put right first, and the message says how. Or `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what the chosen theme would hide, as the content-loss routes answer it: go on with its `search` until it is complete, then send the same settings with it as `hide_blocks`. */
       409: {
         headers: {
           [name: string]: unknown

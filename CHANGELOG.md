@@ -10,13 +10,15 @@ as the next release, never a mutated tag.
 ### Changed
 - **A theme that would hide content asks first.** If the theme you choose does not show a block that your
   site uses, Thallo now looks for that block in your pages, layouts, header and footer, in every language.
-  A block whose type was deleted counts too, if your pages still show it.
-  The save is refused with the list of what visitors would no longer see, and nothing of it is stored until
-  you confirm that list. A draft that is scheduled counts too; other drafts and saved sections are listed,
-  and do not need confirming. If something is published in the meantime, you are asked again. Your content
-  itself is never changed, so choosing the old theme again brings everything back. Choosing a theme that
-  shows all your blocks works as before. **If you have a script that switches themes over the API, it may
-  now be refused** with a 409 and the code `CONTENT_WOULD_DISAPPEAR`: go on with the search it names until
+  A block whose type was deleted counts too, if your pages still show it. The save is refused with the list of
+  what visitors would no longer see, and nothing of it is stored until you confirm that list. A draft that is
+  scheduled counts too; other drafts and saved sections are listed, and do not need confirming. If something is
+  published in the meantime, you are asked again. Your content itself is never changed, so choosing the old
+  theme again brings everything back. Choosing a theme that shows all your blocks works as before. Run the
+  migrations of this release first: until then a theme that would hide content is refused, and the message
+  names the command. It is refused too where your host gives the site only one database connection, and the
+  message says what to ask your host for. **If you have a script that switches themes over the API, it may now
+  be refused** with a 409 and the code `CONTENT_WOULD_DISAPPEAR`: go on with the search it names until
   that is complete, then send the same settings again with its id as `hide_blocks`.
 - **Replacing a live theme asks before it hides content.** The same question now comes when you install,
   replace, restore or duplicate a theme where visitors get it at once: if it does not show a block they see
@@ -29,19 +31,23 @@ as the next release, never a mutated tag.
   code, and its confirmation takes `hide_blocks` too. An API key that belongs to one workspace is refused where
   another workspace would lose content, because it cannot read it: use a key that belongs to no workspace, the
   admin, or the command on the server. A theme that shows all your blocks is changed as before.
+  A site with very many places needs more memory for the list than PHP may allow. The change is then refused, and
+  the message says what to do.
   The review also says when the version in use is gone from the server, so that it cannot be restored later.
 - **A block that the theme cannot show can still be edited.** It used to be missing from the Design view
   without a word. The stage now has a box in its place that names it and says that the current theme cannot
   show it. Select the box to edit the block's fields, to move it or to delete it. A block whose type was
   deleted can only be deleted. Visitors never get the box: your pages are exactly what they were.
-- **`thallo:doctor` counts published blocks that the theme cannot show.** The new row `undrawn-blocks` warns
+- **`thallo:doctor` counts blocks that visitors should see and the theme cannot show.** The new row
+  `undrawn-blocks` looks at published pages, scheduled drafts, layouts, the header and the footer. It warns
   with the number of places and the blocks, for each workspace, and says what to do. It looks for about 10
   seconds, and says when that was not enough for all your content. The row is about content, so it never fails
   the command, not even with `--strict`: no deploy stops because of it.
 - **The usage of a block type counts every place it is used.** Settings › Block types showed only drafts and
   published pages. It now counts layouts, the header and footer, and saved sections too. A block type that
   is used only in one of those can no longer be deleted, because that place would lose the block: take it
-  out there first.
+  out there first. **If you have a script that reads the usage over the API,** its `total` counts those places
+  too, so it can be higher than before for the same content.
 - **`thallo:account:retire-account-link` also stops for layouts and saved sections.** They can hold the
   block it removes, and it does not clean them. It now changes nothing there, and says what still uses it.
 

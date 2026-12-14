@@ -39664,6 +39664,9 @@
                     },
                     "404": {
                         "description": "No such search: unknown, another user's, or more than an hour old."
+                    },
+                    "409": {
+                        "description": "The server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     }
                 }
             }
@@ -39924,6 +39927,9 @@
                     },
                     "404": {
                         "description": "No such search: unknown, another user's, or more than an hour old."
+                    },
+                    "409": {
+                        "description": "The server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     }
                 }
             }
@@ -82040,7 +82046,7 @@
                         }
                     },
                     "409": {
-                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`."
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`. With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "Refused, and nothing was changed; `error.details.reason` says why."
@@ -82151,6 +82157,9 @@
                                 }
                             }
                         }
+                    },
+                    "409": {
+                        "description": "With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "No such theme, or no theme may have this name."
@@ -82271,7 +82280,7 @@
                         }
                     },
                     "409": {
-                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`."
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`. With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "Refused, and nothing was changed; `error.details.reason` says why."
@@ -82387,6 +82396,9 @@
                     },
                     "201": {
                         "description": "`{upload, review}`."
+                    },
+                    "409": {
+                        "description": "With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "413": {
                         "description": "The zip is too large; the message has the limit."
@@ -82608,6 +82620,9 @@
                     },
                     "404": {
                         "description": "The upload is no longer there, or is another user's."
+                    },
+                    "409": {
+                        "description": "With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "No theme may have this name."
@@ -83251,7 +83266,7 @@
                         }
                     },
                     "409": {
-                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`."
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`. With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "Refused, and nothing was changed; `error.details.reason` says why. `invalid`: the review is of another theme, or of something else, and can still be used for that."
@@ -83375,6 +83390,9 @@
                     },
                     "404": {
                         "description": "The upload is no longer there, or is another user's."
+                    },
+                    "409": {
+                        "description": "With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "No such theme, or one that cannot be replaced."
@@ -83504,7 +83522,7 @@
                         }
                     },
                     "409": {
-                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`."
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`. With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "Refused, and nothing was changed; `error.details.reason` says why. `invalid`: the review is of another theme, or of something else, and can still be used for that."
@@ -83609,6 +83627,9 @@
                                 }
                             }
                         }
+                    },
+                    "409": {
+                        "description": "With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "No such theme, or it has no previous version."
@@ -85695,7 +85716,7 @@
                         "description": "Invalid value (non-positive page size, max < default, \u2026)."
                     },
                     "409": {
-                        "description": "Nothing was saved. Either a theme or content is being changed just now: try again. Or `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what the chosen theme would hide, as the content-loss routes answer it: go on with its `search` until it is complete, then send the same settings with it as `hide_blocks`."
+                        "description": "Nothing was saved. Either a theme or content is being changed just now: try again. Or the server has to be put right first, and the message says how. Or `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what the chosen theme would hide, as the content-loss routes answer it: go on with its `search` until it is complete, then send the same settings with it as `hide_blocks`."
                     }
                 }
             }

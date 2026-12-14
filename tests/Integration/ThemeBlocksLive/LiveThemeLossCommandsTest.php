@@ -70,6 +70,22 @@ final class LiveThemeLossCommandsTest extends AppTestCase
         self::assertNotSame($was, $this->stateOf($name));
     }
 
+    public function testBeforeTheMigrationsItSaysToFinishTheUpdate(): void
+    {
+        $name = $this->readyFor('replace');
+        $sql = $this->connection()->getPDO();
+        $sql->exec('ALTER TABLE block_searches RENAME TO block_searches_later');
+        try {
+            [$exit, $said] = $this->runs('replace', $name, ['--live' => true, '--yes' => true]);
+        } finally {
+            $sql->exec('ALTER TABLE block_searches_later RENAME TO block_searches');
+        }
+        self::assertSame(1, $exit);
+        self::assertStringContainsString('Finish the update first: run the migrations.', $said);
+        self::assertStringContainsString('php glueful migrate:run', (string) preg_replace('/\s+/', ' ', $said));
+        self::assertSame('old', $this->homeOf($name));
+    }
+
     public function testItIsAQuestionOfItsOwn(): void
     {
         $name = $this->readyFor('replace');

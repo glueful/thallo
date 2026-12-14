@@ -59,7 +59,10 @@ final class ThemesAdminController
         . 'where it has to start again. With the reason `busy` another theme change is running, or content is being '
         . 'published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` '
         . 'is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is '
-        . 'complete, then confirm `error.details.review` with it as `hide_blocks`.';
+        . 'complete, then confirm `error.details.review` with it as `hide_blocks`. ' . self::SERVER_FIRST;
+
+    private const SERVER_FIRST = 'With the reason `update` or `memory` the server has to be put right first, and the '
+        . 'message says how: the migrations of an update have not run, or PHP has too little memory for the list.';
 
     /** @param \Closure(): string $workspace the uuid of the one that asks; '' on a single site */
     public function __construct(
@@ -96,6 +99,7 @@ final class ThemesAdminController
     )]
     #[ApiResponse(201, description: '`{upload, review}`.')]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
+    #[ApiResponse(409, description: self::SERVER_FIRST)]
     #[ApiResponse(413, description: 'The zip is too large; the message has the limit.')]
     #[ApiResponse(422, description: 'No zip, several, or one that is not a theme. `error.details` has '
         . '`{reason, message, list, review}`, as for every refusal here.')]
@@ -128,6 +132,7 @@ final class ThemesAdminController
     #[ApiResponse(200, description: self::REVIEW)]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
     #[ApiResponse(404, description: 'The upload is no longer there, or is another user\'s.')]
+    #[ApiResponse(409, description: self::SERVER_FIRST)]
     #[ApiResponse(422, description: 'No theme may have this name.')]
     public function review(Request $request, string $id): Response
     {
@@ -171,6 +176,7 @@ final class ThemesAdminController
     #[ApiRequestBody(schema: ThemeDuplicateReviewBody::class)]
     #[ApiResponse(200, description: self::REVIEW)]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
+    #[ApiResponse(409, description: self::SERVER_FIRST)]
     #[ApiResponse(422, description: 'No such theme, or no theme may have this name.')]
     public function reviewDuplicate(Request $request): Response
     {
@@ -222,6 +228,7 @@ final class ThemesAdminController
     #[ApiResponse(200, description: self::REVIEW)]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
     #[ApiResponse(404, description: 'The upload is no longer there, or is another user\'s.')]
+    #[ApiResponse(409, description: self::SERVER_FIRST)]
     #[ApiResponse(422, description: 'No such theme, or one that cannot be replaced.')]
     public function reviewReplace(Request $request, string $name): Response
     {
@@ -267,6 +274,7 @@ final class ThemesAdminController
     #[ApiOperation(summary: 'Review going back to the previous version of a theme', tags: ['Thallo Templates'])]
     #[ApiResponse(200, description: self::REVIEW)]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
+    #[ApiResponse(409, description: self::SERVER_FIRST)]
     #[ApiResponse(422, description: 'No such theme, or it has no previous version.')]
     public function reviewRestore(Request $request, string $name): Response
     {

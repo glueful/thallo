@@ -45,14 +45,30 @@ that came with your old theme, or that you made, may have no template in the new
 for those blocks in your pages, layouts, header and footer, and lists what visitors would no longer see.
 Nothing is saved yet. Tick **Hide these blocks from visitors** and press **Save** again to go on, or
 press the **Keep** button to stay with the theme you have. Your content is never changed, so choosing the
-old theme again brings everything back.
+old theme again brings everything back. A block whose type was deleted counts too, under its short name, as
+long as your pages still show it.
+
+Looking through a large site can take a minute, and Appearance shows how far it is. The list has room for
+about 80,000 places with PHP's usual memory limit of 128 MB. Beyond that the theme is not changed, and the
+message says to ask your host for a higher `memory_limit`. A theme can also be installed, replaced or
+restored [in a terminal](13-make-a-theme.md#install-a-theme-in-a-terminal), where you can set that limit
+yourself.
+
+**Some changes ask nothing.** Visitors can lose blocks without a question when:
+
+- you change the files of a theme in `themes/` by hand, or a deploy does;
+- `RENDER_THEME` or `RENDER_DB_TEMPLATES` is changed on the server;
+- you delete a block's template in the Theme editor;
+- you switch off the extension that a block comes from.
+
+Run `php glueful thallo:doctor` after one of these: its row `undrawn-blocks` names the blocks that the theme
+cannot show, and in how many places.
 
 In the [Design view](../concepts/03-design-view.md) such a block is a box that says, for example,
 **Testimonial: the current theme cannot show this block**. Visitors do not see the box. Select it to edit
 its fields, to move it or to delete it, as you would any other block. Blocks inside it are not on the
 stage; open them in the **Outline** tab. If its block type was deleted, the box has the type's short name,
-and you can only delete the block: the page cannot be saved while it has a block of a type that is gone. `php glueful thallo:doctor` counts the published blocks that the
-theme cannot show.
+and you can only delete the block: the page cannot be saved while it has a block of a type that is gone.
 
 What a theme is, and how to make one: [themes](../concepts/04-themes.md) and
 [make your own theme](13-make-a-theme.md).

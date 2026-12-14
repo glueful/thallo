@@ -96,12 +96,14 @@ For a scripted install, give the connection as options — `--db-host`, `--db-po
 $ php glueful thallo:doctor
 ```
 
-Doctor prints one row per check — `php`, `ext:pdo_pgsql`, `env-target`, `storage`, `keys`,
-`theme-vocabulary`, `style-artifact`, `environment`, and, once `.env` holds database settings,
-`database` and `undrawn-blocks` — each marked OK, WARN or FAIL, with the detail that explains it. Any
-FAIL fails the command; `--strict` fails it on a warning too, except for `undrawn-blocks`: that row is
-about your content, [blocks that the theme cannot show](../guides/01-appearance.md#choose-a-theme). When `BASE_URL` names a public host, doctor also
-probes that host for three web-server misconfigurations: `document-root` (the web server is not
+Doctor prints one row per check, such as `php`, `ext:pdo_pgsql`, `env-target`, `storage`, `keys`,
+`schedule`, `theme-vocabulary`, `style-artifact` and `environment`. `database` comes once `.env` holds
+database settings, and `undrawn-blocks` once the site is set up. Each is marked OK, WARN or FAIL, with the
+detail that explains it. Any FAIL fails the command; `--strict` fails it on a warning too, except for
+`undrawn-blocks`: that row is about your content,
+[blocks that the theme cannot show](../guides/01-appearance.md#choose-a-theme).
+[Health checks](../operations/05-troubleshooting.md#run-the-doctor) explains every row. When `BASE_URL`
+names a public host, doctor also probes that host for three web-server misconfigurations: `document-root` (the web server is not
 serving the project's `public/` folder), `asset-routing` and `api-routing`. Provision runs the same
 probes once `.env` is written and prints any warning under the setup link.
 

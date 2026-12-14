@@ -56,6 +56,10 @@ final class LiveThemeLossApiTest extends AppTestCase
             self::assertSame(['would_hide', 'CONTENT_WOULD_DISAPPEAR', ['Card']], [
                 $said['reason'], $said['code'], $said['list'],
             ]);
+            self::assertStringEndsWith(
+                'Nothing was changed yet. Reload this page if you do not see the list of places.',
+                $said['message'],
+            );
             self::assertEquals($said['loss'], $said['review']['disappears'], 'the new review has the same one');
             self::assertSame([$loss['totals'], $loss['rows']], [$said['loss']['totals'], $said['loss']['rows']]);
             self::assertNotSame($review['token'], $said['review']['token']);
@@ -125,6 +129,30 @@ final class LiveThemeLossApiTest extends AppTestCase
             $body = ['review' => $said['review']['token'], 'hide_blocks' => $said['loss']['search']] + $body;
             self::assertNull($this->said(200, $ada, 'POST', $path, $body)['notice']);
         }
+    }
+
+    public function testBeforeTheMigrationsTheAnswerSaysToFinishTheUpdate(): void
+    {
+        $ada = $this->signIn('loss-update', ['templates.manage', 'content.view']);
+        $name = $this->readyFor('replace');
+        $review = $this->replacing($ada, $name);
+        $upload = $this->uploaded($ada, $this->zip(['templates/index.twig' => 'new']))['upload'];
+        $sql = $this->connection()->getPDO();
+        $sql->exec('ALTER TABLE block_searches RENAME TO block_searches_later');
+        try {
+            $said = [
+                $this->said(409, $ada, 'POST', "/themes/{$name}/replace/review", ['upload' => $upload]),
+                $this->said(409, $ada, 'POST', "/themes/{$name}/replace", ['review' => $review['token'],
+                    'trust' => true, 'live' => true]),
+            ];
+        } finally {
+            $sql->exec('ALTER TABLE block_searches_later RENAME TO block_searches');
+        }
+        foreach ($said as $one) {
+            self::assertSame('update', $one['reason']);
+            self::assertStringStartsWith('Finish the update first: run the migrations.', $one['message']);
+        }
+        self::assertSame('old', $this->homeOf($name));
     }
 
     public function testWhatKeptItFromBeingMadeHasAnAnswer(): void

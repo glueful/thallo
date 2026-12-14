@@ -20,6 +20,9 @@ use Thallo\Contracts\Themes\ThemeBlockLoss;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Core\Content\Blocks\BlockTypeRepository;
+use Thallo\Core\Content\Blocks\Loss\BlockPlaceSearch;
+use Thallo\Core\Content\Blocks\Loss\DbContentLossSearch;
+use Thallo\Core\Content\Blocks\Loss\LossWorkspaces;
 use Thallo\Core\Content\Blocks\Loss\SearchRepository;
 use Thallo\Core\Content\Enums\ScheduleAction;
 use Thallo\Core\Content\Http\Controllers\ContentLossController;
@@ -39,7 +42,9 @@ final class ContentLossTest extends AppTestCase
 
     private const CONTENT = ['entries', 'entry_drafts', 'entry_versions', 'entry_publications', 'entry_schedules',
         'regions', 'layouts', 'saved_sections'];
-    private const UNSAFE = 'The theme cannot be changed safely just now. Try again.';
+    private const UNSAFE = 'Nothing was changed. To change a theme safely, Thallo needs a second connection to the '
+        . 'database for a moment, and the database did not give it one. Try again. If this happens every time, ask '
+        . 'your host to let the site have at least two database connections open at once.';
 
     /** @var array<string,mixed> the container's own definitions of what a test replaced */
     private array $replaced = [];
@@ -118,6 +123,91 @@ final class ContentLossTest extends AppTestCase
 
         self::assertSame(200, $this->confirm($loss)->getStatusCode());
         self::assertSame($this->hides, $this->stored()['theme']);
+    }
+
+    /** An open page of an older version has no list to show: the message has to say what to do. */
+    public function testTheMessageHelpsAPageThatDoesNotShowTheList(): void
+    {
+        $this->region('footer', [self::card()]);
+        $said = static fn (Response $answer): string => json_decode((string) $answer->getContent(), true)['message'];
+
+        self::assertSame(
+            'This theme does not show some of the blocks on your site. Nothing was saved yet. Reload this page if '
+                . 'you do not see the list of them.',
+            $said($this->save(['theme' => $this->hides])),
+        );
+        self::assertStringNotContainsString('Reload', $said($this->save(
+            ['theme' => $this->hides],
+            $this->settingsApi(['contentLoss' => $this->slow()]),
+        )), 'there is no list yet');
+    }
+
+    /** It could be deleted while a layout, the footer or a saved section held it, and the site still draws it. */
+    public function testABlockWhoseTypeWasDeletedIsAskedAbout(): void
+    {
+        $this->region('footer', [self::nested()]);
+        $delete = fn (string $type) => $this->connection()->table('block_types')->where('slug', '=', $type)->delete();
+        $delete('lostcard');
+
+        $loss = self::loss($this->save(['theme' => $this->hides]));
+        self::assertSame([['lostcard' => 'lostcard'], 1], [$loss['blocks'], $loss['totals']['seen']]);
+        self::assertSame(['lostcard'], $loss['rows'][0]['blocks']);
+
+        // Not even the type of the block it is in is known.
+        $delete('lostnest');
+        self::assertSame(1, self::loss($this->save(['theme' => $this->hides]))['totals']['seen']);
+        $this->region('footer', []);
+        self::assertSame(200, $this->save(['theme' => $this->hides])->getStatusCode(), 'no content has it');
+    }
+
+    /** The new code is there, and the table is not yet. */
+    public function testBeforeTheMigrationsTheAnswerSaysToFinishTheUpdate(): void
+    {
+        $ada = $this->signIn('loss-update', ['content.manage', 'content.view']);
+        $this->region('footer', [self::card()]);
+        $sql = $this->connection()->getPDO();
+        $sql->exec('ALTER TABLE block_searches RENAME TO block_searches_later');
+        try {
+            $answers = [
+                $this->save(['theme' => $this->hides]),
+                $this->save(['theme' => $this->hides, 'hide_blocks' => 'another00000']),
+                $this->send($ada, 'GET', '/content-loss/another00000'),
+                $this->send($ada, 'POST', '/content-loss/another00000/continue'),
+            ];
+            $free = $this->save(['theme' => $this->draws, 'site_name' => 'Nothing is hidden']);
+        } finally {
+            $sql->exec('ALTER TABLE block_searches_later RENAME TO block_searches');
+        }
+        foreach ($answers as $answer) {
+            self::assertSame(409, $answer->getStatusCode(), (string) $answer->getContent());
+            self::assertStringStartsWith(
+                'Finish the update first: run the migrations. The command is "php glueful migrate:run"',
+                json_decode((string) $answer->getContent(), true)['message'],
+            );
+        }
+        self::assertSame(200, $free->getStatusCode());
+        self::assertSame($this->draws, $this->stored()['theme']);
+    }
+
+    /** PHP would end in the middle of it, and the owner get an error that says nothing. */
+    public function testAListThatIsTooLongForPhpIsRefusedInWords(): void
+    {
+        $this->region('footer', [self::card()]);
+        $small = new DbContentLossSearch(
+            $this->connection(),
+            $this->container()->get(BlockPlaceSearch::class),
+            $this->container()->get(SearchRepository::class),
+            $this->container()->get(LossWorkspaces::class),
+            memory_get_usage(),
+        );
+
+        $answer = $this->save(['theme' => $this->hides], $this->settingsApi(['contentLoss' => $small]));
+
+        self::assertSame(409, $answer->getStatusCode());
+        $message = json_decode((string) $answer->getContent(), true)['message'];
+        self::assertStringContainsString("Ask your host to raise PHP's memory_limit.", $message);
+        self::assertStringContainsString('php -d memory_limit=-1 glueful render:theme:replace', $message);
+        self::assertSame($this->draws, $this->stored()['theme']);
     }
 
     public function testADraftOrASavedSectionIsListedAndNotAskedAbout(): void
@@ -458,9 +548,9 @@ final class ContentLossTest extends AppTestCase
         }
         $lock = preg_grep('/pg_advisory_xact_lock_shared|pg_locks/', $new);
         self::assertCount(1, preg_grep('/pg_advisory_xact_lock_shared/', $new));
-        // What is left is the comparison of the block templates: the choices and the block types.
+        // What is left is the comparison of the block templates: the choices, the block types, and the names of edits.
         foreach (array_diff($new, $lock) as $sql) {
-            self::assertMatchesRegularExpression('/\b(thallo_system_flags|settings|block_types)\b/', $sql);
+            self::assertMatchesRegularExpression('/\b(thallo_system_flags|settings|block_types|render_templates)\b/', $sql);
         }
 
         // Without a choice of another theme, nothing at all is different.
@@ -484,16 +574,32 @@ final class ContentLossTest extends AppTestCase
 
     public function testWithoutALockALossIsRefused(): void
     {
+        $this->region('footer', [self::card()]);
+        $confirmed = self::loss($this->save(['theme' => $this->hides]))['search'];
         $api = $this->settingsApi(['themeLock' => $this->noLock()]);
         $before = $this->stored();
 
-        // Whether anybody sees the block is not even looked at.
-        $answer = $this->save(['theme' => $this->hides, 'site_name' => 'New name'], $api);
-
-        self::assertSame(409, $answer->getStatusCode());
-        self::assertSame(self::UNSAFE, json_decode((string) $answer->getContent(), true)['message']);
-        self::assertSame($before, $this->stored());
+        foreach ([null, $confirmed] as $tick) {
+            $answer = $this->save(
+                ['theme' => $this->hides, 'site_name' => 'New name', 'hide_blocks' => $tick],
+                $api,
+            );
+            self::assertSame(409, $answer->getStatusCode());
+            self::assertSame(self::UNSAFE, json_decode((string) $answer->getContent(), true)['message']);
+            self::assertSame($before, $this->stored());
+        }
         self::assertSame(200, $this->save(['site_name' => 'New name'], $api)->getStatusCode());
+    }
+
+    /** A theme can have templates for blocks that no content has, and was chosen on such a host before. */
+    public function testWithoutALockABlockThatNoContentHasRefusesNothing(): void
+    {
+        $api = $this->settingsApi(['themeLock' => $this->noLock()]);
+        $section = $this->section(self::card());
+
+        self::assertSame(200, $this->save(['theme' => $this->hides], $api)->getStatusCode(), $section);
+
+        self::assertSame($this->hides, $this->stored()['theme']);
     }
 
     public function testWhileSomebodyPublishesItIsBusyAndSavesNothing(): void

@@ -10,6 +10,7 @@ use Symfony\Component\HttpFoundation\Request;
 use Thallo\Contracts\Content\LiveContentBusy;
 use Thallo\Contracts\Content\LiveContentLost;
 use Thallo\Contracts\Themes\ContentLossTitles;
+use Thallo\Contracts\Themes\ContentLossUnavailable;
 use Thallo\Contracts\Themes\ThemeChangeBusy;
 use Thallo\Contracts\Themes\ThemeChangeLockLost;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
@@ -62,6 +63,7 @@ final class ThemeRefusals
             $e instanceof ThemeArchiveRefused,
             $e instanceof \InvalidArgumentException => self::say(422, 'invalid', $e->getMessage()),
             $e instanceof ThemeChangeBusy => self::say(409, 'busy', $e->getMessage()),
+            $e instanceof ContentLossUnavailable => self::say(409, $e->reason, $e->getMessage()),
             $e instanceof LiveContentBusy => self::say(409, 'busy', 'Content is being published just now, so nothing '
                 . 'was changed. Try again in a moment.'),
             $e instanceof LiveContentLost,
@@ -109,7 +111,10 @@ final class ThemeRefusals
     private function wouldHide(ThemeChangeRefused $e, ?Request $request): Response
     {
         $loss = $request === null ? null : $this->titles?->for($e->loss, $request);
-        return self::say(409, $e->reason, $e->getMessage(), $e->list, $this->again($e, $request), [
+        // A page that was open over an update has no list to show, and no box to tick.
+        $message = $e->getMessage()
+            . ($e->loss->complete && $e->loss->asks ? ' Reload this page if you do not see the list of places.' : '');
+        return self::say(409, $e->reason, $message, $e->list, $this->again($e, $request), [
             'code' => 'CONTENT_WOULD_DISAPPEAR',
             'loss' => ($loss ?? $e->loss->withoutRows())->toArray(),
         ]);
