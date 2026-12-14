@@ -33,6 +33,11 @@ as the next release, never a mutated tag.
 - **`thallo:account:retire-account-link` also stops for layouts and saved sections.** They can hold the
   block it removes, and it does not clean them. It now changes nothing there, and says what still uses it.
 
+### Fixed
+- **A brand colour changed while Appearance is saving stays unsaved.** If you changed a brand colour again
+  before a slow save had finished, the page took the new colour for saved, and leaving the page lost it. It
+  now says that there is something left to save.
+
 ## [1.0.0-beta.122] - 2026-12-14 — Developer Preview
 
 Upload a theme in the admin, replace it with a newer version, go back, download it or delete it.
