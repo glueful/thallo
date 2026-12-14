@@ -670,7 +670,7 @@ export interface paths {
     }
     /**
      * The places where content would disappear
-     * @description What a search has found so far, and the rows from `offset` on, those that visitors see first. Only for the user who started it, for an hour. `title` and `link` of a row are null for a user without `content.view`. Requires `content.manage` or `templates.manage`.
+     * @description What a search has found so far, and the rows from `offset` on, those that visitors see first. Only for the user who started it, for an hour. Without `content.view` there are no rows, and `rows_hidden` says how many. Requires `content.manage` or `templates.manage`.
      */
     get: operations['getV1AdminContentlossBySearch']
     put?: never
@@ -692,7 +692,7 @@ export interface paths {
     put?: never
     /**
      * Go on with a search for content that would disappear
-     * @description A change of theme that would hide content is refused with a search. On a large site it takes several requests: send this until `complete` is true, and go on with the id of the last answer, which is another one where the block types have changed. Only for the user who started it, for an hour. `title` and `link` of a row are null for a user without `content.view`. Requires `content.manage` or `templates.manage`.
+     * @description A change of theme that would hide content is refused with a search. On a large site it takes several requests: send this until `complete` is true, and go on with the id of the last answer, which is another one where the block types have changed. Only for the user who started it, for an hour. Without `content.view` there are no rows, and `rows_hidden` says how many. Requires `content.manage` or `templates.manage`.
      */
     post: operations['postV1AdminContentlossBySearchContinue']
     delete?: never
@@ -9928,11 +9928,13 @@ export interface operations {
                   seen?: boolean
                   /** @description When a schedule publishes this draft, in UTC; else null. */
                   scheduled_for?: string | null
-                  /** @description Null for a user without `content.view`. */
+                  /** @description Null for a saved section that is gone by now. */
                   title?: string | null
-                  /** @description Its path in the admin; null without `content.view`, and for a saved section. */
+                  /** @description Its path in the admin; null for a saved section, and for an entry that is gone by now. */
                   link?: string | null
                 }[]
+                /** @description How many of all the places have no row here, because you may not view content there. */
+                rows_hidden?: number
               }
             }
           }
@@ -10048,11 +10050,13 @@ export interface operations {
                   seen?: boolean
                   /** @description When a schedule publishes this draft, in UTC; else null. */
                   scheduled_for?: string | null
-                  /** @description Null for a user without `content.view`. */
+                  /** @description Null for a saved section that is gone by now. */
                   title?: string | null
-                  /** @description Its path in the admin; null without `content.view`, and for a saved section. */
+                  /** @description Its path in the admin; null for a saved section, and for an entry that is gone by now. */
                   link?: string | null
                 }[]
+                /** @description How many of all the places have no row here, because you may not view content there. */
+                rows_hidden?: number
               }
             }
           }

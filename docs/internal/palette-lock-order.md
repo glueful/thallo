@@ -41,10 +41,15 @@ commit together in one transaction (`GeneralSettingsController::store()`): the p
 default language, and then the chosen theme. The first two take no other lock.
 
 The chosen theme takes (1b), and nothing after it: shared where no block loses its template, exclusively
-where one does. In the second case the content is looked at again under the lock, and the choice is stored
-only if its owner has confirmed what is there now (`ContentLossSearch::assertConfirmed()`). It may wait ten
-seconds for (1b). So it takes (1) only in a save that also changes the palette or the default language; such a
-save can hold up everybody who writes a brand colour for that long, and any other does not.
+where one does. Under it the lost blocks are worked out again, each time the transaction runs. One that is
+found only under the shared lock refuses the save, because others may be writing. Under the exclusive one the
+content is looked at again, and the choice is stored only if its owner has confirmed what is there now
+(`ContentLossSearch::assertConfirmed()`). It may wait ten seconds for (1b). So it takes (1) only in a save
+that also changes the palette or the default language; such a save can hold up everybody who writes a brand
+colour for that long, and any other does not.
+
+A search through the content runs without any of these locks, (0) included. Where it finds nothing that
+visitors see, the save takes (0) once more and works everything out again; it never does so a second time.
 
 ## Writer inventory
 

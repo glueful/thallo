@@ -26,13 +26,16 @@ interface ContentLossSearch
      */
     public function start(string $user, string $about, array $lost, float $seconds = 5.0): ContentLoss;
 
-    /** @return ?ContentLoss null for one that is unknown, too old or another user's */
+    /**
+     * @return ?ContentLoss null for one that is unknown, too old or another user's, or has a workspace that this
+     *         request cannot reach
+     */
     public function resume(string $search, string $user, float $seconds = 5.0): ?ContentLoss;
 
     /**
      * As it was last stored: this does not go on with it.
      *
-     * @return ?ContentLoss null for one that is unknown, too old or another user's
+     * @return ?ContentLoss null where {@see resume()} answers null
      */
     public function find(string $search, string $user, int $offset = 0, int $limit = self::ROWS): ?ContentLoss;
 

@@ -6,7 +6,8 @@ namespace Thallo\Contracts\Themes;
 
 /**
  * What a search for blocks that a change would hide has found so far ({@see ContentLossSearch}), and some of
- * the places by row. Titles and links are in it only once {@see ContentLossTitles} has added them.
+ * the places by row. The rows name content, so they are answered only after {@see ContentLossTitles} has taken
+ * away those that the user may not read; it adds the titles and links too.
  *
  * @phpstan-type Row array{workspace: string, source: string, id: string, locale: ?string, blocks: list<string>,
  *     seen: bool, scheduled_for: ?string, title: ?string, link: ?string}
@@ -23,6 +24,8 @@ final readonly class ContentLoss
      * @param list<Row> $rows places, in an order that stays the same, what visitors see first; `blocks` are
      *        labels, and `workspace` is for whoever has the object and not in {@see toArray()}
      * @param bool $asks whether visitors would lose anything, so that somebody has to confirm it
+     * @param array<string,int> $places workspace => how many places it has, whichever of them are in the rows
+     * @param int $rowsHidden how many of all the places this user gets no row for
      */
     public function __construct(
         public string $search,
@@ -33,11 +36,13 @@ final readonly class ContentLoss
         public array $totals,
         public array $rows,
         public bool $asks,
+        public array $places = [],
+        public int $rowsHidden = 0,
     ) {
     }
 
     /** @param list<Row> $rows */
-    public function withRows(array $rows): self
+    public function withRows(array $rows, int $hidden): self
     {
         return new self(
             $this->search,
@@ -48,6 +53,8 @@ final readonly class ContentLoss
             $this->totals,
             $rows,
             $this->asks,
+            $this->places,
+            $hidden,
         );
     }
 
@@ -65,6 +72,7 @@ final readonly class ContentLoss
                 static fn (array $row): array => array_diff_key($row, ['workspace' => true]),
                 $this->rows,
             ),
+            'rows_hidden' => $this->rowsHidden,
         ];
     }
 }

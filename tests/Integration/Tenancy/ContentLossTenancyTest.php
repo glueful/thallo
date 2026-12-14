@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Tenancy;
 
+use Glueful\Extensions\Tenancy\Context\TenantContext;
+use Glueful\Extensions\Tenancy\Models\Tenant;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Thallo\Contracts\Authorization\PermissionRequirementAuthority;
@@ -14,6 +17,7 @@ use Thallo\Contracts\Themes\ContentWouldDisappear;
 use Thallo\Core\Content\Blocks\BlockTypeRepository;
 use Thallo\Core\Content\Blocks\Loss\DbContentLossTitles;
 use Thallo\Core\Content\Blocks\Loss\LossWorkspaces;
+use Thallo\Core\Content\Http\Controllers\ContentLossController;
 use Thallo\Core\Content\Regions\RegionRepository;
 use Thallo\Core\Content\Repositories\ContentTypeRepository;
 use Thallo\Core\Content\Repositories\EntryRepository;
@@ -103,7 +107,14 @@ final class ContentLossTenancyTest extends RetrofittedTenantTestCase
             $this->container()->get(LayoutSurfaceRegistry::class),
             $workspaces,
         );
-        $said = (string) json_encode($titles->for($loss, Request::create('/'))->toArray());
+        $answer = $titles->for($loss, Request::create('/'))->toArray();
+        self::assertSame([3, 3], [count($answer['rows']), $answer['rows_hidden']]);
+        self::assertSame($loss->totals, $answer['totals']);
+        // All that is hidden is counted, whichever of the places were asked for.
+        $page = $searches->find($loss->search, self::USER, 0, 1);
+        self::assertSame(3, $titles->for($page, Request::create('/'))->toArray()['rows_hidden']);
+        $said = (string) json_encode($answer);
+        self::assertStringNotContainsString($this->pages[$b], $said);
         self::assertStringContainsString('Page of A', $said);
         self::assertStringNotContainsString('Page of B', $said);
         self::assertStringNotContainsString($a, $said, 'nor which workspace it is');
@@ -112,6 +123,52 @@ final class ContentLossTenancyTest extends RetrofittedTenantTestCase
         $this->runAsTenant($b, fn (): string => $this->publish('Another of B'));
         $this->expectException(ContentWouldDisappear::class);
         $searches->assertConfirmed($loss->search, true, self::USER, 'the files of a theme', $lost);
+    }
+
+    /** @return array<string,array{string}> */
+    public static function reasons(): array
+    {
+        return ['it is suspended' => ['suspended'], 'the key is for another one' => ['pinned'],
+            'the site had none then' => ['none']];
+    }
+
+    #[DataProvider('reasons')]
+    public function testASearchOfAWorkspaceOutOfReachIsNotFound(string $reason): void
+    {
+        [$a, $b] = [self::$tenantAUuid, self::$tenantBUuid];
+        $searches = $this->container()->get(ContentLossSearch::class);
+        $search = $searches->start(self::USER, 'a theme', [$b => ['lostcard']], 0.0)->search;
+        if ($reason === 'suspended') {
+            $this->connection()->getPDO()->prepare("UPDATE tenants SET status = 'suspended' WHERE uuid = ?")
+                ->execute([$b]);
+        } elseif ($reason === 'none') {
+            $this->connection()->getPDO()->prepare('UPDATE block_searches SET state = replace(state::text, ?, ?)::json'
+                . ' WHERE uuid = ?')->execute(["\"{$b}\":", '"":', $search]);
+        }
+        $request = Request::create('/');
+        $request->attributes->set('user', ['uuid' => self::USER]);
+        $api = $this->container()->get(ContentLossController::class);
+        $context = $this->appContext();
+        try {
+            $answers = $this->runAsTenant($a, function () use ($api, $request, $search, $reason, $context, $a): array {
+                if ($reason === 'pinned') {
+                    (new TenantContext($context))->pin(Tenant::query($context)->where('uuid', $a)->first(), 'api_key');
+                }
+                return [$api->show($request, $search), $api->advance($request, $search),
+                    $api->show($request, 'nothing00000')];
+            });
+        } finally {
+            (new TenantContext($context))->release();
+            $this->connection()->getPDO()->exec("UPDATE tenants SET status = 'active'");
+        }
+        $bodies = [];
+        foreach ($answers as $answer) {
+            self::assertSame(404, $answer->getStatusCode());
+            $body = json_decode((string) $answer->getContent(), true);
+            unset($body['error']['timestamp'], $body['error']['request_id']);
+            $bodies[] = $body;
+        }
+        self::assertSame([$bodies[2], $bodies[2]], [$bodies[0], $bodies[1]]);
     }
 
     public function testAThemeIsChosenAndConfirmedForOneWorkspace(): void

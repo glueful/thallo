@@ -6,6 +6,10 @@ namespace Thallo\Core\Tests\Integration\ThemeBlocks;
 
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Thallo\Contracts\Authorization\PermissionRequirementAuthority;
+use Thallo\Contracts\Layouts\LayoutSurfaceRegistry;
+use Thallo\Core\Content\Blocks\Loss\DbContentLossTitles;
+use Thallo\Core\Content\Blocks\Loss\LossWorkspaces;
 use Thallo\Core\Http\Controllers\GeneralSettingsController;
 use Thallo\Core\Http\DTOs\UpdateGeneralSettingsData;
 use Thallo\Core\Settings\SettingsStore;
@@ -39,12 +43,23 @@ trait ChangesOfTheme
     }
 
     /**
-     * The controller as the container makes it, but for these arguments.
+     * The controller as the container makes it, but for these arguments, and for a user who may view content.
      *
      * @param array<string,mixed> $with by the parameter's name
      */
     private function settingsApi(array $with = []): GeneralSettingsController
     {
+        $with += ['lossTitles' => new DbContentLossTitles(
+            $this->connection(),
+            new class implements PermissionRequirementAuthority {
+                public function allows(Request $request, array $requirements): bool
+                {
+                    return true;
+                }
+            },
+            $this->container()->get(LayoutSurfaceRegistry::class),
+            $this->container()->get(LossWorkspaces::class),
+        )];
         $arguments = [];
         $constructor = new \ReflectionMethod(GeneralSettingsController::class, '__construct');
         foreach ($constructor->getParameters() as $parameter) {
