@@ -545,7 +545,7 @@ new ThemeResolver($themesDir, $packThemesDir, ?\Closure $isConfirmed = null)
 - `isConfirmed` never uses the site's connection while that has a transaction open: it would see its own row.
 - `ThemeLock::exclusive()` settles first, before the work. Settling a confirmed one writes the record, then removes the note, then the row. Settling one that is **known not to be** confirmed removes the note, then clears its folder under its lease, but only where `isCopied` is true and the record names the version nowhere. **A Restore's version was installed before: its folder always stays**, to be restored again.
 - **An answer that could not be had is no answer.** Where `isConfirmed()` is null, note, record, row and folder all stay, whatever is asked next: the theme change that wanted to settle is refused with "The database cannot say yet whether the last change of this theme was made. Try again.", and the scheduled run tries again.
-- `ThemeCleanup` never takes a pending version's folder.
+- `ThemeCleanup` never takes a waiting version's folder.
 
 - [ ] **Step 1: Write the failing tests**
 
