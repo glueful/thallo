@@ -98,12 +98,15 @@ Check that this host can run a Thallo instance: PHP, extensions, paths, database
 
 | Option | What it does |
 |---|---|
-| `--strict` | Treat warnings (e.g. absent security keys) as failures |
+| `--strict` | Treat warnings (e.g. absent security keys) as failures, except `undrawn-blocks`, which is about content |
 
 One row per check, each OK, WARN or FAIL. Any FAIL fails the command. The `schedule` row warns when
 `config/schedule.php` is missing a job Thallo runs on (`schedules_run`, `render_availability_purge`,
 `search_reconcile`, `search_reconcile_full`): the file is your own copy, so a job a release adds runs
-only once you list it. `thallo:provision` repeats the warning when it finishes.
+only once you list it. `thallo:provision` repeats the warning when it finishes. The `undrawn-blocks` row
+warns when content that visitors see, or will see when a scheduled draft is published, has blocks that the
+theme cannot show. It is about content, which can change at any time, so it never fails the command, not
+even with `--strict`. It is absent where Thallo does not render the site.
 
 ```bash
 $ php glueful thallo:doctor --strict

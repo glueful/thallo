@@ -4,12 +4,18 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\ThemeBlocks;
 
+use Glueful\Bootstrap\ApplicationContext;
+use Glueful\Bootstrap\ConfigurationLoader;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\Request;
 use Thallo\Contracts\Content\BlockTypeLabels;
 use Thallo\Contracts\Delivery\EntryTargetResolver;
+use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\Themes\UndrawnBlocks;
 use Thallo\Core\Content\Blocks\BlockTypeRepository;
+use Thallo\Core\Content\Blocks\Loss\BlockPlaceSearch;
+use Thallo\Core\Content\Blocks\Loss\LossWorkspaces;
 use Thallo\Core\Content\Blocks\StarterBlockTypeSeeder;
 use Thallo\Core\Content\Enums\ScheduleAction;
 use Thallo\Core\Content\Http\Controllers\EntryController;
@@ -19,6 +25,7 @@ use Thallo\Core\Content\Preview\PreviewMinter;
 use Thallo\Core\Content\Regions\RegionRepository;
 use Thallo\Core\Content\Repositories\RouteRepository;
 use Thallo\Core\Content\Repositories\ScheduleRepository;
+use Thallo\Core\Content\Validation\ValidationException;
 use Thallo\Core\Http\Controllers\RegionPreviewController;
 use Thallo\Core\Http\DTOs\RegionSessionData;
 use Thallo\Core\Settings\SettingsStore;
@@ -29,8 +36,16 @@ use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\CapabilityBaseline;
 use Thallo\Render\Http\Controllers\RenderController;
 use Thallo\Render\RenderContextExtension;
+use Thallo\Render\Style\CompiledStyleArtifacts;
+use Thallo\Render\Style\StyleCompiler;
 use Thallo\Render\Templates\TemplateRepository;
+use Thallo\Render\ThemeLocator;
+use Thallo\Render\Themes\BlockTemplates;
+use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\ThemeUndrawnBlocks;
+use Thallo\Render\Themes\ThemeUsage;
 use Thallo\Render\TwigFactory;
+use Thallo\Tenancy\System\SystemFlags;
 
 /** A block that the theme has no template for: the editor's stage, what visitors get, and the doctor. */
 final class UndrawnBlockTest extends AppTestCase
@@ -240,17 +255,160 @@ final class UndrawnBlockTest extends AppTestCase
         self::assertStringContainsString(': 1 place (', $check->message);
     }
 
-    /** What nobody sees is no warning: drafts, also scheduled ones, and saved sections. */
-    public function testDoctorCountsPublishedPlacesAlone(): void
+    /** What nobody will see is no warning: a draft that is not scheduled, and a saved section. */
+    public function testDoctorCountsWhatVisitorsSeeOrWillSee(): void
     {
         $entry = $this->draft([self::card()]);
-        $this->container()->get(ScheduleRepository::class)
-            ->schedule($entry, 'en', ScheduleAction::Publish, '2030-01-01T00:00:00Z', self::USER);
         $this->section(self::card());
-
         $check = $this->doctor();
         self::assertSame(Check::OK, $check->status);
-        self::assertSame('The theme shows every published block.', $check->message);
+        self::assertStringStartsWith('The theme shows every published block.', $check->message);
+
+        $this->container()->get(ScheduleRepository::class)
+            ->schedule($entry, 'en', ScheduleAction::Publish, '2030-01-01T00:00:00Z', self::USER);
+        $check = $this->doctor();
+        self::assertSame(Check::WARN, $check->status);
+        self::assertStringContainsString(': 1 place (Card), 1 of them a scheduled draft.', $check->message);
+    }
+
+    /** Drafts that nobody sees take none of the time: here it is enough for one document. */
+    public function testDoctorLooksAtNoDraftThatNobodySees(): void
+    {
+        for ($i = 0; $i < 3; $i++) {
+            $this->draft([['id' => "card0000001{$i}"] + self::card()]);
+        }
+        $this->region('footer', [self::card()]);
+        $check = $this->slowDoctor()->run(0.5);
+        self::assertStringContainsString('1 place (Card)', $check->message);
+    }
+
+    /** The database says that a block is there, and the time ends before its place is found. */
+    public function testDoctorWarnsOfBlocksItHadNoTimeToFind(): void
+    {
+        $this->publishedPage([self::text()]);
+        $this->region('footer', [self::card()]);
+
+        $check = $this->slowDoctor()->run(0.5);
+        self::assertSame(Check::WARN, $check->status, $check->message);
+        self::assertStringContainsString('may be in published content: Card.', $check->message);
+        self::assertStringContainsString('not all content was looked at', $check->message);
+    }
+
+    public function testDoctorNamesTheWorkspacesItDidNotReach(): void
+    {
+        $check = $this->slowDoctor([
+            ['uuid' => '', 'name' => 'First', 'active' => true],
+            ['uuid' => 'second000001', 'name' => 'Second', 'active' => true],
+            ['uuid' => 'third0000001', 'name' => 'Third', 'active' => true],
+        ])->run(0.5);
+        self::assertStringContainsString('Not reached: Second, Third.', $check->message);
+        self::assertStringNotContainsString('First', $check->message);
+    }
+
+    /** A site without pages of its own shows no block, and nothing is wrong with it. */
+    public function testDoctorHasNoRowWhereTheSiteRendersNoPages(): void
+    {
+        $this->publishedPage([self::card()]);
+        $app = self::bootAppWithConfigOverride('thallo', ['capabilities' => ['thallo.render' => false]]);
+        $command = new CommandTester(new DoctorCommand($app->getContainer(), $app));
+        $command->execute([]);
+        self::assertStringNotContainsString('undrawn-blocks', $command->getDisplay());
+        self::assertStringNotContainsString('cannot show', $command->getDisplay());
+    }
+
+    public function testDoctorSaysWhenTheThemeCannotBeRead(): void
+    {
+        $this->publishedPage([self::card()]);
+        $name = 'broken' . bin2hex(random_bytes(4));
+        $records = $this->appContext()->getBasePath() . '/themes/.installed';
+        $isNew = !is_dir($records);
+        if ($isNew) {
+            mkdir($records);
+        }
+        file_put_contents("{$records}/{$name}.json", '{');
+        try {
+            $check = $this->check(new ThemeUndrawnBlocks(
+                new ThemeUsage(
+                    $this->connection(),
+                    $this->container()->get(SystemFlags::class),
+                    $this->container()->get(PreviewThemeValidator::class),
+                    $this->container()->get(ThemeResolver::class),
+                    $name,
+                ),
+                $this->container()->get(ThemeResolver::class),
+                $this->container()->get(BlockTemplates::class),
+            ))->run();
+        } finally {
+            unlink("{$records}/{$name}.json");
+            if ($isNew) {
+                rmdir($records);
+            }
+        }
+        self::assertSame(Check::WARN, $check->status);
+        self::assertStringContainsString('could not tell', $check->message);
+        self::assertStringNotContainsString('shows every', $check->message);
+    }
+
+    /** Content is not the deploy's business: an editor can change it at any time. */
+    public function testTheRowNeverFailsTheCommand(): void
+    {
+        $this->publishedPage([self::card()]);
+        $base = sys_get_temp_dir() . '/thallo-doctor-strict-' . bin2hex(random_bytes(4));
+        mkdir("{$base}/storage/cache/style", 0755, true);
+        mkdir("{$base}/config");
+        $env = ['APP_ENV=testing', 'DB_DRIVER=pgsql', 'APP_KEY=x', 'TOKEN_SALT=x', 'JWT_KEY=x'];
+        foreach (['HOST', 'PORT', 'DATABASE', 'USERNAME', 'PASSWORD', 'SCHEMA'] as $key) {
+            $env[] = "DB_PGSQL_{$key}=" . (string) env("DB_PGSQL_{$key}", '');
+        }
+        file_put_contents("{$base}/.env", implode("\n", $env) . "\n");
+        $vocabulary = (new ThemeLocator('default', "{$base}/themes"))->vocabulary();
+        $artifact = "{$base}/storage/cache/style/"
+            . CompiledStyleArtifacts::fileName(StyleCompiler::hash($vocabulary));
+        touch($artifact);
+        $context = new ApplicationContext($base);
+        $context->setConfigLoader(new ConfigurationLoader($base, 'testing'));
+        $command = new CommandTester(new DoctorCommand($this->container(), $context));
+        try {
+            $exit = $command->execute(['--strict' => true]);
+            self::assertSame(0, $exit, $command->getDisplay());
+            self::assertMatchesRegularExpression('/WARN \W*undrawn-blocks/u', $command->getDisplay());
+            self::assertSame(1, substr_count($command->getDisplay(), 'WARN'), $command->getDisplay());
+
+            unlink($artifact);
+            self::assertSame(1, $command->execute(['--strict' => true]), $command->getDisplay());
+            self::assertSame(2, substr_count($command->getDisplay(), 'WARN'));
+            self::assertSame(0, $command->execute([]));
+        } finally {
+            exec('rm -rf ' . escapeshellarg($base));
+        }
+    }
+
+    /** One whose type exists is edited and moved; one whose type is gone can only be taken out. */
+    public function testABlockWhoseTypeIsGoneCanOnlyBeDeleted(): void
+    {
+        $entry = $this->draft([self::card(), self::text()]);
+        $editor = $this->container()->get(EntryController::class);
+        $request = Request::create('/');
+        $request->attributes->set('user', ['uuid' => self::USER]);
+        $save = fn (array $body): int => $editor->saveDraft(
+            new SaveDraftData(['title' => 'A page', 'body' => $body], $this->lockOf($entry)),
+            $request,
+            $entry,
+            'en',
+        )->getStatusCode();
+        $edited = self::card();
+        $edited['data']['title'] = 'Edited';
+        self::assertSame(200, $save([self::text(), $edited]));
+
+        $this->types()->deleteBySlug('lostcard');
+        $this->types()->resetSchemaMemo();
+        try {
+            $refused = $save([$edited, self::text()]);
+        } catch (ValidationException) {
+            $refused = 422;
+        }
+        self::assertSame(422, $refused);
+        self::assertSame(200, $save([self::text()]));
     }
 
     /** Its type is deleted, and the place holds it still. */
@@ -284,6 +442,45 @@ final class UndrawnBlockTest extends AppTestCase
     {
         $this->types()->resetSchemaMemo();
         return $this->container()->get(UndrawnBlocksCheck::class)->run($seconds);
+    }
+
+    private function check(UndrawnBlocks $undrawn): UndrawnBlocksCheck
+    {
+        return new UndrawnBlocksCheck(
+            $this->connection(),
+            $undrawn,
+            $this->container()->get(BlockPlaceSearch::class),
+            $this->types(),
+            $this->container()->get(LossWorkspaces::class),
+        );
+    }
+
+    /**
+     * One whose question about the theme takes the rest of half a second: what comes after it has time for one
+     * document.
+     *
+     * @param ?list<array{uuid: string, name: string, active: bool}> $workspaces
+     */
+    private function slowDoctor(?array $workspaces = null): UndrawnBlocksCheck
+    {
+        $this->types()->resetSchemaMemo();
+        $real = $this->container()->get(UndrawnBlocks::class);
+        return $this->check(new class ($real, $workspaces) implements UndrawnBlocks {
+            public function __construct(private readonly UndrawnBlocks $real, private readonly ?array $workspaces)
+            {
+            }
+
+            public function workspaces(): array
+            {
+                return $this->workspaces ?? $this->real->workspaces();
+            }
+
+            public function among(string $workspace, array $slugs): array
+            {
+                usleep(600_000);
+                return $this->real->among($workspace, $slugs);
+            }
+        });
     }
 
     private function types(): BlockTypeRepository

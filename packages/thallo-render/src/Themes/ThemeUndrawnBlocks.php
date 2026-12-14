@@ -27,13 +27,13 @@ final class ThemeUndrawnBlocks implements UndrawnBlocks
         ], $this->usage->workspaces());
     }
 
-    public function among(string $workspace, array $slugs): array
+    public function among(string $workspace, array $slugs): ?array
     {
         $theme = $this->usage->inEffect($this->usage->choiceOf($workspace));
         try {
             $dir = $theme === 'default' ? null : $this->themes->resolve($theme)?->dir;
         } catch (ThemeConfigError) {
-            return []; // its record is broken, the site says so on every page, and what it has is not known
+            return null; // its record is broken, and the site says so on every page
         }
         $slugs = array_values(array_diff($slugs, $this->templates->of($dir, [], $slugs)));
         $edits = $this->usage->blockEdits([$theme], $slugs, $workspace)[$workspace][$theme] ?? [];

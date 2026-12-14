@@ -50,7 +50,8 @@ old theme again brings everything back.
 In the [Design view](../concepts/03-design-view.md) such a block is a box that says, for example,
 **Testimonial: the current theme cannot show this block**. Visitors do not see the box. Select it to edit
 its fields, to move it or to delete it, as you would any other block. Blocks inside it are not on the
-stage; open them in the **Outline** tab. `php glueful thallo:doctor` counts the published blocks that the
+stage; open them in the **Outline** tab. If its block type was deleted, the box has the type's short name,
+and you can only delete the block: the page cannot be saved while it has a block of a type that is gone. `php glueful thallo:doctor` counts the published blocks that the
 theme cannot show.
 
 What a theme is, and how to make one: [themes](../concepts/04-themes.md) and

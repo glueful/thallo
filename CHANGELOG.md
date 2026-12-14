@@ -31,12 +31,12 @@ as the next release, never a mutated tag.
   The review also says when the version in use is gone from the server, so that it cannot be restored later.
 - **A block that the theme cannot show can still be edited.** It used to be missing from the Design view
   without a word. The stage now has a box in its place that names it and says that the current theme cannot
-  show it. Select the box to edit the block's fields, to move it or to delete it. Visitors never get the box:
-  your pages are exactly what they were.
+  show it. Select the box to edit the block's fields, to move it or to delete it. A block whose type was
+  deleted can only be deleted. Visitors never get the box: your pages are exactly what they were.
 - **`thallo:doctor` counts published blocks that the theme cannot show.** The new row `undrawn-blocks` warns
-  with the number of places and the blocks, for each workspace, and says what to do. It looks for 10 seconds at
-  most, and says when that was not enough for all your content. It is a warning, so a script that runs the
-  doctor with `--strict` stops there.
+  with the number of places and the blocks, for each workspace, and says what to do. It looks for about 10
+  seconds, and says when that was not enough for all your content. The row is about content, so it never fails
+  the command, not even with `--strict`: no deploy stops because of it.
 - **The usage of a block type counts every place it is used.** Settings › Block types showed only drafts and
   published pages. It now counts layouts, the header and footer, and saved sections too. A block type that
   is used only in one of those can no longer be deleted, because that place would lose the block: take it

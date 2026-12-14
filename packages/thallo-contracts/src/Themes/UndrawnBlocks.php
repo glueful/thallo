@@ -19,7 +19,8 @@ interface UndrawnBlocks
      *
      * @param string $workspace its uuid; '' on a single site
      * @param list<string> $slugs any blocks, whether or not there is a block type for them
-     * @return list<string> those of them that are not drawn there, sorted
+     * @return ?list<string> those of them that are not drawn there, sorted; null where the theme in effect cannot be
+     *         read, so that it cannot be told
      */
-    public function among(string $workspace, array $slugs): array;
+    public function among(string $workspace, array $slugs): ?array;
 }
