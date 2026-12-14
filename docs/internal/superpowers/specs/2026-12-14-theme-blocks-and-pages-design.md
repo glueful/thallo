@@ -1,6 +1,6 @@
 # Blocks and starter pages in a theme — design
 
-Status: draft, for review (2026-12-14). Follows
+Status: direction approved 2026-12-14, with six corrections, which are worked in. Follows
 [theme upload and download](2026-12-12-theme-upload-design.md), whose non-goal "carrying content in a
 theme" this replaces for blocks and starter pages alone.
 
@@ -108,7 +108,8 @@ with `"format": 1`; a higher number is refused with "made for a newer Thallo".
 | `placeholders` | What the author left for the site to fill in: where it is, its kind (`link`, `image`, `file`, `product`, `category`, `reference`, `font`) and a short label. |
 
 An image in a page is `{"theme_asset": "img/shop.jpg", "alt": "…"}` wherever a media id would be. A
-media id, an entry id or a style class id in a page file is a problem: no other site can resolve it.
+media id, an entry id or a style class id is a problem, in a page file and anywhere in a block file: no other
+site can resolve it. The check knows them by the field they are in, and by their form where it cannot tell.
 
 ### Limits
 
@@ -118,11 +119,25 @@ nesting. They count towards the zip's own limits too.
 ## A default for a required field
 
 A block field may have `default`, but only together with `required: true`, and it must be a value the
-field accepts. "No value" is what publishing refuses today for a required field: absent, null, an empty text
-or an empty list. Where a stored block has none, Thallo uses the default when it draws the page, checks it
-for publishing, or answers the delivery API. The editor shows it as a hint, *"Default: …"*, and saves it only
-if the author types it. **The default is never written into content**, by saving and publishing neither. This
-is a general rule for block types, also for those made in the admin.
+field accepts. In this release only a field with **one plain value** can have one: `string`, `text` in the
+plain format, `number`, `boolean`, `datetime` and `enum`, and not with `multiple`. Rich text, inner blocks,
+media, references, `json`, `box` and `token` cannot: what their default would mean on another site, or when
+it changes, is not settled. A new required field of such a type is therefore always refused in an update.
+
+"No value" is what publishing refuses today for a required field: absent, null, an empty text or an empty
+list. `false` and `0` are values. Where a stored block has none, Thallo uses the default when it draws the
+page, checks it for publishing, or answers the delivery API. The editor shows it as a hint, *"Default: …"*,
+and saves it only if the author picks it. **The default is never written into content**, by saving and
+publishing neither. This is a general rule for block types, also for those made in the admin.
+
+A new block leaves such a field empty. `BlockFactory` gives every `enum` its first option today, which would
+store a value nobody chose and hide a default that is the second one. It still does so for an `enum` without
+a default.
+
+**A changed default reaches pages that are cached already.** It clears the kept pages, sends the same purge
+as a change to the content types that hold the block, and is part of the delivery API's `ETag`, which today
+depends on the published version alone and would answer "not modified". An answer without any default keeps
+the `ETag` it has now. A browser may keep an answer for its `max-age`, as after any publish.
 
 Blocks without such a field behave exactly as now. A public page whose blocks have none makes no extra
 database query.
@@ -171,12 +186,17 @@ A new table holds, for each workspace, theme and slug:
 - the **last applied** definition, which is what an update is compared with, and when that was;
 - whether the site **declined** the block by deleting it.
 
-It is not `starter_provenance`, which has one source per row and whose sync would call these orphaned. The
-table is owned by a workspace like `block_types`, joins the first workspace when workspaces are turned on,
-and needs one migration.
+With several themes on one block, that is not enough to tell who changed what. So a second table holds,
+for each workspace and slug, the shape the block had after the last change **by any theme**, and for each
+part of it (a field's label, its `required`, its `default`, an option, the icon and so on) **which theme set
+it**. A part that differs from that shape was changed by the site. One that does not was set by the theme
+named there, and is never taken for the owner's work.
 
-Whether someone has changed a block is worked out by comparing the row with the last applied definition,
-so every way of changing it counts. A theme's block stays editable under Settings › Block types, which
+It is not `starter_provenance`, which has one source per row and whose sync would call these orphaned. Both
+tables are owned by a workspace like `block_types` and join the first workspace when workspaces are turned
+on.
+
+Whether the site has changed a block is worked out by comparing the row with that shape, so every way of changing it counts. A theme's block stays editable under Settings › Block types, which
 says **From the theme "Logright"**, and **Changed here** where that is so.
 
 ### When a theme goes live and the slug is there already
@@ -191,6 +211,26 @@ says **From the theme "Logright"**, and **Changed here** where that is so.
 
 The third row is wider than "identical" on purpose: the docs tell owners to install a new version under
 another name to look at it first, and that version may have a new field.
+
+### Going back to a theme
+
+Sharing has to work in both directions. Theme A may have a required field without a default that theme B does
+not declare. Going to B makes the field optional, and the update rules would then refuse A for making an
+optional field required.
+
+So a theme that has a record for the block **returns**; it is not a new update:
+
+- What the theme itself changed since its last applied definition goes by the update rules, as ever.
+- Everything else that another theme set goes back to what this theme declares, `required` included. What
+  the **site** set stays. **What another theme did can never make a return fail.**
+- What another theme only added stays: its fields, its options, its wider limits. Content may use them. A
+  field this theme does not declare is not required while it is in effect.
+- Its own default applies again. Where it has none and another theme brought one, that one stays.
+
+**Content made meanwhile.** A block added or published under B may lack A's required field. It stays
+published and is drawn with that field empty, as a draft is. Nothing is filled in and nothing disappears, so
+there is no tick. The field has to be filled in the next time the page is published. The review says how many
+published pages that is true of, and the editor marks the field.
 
 ### When a block is offered
 
@@ -221,39 +261,72 @@ order, under the lock on theme changes:
 2. Any conflict refuses the change. The message names the workspace, the block and why. The theme
    selection, the theme's files and every block stay as they were.
    A block migration that is running or has failed for one of these blocks refuses it too, until it is done.
-3. Write the blocks and records for all those workspaces in one transaction. The last step inside it is
-   the change itself: storing the choice, or writing the theme's record, which puts the new version in
-   place. If that fails, the transaction is rolled back.
-4. Commit, then tell the listeners and clear the caches as today.
+3. For a new version, put its files in place and note it in the theme's record as **waiting** (below).
+   Visitors get nothing of it yet.
+4. In one transaction: take the lock on live content (see *Before content disappears*) and look again at what
+   would disappear; read the block types again and lock them, and stop if one is no longer as it was in step
+   1; write the blocks and records for all those workspaces; and store the choice, or the row that confirms
+   the waiting version. **The commit is the moment the change takes effect**, for all of it together.
+5. Make the waiting version the current one in the theme's record, tell the listeners and clear the caches.
 
-**The transaction runs once.** The framework's wrapper repeats its callback after a deadlock or a lost
-connection, and moving a theme's files cannot be repeated. So the files are moved and leased before the
-transaction, and only the record is written inside it. A deadlock before the record is written may start
-the transaction again.
+### The waiting version
 
-- **The commit fails while PHP goes on:** the old record is put back, and the owner is told that nothing
-  changed.
-- **Nobody can say whether it was committed:** Thallo reads the ownership records on a new connection, and
-  keeps or puts back the theme's record to match. If it cannot read them either, the new version stays and the
-  owner is told to look at the theme.
-- **The server stops between the record and the commit:** the new version is live and its blocks are not
-  there yet. The repair below adds them. The other order would leave half of a refused change.
+The choice of a theme is in the database, so it commits together with the blocks. The version of a theme is
+in a file, `themes/.installed/{name}.json`, and the two cannot be written as one. So the file never decides:
+
+- The record gets `pending`: the version, its revision, and the id of the change. `current` stays what it was.
+- A new table, one for the whole installation, has a row with that id **only once the transaction has
+  committed**, because the transaction writes it.
+- Whoever opens a theme with a `pending` looks for the row. There: the waiting version is served. Not there,
+  or the database cannot be asked: **the last confirmed version is.** That is one query, and only while
+  something is waiting. A request keeps its answer to its end, as today.
+- Whoever next holds the lock on theme changes exclusively settles the record first. Holding it, they know
+  that nobody is in the middle of one: with the row, the waiting version becomes current; without it, it is
+  taken out of the record and its files are cleared away. Thallo's scheduled tasks do this too, and
+  `thallo:doctor` names a version that waits for long. A public request never writes.
+
+So wherever it stops, the site is whole:
+
+| It stops | Visitors see | The owner is told |
+|---|---|---|
+| Before the commit, or the commit fails | The old version, and no block has changed | Nothing changed |
+| Nobody can say whether it was committed | What the database has, as soon as it answers | To look at the Appearance page, which shows it |
+| After the commit, before the record is settled | The new version, with its blocks | On the Appearance page, the new version |
+
+The transaction writes only to the database, so the framework may repeat it after a deadlock; the files are
+not touched again. A record without `pending` is read as now. A new version that writes no block to any
+workspace has nothing to keep in step and is put in place as now, without the table: one that is live
+nowhere, and one without block changes. Where it would hide something, its record is written while the lock
+on live content is held.
+
+**Duplicate** makes a folder in `themes/`, which is live the moment it is there. Under a name that a
+workspace would be on at once, a theme with blocks is therefore refused, with the advice to take another
+name and choose it afterwards.
+
+**Never without the lock.** Saving a theme today goes ahead when the database has no connection left for the
+lock on theme changes. That stays only for a change in which neither theme has blocks or a record of them,
+and no block loses its template. Otherwise the save is refused, with nothing stored: *"The theme cannot be
+changed safely just now. Try again."* The same goes for saving a template in the Theme editor.
 
 Installing a theme that goes live nowhere writes nothing to any workspace. So does previewing one: the
 preview draws the pages the site has, and none of them can hold the new blocks yet.
 
 **Suspended and trashed workspaces** do not refuse a change, because nobody may be able to open them to
 solve the conflict. The review warns about them, nothing is written there, and the repair runs when they
-are active again.
+are active again. If it meets a conflict then, the workspace's admin shows a **warning that stays on every
+page until it is solved**. It names the blocks, says what each clashes with and how to solve it, and links to
+Settings › Block types and the Appearance page. Whoever may change neither does not see it.
 
 ### Repair, and themes that go live without a confirmation
 
 `RENDER_THEME`, a folder changed by a deploy, a new workspace and a workspace that returns all make a theme
-live with nobody pressing Save. For these, Thallo compares the live theme's definitions with the records
+live with nobody pressing Save. Here Thallo makes no change that it could hold back: the files are what
+somebody put there. For these, it compares the live theme's definitions with the records
 and adds what is missing, by the same rules, when:
 
 - `thallo:provision` runs;
 - a workspace is created or becomes active again;
+- Thallo's scheduled tasks run, so that nobody has to open the admin;
 - the admin loads the list of block types, where it costs one cached read if nothing changed;
 - somebody runs `php glueful render:theme:blocks <name>`, which also shows the plan with `--dry-run`.
 
@@ -263,7 +336,7 @@ leaves such a field out too, unless the new version declares it differently: the
 owner made room for, and is added as a new one. The repair waits while such a migration runs or has failed.
 
 Here too it is all or nothing for a workspace. A conflict writes nothing, and the theme's card and
-`thallo:doctor` name it. It never fails the block list, a deploy or a public page. Public requests never
+`thallo:doctor` name it, with the same warning in the admin. It never fails the block list, a deploy or a public page. Public requests never
 do this work.
 
 A block type that the owner deleted is not brought back by the repair. It returns when the theme is chosen
@@ -271,13 +344,14 @@ again after another one, or with the command and `--restore-deleted`.
 
 ## Updates
 
-This is the whole contract for a definition that a theme changes. It is compared with the **stored** block,
+This is the whole contract for a definition that a theme changes. For a theme that comes back after another
+one, *Going back to a theme* comes first. It is compared with the **stored** block,
 not only with the theme's previous version.
 
 | Change in the theme | Result |
 |---|---|
 | A new optional field | Added at the end. |
-| A new required field with a `default` | Added. Existing blocks use the default. |
+| A new required field with a `default` | Added. Existing blocks use the default. Only a field with one plain value can have one. |
 | A new required field without one | Refused. |
 | A new option in a list, a required field that becomes optional, a wider limit, more allowed inner blocks | Applied. |
 | An optional field that becomes required | Applied if it has a `default`, otherwise refused. |
@@ -286,7 +360,7 @@ not only with the theme's previous version.
 | A field that is gone | The site keeps the field and what is in it, and it is no longer required, so that new blocks can be published. The new template does not show it, and the review says so. Inner blocks in such a field count as content that disappears (below). |
 | A renamed field | Seen as one that is gone and a new one. Where the old one is in use, the review says what will no longer show. |
 | A changed type, an option removed, a narrower limit or pattern, several values becoming one, another reference type | Refused: stored content may not fit. |
-| Label, icon, category, description, a field's label, starter content, style settings | Applied where the stored value is still what the theme last applied. What the site changed stays. |
+| Label, icon, category, description, a field's label, starter content, style settings | Applied where the site has not changed it, whichever theme set it. What the site changed stays. |
 | A field the site added itself | Stays. If the theme now adds one with that name, it must fit by these rules, or the change is refused. |
 
 A style setting that the site added and the new template does not honour stays, has no effect, and is named
@@ -316,19 +390,45 @@ workspace would really use them. This covers every theme, also those with none o
 - A field for inner blocks that the new version of a live theme no longer declares counts like a lost
   template, for the blocks in it.
 - Otherwise it looks for those blocks, at every depth and in every language, in published pages, drafts,
-  layouts, the header and footer, and saved sections.
+  layouts, the header and footer, and saved sections. **It always looks through all of them.** On a large site
+  the search goes on over several requests, with its progress shown; nothing can be confirmed before it is
+  complete.
 - The Appearance page and the review of a Replace or Restore list what is affected: the block, the place and
-  a link to it, up to 50, with the totals. A block that the current theme cannot show either is listed
+  a link to it. The first 50 are shown, with the totals and **Show all**. A block that the current theme cannot show either is listed
   apart, and asks for nothing.
 - If anything that visitors see is affected, the owner ticks **Hide these blocks from visitors**. A draft that
   is scheduled to be published counts as seen, and is listed with its date: a schedule publishes the draft as
   it is then. Other drafts and saved sections are listed and need no tick.
+- Whoever may not read content, or not that workspace, gets the numbers and the names of the blocks, but no
+  titles and no links. A Replace needs `templates.manage` alone.
 
-The confirmation is tied to the list. If another page is published with such a block meanwhile, Thallo asks
-again. If the search takes too long, it says that it could not look everywhere and asks for the tick.
+The confirmation is tied to **everything that visitors would lose**, also beyond the first 50: each place and
+the version of it that was read. If that is no longer the same, Thallo shows the new list and asks again.
+
+### Nothing is published in between
+
+A last look is not enough: a page published after it and before the commit would lose its block with nobody
+having been asked. The lock on theme changes does not cover publishing. So there is a **lock on live
+content**, a PostgreSQL advisory lock that lasts as long as the transaction:
+
+- Everything that changes what visitors see takes it **shared**, in the transaction that writes: publish,
+  scheduled publish, going back to an older version, saving or removing a layout, saving the header or
+  footer, importing content, starter content, and the jobs that rewrite published content. So do scheduling
+  a page, and saving or restoring a draft that has a schedule. They do not wait for one another.
+- A change of theme that could hide something takes it **exclusively**, as the first thing in its
+  transaction. It then looks again, at what has changed since the list was made, and only then writes and
+  commits. A publish that came first is in the list, which then asks again. One that comes later waits for
+  the moment this takes, and is published under the new theme, like any later one.
+- A change of theme waits ten seconds for it, then says that content is being published and to try again.
+  Nothing has changed then.
+
+It comes after the palette row and before every lock on a document in the order that
+`docs/internal/palette-lock-order.md` sets, and that file's list of writers says for each whether it takes
+it. A test fails for a writer of live content that does not. A change of theme in which no block loses its
+template takes it shared, like the rest: it has nothing to look for.
 
 Over the API, saving a theme that would hide published content is refused with that list and a token, and
-accepted with the token. `render:theme:replace` and `render:theme:restore` show the list, and `--yes` does
+accepted with the token, under the same rules. `render:theme:replace` and `render:theme:restore` show the list, and `--yes` does
 not stand in for the new `--hide-blocks`.
 
 Nothing is written to content, so switching back shows every page as it was. `RENDER_THEME` cannot ask;
@@ -369,7 +469,8 @@ empty fields, so a page with a required one cannot be published until it is fill
 
 Nothing new. Whoever may choose a theme may make its blocks appear, because somebody with the rights to
 change themes already installed and trusted them. Installing, replacing and downloading keep their
-permissions. A starter page needs the right to edit the page, and its images the right to upload.
+permissions. A starter page needs the right to edit the page, and its images the right to upload. Putting the
+site's own content into a zip needs the right to read it, which is in Part 2.
 
 ---
 
@@ -380,7 +481,7 @@ permissions. A starter page needs the right to edit the page, and its images the
 **Download…** gets a second step, **Blocks and pages**, where the theme is the one in effect. The rest of
 the dialog stays as it is, and leaving everything unticked gives today's zip, with the theme's own files.
 
-- **Blocks:** the theme's own are in already, as the site has them now. The site's other block types can be
+- **Blocks:** the theme's own are in already, as its files have them, or as the site has them now. The site's other block types can be
   ticked if the theme has a template for them. Thallo's and the extensions' are never offered.
 - **Pages:** any page built from blocks, as it is published, or its draft if it never was. The dialog says
   which. Each gets a name and a label.
@@ -389,9 +490,23 @@ the dialog stays as it is, and leaving everything unticked gives today's zip, wi
 Nothing is written to the theme on the server: the new files are made for the zip. The dialog reminds the
 author that the page's words and pictures go to whoever gets the zip.
 
-## What each thing a page depends on becomes
+### Who may put content into a zip
 
-The review comes before the zip is made, and lists every one of these with the page and block it is in.
+Downloading a theme needs `templates.manage`, and that stays enough for the theme's own files, as now. A page,
+a draft, a picture, and a block as the site has it are the workspace's content. Choosing them **also** needs
+the permission that opens them elsewhere in the admin, `content.view` today, in the workspace they are in.
+
+The server decides this, separately for each request: the list to choose from, the review, and the zip. It
+asks for every entry and every picture, and again when the zip is made, so neither a page's id sent by hand
+nor a review made before a right was taken away gets anything out. What may not be read is answered like
+something that does not exist. Without the permission, the step **Blocks and pages** is not there. Downloading
+a theme never gives anybody a page they could not open.
+
+## What each thing a page or block depends on becomes
+
+The review comes before the zip is made, and lists every one of these with the page and block it is in. The
+same goes for what a block's **definition** holds: its starter content, defaults, field settings and
+everything nested in them.
 
 | Dependency | In the zip |
 |---|---|
@@ -406,15 +521,19 @@ The review comes before the zip is made, and lists every one of these with the p
 | A product, category, menu, form or other entry | Empty, with a placeholder. |
 | A style class | Its effect is written into the block's own settings (`DetachTransformation`), so it looks the same and needs no class. |
 | A theme colour or font | As it is: the theme brings it. |
+| A content type that a block's field refers to, or a list of options that comes from the site | Its name stays. The review, and the check on the other site, say that the field needs it. |
+| Something of this site in a block's starter content | Empty, with a notice. An image as in a page, if a block can take it there; otherwise empty. |
 | A brand colour of the site | Its value, where the setting takes one, with a notice that it no longer follows the brand or dark mode. Otherwise the theme's default, and a notice. |
 | An uploaded font | The theme's typeface, and a placeholder. Fonts are often not licensed to be passed on. |
 
 ## No id leaves the site
 
 The export goes by each field's type, so it knows what is a reference. A field it does not recognise, such
-as free JSON, is searched as well. As a last step, the finished page files are searched for **any** id of
-this workspace's entries, media, style classes, menus, products and categories. One that is found stops the
-export and names its place. Page files are then checked by Part 1's check, and a zip that another site would
+as free JSON, is searched as well. As a last step, **every file made for the zip, pages and block definitions
+alike,** is searched for any id of this workspace's entries, media, style classes, menus, products and
+categories. In a block definition that includes the starter content, defaults, the settings of its fields
+and everything nested in them, and the template that goes with it. One that is found stops the export and
+names its place. The files are then checked by Part 1's check, and a zip that another site would
 refuse says so, as Download does now.
 
 A block without a prefix is exported with the same advice the check gives. Thallo does not rename it: its
@@ -429,13 +548,13 @@ fit to release. Part 2 starts after Part 1 is approved.
 
 | | Checkpoint | |
 |---|---|---|
-| 1A | Before content disappears | The comparison, the wider scan, the confirmation, the box on the canvas. Useful by itself, for every theme. |
+| 1A | Before content disappears | The comparison, the wider scan, the lock on live content, the confirmation, the box on the canvas. Useful by itself, for every theme, and may be released alone. |
 | 1B | Files and check | Both formats, the zip rules, defaults for required fields, the check and the review. |
-| 1C | Going live | Ownership, all or nothing, hiding, the repair. |
+| 1C | Going live | Ownership, the waiting version, all or nothing, going back to a theme, hiding, the repair. |
 | 1D | Updates | Replace and Restore by the contract. |
 | 1E | Starter pages | The library, copying images, placeholders. |
 | 2A | Export | Choosing, dependencies, images, the last search for ids. |
-| 2B | Acceptance | The whole journey between two installations. |
+| 2B | Acceptance | The whole journey between two installations. Part 2 is not released without it. |
 
 1B must not be released without 1C to 1E: a theme would be accepted with blocks that never appear.
 
@@ -447,7 +566,15 @@ fit to release. Part 2 starts after Part 1 is approved.
   language. A draft alone is only listed, and one that is scheduled needs the tick.
 - Switching there and back gives byte-identical pages, and no content row has changed.
 - A block drawn only by a Theme editor edit counts. One that the default theme draws does not.
-- A page published between the list and the confirmation makes it ask again.
+- A page published between the list and the confirmation makes it ask again. So does one that is not among the
+  first 50, and the confirmation of a search that is not complete is refused.
+- With two connections: a publish, a scheduled publish, going back to an older version, a layout save, a
+  region save, an import, and a save of a scheduled draft, each started **after the last look and before the
+  commit**, waits; each started before it makes the change ask again. No deadlock with the palette row.
+- Every writer of live content takes the lock: a test over the list of writers.
+- Without `content.view`, the review of a Replace has numbers and no title, also in the raw answer.
+- With no connection for the lock, a save that could hide something is refused and stores nothing. One between
+  two themes without blocks goes through as today.
 - A switch where no block loses its template reads no content, and the request is as it was.
 - A page with a block the theme cannot show opens, saves and publishes.
 
@@ -457,18 +584,36 @@ fit to release. Part 2 starts after Part 1 is approved.
 - The zips that install today install as before, with the same review but for the new notice.
 - Adding a required field with a default to a block on a published page: the page draws, opens and can be
   published, the delivery API has the value, and the stored content is unchanged.
+- A required list of options whose default is the second one: a new block stores nothing, and shows the
+  second, in the editor, on the page and in the API. Without a default it stores the first, as today.
+- Changing a default changes a public page that was cached, and a delivery answer asked for with the old
+  `ETag`, with nothing edited or published.
+- A default on rich text, inner blocks, media, a reference, `json`, `box`, `token` or a field with several
+  values is refused, in a file and in the admin.
+- An id in a block's starter content, default or field settings is refused.
 - The shipped default theme and a theme with neither file make the same pages with the same number of
   database queries as before.
 
 **1C**
 - With three workspaces on a theme and a conflict in the last, nothing has changed in any of them, nor the
-  choice, nor the files. The same for a failure at each step, and a process killed at each step is repaired.
+  choice, nor the files. The same for a failure at each step.
+- **A public request between the note in the theme's record and the commit** gets the old version, whole; one
+  right after the commit gets the new version with its blocks, though the record is not settled. The same with
+  the process killed at each of these points, and for a page, an asset and a cached page. The next change, and
+  the scheduled tasks, settle the record.
+- While nothing waits, a public request makes no query more than before.
 - Installing a theme that is live nowhere writes no row.
 - A duplicate and its original share a block. Switching between them, and deleting either, hides nothing.
 - A block the site made is never hidden, and nothing in it is replaced or removed. One of Thallo's, or of an extension that is
   switched off, is refused.
-- A commit that fails, and one whose outcome is unknown, end with the files and the records in step, and the
-  owner is told which version is live. A deadlock does not move the files twice.
+- A commit that fails, and one whose outcome is unknown, end with the files and the records in step. A deadlock
+  does not move the files twice.
+- Without the lock on theme changes, choosing a theme with blocks is refused and stores nothing.
+- Theme A with a required field and no default, then B without the field, a page published under B, then A
+  again: not refused; the field is required again, the page is still published, and publishing it asks for the
+  field. The same when B changed the label, the icon, `required` or a default, and when the owner changed one
+  of them as well: theirs stays, B's goes back.
+- A workspace that returns with a conflict shows the warning until it is solved, and not after.
 - A change is refused while a block migration runs, and the repair waits for it.
 - No content of a theme's files can make the block list, the library or the editor fail.
 - The repair adds blocks for `RENDER_THEME`, a deployed folder, a new workspace and one that returns. It does
@@ -492,7 +637,11 @@ fit to release. Part 2 starts after Part 1 is approved.
 
 **2A**
 - One test for each row of the dependency table.
-- An id of each kind, planted in free JSON, in rich text and in a setting, stops the export.
+- An id of each kind, planted in free JSON, in rich text and in a setting of a page, and in a block's starter
+  content, default, field settings and nested settings, stops the export.
+- With `templates.manage` and without `content.view`: the plain download is as today; the list of pages, the
+  review and the zip refuse a published page, a draft, a picture and a block, each by its id. So does the zip
+  for a review made before the right was taken away.
 - The preview of an exported page with no placeholders matches the original, pixel for pixel.
 
 **2B, the acceptance test,** in CI, in a real browser:
@@ -513,7 +662,7 @@ fit to release. Part 2 starts after Part 1 is approved.
 - With several servers, deploy `themes/` to all of them before making a version live, as today.
 - Renaming a field in a theme is not recognised as a rename.
 
-## Calls made here, to confirm by reading
+## Decisions, confirmed on 2026-12-14
 
 1. A block is hidden by working it out from the templates, not by switching its Active setting off.
 2. A block from another theme may be shared when it fits by the update rules, not only when it is identical.
@@ -522,11 +671,13 @@ fit to release. Part 2 starts after Part 1 is approved.
 3. Suspended and trashed workspaces warn and are repaired later; they do not refuse.
 4. The tick before content disappears applies to every theme and to the API, so a script that switches
    themes may now be refused once.
-5. `default` exists only for required fields and is filled in when read, never written to content.
+5. `default` exists only for required fields with one plain value, and is filled in when read, never written
+   to content.
 6. Style classes are written into the blocks, and uploaded fonts stay behind.
 7. Themes cannot ship migrations. A breaking change needs a new field from the author. The owner's own
    migration can only rename or delete a field.
-8. Deleting a Theme editor template and switching an extension off get no new confirmation, only a report.
+8. Deleting a Theme editor template and switching an extension off get no new confirmation in this release, only
+   a report.
 
 ## Left to the builder
 
