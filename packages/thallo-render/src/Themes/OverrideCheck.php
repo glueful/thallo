@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes;
 
 use Thallo\Contracts\Themes\ThemeActivationCheck;
+use Thallo\Render\Templates\TemplateLimits;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Check\CheckTime;
@@ -161,7 +162,8 @@ final class OverrideCheck implements ThemeActivationCheck
 
     /**
      * Without those that the template rules refuse by now: the site draws the theme's own file in place of
-     * such an edit, or has no such template ({@see TemplateLinter::isDrawn()}).
+     * such an edit, or has no such template ({@see \Thallo\Render\Templates\DatabaseTemplateLoader}). One
+     * over a limit is not read, which could end PHP, and counts as drawn.
      *
      * @param array<string,string> $edits path => source
      * @return array<string,string>
@@ -172,7 +174,10 @@ final class OverrideCheck implements ThemeActivationCheck
         $drawn = [];
         foreach ($edits as $path => $source) {
             $time?->look();
-            if ($this->linter === null || $this->linter->isDrawn($source, (string) $path)) {
+            $isDrawn = $this->linter === null
+                || TemplateLimits::problems($source) !== []
+                || $this->linter->lintPolicy($source, (string) $path) === [];
+            if ($isDrawn) {
                 $drawn[$path] = $source;
             }
         }

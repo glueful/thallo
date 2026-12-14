@@ -65,25 +65,6 @@ final class TemplateLayers
         return self::sorted($names);
     }
 
-    /**
-     * Whatever is right in one folder of the files, also where that folder is a link, which names() does not
-     * follow. What of it is a template, {@see exists()} says.
-     *
-     * @return list<string> names as a template would have them
-     */
-    public function namesIn(string $folder): array
-    {
-        $names = [];
-        foreach ($this->loaders as $loader) {
-            foreach ($loader->getPaths() as $dir) {
-                foreach (@scandir("{$dir}/{$folder}") ?: [] as $entry) {
-                    $names[] = "{$folder}/{$entry}";
-                }
-            }
-        }
-        return self::sorted($names);
-    }
-
     /** @return list<string> every templates folder, or one below it, that cannot be read, sorted */
     public function unreadableFolders(): array
     {

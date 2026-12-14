@@ -15,6 +15,7 @@ use Thallo\Core\Tests\Support\CountingPdoStatement;
 use Thallo\Render\Contribution\RenderContributionRegistry;
 use Thallo\Render\Templates\DatabaseTemplateLoader;
 use Thallo\Render\Templates\RenderTemplateLoader;
+use Thallo\Render\Templates\TemplateLimits;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\ThemeLocator;
@@ -38,6 +39,9 @@ final class TemplateBlockLossTest extends AppTestCase
     /** @var list<string> */
     private array $links = [];
 
+    /** @var list<string> folders that nobody may list */
+    private array $closed = [];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -48,6 +52,7 @@ final class TemplateBlockLossTest extends AppTestCase
     {
         CountingPdoStatement::$sql = null;
         $this->connection()->getPDO()->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [\PDOStatement::class]);
+        array_map(static fn (string $dir): bool => chmod($dir, 0755), $this->closed);
         array_map(unlink(...), $this->links);
         $this->removeInstalledThemes();
         $this->container()->get(SettingsStore::class)->clearCache();
@@ -103,6 +108,62 @@ final class TemplateBlockLossTest extends AppTestCase
         $with = $this->theme(self::CARD + ['templates/blocks/lossnote.twig' => '']);
         $this->choose($with);
         self::assertSame(['losscard'], $this->loss()->onChoosing($theme));
+    }
+
+    /** The site reads it and may refuse it. Reading it here could end PHP, so the doubt ends in asking. */
+    public function testAnEditOverASizeLimitIsDrawnBeforeAndNotAfter(): void
+    {
+        $large = self::REFUSED . str_repeat(' ', TemplateLimits::MAX_BYTES);
+        $with = $this->theme(self::CARD);
+        $theme = $this->theme();
+        $this->edit($theme, 'losscard', $large);
+
+        $this->choose($with);
+        self::assertFalse($this->siteLoader($theme)->exists('blocks/losscard.twig'));
+        self::assertSame(['losscard'], $this->loss()->onChoosing($theme));
+        $this->choose($theme);
+        self::assertSame(['losscard'], $this->loss()->onChoosing('default'));
+        $this->edit($with, 'losscard', $large);
+        self::assertSame([], $this->loss()->onChoosing($with), 'there is a file');
+    }
+
+    /** Twig asks for a template by its name, and that needs no list. */
+    public function testAFolderThatCannotBeListedStillHasItsTemplates(): void
+    {
+        $theme = $this->theme(self::CARD);
+        $this->closed[] = $dir = $this->themeDir($theme) . '/templates/blocks';
+        chmod($dir, 0311);
+        clearstatcache();
+        if (is_readable($dir)) {
+            self::markTestSkipped('This user can read everything.');
+        }
+        self::assertTrue($this->siteLoader($theme)->exists('blocks/losscard.twig'));
+
+        $this->choose($theme);
+        self::assertSame(['losscard'], $this->loss()->onChoosing('default'));
+        $this->choose($this->theme(self::CARD));
+        self::assertSame([], $this->loss()->onChoosing($theme));
+    }
+
+    public function testTheTemplateRulesAreSetUpOnceAndOnlyForBlocksOfTheWorkspace(): void
+    {
+        $built = 0;
+        $linter = function () use (&$built): TemplateLinter {
+            $built++;
+            return $this->container()->get(TemplateLinter::class);
+        };
+        $default = $this->appContext()->getBasePath() . '/packages/thallo-render/themes/default';
+        $loss = $this->loss(templates: new BlockTemplates([], $default, $linter));
+        $theme = $this->theme();
+        $this->choose($theme);
+
+        $this->edit($theme, 'lossnobody', 'x');
+        self::assertSame([], $loss->onChoosing('default'));
+        self::assertSame(0, $built);
+        $this->edit($theme, 'losscard', 'x');
+        $this->edit($theme, 'lossnote', 'x');
+        self::assertSame(['losscard', 'lossnote'], $loss->onChoosing('default'));
+        self::assertSame(1, $built);
     }
 
     public function testEditsTheSiteDoesNotRenderDoNotCount(): void
@@ -266,10 +327,11 @@ final class TemplateBlockLossTest extends AppTestCase
             $found = $templates->of(
                 $name === 'default' ? null : $this->themeDir($name),
                 $this->usage('default')->overrideSources($name, '', $name),
+                $slugs,
             );
             $site = $this->siteLoader($name);
             $expected = array_filter($slugs, static fn (string $slug): bool => $site->exists("blocks/{$slug}.twig"));
-            self::assertEqualsCanonicalizing($expected, array_intersect($found, $slugs), $name);
+            self::assertEqualsCanonicalizing($expected, $found, $name);
             self::assertNotContains('lossdir', $found);
             $sorted = $found;
             sort($sorted, SORT_STRING);
@@ -353,12 +415,12 @@ final class TemplateBlockLossTest extends AppTestCase
         );
     }
 
-    private function loss(string $renderTheme = 'default'): TemplateBlockLoss
+    private function loss(string $renderTheme = 'default', ?BlockTemplates $templates = null): TemplateBlockLoss
     {
         return new TemplateBlockLoss(
             $this->usage($renderTheme),
             $this->container()->get(ThemeResolver::class),
-            $this->container()->get(BlockTemplates::class),
+            $templates ?? $this->container()->get(BlockTemplates::class),
             static fn (): string => '',
         );
     }

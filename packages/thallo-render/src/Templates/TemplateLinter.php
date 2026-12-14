@@ -268,15 +268,6 @@ final class TemplateLinter
         return $this->violations($source, $name, false);
     }
 
-    /**
-     * Whether the site uses an edit that is saved: it passes over one that the policy refuses by now
-     * ({@see DatabaseTemplateLoader}). One over a limit is not read, which could end PHP, and counts as used.
-     */
-    public function isDrawn(string $source, string $name): bool
-    {
-        return TemplateLimits::problems($source) !== [] || $this->lintPolicy($source, $name) === [];
-    }
-
     /** @return list<array{line:int,message:string}> */
     private function violations(string $source, string $name, bool $withItsType): array
     {

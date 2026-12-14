@@ -36,7 +36,7 @@ final class TemplateBlockLoss implements ThemeBlockLoss
         }
         $slugs = $this->usage->blockTypes($workspace)[$workspace] ?? [];
         $afterDir = $this->dirOf($after);
-        $gone = array_values(array_diff($slugs, $this->templates->of($afterDir, [])));
+        $gone = array_values(array_diff($slugs, $this->templates->of($afterDir, [], $slugs)));
         return $this->lost($workspace, $gone, [$before, $this->dirOf($before)], [$after, $afterDir]);
     }
 
@@ -53,6 +53,7 @@ final class TemplateBlockLoss implements ThemeBlockLoss
     public function onChange(string $name, ?string $dirAfter, array $effects): array
     {
         $slugs = $effects === [] ? [] : $this->usage->blockTypes();
+        $every = array_values(array_unique(array_merge(...array_values($slugs))));
         $drawnByFiles = [];
         $lost = [];
         foreach ($effects as $effect) {
@@ -62,7 +63,7 @@ final class TemplateBlockLoss implements ThemeBlockLoss
             $before = $this->usage->inEffect($choice);
             $after = $this->usage->inEffect($choice, $name, $dirAfter !== null);
             $afterDir = $dirAfter !== null && $this->themes->means($after, $name) ? $dirAfter : $this->dirOf($after);
-            $drawnByFiles[(string) $afterDir] ??= $this->templates->of($afterDir, []);
+            $drawnByFiles[(string) $afterDir] ??= $this->templates->of($afterDir, [], $every);
             $gone = array_values(array_diff($slugs[$workspace] ?? [], $drawnByFiles[(string) $afterDir]));
             $missing = $this->lost($workspace, $gone, [$before, $this->dirOf($before)], [$after, $afterDir]);
             if ($missing !== []) {
@@ -80,20 +81,24 @@ final class TemplateBlockLoss implements ThemeBlockLoss
      */
     private function lost(string $workspace, array $slugs, array $before, array $after): array
     {
-        $slugs = $slugs === [] ? [] : array_intersect($slugs, $this->drawn($workspace, $before));
-        $slugs = $slugs === [] ? [] : array_diff($slugs, $this->drawn($workspace, $after));
-        sort($slugs, SORT_STRING);
-        return $slugs;
+        // Where nobody can say whether a block has a template, it has one before and none after, so it is asked about.
+        $slugs = $this->drawn($workspace, $slugs, $before, true);
+        return array_values(array_diff($slugs, $this->drawn($workspace, $slugs, $after, false)));
     }
 
     /**
+     * @param list<string> $slugs
      * @param array{string, ?string} $theme its name and folder
-     * @return list<string>
+     * @return list<string> those of them that the workspace draws with it, sorted
      */
-    private function drawn(string $workspace, array $theme): array
+    private function drawn(string $workspace, array $slugs, array $theme, bool $ifInDoubt): array
     {
+        if ($slugs === []) {
+            return [];
+        }
         [$name, $dir] = $theme;
-        return $this->templates->of($dir, $this->usage->overrideSources($name, $workspace, $name));
+        $edits = $this->usage->overrideSources($name, $workspace, $name);
+        return $this->templates->of($dir, $edits, $slugs, $ifInDoubt);
     }
 
     /** Null for the default theme, and for a RENDER_THEME whose record is broken: nobody knows what it has. */

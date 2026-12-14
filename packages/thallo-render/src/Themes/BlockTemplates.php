@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes;
 
+use Thallo\Render\Templates\TemplateLimits;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Themes\Check\TemplateLayers;
 
@@ -29,43 +30,44 @@ final class BlockTemplates
     }
 
     /**
+     * Asked by name, as the site asks: a folder may be open to that and not to a list of what is in it.
+     *
      * @param ?string $themeDir the folder that holds theme.json; null = the default theme itself
      * @param array<string,string> $overrides path => source
-     * @return list<string> their slugs, sorted
+     * @param list<string> $slugs the block types it is about
+     * @param bool $ifInDoubt what counts for an edit over a size limit, with no file of its name: the site may
+     *        draw it or refuse it, and reading it here to find out could end PHP
+     * @return list<string> those of them that have a template, sorted
      */
-    public function of(?string $themeDir, array $overrides): array
+    public function of(?string $themeDir, array $overrides, array $slugs, bool $ifInDoubt = false): array
     {
         $files = new TemplateLayers(
             $themeDir === null ? null : $themeDir . '/templates',
             $this->contributedTemplateDirs,
             $this->defaultThemeDir . '/templates',
         );
-        $slugs = [];
-        foreach ($files->namesIn('blocks') as $name) {
-            // A disk may take a name in any case.
-            $slug = self::slug(strtolower($name));
-            if ($slug !== null && $files->exists("blocks/{$slug}.twig")) {
-                $slugs[$slug] = true;
-            }
-        }
         $edited = $files->withOverrides($this->areRendered ? $overrides : []);
-        foreach ($overrides as $path => $source) {
-            $slug = self::slug((string) $path);
+        $linter = null;
+        $drawn = [];
+        foreach ($slugs as $slug) {
+            // blocks() draws no other; one starting with `_` is a part that others include.
+            if (preg_match('/\A[a-z][a-z0-9_-]*\z/', $slug) !== 1) {
+                continue;
+            }
+            $path = "blocks/{$slug}.twig";
+            $isDrawn = $files->exists($path);
             // Only where there is no file: with one, the block has a template whatever becomes of the edit.
-            if (
-                $slug !== null && !isset($slugs[$slug]) && $edited->exists($path)
-                && ($this->linter)()->isDrawn($source, $path)
-            ) {
-                $slugs[$slug] = true;
+            if (!$isDrawn && $edited->exists($path)) {
+                $source = $overrides[$path];
+                $isDrawn = TemplateLimits::problems($source) !== []
+                    ? $ifInDoubt
+                    : ($linter ??= ($this->linter)())->lintPolicy($source, $path) === [];
+            }
+            if ($isDrawn) {
+                $drawn[] = $slug;
             }
         }
-        ksort($slugs, SORT_STRING);
-        return array_keys($slugs);
-    }
-
-    /** As blocks() takes them; a name starting with `_` is a part that others include. */
-    private static function slug(string $template): ?string
-    {
-        return preg_match('~\Ablocks/([a-z][a-z0-9_-]*)\.twig\z~', $template, $m) === 1 ? $m[1] : null;
+        sort($drawn, SORT_STRING);
+        return $drawn;
     }
 }
