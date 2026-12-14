@@ -33,14 +33,28 @@ const {
   confirming,
   unsure,
   mayBeConfirmed,
+  contentLoss,
+  whyNot,
   show,
   say,
   confirm,
   reset,
-} = useThemeConfirmation(() => emit('stale'))
+} = useThemeConfirmation({
+  onTaken: () => emit('stale'),
+  renew: () => void lookAgain(),
+  goOn: (hide) => void make({ hide }),
+  button: () => label.value,
+})
 
 const busy = computed(() => looking.value || confirming.value)
 const isLive = computed(() => review.value !== null && liveOn(review.value).length > 0)
+const label = computed(() =>
+  isShown.value && isLive.value ? 'Create theme and make it live' : 'Create theme',
+)
+/** Why the button is off, where content would be hidden. */
+const missing = computed(() =>
+  isShown.value && contentLoss.stage.value !== null ? whyNot('create it') : '',
+)
 const maySubmit = computed(
   () => name.value.trim() !== '' && (review.value === null || mayBeConfirmed.value),
 )
@@ -70,6 +84,7 @@ const hasSomethingInTheWay = (of: ThemeReview) =>
   liveOn(of).length > 0 ||
   of.conflicts.length > 0 ||
   of.overridden.length > 0 ||
+  Boolean(of.disappears) ||
   of.notices.length > 0
 
 /** False when there is none: the dialog was closed, or it says why. */
@@ -97,6 +112,11 @@ async function look(why = ''): Promise<boolean> {
   }
 }
 
+async function lookAgain(): Promise<void> {
+  isShown.value = await look('Something changed meanwhile. Look at this again, and confirm it.')
+}
+
+const panel = useTemplateRef('panel')
 const button = useTemplateRef<{ $el: HTMLElement }>('button')
 async function submit(): Promise<void> {
   if (busy.value || !maySubmit.value) return
@@ -107,12 +127,17 @@ async function submit(): Promise<void> {
       return
     }
   }
+  await make()
+}
+
+/** @param goesOn after a press, by itself */
+async function make(goesOn?: { hide: string | null }): Promise<void> {
   const wasLive = isLive.value
-  const made = await confirm(copyTheme)
+  const made = await confirm(copyTheme, goesOn)
   if (made === 'changed') {
     isShown.value = true
   } else if (made === 'again') {
-    isShown.value = await look('Something changed meanwhile. Look at this again, and confirm it.')
+    await lookAgain()
   } else if (made !== null) {
     unsure.value = false
     name.value = ''
@@ -121,6 +146,9 @@ async function submit(): Promise<void> {
     emit('created', { ...made, live: wasLive })
     return
   }
+  const isListed = made === 'changed' || contentLoss.stage.value === 'searching'
+  if (contentLoss.stage.value !== null) isShown.value = true
+  if (isListed && (await panel.value?.focusLoss())) return
   await keepFocus(button.value?.$el)
 }
 
@@ -161,32 +189,52 @@ function onOpen(open: boolean): void {
             @keyup.enter="submit"
           />
         </UFormField>
-        <ThemeReviewPanel v-if="isShown && review" v-model:live="live" :review="review" />
+        <ThemeReviewPanel
+          v-if="isShown && review"
+          ref="panel"
+          v-model:live="live"
+          :review="review"
+          :content-loss="contentLoss"
+        />
         <div v-if="message" role="alert" class="text-sm text-error" data-test="clone-theme-message">
           <p class="wrap-anywhere">{{ message }}</p>
           <ul v-if="list.length" class="mt-1 max-h-40 list-disc overflow-y-auto pl-5">
             <li v-for="(row, i) in list" :key="i" class="wrap-anywhere">{{ row }}</li>
           </ul>
         </div>
-        <div class="flex justify-end gap-2">
-          <UButton
-            variant="ghost"
-            color="neutral"
-            label="Cancel"
-            :disabled="confirming"
-            data-test="clone-theme-cancel"
-            @click="onOpen(false)"
-          />
-          <UButton
-            v-if="!(isShown && review && isRefused(review))"
-            ref="button"
-            :loading="busy"
-            :disabled="!maySubmit"
-            icon="i-lucide-copy-plus"
-            :label="isShown && isLive ? 'Create theme and make it live' : 'Create theme'"
-            data-test="clone-theme-submit"
-            @click="submit"
-          />
+        <!-- With a list above them, the buttons stay in sight. -->
+        <div
+          class="space-y-3"
+          :class="
+            isShown && contentLoss.stage.value !== null
+              ? 'sticky -bottom-4 -mb-4 bg-default py-4 sm:-bottom-6 sm:-mb-6 sm:pb-6'
+              : ''
+          "
+        >
+          <p v-if="missing" id="clone-theme-why-not" class="text-right text-sm text-muted">
+            {{ missing }}
+          </p>
+          <div class="flex justify-end gap-2">
+            <UButton
+              variant="ghost"
+              color="neutral"
+              label="Cancel"
+              :disabled="confirming"
+              data-test="clone-theme-cancel"
+              @click="onOpen(false)"
+            />
+            <UButton
+              v-if="!(isShown && review && isRefused(review))"
+              ref="button"
+              :loading="busy"
+              :disabled="!maySubmit"
+              icon="i-lucide-copy-plus"
+              :label="label"
+              :aria-describedby="missing ? 'clone-theme-why-not' : undefined"
+              data-test="clone-theme-submit"
+              @click="submit"
+            />
+          </div>
         </div>
       </div>
     </template>

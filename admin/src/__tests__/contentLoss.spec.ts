@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { config, flushPromises, mount } from '@vue/test-utils'
-import type { ContentLoss, ContentLossRow } from '@/queries/contentLoss'
+import type { ContentLoss } from '@/queries/contentLoss'
+import { contentLoss, lossRow } from './helpers/themeServer'
 
 const notify = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }))
 vi.mock('@/composables/useNotify', () => ({ useNotify: () => notify }))
@@ -69,28 +70,8 @@ const SETTINGS = {
   theme_background: 'plain',
   theme_color_mode: 'system',
 }
-const row = (more: Partial<ContentLossRow> = {}): ContentLossRow => ({
-  source: 'entry_published',
-  id: 'entry0000001',
-  locale: 'en',
-  blocks: ['Card'],
-  seen: true,
-  scheduled_for: null,
-  title: 'About us',
-  link: '/content/page/entry0000001?locale=en',
-  ...more,
-})
-const loss = (more: Partial<ContentLoss> = {}): ContentLoss => ({
-  search: 'search000001',
-  complete: true,
-  progress: 100,
-  asks: true,
-  blocks: { lostcard: 'Card' },
-  totals: { seen: 1, drafts: 0, saved_sections: 0 },
-  rows: [row()],
-  rows_hidden: 0,
-  ...more,
-})
+const row = lossRow
+const loss = contentLoss
 const looking = (search: string, progress: number) =>
   loss({ search, progress, complete: false, rows: [] })
 
@@ -822,18 +803,81 @@ describe('the notice', () => {
     expect(notice.text()).not.toContain('English')
   })
 
-  it('can say it in the words of another change, and takes places that look the same', async () => {
+  it('can say it of a version, and takes places that look the same', async () => {
     const said = vi.spyOn(console, 'warn')
     const { notice, rows } = await show(loss({ rows: [row(), row()] }), {
-      what: 'The new version lacks the Card block.',
-      later: 'Restore the old version to get it back.',
+      subject: 'this version',
+      later: 'It shows again if you restore the previous version.',
     })
     expect(rows).toHaveLength(2)
-    expect(notice.text()).toContain('The new version lacks the Card block.')
-    expect(notice.text()).toContain('Restore the old version to get it back.')
-    expect(notice.text()).not.toMatch(/This theme does not|choose a theme/)
+    expect(notice.text()).toContain('This version does not show the “Card” block.')
+    expect(notice.text()).toContain('It shows again if you restore the previous version.')
+    expect(notice.attributes('aria-label')).toContain('this version')
+    expect(notice.text()).not.toMatch(/this theme|choose a theme/i)
     expect(said.mock.calls.flat().join()).not.toContain('Duplicate keys')
     said.mockRestore()
+    await notice.setProps({ loss: looking('search000001', 30) })
+    expect(notice.text()).toContain('Looking for content that this version would hide')
+  })
+
+  it('puts the places of each workspace together, and names it', async () => {
+    const { notice } = await show(
+      loss({
+        totals: { seen: 5, drafts: 1, saved_sections: 0 },
+        rows: [
+          row({ workspace: 'Harbour Shop', title: 'Fish', link: null }),
+          row({ workspace: 'Harbour Shop', title: 'Boats', link: null }),
+          row({ title: 'About us' }),
+          row({ workspace: 'Blog', title: 'Hello', link: null }),
+          row({ workspace: 'Harbour Shop', title: 'Nets', link: null }),
+          row({ workspace: 'Blog', title: 'Ideas', seen: false, link: null }),
+        ],
+      }),
+    )
+    const lists = notice.findAll('ul').map((list) => {
+      const name = list.attributes('aria-labelledby')!.split(' ').pop()
+      return [
+        notice.find(`[id="${name}"]`).text(),
+        list.findAll('li').map((one) => one.find('.font-medium').text().split(' (')[0]),
+      ]
+    })
+    // The one that its owner is in comes first, then the others as they come.
+    expect(lists).toEqual([
+      ['This workspace', ['About us']],
+      ['Harbour Shop', ['Fish', 'Boats', 'Nets']],
+      ['Blog', ['Hello']],
+      ['Blog', ['Ideas']],
+    ])
+    // What it has no link to can only be read.
+    expect(notice.findAll('[data-test="content-loss-row"] a')).toHaveLength(1)
+  })
+
+  it('names no workspace where all of it is in this one', async () => {
+    expect((await show(loss())).notice.text()).not.toMatch(/workspace/i)
+  })
+
+  it('names the language of another workspace by itself: this one’s list is not for it', async () => {
+    languages = [
+      { code: 'en', name: 'English (shop)', enabled: true },
+      { code: 'fr', name: 'French (shop)', enabled: true },
+    ]
+    const there = { workspace: 'Blog', link: null }
+    const { rows } = await show(
+      loss({
+        rows: [
+          row({ locale: 'fr' }),
+          row({ ...there, locale: 'fr' }),
+          row({ ...there, locale: 'pt-BR' }),
+          row({ ...there, locale: 'not a code' }),
+          row({ ...there, source: 'layout', locale: null }),
+        ],
+      }),
+    )
+    expect(rows[0]).toContain('French (shop)')
+    expect(rows[1]).toContain('Published · français ·')
+    expect(rows[2]).toMatch(/português/)
+    expect(rows[3]).toContain('not a code')
+    expect(rows[4]).toContain('Layout · Hides')
   })
 
   it('names the language where the site has more than one', async () => {
@@ -883,6 +927,6 @@ describe('the notice', () => {
     await notice.setProps({ loss: looking('search000001', 30), problem: 'It broke.' })
     await notice.find('[data-test="content-loss-again"]').trigger('click')
     expect(notice.emitted('again')).toHaveLength(1)
-    expect(of('POST', '/')).toEqual([])
+    expect(goneOn()).toEqual([]) // an earlier spec's page may still ask for its preview
   })
 })

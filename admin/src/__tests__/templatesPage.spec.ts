@@ -228,7 +228,7 @@ describe('templates page', () => {
       await type('corporate')
       await click('clone-theme-submit')
       expect(reviewCopyMock).toHaveBeenCalledWith('default', 'corporate')
-      expect(copyThemeMock).toHaveBeenCalledWith('token-1', false)
+      expect(copyThemeMock).toHaveBeenCalledWith('token-1', false, null)
       expect(notify.success).toHaveBeenCalled()
       // Switching to the copy reloads the listing under ?theme=corporate.
       expect(fetchTemplatesMock).toHaveBeenLastCalledWith('corporate')
@@ -302,7 +302,7 @@ describe('templates page', () => {
       await click('theme-live-tick')
       await click('clone-theme-submit')
       expect(reviewCopyMock).toHaveBeenCalledTimes(1)
-      expect(copyThemeMock).toHaveBeenCalledWith('token-1', true)
+      expect(copyThemeMock).toHaveBeenCalledWith('token-1', true, null)
     })
 
     it('another name starts over: what was reviewed is not for it', async () => {
@@ -316,7 +316,7 @@ describe('templates page', () => {
       await type('other')
       expect(document.body.textContent).not.toContain('Is taken.')
       await click('clone-theme-submit')
-      expect(copyThemeMock).toHaveBeenCalledWith('token-2', false)
+      expect(copyThemeMock).toHaveBeenCalledWith('token-2', false, null)
     })
 
     it('what else is in the way is shown before anything is made', async () => {
@@ -330,7 +330,7 @@ describe('templates page', () => {
       expect(copyThemeMock).not.toHaveBeenCalled()
       expect(at('theme-notices')!.textContent).toContain('link to a folder')
       await click('clone-theme-submit')
-      expect(copyThemeMock).toHaveBeenCalledWith('token-1', false)
+      expect(copyThemeMock).toHaveBeenCalledWith('token-1', false, null)
     })
 
     it('what changed meanwhile is shown with its new review', async () => {
@@ -353,10 +353,10 @@ describe('templates page', () => {
       await click('clone-theme-submit')
       expect(document.body.textContent).toContain('Changed.')
       await click('clone-theme-submit') // the one it came with; refused with none
-      expect(copyThemeMock).toHaveBeenLastCalledWith('token-7', false)
+      expect(copyThemeMock).toHaveBeenLastCalledWith('token-7', false, null)
       expect(reviewCopyMock).toHaveBeenCalledTimes(2)
       await click('clone-theme-submit')
-      expect(copyThemeMock).toHaveBeenLastCalledWith('token-8', false)
+      expect(copyThemeMock).toHaveBeenLastCalledWith('token-8', false, null)
     })
 
     it('a refused name is said in the dialog, which stays open', async () => {

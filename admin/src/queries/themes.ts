@@ -4,6 +4,7 @@ import { track } from '@/api/send'
 import { signedIn } from '@/api/signedIn'
 import { ApiError, apiErrorDetails, responseError } from '@/api/errors'
 import { runtimeConfig } from '@/runtime/config'
+import type { ContentLoss } from './contentLoss'
 import type { ThemeCard } from './templates'
 
 // Uploading, reviewing, installing, copying, replacing, restoring, deleting and downloading themes
@@ -80,13 +81,15 @@ export interface ThemeReview {
   goes_live_on: { workspace: ThemeWorkspace; before: string; after: string }[]
   /** A `data:` URI of a checked PNG, JPEG or WebP. */
   screenshot: string | null
+  /** The content that visitors would lose, perhaps not looked for to the end yet; null: they lose none. */
+  disappears: ContentLoss | null
 }
 
 /** Why a theme was not uploaded, reviewed or changed. */
 export interface ThemeRefusal {
   /** 0: no answer came. */
   status: number
-  /** `changed`, `busy`, `gone`, `invalid`, …; null when the answer was not the theme routes' own. */
+  /** `changed`, `would_hide`, `busy`, `gone`, `invalid`, …; null when the answer was not the theme routes' own. */
   reason: string | null
   message: string
   list: string[]
@@ -228,14 +231,25 @@ export async function reviewThemeCopy(from: string, name: string): Promise<Theme
 export interface ChangedThemes {
   theme: string
   themes: string[]
+  /** What its owner should look at: content may have been published in the very moment of the change. */
+  notice?: string | null
 }
 
-/** `live`: whether the owner allowed it to be live at once, where the name is in use. */
-export const installTheme = (review: string, live: boolean): Promise<ChangedThemes> =>
-  post('/install', { review, trust: true, live })
+/** @param hide the search whose list of content that visitors would lose was confirmed, where there is one */
+const hiding = (hide: string | null) => (hide === null ? {} : { hide_blocks: hide })
 
-export const copyTheme = (review: string, live: boolean): Promise<ChangedThemes> =>
-  post('', { review, live })
+/** `live`: whether the owner allowed it to be live at once, where the name is in use. */
+export const installTheme = (
+  review: string,
+  live: boolean,
+  hide: string | null = null,
+): Promise<ChangedThemes> => post('/install', { review, trust: true, live, ...hiding(hide) })
+
+export const copyTheme = (
+  review: string,
+  live: boolean,
+  hide: string | null = null,
+): Promise<ChangedThemes> => post('', { review, live, ...hiding(hide) })
 
 const of = (theme: string) => `/${encodeURIComponent(theme)}`
 
@@ -254,7 +268,9 @@ export const replaceTheme = (
   theme: string,
   review: string,
   live: boolean,
-): Promise<ChangedThemes> => post(`${of(theme)}/replace`, { review, trust: true, live })
+  hide: string | null = null,
+): Promise<ChangedThemes> =>
+  post(`${of(theme)}/replace`, { review, trust: true, live, ...hiding(hide) })
 
 /** Of going back to the previous version of `theme`, or of deleting it for good. */
 export async function reviewThemeAction(
@@ -270,7 +286,8 @@ export const restoreTheme = (
   theme: string,
   review: string,
   live: boolean,
-): Promise<ChangedThemes> => post(`${of(theme)}/restore`, { review, live })
+  hide: string | null = null,
+): Promise<ChangedThemes> => post(`${of(theme)}/restore`, { review, live, ...hiding(hide) })
 
 export interface DeletedTheme extends ChangedThemes {
   /** Why some of its files are on the server still; null: none are. */

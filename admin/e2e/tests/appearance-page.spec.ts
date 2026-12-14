@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fixture, openDesignPage, signInAndOpen } from '../helpers'
 import { routeSite, startSite, START_TIMEOUT, type Site } from '../site'
@@ -620,12 +621,19 @@ test('the list of what a theme hides can be reached, read and answered by keyboa
 test.describe('a theme that does not show a block of a published page', () => {
   let site: Site<{ shows: string; hides: string; mark: string }>
   let stop: (() => Promise<void>) | undefined
-  test.describe.configure({ timeout: 180_000 })
+  // One real site, one proof of it at a time.
+  test.describe.configure({ mode: 'serial', timeout: 180_000 })
   test.beforeAll(async () => {
     test.setTimeout(START_TIMEOUT)
     ;({ site, stop } = await startSite('blocks'))
   })
   test.afterAll(async () => {
+    // The script takes away the themes it made, and not the version that one of them was replaced by here.
+    if (site) {
+      const installed = resolve(__dirname, '../../../themes/.installed', site.shows)
+      await rm(installed, { recursive: true, force: true })
+      await rm(`${installed}.json`, { force: true })
+    }
     await stop?.()
   })
 
@@ -667,6 +675,61 @@ test.describe('a theme that does not show a block of a published page', () => {
     await at(page, `theme-option-${site.shows}`).click()
     await save()
     await expect(notice).toHaveCount(0)
+    expect(await visitorsSee()).toContain(site.mark)
+  })
+  test('takes the place of the live one once the list is confirmed, and Restore previous undoes it', async ({
+    page,
+  }, info) => {
+    const slow = expect.configure({ timeout: 60_000 })
+    const visitorsSee = async () => (await page.request.get(`${site.url}/`)).text()
+    const openMenuItem = async (theme: string, name: string) => {
+      await at(page, `theme-menu-${theme}`).focus()
+      await page.keyboard.press('Enter')
+      await page.getByRole('menuitem', { name }).click()
+    }
+    const dialog = page.getByRole('dialog')
+    const notice = at(page, 'content-loss')
+    await routeSite(page, site)
+    await signInAndOpen(page, '/admin/appearance', '[data-test="theme-card"]', 'Appearance')
+    expect(await visitorsSee()).toContain(site.mark)
+
+    // The zip of a theme without the block: the other one, as it is downloaded.
+    await openMenuItem(site.hides, 'Download…')
+    const coming = page.waitForEvent('download')
+    await slow(at(page, 'theme-download')).toBeEnabled()
+    await at(page, 'theme-download').click()
+    const zip = info.outputPath('without-the-block.zip')
+    await (await coming).saveAs(zip)
+    await slow(dialog).toHaveCount(0)
+
+    // Its review names the page, and the other two ticks are not enough.
+    await openMenuItem(site.shows, 'Replace…')
+    await dialog.locator('input[type="file"]').setInputFiles(zip)
+    await slow(notice).toContainText('This version does not show the “Card” block.')
+    await expect(notice).toContainText('if you restore the previous version')
+    await expect(notice.getByRole('link', { name: 'About us' }).first()).toHaveAttribute(
+      'href',
+      /^\/admin\/content\/pfrep\/[^/]+\?locale=en$/,
+    )
+    const replace = page.getByRole('button', { name: 'Replace live theme' })
+    await at(page, 'theme-trust').click()
+    await at(page, 'theme-live-tick').click()
+    await expect(replace).toBeDisabled()
+    expect(await visitorsSee()).toContain(site.mark)
+    await page.getByRole('checkbox', { name: 'Hide these blocks from visitors' }).click()
+    await replace.click()
+    await slow(dialog).toHaveCount(0)
+    const hidden = await visitorsSee()
+    expect(hidden).toContain('About us')
+    expect(hidden).not.toContain(site.mark)
+
+    // Back: nothing disappears by that, so nothing more is asked.
+    await openMenuItem(site.shows, 'Restore previous')
+    await slow(at(page, 'theme-live-tick')).toBeVisible()
+    await expect(notice).toHaveCount(0)
+    await at(page, 'theme-live-tick').click()
+    await page.getByRole('button', { name: 'Restore live theme' }).click()
+    await slow(dialog).toHaveCount(0)
     expect(await visitorsSee()).toContain(site.mark)
   })
 })

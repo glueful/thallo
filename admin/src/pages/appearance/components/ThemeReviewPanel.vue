@@ -2,12 +2,26 @@
 // What a change to the themes would do, before it is made: what the theme is, what is wrong with it, where
 // it would be live, and what its owner has to agree to. Every text here may be the theme's own and is shown
 // as text; the screenshot is the picture the server read and checked itself, never an address.
-import { computed } from 'vue'
+import { computed, nextTick, useTemplateRef } from 'vue'
+import ContentLossNotice from '@/components/ContentLossNotice.vue'
+import type { ContentLossState } from '@/composables/useContentLoss'
 import type { ThemeProblem, ThemeReview } from '@/queries/themes'
-import { hasProblems, isRefused, liveOn, notShown, place, workspaceName } from '@/utils/themeReview'
+import {
+  hasProblems,
+  isRefused,
+  liveOn,
+  notShown,
+  place,
+  subjectOf,
+  workspaceName,
+} from '@/utils/themeReview'
 import ThemeFindings from './ThemeFindings.vue'
 
-const props = defineProps<{ review: ThemeReview }>()
+const props = defineProps<{
+  review: ThemeReview
+  /** The content that visitors would lose, as it is known by now, and the tick for that. */
+  contentLoss: ContentLossState
+}>()
 /** "I trust where this theme came from." Only asked for what comes from outside. */
 const trust = defineModel<boolean>('trust', { default: false })
 /** "Make it live on: …" */
@@ -35,7 +49,12 @@ const ofOther = (version: string) => ({
   notices: 'Worth knowing first:',
 })
 const WORDS = {
-  install: { ...ofNew, cannot: 'This theme cannot be installed.', has: '', notices: '' },
+  install: {
+    ...ofNew,
+    cannot: 'This theme cannot be installed.',
+    has: '',
+    notices: 'Worth knowing first:',
+  },
   duplicate: {
     ...ofNew,
     cannot: 'This theme cannot be copied.',
@@ -57,6 +76,29 @@ const WORDS = {
   },
 }
 const words = computed(() => WORDS[props.review.action])
+
+/** How the content comes back; it is said of one block, or of several. */
+const later = computed(() => {
+  const isOne = Object.keys(props.contentLoss.loss.value?.blocks ?? {}).length === 1
+  const again = isOne ? 'It shows again' : 'They show again'
+  switch (props.review.action) {
+    case 'replace':
+      return `${again} if you restore the previous version.`
+    case 'restore':
+      return `${again} if you restore again.`
+    default:
+      return `${again} when a theme that has ${isOne ? 'this block' : 'these blocks'} is used.`
+  }
+})
+const lossNotice = useTemplateRef('lossNotice')
+/** @returns false where there is no list */
+async function focusLoss(): Promise<boolean> {
+  await nextTick()
+  lossNotice.value?.focus()
+  return lossNotice.value !== null
+}
+defineExpose({ focusLoss })
+
 const check = computed(() => props.review.check)
 const refused = computed(() => isRefused(props.review))
 /** What a Delete does besides is not said of one that is refused: nothing of it happens. */
@@ -263,6 +305,22 @@ const others = computed(() => [
         data-test="theme-trust"
       />
     </div>
+
+    <ContentLossNotice
+      v-if="contentLoss.stage.value && contentLoss.loss.value"
+      ref="lossNotice"
+      v-model:hide="contentLoss.hide.value"
+      :subject="subjectOf(review)"
+      :later="later"
+      :loss="contentLoss.loss.value"
+      :old="contentLoss.stage.value === 'old'"
+      :note="contentLoss.note.value"
+      :problem="contentLoss.problem.value"
+      :more="contentLoss.hasMore.value"
+      :loading="contentLoss.isLoadingRows.value"
+      @again="contentLoss.tryAgain"
+      @all="contentLoss.showAll"
+    />
 
     <div v-if="!isKept && overridden.length > 0" class="space-y-2" data-test="theme-overridden">
       <p class="text-sm text-default">{{ words.edited }}</p>

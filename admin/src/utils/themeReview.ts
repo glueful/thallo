@@ -72,18 +72,28 @@ export function isLost(refusal: ThemeRefusal): boolean {
   return refusal.reason === null && (refusal.status === 0 || refusal.status >= 500)
 }
 
-/** Which box is still to be ticked, where that is all. They may be out of sight on a small screen. */
+/** What the theme of a review is called where it is said what it does not show. */
+export function subjectOf(review: ThemeReview): string {
+  return isOfExisting(review) ? 'this version' : 'this theme'
+}
+
+/**
+ * Which box is still to be ticked, where that is all. They may be out of sight on a small screen.
+ *
+ * @param ticked without those that are not asked for
+ */
 export function toTick(
   review: ThemeReview,
-  ticked: { live: boolean; trust?: boolean },
+  ticked: { live: boolean; trust?: boolean; hide?: boolean },
   to: string,
 ): string {
   const missing = [
     ...(ticked.trust === false ? ['I trust where this theme came from'] : []),
     ...(liveOn(review).length > 0 && !ticked.live ? ['Make it live on'] : []),
+    ...(ticked.hide === false ? ['Hide these blocks from visitors'] : []),
   ]
   if (!review.installable || missing.length === 0) return ''
   return missing.length > 1
-    ? `Tick both boxes above to ${to}.`
+    ? `Tick ${missing.length === 2 ? 'both' : 'the three'} boxes above to ${to}.`
     : `Tick “${missing[0]}” above to ${to}.`
 }

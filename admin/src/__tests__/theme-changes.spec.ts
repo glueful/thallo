@@ -1,20 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { flushPromises, mount } from '@vue/test-utils'
+import { PiniaColada } from '@pinia/colada'
+import { config, flushPromises, mount } from '@vue/test-utils'
 import {
+  contentLoss,
   deleteReview,
   FakeUpload,
+  lossRow,
   ok,
   refusal,
   review,
   themeServer,
   workspace,
+  wouldHide,
 } from './helpers/themeServer'
+import DuplicateThemeDialog from '@/pages/templates/components/DuplicateThemeDialog.vue'
 import ThemeUploadDialog from '@/pages/appearance/components/ThemeUploadDialog.vue'
 import ThemeDownloadDialog from '@/pages/appearance/components/ThemeDownloadDialog.vue'
 import ThemeActionDialog from '@/pages/appearance/components/ThemeActionDialog.vue'
 import type { ThemeReview } from '@/queries/themes'
 import type { ThemeCard } from '@/queries/templates'
+import type { ContentLoss } from '@/queries/contentLoss'
 
 // Replace, Restore and Delete of one theme, against the routes as the server answers them.
 const notify = vi.hoisted(() => ({ success: vi.fn(), warning: vi.fn(), error: vi.fn() }))
@@ -484,6 +490,7 @@ const openAction = async (
   const w = mount(ThemeActionDialog, {
     props: { open: true, action, card, reload, ...more },
     attachTo: document.body,
+    global: { plugins: [createPinia(), PiniaColada] },
   })
   await flushPromises()
   return w as never
@@ -1014,5 +1021,476 @@ describe('Delete', () => {
     expect(q('theme-confirm-message')!.textContent).toContain('Another theme is being changed')
     await press('theme-action')
     expect(server.to(DELETE)).toHaveLength(2)
+  })
+})
+
+// The list itself, and what goes on by itself, are in contentLoss.spec: here it is what the dialogs make of it.
+describe('content that would disappear', () => {
+  const GO_ON = (search: string) => `POST /content-loss/${search}/continue`
+  const searching = (more: Partial<ContentLoss> = {}) =>
+    contentLoss({ complete: false, progress: 30, rows: [], ...more })
+  const harmless = (more: Partial<ContentLoss> = {}) =>
+    contentLoss({
+      asks: false,
+      totals: { seen: 0, drafts: 1, saved_sections: 0 },
+      rows: [lossRow({ seen: false })],
+      ...more,
+    })
+  const gone = () => refusal(404, 'gone', 'This search is not there any more. Start again.')
+  const goingLive = { goes_live_on: going(['Shop']) }
+  const isTicked = (name: string) => q(name)!.getAttribute('aria-checked') === 'true'
+  /** Why the button is off, as a screen reader gets it. */
+  const whyNot = (name: string) => {
+    const id = q(name)!.getAttribute('aria-describedby')
+    return id === null ? '' : document.getElementById(id)!.textContent!.trim()
+  }
+  const global = () => ({ plugins: [createPinia(), PiniaColada] })
+
+  const stubs = { ...config.global.stubs }
+  beforeEach(() => {
+    config.global.stubs = {
+      ...stubs,
+      RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
+    }
+  })
+  afterEach(() => {
+    config.global.stubs = stubs
+  })
+
+  async function choose(destination = 'aurora') {
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const file = new File(['x'], 'aurora.zip', { type: 'application/zip' })
+    Object.defineProperty(input, 'files', { value: [file], configurable: true })
+    await import('@/stores/tenant')
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    await flushPromises()
+    FakeUpload.last.arrived()
+    return async (first: Partial<ThemeReview> = {}) => {
+      await FakeUpload.last.answer(
+        ok({ upload: ID, review: review({ destination, ...first }) }, 201),
+      )
+      await flushPromises()
+    }
+  }
+  async function openReplace() {
+    const w = mount(ThemeUploadDialog, {
+      props: { open: true, manage, reload, replaces: card },
+      attachTo: document.body,
+      global: global(),
+    })
+    await flushPromises()
+    await (
+      await choose()
+    )()
+    return w
+  }
+  async function openInstall(first: Partial<ThemeReview>) {
+    const w = mount(ThemeUploadDialog, {
+      props: { open: true, manage, reload },
+      attachTo: document.body,
+      global: global(),
+    })
+    await flushPromises()
+    await (
+      await choose()
+    )(first)
+    return w
+  }
+  const openRestore = () => openAction('restore', {})
+  const replacement = (disappears: ContentLoss | null, more: Partial<ThemeReview> = {}) =>
+    review({ action: 'replace', token: 'replace-1', ...goingLive, disappears, ...more })
+  const previous = (disappears: ContentLoss | null, more: Partial<ThemeReview> = {}) =>
+    review({ action: 'restore', token: 'restore-1', ...goingLive, disappears, ...more })
+  const tickBoth = async () => {
+    await press('theme-trust')
+    await press('theme-live-tick')
+  }
+
+  it('is listed after the other ticks, and takes one of its own', async () => {
+    const server = themeServer({
+      [REPLACE_REVIEW]: () => ok({ review: replacement(contentLoss()) }),
+      [REPLACE]: changed,
+    })
+    const w = await openReplace()
+    const notice = q('content-loss')!
+    expect(notice.textContent).toContain('This version does not show the “Card” block.')
+    expect(notice.textContent).toContain('It shows again if you restore the previous version.')
+    expect(notice.textContent).toContain('About us')
+    for (const before of ['theme-live-box', 'theme-trust-box']) {
+      expect(q(before)!.compareDocumentPosition(notice)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    }
+    expect(whyNot('theme-install')).toContain('Tick the three boxes above')
+    await tickBoth()
+    expect(isOff('theme-install')).toBe(true)
+    expect(whyNot('theme-install')).toBe(
+      'Tick “Hide these blocks from visitors” above to replace it.',
+    )
+    await press('content-loss-tick')
+    expect(whyNot('theme-install')).toBe('')
+    await press('theme-install')
+    expect(server.to(REPLACE).map((c) => c.body)).toEqual([
+      { review: 'replace-1', trust: true, live: true, hide_blocks: 'search000001' },
+    ])
+    expect(w.emitted('replaced')).toEqual([[{ live: true }]])
+  })
+
+  it('is not spoken of where there is none', async () => {
+    const server = themeServer({
+      [REPLACE_REVIEW]: () => ok({ review: replacement(null) }),
+      [REPLACE]: changed,
+    })
+    await openReplace()
+    expect(q('content-loss')).toBeNull()
+    await tickBoth()
+    await press('theme-install')
+    expect(server.to(REPLACE)[0]!.body).toEqual({ review: 'replace-1', trust: true, live: true })
+    expect(server.calls.some((c) => c.path.includes('locales'))).toBe(false)
+  })
+
+  it('is looked for to the end by itself, and the button waits', async () => {
+    const first = pending()
+    const server = themeServer({
+      [RESTORE_REVIEW]: () => ok({ review: previous(searching()) }),
+      [GO_ON('search000001')]: () => first.promise,
+      [GO_ON('search000002')]: () => ok({ loss: contentLoss({ search: 'search000003' }) }),
+      [RESTORE]: changed,
+    })
+    await openRestore()
+    expect(q('content-loss')!.querySelector('[role="progressbar"]')).not.toBeNull()
+    await press('theme-live-tick')
+    expect(isOff('theme-action')).toBe(true)
+    expect(whyNot('theme-action')).toContain('still looking')
+    first.answer(ok({ loss: searching({ search: 'search000002', progress: 60 }) }))
+    await flushPromises()
+    expect(q('content-loss')!.textContent).toContain('It shows again if you restore again.')
+    expect(isOff('theme-action')).toBe(true)
+    expect(whyNot('theme-action')).toContain('Hide these blocks from visitors')
+    expect(isTicked('theme-live-tick')).toBe(true)
+    await press('content-loss-tick')
+    await press('theme-action')
+    expect(server.to(RESTORE).map((c) => c.body)).toEqual([
+      { review: 'restore-1', live: true, hide_blocks: 'search000003' },
+    ])
+  })
+
+  it('asks for nothing where visitors lose none of it, and changes nothing by itself', async () => {
+    const server = themeServer({
+      [RESTORE_REVIEW]: () => ok({ review: previous(searching()) }),
+      [GO_ON('search000001')]: () => ok({ loss: harmless() }),
+      [RESTORE]: changed,
+    })
+    await openRestore()
+    expect(q('content-loss')).toBeNull()
+    await press('theme-live-tick')
+    expect(isOff('theme-action')).toBe(false)
+    expect(server.to(RESTORE)).toHaveLength(0)
+    await press('theme-action')
+    expect(server.to(RESTORE)[0]!.body).toEqual({ review: 'restore-1', live: true })
+  })
+
+  it('says that the list has changed, and confirms the new one with its review', async () => {
+    const newer = contentLoss({
+      search: 'search000009',
+      totals: { seen: 2, drafts: 0, saved_sections: 0 },
+      rows: [lossRow(), lossRow({ title: 'Opening hours' })],
+    })
+    const answers = [wouldHide(newer, replacement(null, { token: 'replace-2' })), changed()]
+    const server = themeServer({
+      [REPLACE_REVIEW]: () => ok({ review: replacement(contentLoss()) }),
+      [REPLACE]: () => answers.shift()!,
+    })
+    await openReplace()
+    await tickBoth()
+    await press('content-loss-tick')
+    await press('theme-install')
+    expect(q('content-loss-note')!.textContent).toContain('The list has changed')
+    expect(q('content-loss')!.textContent).toContain('Opening hours')
+    expect(q('theme-confirm-message')!.textContent).toContain('nothing was changed yet')
+    expect(document.activeElement).toBe(q('content-loss'))
+    for (const tick of ['theme-trust', 'theme-live-tick', 'content-loss-tick']) {
+      expect(isTicked(tick)).toBe(false)
+    }
+    expect(isOff('theme-install')).toBe(true)
+    await tickBoth()
+    await press('content-loss-tick')
+    await press('theme-install')
+    expect(server.to(REPLACE)[1]!.body).toEqual({
+      review: 'replace-2',
+      trust: true,
+      live: true,
+      hide_blocks: 'search000009',
+    })
+  })
+
+  it('goes on by itself with what was confirmed, where no new review came', async () => {
+    const found = pending()
+    const answers = [wouldHide(searching({ search: 'search000005' }), null), changed()]
+    const server = themeServer({
+      [RESTORE_REVIEW]: () => ok({ review: previous(null) }),
+      [RESTORE]: () => answers.shift()!,
+      [GO_ON('search000005')]: () => found.promise,
+    })
+    const w = await openRestore()
+    await press('theme-live-tick')
+    await press('theme-action')
+    expect(q('content-loss')!.textContent).toContain('Looking for content')
+    expect(isOff('theme-action')).toBe(true)
+    await press('theme-live-tick') // off: what was pressed is what counts
+    found.answer(ok({ loss: harmless({ search: 'search000006' }) }))
+    await flushPromises()
+    expect(server.to(RESTORE).map((c) => c.body)).toEqual([
+      { review: 'restore-1', live: true },
+      { review: 'restore-1', live: true, hide_blocks: 'search000006' },
+    ])
+    expect(w.emitted('done')).toEqual([[{ live: true, left: null }]])
+    expect(w.emitted('update:open')).toEqual([[false]])
+  })
+
+  it('that was complete already goes on at once, where no new review came', async () => {
+    const answers = [wouldHide(harmless({ search: 'search000005' }), null), changed()]
+    const server = themeServer({
+      [RESTORE_REVIEW]: () => ok({ review: previous(null) }),
+      [RESTORE]: () => answers.shift()!,
+    })
+    const w = await openRestore()
+    await press('theme-live-tick')
+    await press('theme-action')
+    expect(server.to(RESTORE)[1]!.body!.hide_blocks).toBe('search000005')
+    expect(w.emitted('done')).toHaveLength(1)
+  })
+
+  it('whose search is gone gets a new review, once', async () => {
+    let reviews = 0
+    const server = themeServer({
+      [RESTORE_REVIEW]: () =>
+        ok({ review: previous(searching(), { token: `restore-${++reviews}` }) }),
+      [GO_ON('search000001')]: gone,
+      [RESTORE]: changed,
+    })
+    await openRestore()
+    expect(server.to(RESTORE_REVIEW)).toHaveLength(2)
+    expect(server.to(RESTORE)).toHaveLength(0)
+    expect(q('content-loss')!.textContent).toContain('This search is not there any more')
+    expect(whyNot('theme-action')).toContain('could not finish looking')
+    server.routes[GO_ON('search000001')] = () => ok({ loss: contentLoss() })
+    await press('content-loss-again')
+    expect(server.to(RESTORE_REVIEW)).toHaveLength(3)
+    await press('theme-live-tick')
+    await press('content-loss-tick')
+    await press('theme-action')
+    expect(server.to(RESTORE)[0]!.body!.review).toBe('restore-3')
+  })
+
+  it('whose list is too old is made again by the button', async () => {
+    const places = { totals: { seen: 60, drafts: 0, saved_sections: 0 } }
+    const next = contentLoss({ search: 'search000002', ...places })
+    const server = themeServer({
+      [RESTORE_REVIEW]: () => ok({ review: previous(contentLoss(places)) }),
+      'GET /content-loss/search000001?offset=50&limit=200': gone,
+      [RESTORE]: () => wouldHide(next, previous(null, { token: 'restore-2' })),
+    })
+    await openRestore()
+    await press('theme-live-tick')
+    await press('content-loss-all')
+    expect(q('content-loss')!.textContent).toContain('nothing was changed')
+    expect(q('content-loss')!.textContent).toContain('Press “Restore live theme” for a new one.')
+    expect(isOff('theme-action')).toBe(false)
+    await press('theme-action')
+    expect(server.to(RESTORE)[0]!.body).toEqual({ review: 'restore-1', live: true })
+    expect(q('content-loss-tick')).not.toBeNull()
+    expect(isTicked('content-loss-tick')).toBe(false)
+  })
+
+  it('keeps the list and the tick where something else was in the way', async () => {
+    const server = themeServer({
+      [RESTORE_REVIEW]: () => ok({ review: previous(contentLoss()) }),
+      [RESTORE]: () => refusal(409, 'busy', 'Content is being published just now.'),
+    })
+    await openRestore()
+    await press('theme-live-tick')
+    await press('content-loss-tick')
+    await press('theme-action')
+    expect(q('theme-confirm-message')!.textContent).toContain('being published just now')
+    await press('theme-action')
+    const [one, other] = server.to(RESTORE).map((c) => c.body)
+    expect(one).toEqual({ review: 'restore-1', live: true, hide_blocks: 'search000001' })
+    expect(other).toEqual(one)
+  })
+
+  it('belongs to the name: another one ends the search and starts with its own', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const late = pending()
+      const named = `POST /themes/uploads/${ID}/review`
+      const server = themeServer({
+        [named]: () =>
+          ok({
+            review: review({
+              destination: 'birch',
+              token: 'birch-1',
+              ...goingLive,
+              disappears: contentLoss({ search: 'birch0000001', blocks: { lostnest: 'Nest' } }),
+            }),
+          }),
+        [GO_ON('search000001')]: () => late.promise,
+        'POST /themes/install': changed,
+      })
+      const w = await openInstall({ ...goingLive, disappears: searching() })
+      expect(q('content-loss')!.textContent).toContain('this theme would hide')
+      const input = q('theme-name') as HTMLInputElement
+      input.value = 'birch'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushPromises()
+      expect(q('content-loss')).toBeNull()
+      expect(isOff('theme-install')).toBe(true)
+      vi.advanceTimersByTime(700)
+      await flushPromises()
+      late.answer(ok({ loss: contentLoss() }))
+      await flushPromises()
+      const notice = q('content-loss')!.textContent!
+      expect(notice).toContain('This theme does not show the “Nest” block.')
+      expect(notice).toContain('It shows again when a theme that has this block is used.')
+      expect(q('content-loss-note')).toBeNull()
+      await tickBoth()
+      await press('content-loss-tick')
+      await press('theme-install')
+      expect(server.to('POST /themes/install')[0]!.body).toEqual({
+        review: 'birch-1',
+        trust: true,
+        live: true,
+        hide_blocks: 'birch0000001',
+      })
+      w.unmount()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('is there again where the name is put back before another one was asked about', async () => {
+    const server = themeServer()
+    await openInstall({ ...goingLive, disappears: contentLoss() })
+    await press('content-loss-tick')
+    for (const name of ['aurora2', 'aurora']) {
+      const input = q('theme-name') as HTMLInputElement
+      input.value = name
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushPromises()
+    }
+    expect(q('content-loss')!.textContent).toContain('“Card”')
+    expect(isTicked('content-loss-tick')).toBe(false)
+    expect(server.to(`POST /themes/uploads/${ID}/review`)).toHaveLength(0)
+  })
+
+  it('ends with the zip it is about, and with the dialog', async () => {
+    const answers = [pending(), pending()]
+    let asked = 0
+    const server = themeServer({
+      [REPLACE_REVIEW]: () => ok({ review: replacement(searching()) }),
+      [GO_ON('search000001')]: () => answers[asked++]!.promise,
+    })
+    const w = await openReplace()
+    await press('theme-upload-another')
+    expect(q('content-loss')).toBeNull()
+    answers[0]!.answer(ok({ loss: searching() }))
+    await flushPromises()
+    expect(server.to(GO_ON('search000001'))).toHaveLength(1)
+    w.unmount()
+
+    server.routes[RESTORE_REVIEW] = () => ok({ review: previous(searching()) })
+    await openRestore()
+    await press('theme-action-cancel')
+    answers[1]!.answer(ok({ loss: searching() }))
+    await flushPromises()
+    expect(server.to(GO_ON('search000001'))).toHaveLength(2)
+  })
+
+  it('is not listed for what cannot be confirmed anyway', async () => {
+    const server = themeServer()
+    await openInstall({
+      ...goingLive,
+      installable: false,
+      taken: 'Is taken.',
+      disappears: searching(),
+    })
+    expect(q('content-loss')).toBeNull()
+    expect(server.to(GO_ON('search000001'))).toHaveLength(0)
+  })
+
+  it('is asked about when a theme is duplicated, too', async () => {
+    const copy = (more: Partial<ThemeReview> = {}) =>
+      review({
+        action: 'duplicate',
+        destination: 'copy',
+        source: 'aurora',
+        token: 'copy-1',
+        ...goingLive,
+        disappears: contentLoss({ blocks: { lostcard: 'Card', lostnest: 'Nest' } }),
+        ...more,
+      })
+    const server = themeServer({
+      'POST /themes/duplicate/review': () => ok({ review: copy() }),
+      'POST /themes': () => ok({ theme: 'copy', themes: ['aurora', 'copy'], notice: null }),
+    })
+    const w = mount(DuplicateThemeDialog, {
+      props: { open: true, from: 'aurora' },
+      attachTo: document.body,
+      global: global(),
+    })
+    await flushPromises()
+    const input = q('clone-theme-name') as HTMLInputElement
+    input.value = 'copy'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    await press('clone-theme-submit')
+    expect(q('content-loss')!.textContent).toContain(
+      'They show again when a theme that has these blocks is used.',
+    )
+    expect(whyNot('clone-theme-submit')).toContain('Tick both boxes above')
+    await press('theme-live-tick')
+    expect(isOff('clone-theme-submit')).toBe(true)
+    await press('content-loss-tick')
+    await press('clone-theme-submit')
+    expect(server.to('POST /themes').map((c) => c.body)).toEqual([
+      { review: 'copy-1', live: true, hide_blocks: 'search000001' },
+    ])
+    expect(w.emitted('created')).toHaveLength(1)
+  })
+
+  const notice = 'The connection was lost in that moment. Look at your latest pages.'
+  it.each([false, true])(
+    'what may have been published meanwhile stays on the screen (page left: %s)',
+    async (isLeft) => {
+      const answer = pending()
+      themeServer({
+        [RESTORE_REVIEW]: () => ok({ review: previous(contentLoss()) }),
+        [RESTORE]: () => answer.promise,
+      })
+      const w = await openRestore()
+      await press('theme-live-tick')
+      await press('content-loss-tick')
+      await press('theme-action')
+      if (isLeft) w.unmount()
+      answer.answer(ok({ theme: 'aurora', themes: ['default', 'aurora'], notice }))
+      await flushPromises()
+      expect(notify.warning.mock.calls).toEqual([
+        ['Look at your latest pages', notice, { stays: true }],
+      ])
+    },
+  )
+
+  it('shows what a workspace that is not active would lose as the other warnings', async () => {
+    const resting =
+      '"Old" is not active now and uses this theme. Once it is active again, its visitors will no ' +
+      'longer see these blocks: Card.'
+    themeServer({
+      [REPLACE_REVIEW]: () => ok({ review: replacement(null, { notices: [resting] }) }),
+    })
+    const w = await openReplace()
+    expect(q('theme-notices')!.textContent).toContain(resting)
+    // That does not change that the version of now is kept.
+    expect(q('theme-keeps')).not.toBeNull()
+    w.unmount()
+    await openInstall({ notices: [resting] })
+    expect(q('theme-notices')!.textContent).toContain('Worth knowing first:')
   })
 })

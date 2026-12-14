@@ -2,6 +2,7 @@
 // real queries: `fetch` and XMLHttpRequest are the only things replaced, so a spec sees what was sent.
 import { vi } from 'vitest'
 import type { ThemeReview } from '@/queries/themes'
+import type { ContentLoss, ContentLossRow } from '@/queries/contentLoss'
 
 export function review(more: Partial<ThemeReview> = {}): ThemeReview {
   return {
@@ -43,6 +44,7 @@ export function review(more: Partial<ThemeReview> = {}): ThemeReview {
     reserved: null,
     goes_live_on: [],
     screenshot: null,
+    disappears: null,
     ...more,
   }
 }
@@ -74,7 +76,7 @@ export const refusal = (
   status: number,
   reason: string,
   message: string,
-  more: { list?: string[]; review?: ThemeReview | null } = {},
+  more: { list?: string[]; review?: ThemeReview | null; code?: string; loss?: ContentLoss } = {},
 ) =>
   new Response(
     JSON.stringify({
@@ -84,6 +86,41 @@ export const refusal = (
     }),
     { status },
   )
+
+export const lossRow = (more: Partial<ContentLossRow> = {}): ContentLossRow => ({
+  workspace: null,
+  source: 'entry_published',
+  id: 'entry0000001',
+  locale: 'en',
+  blocks: ['Card'],
+  seen: true,
+  scheduled_for: null,
+  title: 'About us',
+  link: '/content/page/entry0000001?locale=en',
+  ...more,
+})
+
+/** A complete list of one place that visitors would lose. */
+export const contentLoss = (more: Partial<ContentLoss> = {}): ContentLoss => ({
+  search: 'search000001',
+  complete: true,
+  progress: 100,
+  asks: true,
+  blocks: { lostcard: 'Card' },
+  totals: { seen: 1, drafts: 0, saved_sections: 0 },
+  rows: [lossRow()],
+  rows_hidden: 0,
+  ...more,
+})
+
+/** The change would hide content that was not confirmed, or not all of it. */
+export const wouldHide = (loss: ContentLoss, next: ThemeReview | null) =>
+  refusal(409, 'would_hide', 'Visitors would lose content in 1 place. Nothing was changed yet.', {
+    list: ['Card'],
+    review: next && { ...next, disappears: loss },
+    code: 'CONTENT_WOULD_DISAPPEAR',
+    loss,
+  })
 
 export interface Call {
   method: string
@@ -148,18 +185,20 @@ export function themeServer(routes: Record<string, (call: Call) => Answer> = {})
   vi.stubGlobal('XMLHttpRequest', FakeUpload)
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (url: string, init: RequestInit = {}) => {
+    vi.fn(async (asked: string | Request, init: RequestInit = {}) => {
+      // The generated client, which the search for content goes by, asks with a Request.
+      const from = typeof asked === 'string' ? { url: asked, ...init } : asked
       const call: Call = {
-        method: init.method ?? 'GET',
-        path: String(url).replace(/^.*\/render/, ''),
+        method: from.method ?? 'GET',
+        path: from.url.replace(/^.*\/render/, '').replace(/^.*\/v1\/admin/, ''),
         body: typeof init.body === 'string' ? JSON.parse(init.body) : null,
       }
       calls.push(call)
       const answer = routes[`${call.method} ${call.path}`]
       if (!answer) return ok([])
       const given = answer(call)
-      if (!init.signal) return given
-      const { signal } = init
+      const { signal } = from
+      if (!signal) return given
       return Promise.race([
         given,
         new Promise<Response>((_, no) =>

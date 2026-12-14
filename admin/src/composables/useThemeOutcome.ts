@@ -31,6 +31,11 @@ export function useThemeOutcome(changes = useAppearanceChanges()) {
     changes.notify('appearance')
   }
 
+  /** It was made all the same. No other place says this, so it stays until it is closed. */
+  function warn(made: ChangedThemes): void {
+    if (made.notice) notify.warning('Look at your latest pages', made.notice, { stays: true })
+  }
+
   const nameOf = (review: ThemeReview) =>
     review.action === 'duplicate' ? `Theme “${review.destination}”` : review.card.title
 
@@ -60,5 +65,5 @@ export function useThemeOutcome(changes = useAppearanceChanges()) {
     else notify.error(error, `${nameOf(review)} was not ${DID[review.action]}`)
   }
 
-  return { changed, done, failed }
+  return { changed, warn, done, failed }
 }

@@ -1,5 +1,6 @@
-// A change of theme that was refused because it would hide content: goes on with the search until the list is
-// complete, and holds that list and its owner's tick. What makes the change again is the caller's.
+// The content that a change of theme would hide: goes on with the search until the list is complete, and holds
+// that list and its owner's tick. It begins with a change that was refused for it, or with the review of one that
+// nobody has asked for yet. What makes the change, or the review, again is the caller's.
 import { computed, onScopeDispose, ref, shallowRef } from 'vue'
 import { ApiError } from '@/api/errors'
 import {
@@ -25,16 +26,21 @@ const isSameList = (a: ContentLoss, b: ContentLoss) => {
 /** `old`: the list cannot be gone on with. `stopped`: it is complete, and the change did not get through. */
 export type ContentLossStage = 'searching' | 'failed' | 'ready' | 'old' | 'stopped'
 
+/** How it is spoken of: the button that its owner presses for the change, and what that would have done. */
+interface Words {
+  button: () => string
+  done: 'saved' | 'changed'
+}
+
 /**
  * @param makeAgain makes the change again, exactly as it was asked for, with this confirmation: null where the
  *        search is gone and has to be started again, else of a complete one in which visitors lose nothing
  * @param ended the search has ended by itself, with a list to agree to or a problem; not told where it goes on
- * @param button what its owner presses for the change
  */
 export function useContentLoss(
   makeAgain: (confirmation: string | null) => void,
   ended: () => void = () => {},
-  button = 'Save',
+  words: Words = { button: () => 'Save', done: 'saved' },
 ) {
   const loss = shallowRef<ContentLoss | null>(null)
   /** "Hide these blocks from visitors": of the list that is shown, so another one clears it. */
@@ -56,6 +62,10 @@ export function useContentLoss(
   let isGone = false
   let wasStartedAgain = false
   let agreedTo: ContentLoss | null = null
+  /** The change was asked for, so it is made where visitors turn out to lose nothing. */
+  let isAskedFor = false
+  /** What the search is started again by, once the server has let go of it. */
+  let startSearch: () => void = () => {}
 
   /** What to send with the change; null where there is nothing to confirm, or nobody has yet. */
   const confirmation = computed(() =>
@@ -87,9 +97,14 @@ export function useContentLoss(
     isLoadingRows.value = false
   }
 
-  function clear(): void {
+  /** Nothing goes on any more. What is shown stays, for whatever fades out with it. */
+  function end(): void {
     round++
     stop()
+  }
+
+  function clear(): void {
+    end()
     loss.value = null
     hide.value = false
     note.value = ''
@@ -126,9 +141,30 @@ export function useContentLoss(
       if (isGone) clear()
       return false
     }
+    isAskedFor = true
+    startSearch = () => makeAgain(null)
     show(found)
     if (!found.complete) void search()
     return true
+  }
+
+  /**
+   * Of the review of a change: what went before ends, and nothing is changed until its owner asks for it.
+   *
+   * @param found what the review would hide; null: nothing
+   * @param renew asks for a new review, which is then begun with: the search of this one is gone
+   * @param isNext the review takes the place of one of the same change, whose list may have been agreed to
+   */
+  function begin(found: ContentLoss | null, renew: () => void, isNext = false): void {
+    const before = isNext ? agreedTo : null
+    if (!isNext) wasStartedAgain = false
+    clear()
+    if (found === null) return
+    agreedTo = before
+    isAskedFor = false
+    startSearch = renew
+    show(found)
+    if (!found.complete) void search()
   }
 
   function show(found: ContentLoss): void {
@@ -148,10 +184,12 @@ export function useContentLoss(
           : 'The list has changed since you ticked the box. Please check it and tick the box again.'
       }
       agreedTo = null
+    } else if (!isAskedFor) {
+      // Its owner has still to press the button, and finds nothing in the way then.
     } else if (tries++ < MOST_TRIES) {
       makeAgain(found.search)
     } else {
-      problem.value = `Your content is being changed just now, so nothing was saved. Press ${button} again.`
+      problem.value = `Your content is being changed just now, so nothing was ${words.done}. Press ${words.button()} again.`
     }
   }
 
@@ -192,7 +230,7 @@ export function useContentLoss(
     isGone = true
     problem.value = ''
     loss.value = { ...loss.value!, complete: false, progress: 0, rows: [] }
-    makeAgain(null)
+    startSearch()
   }
 
   /** Nothing is made again for it: whoever only wanted to read the list did not ask for the change. */
@@ -201,7 +239,9 @@ export function useContentLoss(
     hide.value = false
     note.value = ''
     isOld.value = true
-    problem.value = `It can no longer be used, and nothing was saved. Press ${button} for a new one.`
+    problem.value =
+      `It can no longer be used, and nothing was ${words.done}. ` +
+      `Press ${words.button()} for a new one.`
     ended()
   }
 
@@ -251,8 +291,12 @@ export function useContentLoss(
     round: () => round,
     pressed,
     take,
+    begin,
     tryAgain,
     showAll,
+    end,
     clear,
   }
 }
+
+export type ContentLossState = ReturnType<typeof useContentLoss>

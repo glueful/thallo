@@ -2,9 +2,12 @@ import { client } from '@/api/client'
 import { apiErrorDetails, toApiError } from '@/api/errors'
 
 // The places where a change of theme would hide content (core ContentLossController, /v1/admin/content-loss).
-// A search is started by whatever refuses the change, with a 409 that carries it; here it goes on.
+// A search is started by whatever refuses the change, with a 409 that carries it, or by the review of a change to
+// a theme's files; here it goes on.
 
 export interface ContentLossRow {
+  /** The name of the workspace it is in; null where that is the one its reader is in, or there are none. */
+  workspace: string | null
   source: 'entry_published' | 'entry_draft' | 'layout' | 'region' | 'saved_section'
   id: string
   /** null where the place is the same for every language. */
@@ -16,7 +19,7 @@ export interface ContentLossRow {
   scheduled_for: string | null
   /** null for a saved section that is gone by now. */
   title: string | null
-  /** Its path in the admin, where it has one. */
+  /** Its path in the admin, where it has one and is in this workspace. */
   link: string | null
 }
 

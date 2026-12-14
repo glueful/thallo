@@ -7,8 +7,8 @@ import { placesIn, type ContentLoss, type ContentLossRow } from '@/queries/conte
 
 const props = defineProps<{
   loss: ContentLoss
-  /** What it is about, where "This theme does not show …" is not it. */
-  what?: string
+  /** What would hide it: "this theme", or "this version". */
+  subject?: string
   /** How the content comes back, where that is not by choosing a theme. */
   later?: string
   /** The list cannot be used any more: only that is said. */
@@ -67,17 +67,18 @@ const id = useId()
 const places = computed(() => placesIn(props.loss) - props.loss.rows_hidden)
 const count = (number: number, what: string) => `${number} ${what}${number === 1 ? '' : 's'}`
 const names = computed(() => Object.values(props.loss.blocks).map((name) => `“${name}”`))
+const subject = computed(() => props.subject ?? 'this theme')
 const headline = computed(() => {
   if (props.old) return 'This list is too old.'
   if (!props.loss.complete) {
     return props.problem
       ? 'Thallo could not look through all of your content.'
-      : 'Looking for content that this theme would hide…'
+      : `Looking for content that ${subject.value} would hide…`
   }
-  if (props.what !== undefined) return props.what
+  const said = subject.value.charAt(0).toUpperCase() + subject.value.slice(1)
   return names.value.length === 1
-    ? `This theme does not show the ${names.value[0]} block.`
-    : `This theme does not show these blocks: ${names.value.join(', ')}.`
+    ? `${said} does not show the ${names.value[0]} block.`
+    : `${said} does not show these blocks: ${names.value.join(', ')}.`
 })
 
 const later = computed(
@@ -99,14 +100,41 @@ const lists = computed(() => {
       title: `Drafts and saved sections, not visible to visitors now (${totals.drafts + totals.saved_sections})`,
       rows: rows.filter((row) => !row.seen),
     },
-  ].filter((list) => list.rows.length > 0)
+  ]
+    .filter((list) => list.rows.length > 0)
+    .map(({ title, rows }) => ({ title, groups: byWorkspace(rows) }))
 })
+
+/** This workspace's first, then the others in the order they come. */
+function byWorkspace(
+  rows: ContentLossRow[],
+): { workspace: string | null; rows: ContentLossRow[] }[] {
+  const groups = new Map<string | null, ContentLossRow[]>([[null, []]])
+  for (const row of rows) {
+    groups.set(row.workspace, [...(groups.get(row.workspace) ?? []), row])
+  }
+  return [...groups]
+    .filter(([, there]) => there.length > 0)
+    .map(([workspace, there]) => ({ workspace, rows: there }))
+}
+const hasOthers = computed(() => props.loss.rows.some((row) => row.workspace !== null))
 
 const { data: locales } = useLocales()
 const languages = computed(() => (locales.value ?? []).filter((locale) => locale.enabled))
 function language(row: ContentLossRow): string | null {
-  if (row.locale === null || languages.value.length < 2) return null
+  if (row.locale === null) return null
+  if (row.workspace !== null) return ownName(row.locale)
+  if (languages.value.length < 2) return null
   return languages.value.find((locale) => locale.code === row.locale)?.name ?? row.locale
+}
+
+/** Of a language of another workspace, whose list is not here: "français". */
+function ownName(code: string): string {
+  try {
+    return new Intl.DisplayNames([code], { type: 'language' }).of(code) ?? code
+  } catch {
+    return code
+  }
 }
 
 function when(date: string): string {
@@ -136,7 +164,7 @@ const about = (row: ContentLossRow) => [kind(row), language(row)].filter(Boolean
   <div
     ref="root"
     role="group"
-    aria-label="Content that this theme would hide"
+    :aria-label="`Content that ${subject} would hide`"
     :aria-describedby="`${id}-what`"
     tabindex="-1"
     class="scroll-mt-20 space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-3 text-sm text-default focus-visible:outline-2 focus-visible:outline-warning"
@@ -172,42 +200,56 @@ const about = (row: ContentLossRow) => [kind(row), language(row)].filter(Boolean
       </p>
     </div>
 
+    <!-- `relative`: the texts for screen readers would make a dialog around it scroll as a whole. -->
     <div
       v-if="lists.length > 0"
       role="region"
       aria-label="The places"
       :tabindex="loss.rows.length > 5 ? 0 : undefined"
-      class="max-h-80 space-y-3 overflow-y-auto rounded focus-visible:outline-2 focus-visible:outline-primary"
+      class="relative max-h-80 space-y-3 overflow-y-auto rounded focus-visible:outline-2 focus-visible:outline-primary"
     >
       <div v-for="(list, i) in lists" :key="list.title" class="space-y-1.5">
         <p :id="`${id}-list-${i}`" class="font-medium">{{ list.title }}</p>
-        <ul :aria-labelledby="`${id}-list-${i}`" class="space-y-2">
-          <!-- By its place in the list, which only grows: two places can look the same. -->
-          <li
-            v-for="(row, at) in list.rows"
-            :key="at"
-            class="wrap-anywhere"
-            data-test="content-loss-row"
+        <div v-for="(group, g) in list.groups" :key="g" class="space-y-1.5 not-last:pb-2">
+          <p
+            v-if="hasOthers"
+            :id="`${id}-list-${i}-${g}`"
+            class="text-xs font-semibold text-muted wrap-anywhere"
+            data-test="content-loss-workspace"
           >
-            <RouterLink
-              v-if="row.link"
-              :to="row.link"
-              target="_blank"
-              class="font-medium text-primary hover:underline"
-              >{{ row.title ?? 'Untitled'
-              }}<UIcon
-                name="i-lucide-external-link"
-                class="ms-1 inline-block size-3 align-baseline"
-                aria-hidden="true"
-              /><span class="sr-only"> (opens in a new tab)</span></RouterLink
+            {{ group.workspace ?? 'This workspace' }}
+          </p>
+          <ul
+            :aria-labelledby="`${id}-list-${i}${hasOthers ? ` ${id}-list-${i}-${g}` : ''}`"
+            class="space-y-2"
+          >
+            <!-- By its place in the list, which only grows: two places can look the same. -->
+            <li
+              v-for="(row, at) in group.rows"
+              :key="at"
+              class="wrap-anywhere"
+              data-test="content-loss-row"
             >
-            <span v-else class="font-medium">{{ row.title ?? 'Deleted meanwhile' }}</span>
-            <span class="block text-xs text-muted">
-              <template v-if="about(row)">{{ about(row) }} · </template>Hides
-              {{ row.blocks.join(', ') }}
-            </span>
-          </li>
-        </ul>
+              <RouterLink
+                v-if="row.link"
+                :to="row.link"
+                target="_blank"
+                class="font-medium text-primary hover:underline"
+                >{{ row.title ?? 'Untitled'
+                }}<UIcon
+                  name="i-lucide-external-link"
+                  class="ms-1 inline-block size-3 align-baseline"
+                  aria-hidden="true"
+                /><span class="sr-only"> (opens in a new tab)</span></RouterLink
+              >
+              <span v-else class="font-medium">{{ row.title ?? 'Deleted meanwhile' }}</span>
+              <span class="block text-xs text-muted">
+                <template v-if="about(row)">{{ about(row) }} · </template>Hides
+                {{ row.blocks.join(', ') }}
+              </span>
+            </li>
+          </ul>
+        </div>
       </div>
     </div>
     <p v-if="isList && loss.rows_hidden > 0" class="text-muted">
