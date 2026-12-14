@@ -92,18 +92,25 @@ final class ThemeBlocksProof extends AppTestCase
     use SignsInWithApiKeys;
 
     public const MARK = 'Open every day';
+    /** One that an upload may have: a zip of the second theme takes the place of the first. */
+    private const NEST_TO_UPLOAD = ['templates/blocks/lostnest.twig'
+        => "<div{{ slot_attrs('inner') }}>{{ blocks(data.inner) }}</div>"];
+
+    /** Whether uploads of somebody else waited in `themes/` before this: then they stay. */
+    private bool $hadWaiting = true;
 
     /** @return array<string,mixed> */
     public function begin(): array
     {
         self::setUpBeforeClass();
         $this->setUp();
+        $this->hadWaiting = is_dir(dirname($this->themeDir('any')) . '/.incoming-' . posix_geteuid());
         $this->blocksToLose();
         $this->draws = $this->theme(
-            ['templates/blocks/lostcard.twig' => '<p class="card">{{ data.title }}</p>'] + self::NEST,
+            ['templates/blocks/lostcard.twig' => '<p class="card">{{ data.title }}</p>'] + self::NEST_TO_UPLOAD,
             ['title' => 'Meadow'],
         );
-        $this->hides = $this->theme(self::NEST, ['title' => 'Harbour']);
+        $this->hides = $this->theme(self::NEST_TO_UPLOAD, ['title' => 'Harbour']);
         $this->choose($this->draws);
         $home = $this->publishedWith([self::card(self::MARK)], 'About us');
         (new RouteRepository($this->connection()))->assign($home, $this->replaceType, 'en', 'about');
@@ -122,6 +129,16 @@ final class ThemeBlocksProof extends AppTestCase
     public function end(): void
     {
         $this->signEveryoneOut();
+        $themes = dirname($this->themeDir('any'));
+        foreach (array_filter([$this->draws, $this->hides]) as $name) {
+            exec('rm -rf ' . escapeshellarg("{$themes}/.installed/{$name}") . ' '
+                . escapeshellarg("{$themes}/.installed/{$name}.json"));
+        }
+        @rmdir("{$themes}/.installed"); // only where nothing else is in it
+        $waiting = $themes . '/.incoming-' . posix_geteuid();
+        if (!$this->hadWaiting) {
+            exec('rm -rf ' . escapeshellarg($waiting));
+        }
         $this->removeThemes();
         $this->tearDown();
         self::tearDownAfterClass();

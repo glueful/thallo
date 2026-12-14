@@ -1,6 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fixture, openDesignPage, signInAndOpen } from '../helpers'
 import { routeSite, startSite, START_TIMEOUT, type Site } from '../site'
@@ -628,12 +627,6 @@ test.describe('a theme that does not show a block of a published page', () => {
     ;({ site, stop } = await startSite('blocks'))
   })
   test.afterAll(async () => {
-    // The script takes away the themes it made, and not the version that one of them was replaced by here.
-    if (site) {
-      const installed = resolve(__dirname, '../../../themes/.installed', site.shows)
-      await rm(installed, { recursive: true, force: true })
-      await rm(`${installed}.json`, { force: true })
-    }
     await stop?.()
   })
 
