@@ -63,7 +63,8 @@ final class ThemeReview
     /**
      * For the owner: plain text in every field, with no path on the server and no URL. `more` has how many
      * rows of `conflicts` and of `overridden` are not in them, where some are not. `in_use` has what keeps the
-     * theme from being deleted, a sentence for each.
+     * theme from being deleted, a sentence for each. `keeps_current` says of replace and restore whether the
+     * version served now is kept, so that Restore brings it back afterwards; null for the others.
      *
      * @param ?ContentLoss $readable `disappears` with the rows that whoever asks may read; without, it has none
      * @return array{
@@ -72,7 +73,8 @@ final class ThemeReview
      *   notices:list<string>, in_use:list<string>,
      *   conflicts:list<array<string,mixed>>, overridden:list<array<string,mixed>>, more:array<string,int>,
      *   uses:list<array<string,mixed>>,
-     *   reserved:?array<string,mixed>, goes_live_on:list<array<string,mixed>>, disappears:?array<string,mixed>
+     *   reserved:?array<string,mixed>, goes_live_on:list<array<string,mixed>>, keeps_current:?bool,
+     *   disappears:?array<string,mixed>
      * }
      */
     public function toArray(?ContentLoss $readable = null): array
@@ -82,7 +84,10 @@ final class ThemeReview
             'action' => $this->action,
             'destination' => $this->destination,
             'source' => $this->source,
-        ] + $this->shown + ['disappears' => ($readable ?? $this->disappears?->withoutRows())?->toArray()];
+        ] + $this->shown + [
+            'keeps_current' => $this->binding['keeps_current'],
+            'disappears' => ($readable ?? $this->disappears?->withoutRows())?->toArray(),
+        ];
     }
 
     /** Whether the theme may take its place, as far as the review could tell. */
@@ -177,6 +182,7 @@ final class ThemeReview
             'upload' => ['?' => ['id' => 'string', 'files' => '?string']],
             'source' => ['?' => ['name' => 'string', 'revision' => '?string', 'files' => '?string']],
             'previous' => '?string',
+            'keeps_current' => '?bool',
             'there' => ['revision' => 'string', 'folders' => ['*' => 'string'], 'links' => ['*' => 'string']],
             'render_theme' => 'bool',
             'workspaces' => ['*' => [

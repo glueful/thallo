@@ -324,11 +324,12 @@ final class ThemeChanges
             $change();
             return null;
         }
-        $mayWrite = function (): void {
+        $mayWrite = function () use ($isAsReviewed): void {
             $this->step('confirmed');
+            $isAsReviewed();
             $this->lock->assertHeld();
         };
-        return $this->reviews->hidden?->change($review, $confirmed, $isAsReviewed, $mayWrite, $change);
+        return $this->reviews->hidden?->change($review, $confirmed, $mayWrite, $change);
     }
 
     /** @param \Closure(): ?string $from */

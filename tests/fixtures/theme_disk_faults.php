@@ -110,7 +110,7 @@ namespace Thallo\Render\Themes\Store {
     function file_get_contents(string $file): string|false
     {
         $isAsked = $GLOBALS['themeDisk'] === 'blinks' && str_ends_with($file, '.json')
-            && in_array('previousThen', array_column(debug_backtrace(), 'function'), true);
+            && in_array('keptNow', array_column(debug_backtrace(), 'function'), true);
         return $isAsked ? false : \file_get_contents($file);
     }
 

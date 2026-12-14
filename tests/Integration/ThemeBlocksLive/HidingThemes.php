@@ -84,7 +84,7 @@ trait HidingThemes
         ];
     }
 
-    /** The site's own search, and what is done before each thing it is asked. */
+    /** The site's own search, and what is done before each thing it is asked. Where that is false, it finds nothing. */
     private function searching(\Closure $before): ContentLossSearch
     {
         return new class ($this->container()->get(ContentLossSearch::class), $before) implements ContentLossSearch {
@@ -108,7 +108,8 @@ trait HidingThemes
                 int $offset = 0,
                 int $limit = self::ROWS,
             ): ?ContentLoss {
-                return $this->real->find($search, $user, $offset, $limit);
+                $found = $this->real->find($search, $user, $offset, $limit);
+                return ($this->before)('find') === false ? null : $found;
             }
 
             public function assertConfirmed(

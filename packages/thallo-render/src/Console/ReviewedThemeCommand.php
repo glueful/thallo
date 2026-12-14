@@ -243,7 +243,8 @@ abstract class ReviewedThemeCommand extends BaseCommand
         }
         return match ($review->action) {
             'replace' => "Theme '{$name}' was replaced.",
-            'restore' => "Theme '{$name}' is back at its previous version. The same command undoes it.",
+            'restore' => "Theme '{$name}' is back at its previous version."
+                . ($review->toArray()['keeps_current'] === false ? '' : ' The same command undoes it.'),
             default => "Theme '{$theme->name}' created at {$theme->dir}.",
         };
     }

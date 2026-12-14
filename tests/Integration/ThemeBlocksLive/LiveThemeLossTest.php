@@ -127,7 +127,7 @@ final class LiveThemeLossTest extends AppTestCase
         $review = $this->services()->reviews(hidden: $slow)->replace($upload, self::ADA, $name);
         self::assertFalse($review->disappears?->complete);
         $this->confirm($review, null, ['hidden' => $slow]);
-        self::assertSame(['start', 'resume', 'assertConfirmed, locked'], $asked);
+        self::assertSame(['start', 'find, locked', 'resume', 'assertConfirmed, locked'], $asked);
         self::assertSame('newer', $this->homeOf($name));
     }
 
@@ -319,7 +319,7 @@ final class LiveThemeLossTest extends AppTestCase
         self::assertSame(
             ['token', 'action', 'destination', 'source', 'taken', 'installable', 'check', 'left_out', 'notices',
                 'in_use', 'conflicts', 'more', 'card', 'overridden', 'uses', 'reserved', 'goes_live_on', 'screenshot',
-                'disappears'],
+                'keeps_current', 'disappears'],
             array_keys($shown),
         );
         self::assertNull($shown['disappears']);

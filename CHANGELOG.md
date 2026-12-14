@@ -25,7 +25,10 @@ as the next release, never a mutated tag.
   `render:theme:replace`, `render:theme:restore` and `render:theme:clone` print every place and ask about it
   separately. **A script that does this needs the new option `--hide-blocks`** where content would be hidden;
   `--yes` and `--live` do not stand in for it. Over the API the change is refused with a 409 and the same
-  code, and its confirmation takes `hide_blocks` too. A theme that shows all your blocks is changed as before.
+  code, and its confirmation takes `hide_blocks` too. An API key that belongs to one workspace is refused where
+  another workspace would lose content, because it cannot read it: use a key that belongs to no workspace, the
+  admin, or the command on the server. A theme that shows all your blocks is changed as before.
+  The review also says when the version in use is gone from the server, so that it cannot be restored later.
 - **The usage of a block type counts every place it is used.** Settings › Block types showed only drafts and
   published pages. It now counts layouts, the header and footer, and saved sections too. A block type that
   is used only in one of those can no longer be deleted, because that place would lose the block: take it

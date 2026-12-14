@@ -82,7 +82,7 @@ final class ThemeReviewFacts
                     $source === null => null,
                     default => $this->sourceNow($source),
                 },
-                'previous' => $action === 'replace' ? $this->previousThen($name) : null,
+                ...$this->keptNow($action, $name),
                 'there' => $this->thereNow($name, $action),
                 'render_theme' => $this->usage->isRenderTheme($name),
                 'workspaces' => $bound,
@@ -207,34 +207,55 @@ final class ThemeReviewFacts
         return ['name' => $previous ?? '', 'revision' => null, 'files' => $dir === null ? null : self::filesOf($dir)];
     }
 
-    /** The version that Restore would go back to once the theme is replaced; null when nobody can say. */
-    private function previousThen(string $name): ?string
+    /**
+     * What becomes of the version served now when the theme is replaced or put back.
+     *
+     * @return array{previous: ?string, keeps_current: ?bool} the version that Restore would go back to once the
+     *         theme is replaced; and whether the one of now is kept, for Restore to bring back. Null where that
+     *         means nothing for the action, or nobody can say
+     */
+    private function keptNow(string $action, string $name): array
     {
+        $kept = ['previous' => null, 'keeps_current' => null];
+        if ($action !== 'replace' && $action !== 'restore') {
+            return $kept;
+        }
         try {
             $record = (new ThemeRecords($this->themesDir))->read($name);
-            return $record?->deleted === true
-                ? null
-                : $this->themes->previousAfterReplacing($record ?? ThemeRecord::installed($name, ThemeRecord::FOLDER));
         } catch (ThemeConfigError) {
-            return null;
+            return $kept;
         }
+        if ($record?->deleted === true) {
+            return $kept;
+        }
+        $record ??= ThemeRecord::installed($name, ThemeRecord::FOLDER);
+        return [
+            'previous' => $action === 'replace' ? $this->themes->previousAfterReplacing($record) : null,
+            'keeps_current' => !$this->themes->isCurrentGone($record),
+        ];
     }
 
     /**
-     * Where the theme's current version is gone from the server, what that means for who replaces it.
+     * Where the theme's current version is gone from the server, what that means for who replaces it or puts the
+     * one before it back.
      *
      * @param array<string,mixed> $binding
      */
-    public function noticeOfPrevious(string $name, array $binding): ?string
+    public function noticeOfCurrent(string $name, array $binding): ?string
     {
-        $record = (new ThemeRecords($this->themesDir))->read($name);
-        if ($record === null || $binding['previous'] === $record->current) {
+        if ($binding['keeps_current'] !== false) {
             return null;
+        }
+        $gone = "The version of \"{$name}\" that was in use is no longer on the server, so it cannot be had back";
+        if ($binding['action'] === 'restore') {
+            return "{$gone}, and this cannot be undone.";
+        }
+        if ($binding['previous'] === (new ThemeRecords($this->themesDir))->read($name)?->current) {
+            return "{$gone}. After this, there is no version to go back to.";
         }
         $dir = $this->themes->previous($name)?->dir;
         $version = $dir === null ? null : ThemeCard::fromDir($name, $dir)->toArray()['version'];
-        return "The version of \"{$name}\" that was in use is no longer on the server, so it cannot be had back. "
-            . 'After this, "Restore previous" goes back to the one before it'
+        return "{$gone}. After this, \"Restore previous\" goes back to the one before it"
             . ($version === null ? '.' : ", version {$version}.");
     }
 
@@ -266,9 +287,10 @@ final class ThemeReviewFacts
      *
      * @param array<string,mixed> $binding
      * @param list<WorkspaceEffect> $effects
+     * @param int $most how many workspaces it names
      * @return list<string>
      */
-    public function noticesOfDeleting(array $binding, array $effects): array
+    public function noticesOfDeleting(array $binding, array $effects, int $most): array
     {
         $said = [];
         foreach (self::foldersIn($binding) as $folder => $is) {
@@ -276,13 +298,12 @@ final class ThemeReviewFacts
                 ? "\"themes/{$folder}\" on the server is a link. Only the link is deleted, and what it leads to stays."
                 : "The folder \"themes/{$folder}\" on the server is deleted too, with everything in it.";
         }
-        foreach ($effects as $effect) {
-            if (!$effect->workspace->active) {
-                $blocks = $this->blocksOf($binding, (string) $effect->workspace->uuid);
-                $said[] = "\"{$effect->workspace->name}\" is not active now and uses this theme. Once it is active "
-                    . 'again, its visitors will see "' . basename($effect->after) . '"'
-                    . ($blocks === '' ? '.' : ", which does not show these blocks: {$blocks}.");
-            }
+        $inactive = array_filter($effects, static fn (WorkspaceEffect $effect): bool => !$effect->workspace->active);
+        foreach (array_slice($inactive, 0, $most) as $effect) {
+            $blocks = $this->blocksOf($binding, (string) $effect->workspace->uuid);
+            $said[] = "\"{$effect->workspace->name}\" is not active now and uses this theme. Once it is active "
+                . 'again, its visitors will see "' . basename($effect->after) . '"'
+                . ($blocks === '' ? '.' : ", which does not show these blocks: {$blocks}.");
         }
         return $said;
     }
@@ -292,17 +313,18 @@ final class ThemeReviewFacts
      *
      * @param array<string,mixed> $binding
      * @param list<WorkspaceEffect> $effects
+     * @param int $most how many workspaces it names
      * @return list<string>
      */
-    public function noticesOfBlocks(array $binding, array $effects): array
+    public function noticesOfBlocks(array $binding, array $effects, int $most): array
     {
         $said = [];
-        foreach ($effects as $effect) {
+        $losing = array_filter($effects, static fn (WorkspaceEffect $effect): bool
+            => isset($binding['loses']['inactive'][(string) $effect->workspace->uuid]));
+        foreach (array_slice($losing, 0, $most) as $effect) {
             $blocks = $this->blocksOf($binding, (string) $effect->workspace->uuid);
-            if ($blocks !== '') {
-                $said[] = "\"{$effect->workspace->name}\" is not active now and uses this theme. Once it is active "
-                    . "again, its visitors will no longer see these blocks: {$blocks}.";
-            }
+            $said[] = "\"{$effect->workspace->name}\" is not active now and uses this theme. Once it is active "
+                . "again, its visitors will no longer see these blocks: {$blocks}.";
         }
         return $said;
     }
@@ -517,7 +539,7 @@ final class ThemeReviewFacts
             return "The previous version of \"{$name}\" is no longer there, or was changed after you opened this "
                 . 'review.';
         }
-        if ($was['previous'] !== $is['previous']) {
+        if ([$was['previous'], $was['keeps_current']] !== [$is['previous'], $is['keeps_current']]) {
             return "The version of \"{$name}\" that you could go back to afterwards is not the one it was when you "
                 . 'opened this review: its files were removed from the server, or put back.';
         }

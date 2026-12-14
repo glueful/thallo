@@ -216,6 +216,38 @@ final class ContentLossRaceTest extends AppTestCase
         $this->isOver = true;
     }
 
+    /** @return array<string,array{bool}> */
+    public static function saves(): array
+    {
+        return ['the theme alone' => [false], 'with a brand colour' => [true]];
+    }
+
+    /** A brand colour's row is taken before the wait, and so would be what the save sees of the content. */
+    #[DataProvider('saves')]
+    public function testAHostThatKeepsItsSnapshotAsksAboutWhatWasPublishedDuringTheWait(bool $withColour): void
+    {
+        self::stopChild();
+        putenv('PGOPTIONS=-c default_transaction_isolation=repeatable\\ read');
+        try {
+            $settings = $withColour ? ['theme_brand_colors' => $this->brandList([[1, 'Gold', '#8a6a2b']])] : [];
+            $search = $this->listed();
+            $this->connection()->transaction(function () use ($search, $settings): void {
+                $this->region('header', [self::card()]);
+                $this->choosing($search, 'found', $settings);
+                $this->goOn();
+                usleep(500_000);
+            });
+            $new = $this->answered(409);
+        } finally {
+            putenv('PGOPTIONS');
+            self::stopChild();
+        }
+        $loss = $this->container()->get(ContentLossSearch::class)->find($new, self::USER);
+        self::assertSame(2, $loss?->totals['seen']);
+        self::assertSame($this->draws, $this->stored()['theme']);
+        $this->isOver = true;
+    }
+
     /** Stores what the change needs, and returns the change. All of them show visitors a block that goes. */
     private function change(string $name): \Closure
     {

@@ -399,6 +399,10 @@ separately; a script needs `--hide-blocks`. `replace` ends with
 the command that takes you back. Ctrl-C at the question leaves everything as it was. `delete` has no
 `--live`: a theme that is in use is not deleted.
 
+Over the API, a key that belongs to one workspace cannot make a change that takes content from visitors of
+another: it cannot read what they would lose, so there is nothing it could confirm. Use a key that belongs to
+no workspace, the admin, or one of these commands.
+
 Replacing a theme you copied to `themes/{name}/` leaves that folder as it is, and the site no longer uses
 it. To work on the files there again, go back with `restore`.
 

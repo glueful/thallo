@@ -123,6 +123,36 @@ final class LiveThemeLossCommandsTest extends AppTestCase
         self::assertSame('old', $this->homeOf($name));
     }
 
+    /** A page of the list cannot be read any more: the only one that has anything, or the second of two. */
+    public function testAListThatWasNotPrintedToItsEndIsNotConfirmed(): void
+    {
+        $name = $this->readyFor('replace');
+        for ($i = 0; $i < 200; $i++) {
+            $this->draft([self::card()]);
+        }
+        foreach ([1, 2] as $missing) {
+            $pages = 0;
+            $hidden = $this->services()->hidden($this->searching(
+                static function (string $what) use (&$pages, $missing): ?bool {
+                    return $what === 'find' && ++$pages === $missing ? false : null;
+                },
+            ));
+            $command = new ThemeReplaceCommand(
+                fn () => $this->container()->get(\Thallo\Render\Themes\ThemeUploads::class),
+                fn (): ThemeReviews => $this->services()->reviews(hidden: $hidden),
+                fn (): ThemeChanges => $this->services()->changes(),
+                $this->themesDir(),
+            );
+            $input = ['name' => $name, 'zip' => $this->zip, '--live' => true, '--yes' => true,
+                '--hide-blocks' => true];
+            [$exit, $said] = $this->tell($command, $input, []);
+            self::assertGreaterThanOrEqual($missing, $pages);
+            self::assertSame(1, $exit, $said);
+            self::assertStringContainsString('could not be listed to its end', $said);
+            self::assertSame('old', $this->homeOf($name));
+        }
+    }
+
     public function testWhereNobodySeesTheBlockNothingIsAsked(): void
     {
         $name = $this->readyFor('replace');

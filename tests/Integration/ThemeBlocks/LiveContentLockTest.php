@@ -51,9 +51,11 @@ final class LiveContentLockTest extends AppTestCase
         foreach ($this->children as $child) {
             $child->kill();
         }
-        CountingPdoStatement::$sql = null;
+        CountingPdoStatement::$sql = CountingPdoStatement::$before = null;
         $this->connection()->getPDO()->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [\PDOStatement::class]);
         $this->patience('0');
+        $this->connection()->getPDO()->exec('RESET default_transaction_isolation');
+        $this->connection()->table('settings')->where(['key' => 'live_content_child'])->delete();
         parent::tearDown();
     }
 
@@ -378,6 +380,86 @@ final class LiveContentLockTest extends AppTestCase
         self::assertSame(['2min', '2min'], $said);
     }
 
+    /** @return array<string,array{string, string}> */
+    public static function hostsThatKeepTheirSnapshot(): array
+    {
+        $all = [];
+        foreach (['repeatable read', 'serializable'] as $level) {
+            foreach (['a file', 'the database', 'the database, in a transaction just opened'] as $change) {
+                $all["{$level}, {$change}"] = [$level, $change];
+            }
+        }
+        return $all;
+    }
+
+    /** A page is published while the change waits: the last look has to see it, whatever the host's default is. */
+    #[DataProvider('hostsThatKeepTheirSnapshot')]
+    public function testTheLastLookSeesWhatWasPublishedDuringTheWait(string $level, string $change): void
+    {
+        $publishes = $this->publishesDuringTheWait();
+        $this->connection()->getPDO()->exec("SET default_transaction_isolation = '{$level}'");
+        $look = fn (): array => [$this->published(), $this->isolation()];
+        $live = $this->live();
+        $seen = match ($change) {
+            'a file' => (static function () use ($live, $look): array {
+                $seen = [];
+                $live->changeFilesWhileNobodyWrites(static function () use ($look, &$seen): void {
+                    $seen = $look();
+                }, static fn () => null);
+                return $seen;
+            })(),
+            'the database' => $live->whileNobodyWrites($look),
+            default => $this->connection()->transaction(static fn (): array => $live->whileNobodyWrites($look)),
+        };
+        self::assertFalse($publishes->inTransaction(), 'nothing was published during the wait');
+        self::assertSame([1, 'read committed'], $seen);
+        self::assertSame($level, $this->connection()->transaction($this->isolation(...)), 'the host has its own back');
+    }
+
+    /** Too late for another level: what was read before the wait is all it would ever see. */
+    public function testAnOldSnapshotIsRefused(): void
+    {
+        $this->connection()->getPDO()->exec("SET default_transaction_isolation = 'repeatable read'");
+        $work = static fn () => self::fail('it looked at an old snapshot');
+        foreach ([false, true] as $isNested) {
+            try {
+                $this->connection()->transaction(function () use ($work, $isNested): void {
+                    $this->published();
+                    $ask = fn () => $this->live()->whileNobodyWrites($work);
+                    $isNested ? $this->connection()->transaction($ask) : $ask();
+                });
+                self::fail('it was not refused');
+            } catch (\LogicException $e) {
+                self::assertStringContainsString('READ COMMITTED', $e->getMessage());
+            }
+            self::assertFalse($this->connection()->hasActiveTransaction());
+            $this->assertFree();
+        }
+    }
+
+    /** Whoever publishes keeps the host's level, and is not harmed by it: it writes after the wait as ever. */
+    #[DataProvider('someWriters')]
+    public function testAWriterOnAHostThatKeepsItsSnapshotWritesAfterTheWait(string $writer): void
+    {
+        $write = $this->writer($writer);
+        $before = $this->content();
+        $this->connection()->getPDO()->exec("SET default_transaction_isolation = 'repeatable read'");
+        $this->child('moment')->waitFor('held');
+        $from = microtime(true);
+        $write();
+        self::assertGreaterThan(0.2, microtime(true) - $from, 'it did not wait');
+        self::assertNotSame($before, $this->content());
+        self::assertSame(1, $this->published());
+        $this->assertFree();
+    }
+
+    /** @return array<string,array{string}> */
+    public static function someWriters(): array
+    {
+        $names = ['Publish / publishStarter', 'Editor draft save', 'Region save', 'Layout save'];
+        return array_combine($names, array_map(static fn (string $name): array => [$name], $names));
+    }
+
     public function testSharedThenExclusiveInOneTransactionIsALogicException(): void
     {
         $live = $this->live();
@@ -430,6 +512,34 @@ final class LiveContentLockTest extends AppTestCase
             $this->assertHeld('ShareLock'); // to the end of the transaction
         });
         $this->assertFree();
+    }
+
+    /** Another session that publishes something, and commits once this one has asked for the lock in vain. */
+    private function publishesDuringTheWait(): \PDO
+    {
+        $other = (new Connection())->getPDO();
+        $other->beginTransaction();
+        $other->query('SELECT pg_advisory_xact_lock_shared(' . (crc32('thallo:live-content') & 0x7FFFFFFF) . ')');
+        $other->exec("INSERT INTO settings (key, value) VALUES ('live_content_child', 'stored')");
+        $asked = 0;
+        CountingPdoStatement::$before = static function (string $sql) use ($other, &$asked): void {
+            if (str_contains($sql, 'pg_try_advisory_xact_lock') && ++$asked === 2) {
+                $other->commit();
+            }
+        };
+        $this->connection()->getPDO()->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [CountingPdoStatement::class]);
+        return $other;
+    }
+
+    private function published(): int
+    {
+        return $this->connection()->getPDO()
+            ->query("SELECT count(*) FROM settings WHERE key = 'live_content_child'")->fetchColumn();
+    }
+
+    private function isolation(): string
+    {
+        return $this->connection()->getPDO()->query('SHOW transaction_isolation')->fetchColumn();
     }
 
     private function live(): LiveContentLock

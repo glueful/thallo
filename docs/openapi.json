@@ -82083,7 +82083,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none."
+                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none. Its `keeps_current` is true where the version served now is kept and can be restored afterwards, false where it is gone from the server, and null where nothing is replaced or restored."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -82537,7 +82537,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none."
+                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none. Its `keeps_current` is true where the version served now is kept and can be restored afterwards, false where it is gone from the server, and null where nothing is replaced or restored."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -83304,7 +83304,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none."
+                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none. Its `keeps_current` is true where the version served now is kept and can be restored afterwards, false where it is gone from the server, and null where nothing is replaced or restored."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -83541,7 +83541,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none."
+                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none. Its `keeps_current` is true where the version served now is kept and can be restored afterwards, false where it is gone from the server, and null where nothing is replaced or restored."
                     },
                     "401": {
                         "description": "Unauthenticated.",

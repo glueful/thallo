@@ -109,10 +109,16 @@ final class ThemeResolver
     public function previousAfterReplacing(ThemeRecord $record): ?string
     {
         return $record->previous !== null
-            && $this->isOnDisk($record->name, (string) $record->current) === false
+            && $this->isCurrentGone($record)
             && $this->isOnDisk($record->name, $record->previous) === true
             ? $record->previous
             : $record->current;
+    }
+
+    /** Whether the version served now has certainly gone from the disk, so that nobody can go back to it. */
+    public function isCurrentGone(ThemeRecord $record): bool
+    {
+        return $this->isOnDisk($record->name, (string) $record->current) === false;
     }
 
     /**

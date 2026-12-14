@@ -33,7 +33,8 @@ interface LiveContentLock
      * @param callable():T $work
      * @return T
      * @throws LiveContentBusy when somebody is writing for too long; the work has not run
-     * @throws \LogicException when this transaction already holds it as a writer
+     * @throws \LogicException when this transaction already holds it as a writer, or cannot see what others
+     *         commit while it waits: one that is not READ COMMITTED, and has read something before this
      */
     public function whileNobodyWrites(callable $work): mixed;
 

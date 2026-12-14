@@ -142,7 +142,7 @@ final class ThemeReviews
             'installable' => $inUse === [],
             'check' => [],
             'left_out' => [],
-            'notices' => $this->facts->noticesOfDeleting($binding, array_slice($effects, 0, self::MOST_ROWS)),
+            'notices' => $this->facts->noticesOfDeleting($binding, $effects, self::MOST_ROWS),
             'in_use' => $inUse,
             'conflicts' => [],
             'more' => [],
@@ -193,11 +193,24 @@ final class ThemeReviews
     /**
      * For a terminal too: every place of it, in every workspace.
      *
-     * @return iterable<array<string,mixed>> as the rows of {@see ContentLoss} are, with their titles
+     * @return \Generator<int, array<string,mixed>> as the rows of {@see ContentLoss} are, with their titles
+     * @throws ThemeChangeRefused at its end, where a place is missing: nobody can confirm what they were not shown
      */
-    public function placesHidden(ThemeReview $review, ContentLoss $loss): iterable
+    public function placesHidden(ThemeReview $review, ContentLoss $loss): \Generator
     {
-        return $this->hidden?->places($loss, $review->userUuid) ?? [];
+        $shown = 0;
+        foreach ($this->hidden?->places($loss, $review->userUuid) ?? [] as $place) {
+            $shown++;
+            yield $place;
+        }
+        if ($shown !== array_sum($loss->totals)) {
+            throw new ThemeChangeRefused(
+                ThemeChangeRefused::CHANGED,
+                'The content that this theme would hide could not be listed to its end: a workspace was changed '
+                    . 'meanwhile, or it took more than an hour. Nothing was changed. Start again.',
+                review: $review,
+            );
+        }
     }
 
     /**
@@ -267,9 +280,10 @@ final class ThemeReviews
             return $this->reviewNow($action, $userUuid, $name, $upload, $source, null);
         } catch (WorkspaceOutOfReach $e) {
             throw new \InvalidArgumentException(
-                'This would change what visitors see in a workspace that cannot be looked through from here: an API '
-                    . 'key that belongs to one workspace cannot read the others. Nothing was changed. Do it in the '
-                    . 'admin, or in a terminal on the server.',
+                'Another workspace uses this theme and would lose content, and an API key that belongs to one '
+                    . 'workspace cannot look through the others. Nothing was changed. Use a key that belongs to no '
+                    . 'workspace, the admin, or "php glueful render:theme:'
+                    . ($action === 'duplicate' ? 'clone' : $action) . '" on the server.',
                 previous: $e,
             );
         }
@@ -339,13 +353,13 @@ final class ThemeReviews
             'check' => self::shortened($check->toArray()),
             'left_out' => $upload === null ? [] : $this->uploads->leftOut($upload, $userUuid),
             'notices' => array_values(array_filter([
-                $action === 'replace' ? $this->facts->noticeOfPrevious($name, $binding) : null,
+                $this->facts->noticeOfCurrent($name, $binding),
                 ...array_map(
                     static fn (string $folder): string => "\"{$folder}\" is a link to a folder. The copy gets that "
                         . 'folder with nothing in it.',
                     $source === null ? [] : array_slice(ThemeFiles::linkedFolders($dir), 0, self::MOST_ROWS),
                 ),
-                ...$this->facts->noticesOfBlocks($binding, array_slice($effects, 0, self::MOST_ROWS)),
+                ...$this->facts->noticesOfBlocks($binding, $effects, self::MOST_ROWS),
             ])),
             'in_use' => [],
             'conflicts' => self::rows($conflicts, static fn (OverrideConflict $conflict): array => [

@@ -15,6 +15,8 @@ use Thallo\Core\Tests\Integration\ThemeChanges\ThemesApi;
 use Thallo\Core\Tests\Support\RetrofittedTenantTestCase;
 use Thallo\Render\Console\ThemeRestoreCommand;
 use Thallo\Render\Themes\ThemeChangeRefused;
+use Thallo\Render\Themes\ThemeChanges;
+use Thallo\Render\Themes\ThemeReviews;
 
 /**
  * Content that a change of a theme's files would hide in several workspaces, under real enforcement. Opt-in, like
@@ -110,9 +112,6 @@ final class ThemeLossTenancyTest extends RetrofittedTenantTestCase
     {
         $name = $this->inUseByBoth('replace');
         foreach (['after the review', 'after the checks', 'under the lock'] as $when) {
-            if ($when === 'under the lock' && $turns === 'active') {
-                continue; // too late for this change: it is as if it turned right after it
-            }
             $this->set(self::$tenantBUuid, $was);
             $review = $this->reviewOfHiding('replace', $name);
             $before = $this->stateOf($name);
@@ -181,7 +180,8 @@ final class ThemeLossTenancyTest extends RetrofittedTenantTestCase
         $operator = $this->member('loss-key', ['templates.manage', 'tenancy.access_any'], true);
         $said = $this->said(422, $operator, 'POST', "/themes/{$name}/restore/review");
         self::assertSame('invalid', $said['reason']);
-        self::assertStringContainsString('in a terminal on the server', $said['message']);
+        self::assertStringContainsString('a key that belongs to no workspace', $said['message']);
+        self::assertStringContainsString('php glueful render:theme:restore', $said['message']);
     }
 
     public function testATerminalPrintsThePlacesOfEveryWorkspace(): void
@@ -195,6 +195,56 @@ final class ThemeLossTenancyTest extends RetrofittedTenantTestCase
             self::assertStringContainsString("\n  Footer in \"Tenant {$one}\": Card\n", $tester->getDisplay());
         }
         self::assertSame('older', $this->homeOf($name));
+    }
+
+    /** Its rows are gone from the list, and only the numbers still have them. */
+    public function testATerminalConfirmsNoPlaceThatItCouldNotPrint(): void
+    {
+        $name = $this->inUseByBoth('restore');
+        $this->nextRequest();
+        $pages = 0;
+        $hidden = $this->services()->hidden($this->searching(function (string $what) use (&$pages): void {
+            // After the numbers were read, and before the titles are.
+            $what !== 'find' || ++$pages !== 1 ?: $this->set(self::$tenantBUuid, 'suspended');
+        }));
+        $command = new ThemeRestoreCommand(
+            fn (): ThemeReviews => $this->services()->reviews(hidden: $hidden),
+            function (): ThemeChanges {
+                $this->set(self::$tenantBUuid, 'active'); // so that nothing else is in the way
+                return $this->services()->changes();
+            },
+            $this->themesDir(),
+        );
+        $tester = new CommandTester($command);
+        $input = ['name' => $name, '--live' => true, '--yes' => true, '--hide-blocks' => true];
+        self::assertSame(1, $tester->execute($input, ['interactive' => false]), $tester->getDisplay());
+        self::assertStringNotContainsString('Footer in "Tenant B"', $tester->getDisplay());
+        self::assertStringContainsString('could not be listed', $tester->getDisplay());
+        self::assertSame('old', $this->homeOf($name));
+    }
+
+    /** However many others the review has, and wherever it stands among them. */
+    public function testTheOneThatIsNotActiveIsNamedAmongHundreds(): void
+    {
+        $name = $this->inUseByBoth('replace');
+        $this->set(self::$tenantBUuid, 'suspended');
+        $db = $this->connection()->getPDO();
+        try {
+            $db->exec("INSERT INTO tenants (uuid, name, slug, status, created_at, updated_at)"
+                . " SELECT 'many' || lpad(i::text, 8, '0'), 'Many ' || i, 'many-' || i, 'active', '2001-01-01',"
+                . " '2001-01-01' FROM generate_series(1, 501) i");
+            $db->exec("INSERT INTO settings (tenant_uuid, key, value)"
+                . " SELECT uuid, 'theme', '{$name}' FROM tenants WHERE uuid LIKE 'many%'");
+            $this->nextRequest();
+            $review = $this->reviewOfHiding('replace', $name);
+            self::assertCount(1, $review->toArray()['notices']);
+            self::assertStringContainsString('"Tenant B" is not active now', $review->toArray()['notices'][0]);
+            $said = implode(' ', $this->services()->reviews()->delete($name, self::ADA)->toArray()['notices']);
+            self::assertStringContainsString('"Tenant B" is not active now', $said);
+        } finally {
+            $db->exec("DELETE FROM settings WHERE tenant_uuid LIKE 'many%'");
+            $db->exec("DELETE FROM tenants WHERE uuid LIKE 'many%'");
+        }
     }
 
     private function inUseByBoth(string $action): string

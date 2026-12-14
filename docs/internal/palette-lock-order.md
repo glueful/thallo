@@ -27,6 +27,11 @@ transaction. The lock on theme changes is taken before the transaction starts.
    (`changeFilesWhileNobodyWrites()`), and in which the connection may stand idle for two minutes at most. No
    other `Connection` of the process may have a transaction open then: where this one is lost, the framework
    rolls back all that it knows of. The connection of (0) is not one of them.
+   Whoever takes it exclusively reads as READ COMMITTED, whatever `default_transaction_isolation` says on the
+   host: otherwise the snapshot of the transaction's first query is older than the wait, and a page published
+   during it is invisible to the last look. `PgLiveContentLock` sets that level, and refuses a transaction in which
+   it is too late (`LogicException`). A save that takes the palette row first has `PaletteFence::within()` set it
+   before the row (`seesOthers`). Writers keep the host's level.
    A workspace's seed holds it shared from its first row to its last, because all of it is one transaction. A
    change of theme that could hide something waits for it like for any writer, and is refused after ten seconds.
 2. Advisory document locks, each path's existing order unchanged:
@@ -53,7 +58,8 @@ that also changes the palette or the default language; such a save can hold up e
 colour for that long, and any other does not.
 
 A change to the files of a theme that is in use (`ThemeChanges`) takes (0), and then (1b) exclusively where a
-block loses its template in an active workspace, around its last look and the one rename that is the change.
+block loses its template in an active workspace, around its last look and the one rename that is the change. The
+content is looked at first and the workspaces and their blocks last, right before the rename.
 Everything slow comes before (1b): the copies, the checks, the version's folder. Where no block is lost it takes
 no more than (0).
 

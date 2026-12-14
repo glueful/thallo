@@ -51,7 +51,9 @@ final class ThemesAdminController
     private const MOST_ROWS = 500;
 
     private const REVIEW = '`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss '
-        . 'routes answer it, and not always complete yet; null where they lose none.';
+        . 'routes answer it, and not always complete yet; null where they lose none. Its '
+        . '`keeps_current` is true where the version served now is kept and can be restored afterwards, false where '
+        . 'it is gone from the server, and null where nothing is replaced or restored.';
 
     private const ASK_AGAIN = 'Something changed since the review: `error.details.review` is a new one, or null '
         . 'where it has to start again. With the reason `busy` another theme change is running, or content is being '

@@ -103,6 +103,41 @@ final class ThemeUsage
         return $this->overridden($name, 'v.source', $workspace, $spelling)[$workspace] ?? [];
     }
 
+    /**
+     * The edits of blocks that are switched on, of every workspace in one query. For the names to the letter, as
+     * the site finds them.
+     *
+     * @param list<string> $themes
+     * @param list<string> $slugs
+     * @param ?string $only a workspace's uuid; null = every one
+     * @return array<string,array<string,array<string,string>>> workspace uuid ('' on a single site) => theme =>
+     *         path => source
+     */
+    public function blockEdits(array $themes, array $slugs, ?string $only = null): array
+    {
+        if ($themes === [] || $slugs === []) {
+            return [];
+        }
+        $workspace = $this->hasWorkspaces() ? 't.tenant_uuid' : "''";
+        $among = static fn (array $values): string => '(' . implode(', ', array_fill(0, count($values), '?')) . ')';
+        $rows = $this->rows(
+            "SELECT {$workspace} AS workspace, t.theme, t.path, v.source FROM render_templates t"
+                . ' JOIN render_template_versions v ON v.uuid = t.current_version_uuid'
+                . " WHERE t.active AND t.theme IN {$among($themes)} AND t.path IN {$among($slugs)}"
+                . ($only === null ? '' : " AND {$workspace} = ?"),
+            [
+                ...$themes,
+                ...array_map(static fn (string $slug): string => "blocks/{$slug}.twig", $slugs),
+                ...($only === null ? [] : [$only]),
+            ],
+        );
+        $edits = [];
+        foreach ($rows as $row) {
+            $edits[$row['workspace']][$row['theme']][$row['path']] = $row['source'];
+        }
+        return $edits;
+    }
+
     /** @return list<WorkspaceUse> those with such edits, whether or not they use the theme */
     public function overriding(string $name): array
     {

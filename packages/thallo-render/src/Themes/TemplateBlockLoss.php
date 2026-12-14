@@ -37,7 +37,8 @@ final class TemplateBlockLoss implements ThemeBlockLoss
         $slugs = $this->usage->blockTypes($workspace)[$workspace] ?? [];
         $afterDir = $this->dirOf($after);
         $gone = array_values(array_diff($slugs, $this->templates->of($afterDir, [], $slugs)));
-        return $this->lost($workspace, $gone, [$before, $this->dirOf($before)], [$after, $afterDir]);
+        $edits = $this->usage->blockEdits([$before, $after], $gone, $workspace)[$workspace] ?? [];
+        return $this->lost($gone, $edits, [$before, $this->dirOf($before)], [$after, $afterDir]);
     }
 
     /**
@@ -56,7 +57,7 @@ final class TemplateBlockLoss implements ThemeBlockLoss
         $slugs = $effects === [] ? [] : $this->usage->blockTypes();
         $every = array_values(array_unique(array_merge(...array_values($slugs))));
         $drawnByFiles = [];
-        $lost = [];
+        $gone = [];
         foreach ($effects as $effect) {
             $workspace = (string) $effect->workspace->uuid;
             $choice = $effect->workspace->choice;
@@ -69,8 +70,20 @@ final class TemplateBlockLoss implements ThemeBlockLoss
                 default => null, // what is below every theme, as for the default one
             };
             $drawnByFiles[(string) $afterDir] ??= $this->templates->of($afterDir, [], $every);
-            $gone = array_values(array_diff($slugs[$workspace] ?? [], $drawnByFiles[(string) $afterDir]));
-            $missing = $this->lost($workspace, $gone, [$before, $this->dirOf($before)], [$after, $afterDir]);
+            $undrawn = array_values(array_diff($slugs[$workspace] ?? [], $drawnByFiles[(string) $afterDir]));
+            if ($undrawn !== []) {
+                $gone[$workspace] = [$undrawn, [$before, $this->dirOf($before)], [$after, $afterDir]];
+            }
+        }
+        // All of them at once: there may be hundreds of workspaces, and everybody who publishes may be waiting.
+        $themes = [...array_column(array_column($gone, 1), 0), ...array_column(array_column($gone, 2), 0)];
+        $edits = $this->usage->blockEdits(
+            array_values(array_unique($themes)),
+            array_values(array_unique(array_merge(...array_column($gone, 0)))),
+        );
+        $lost = [];
+        foreach ($gone as $workspace => [$undrawn, $before, $after]) {
+            $missing = $this->lost($undrawn, $edits[$workspace] ?? [], $before, $after);
             if ($missing !== []) {
                 $lost[$workspace] = $missing;
             }
@@ -80,30 +93,28 @@ final class TemplateBlockLoss implements ThemeBlockLoss
 
     /**
      * @param list<string> $slugs block types that no file draws afterwards
+     * @param array<string,array<string,string>> $edits the workspace's, theme => path => source
      * @param array{string, ?string} $before the theme's name and folder
      * @param array{string, ?string} $after
      * @return list<string>
      */
-    private function lost(string $workspace, array $slugs, array $before, array $after): array
+    private function lost(array $slugs, array $edits, array $before, array $after): array
     {
         // Where nobody can say whether a block has a template, it has one before and none after, so it is asked about.
-        $slugs = $this->drawn($workspace, $slugs, $before, true);
-        return array_values(array_diff($slugs, $this->drawn($workspace, $slugs, $after, false)));
+        $slugs = $this->drawn($slugs, $edits, $before, true);
+        return array_values(array_diff($slugs, $this->drawn($slugs, $edits, $after, false)));
     }
 
     /**
      * @param list<string> $slugs
+     * @param array<string,array<string,string>> $edits {@see lost()}
      * @param array{string, ?string} $theme its name and folder
      * @return list<string> those of them that the workspace draws with it, sorted
      */
-    private function drawn(string $workspace, array $slugs, array $theme, bool $ifInDoubt): array
+    private function drawn(array $slugs, array $edits, array $theme, bool $ifInDoubt): array
     {
-        if ($slugs === []) {
-            return [];
-        }
         [$name, $dir] = $theme;
-        $edits = $this->usage->overrideSources($name, $workspace, $name);
-        return $this->templates->of($dir, $edits, $slugs, $ifInDoubt);
+        return $slugs === [] ? [] : $this->templates->of($dir, $edits[$name] ?? [], $slugs, $ifInDoubt);
     }
 
     /** Null for the default theme, and for a RENDER_THEME whose record is broken: nobody knows what it has. */

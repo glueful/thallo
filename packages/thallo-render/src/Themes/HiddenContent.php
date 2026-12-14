@@ -128,8 +128,8 @@ final class HiddenContent
      * Makes the change while nobody publishes anything, if what was confirmed is still all there is. Every
      * publish on the server waits meanwhile, so the change is one rename.
      *
-     * @param \Closure(): void $isAsReviewed throws where the blocks are not the ones that were reviewed
-     * @param \Closure(): void $mayWrite the last thing before the change; it throws to stop it
+     * @param \Closure(): void $mayWrite the last thing before the change, after the look at the content: it throws
+     *        where the workspaces or their blocks are not the ones that were reviewed
      * @param \Closure(): mixed $change
      * @return ?string for the owner, where the change was made and something may have been published in that moment
      * @throws ContentToLookFor
@@ -140,7 +140,6 @@ final class HiddenContent
     public function change(
         ThemeReview $review,
         ConfirmedLoss $confirmed,
-        \Closure $isAsReviewed,
         \Closure $mayWrite,
         \Closure $change,
     ): ?string {
@@ -148,8 +147,7 @@ final class HiddenContent
         $binding = $review->binding();
         try {
             $this->live->changeFilesWhileNobodyWrites(
-                function () use ($review, $binding, $confirmed, $isAsReviewed, $mayWrite): void {
-                    $isAsReviewed();
+                function () use ($review, $binding, $confirmed, $mayWrite): void {
                     $this->searches->assertConfirmed(
                         $confirmed->search,
                         $confirmed->byOwner,
@@ -202,13 +200,14 @@ final class HiddenContent
     /**
      * For a terminal: every place of a complete search, in every workspace.
      *
-     * @return \Generator<int, array<string,mixed>> as the rows of {@see ContentLoss} are, with their titles
+     * @return \Generator<int, array<string,mixed>> as the rows of {@see ContentLoss} are, with their titles; fewer
+     *         than its totals say where some cannot be read any more
      */
     public function places(ContentLoss $loss, string $user): \Generator
     {
         $all = array_sum($loss->totals);
         for ($at = 0; $at < $all; $at += self::ROWS) {
-            // Gone only where it is more than an hour old or a workspace changed: the change is refused then too.
+            // Gone where it is more than an hour old or a workspace changed: {@see ThemeReviews::placesHidden()}.
             $page = $this->searches->find($loss->search, $user, $at, self::ROWS);
             yield from $page === null ? [] : $this->titles->forTerminal($page)->rows;
         }
