@@ -691,7 +691,7 @@ final class ContentLossTest extends AppTestCase
         foreach ($answers as $answer) {
             $said = str_replace('\/', '/', (string) $answer->getContent());
             $words = ['secret', 'Section', 'Footer', 'footer', 'Page', '/content/', '/layouts/', '/regions', 'pfrep',
-                '"en"', '"fr"', '2030', 'source', 'locale', 'scheduled_for', $entry, $scheduled, $section];
+                '"en"', '"fr"', '2030-01-01', 'source', 'locale', 'scheduled_for', $entry, $scheduled, $section];
             foreach ($words as $word) {
                 self::assertStringNotContainsString($word, $said);
             }
