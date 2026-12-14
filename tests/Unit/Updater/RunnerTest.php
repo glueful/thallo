@@ -293,11 +293,14 @@ final class RunnerTest extends TestCase
         $null = [0 => ['file', '/dev/null', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']];
         $fixture = dirname(__DIR__, 2) . '/fixtures/updater/fail-cleanup-and-die.php';
         $p = proc_open([PHP_BINARY, $fixture, $this->base], $null, $pipes);
-        for ($i = 0; $i < 100 && (proc_get_status($p)['running'] || !is_file($this->base . '/writer.pid')); $i++) {
+        // The file exists before the pid is in it, and signalling pid 0 would hit this very run.
+        $pid = fn (): int => (int) @file_get_contents($this->base . '/writer.pid');
+        for ($i = 0; $i < 100 && (proc_get_status($p)['running'] || $pid() === 0); $i++) {
             usleep(50_000);
         }
         proc_close($p);
-        $writer = (int) file_get_contents($this->base . '/writer.pid');
+        $writer = $pid();
+        self::assertGreaterThan(0, $writer);
         try {
             self::assertSame(Status::RECOVERY_REQUIRED, $this->ops->current()['status']);
             $this->fileRecoverRequest($this->base, 'reopen', $this->token);

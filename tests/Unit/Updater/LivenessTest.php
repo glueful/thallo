@@ -56,7 +56,8 @@ final class LivenessTest extends TestCase
         $ops->finish($op['id'], $dead['owner'], \Thallo\Core\Updater\Status::RECOVERY_REQUIRED);
         self::assertTrue($ops->requestRecovery($token, 'reopen'));
         $p = proc_open([PHP_BINARY, $this->fixture('recover-and-die.php'), $this->base], [], $pipes);
-        $this->waitUntil(fn () => !proc_get_status($p)['running'] && is_file($this->base . '/grandchild.pid'));
+        $this->waitUntil(fn () => !proc_get_status($p)['running']
+            && (int) @file_get_contents($this->base . '/grandchild.pid') > 0);
         proc_close($p);
         $now = $ops->current();
         self::assertNotSame(999_999, $now['pgid'], 'recovery recorded fresh ownership');
@@ -90,7 +91,9 @@ final class LivenessTest extends TestCase
     {
         $cmd = [PHP_BINARY, dirname(__DIR__, 2) . '/fixtures/updater/hold-and-die.php', $this->base, $grandchild];
         $p = proc_open($cmd, [], $pipes);
-        $this->waitUntil(fn () => !proc_get_status($p)['running'] && is_file($this->base . '/grandchild.pid'));
+        // The file exists before the pid is in it, and signalling pid 0 would hit this very run.
+        $this->waitUntil(fn () => !proc_get_status($p)['running']
+            && (int) @file_get_contents($this->base . '/grandchild.pid') > 0);
         proc_close($p);
         return ['status' => 'running', 'pgid' => (int) file_get_contents($this->base . '/pgid')];
     }

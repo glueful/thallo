@@ -289,7 +289,8 @@ final class SchedulerOutcomeStoreTest extends AppTestCase
 
             $record = $this->launch('record', $recordOk, $recordT, $dir);
             self::assertTrue(
-                $this->waitFor(static fn (): bool => is_file($dir . '/record.pid'), 5.0),
+                // The file exists before its content is in it.
+                $this->waitFor(static fn (): bool => @file_get_contents($dir . '/record.pid') > '', 5.0),
                 'the record child never reported its backend pid: ' . $this->childOutput($dir, 'record'),
             );
             $pid = (int) file_get_contents($dir . '/record.pid');
