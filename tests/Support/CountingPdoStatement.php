@@ -20,9 +20,15 @@ final class CountingPdoStatement extends \PDOStatement
 {
     public static int $count = 0;
 
+    /** @var ?list<string> set it to [] to have each statement's SQL written down; null: none is */
+    public static ?array $sql = null;
+
     public function execute(?array $params = null): bool
     {
         self::$count++;
+        if (self::$sql !== null) {
+            self::$sql[] = $this->queryString;
+        }
 
         return parent::execute($params);
     }
