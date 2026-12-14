@@ -42,6 +42,7 @@ const label = computed(() => {
   return props.status.step === 'off' ? 'Enable workspaces' : 'Continue'
 })
 const blockers = computed(() => props.status.blockers ?? [])
+const waitingFor = computed(() => props.status.waiting_for ?? [])
 const showConfirm = computed(
   () =>
     props.status.step === 'awaiting_confirm' ||
@@ -96,6 +97,21 @@ const showConfirm = computed(
       <template #description>
         <ul class="list-disc space-y-1 ps-4">
           <li v-for="b in blockers" :key="b.code">{{ b.message }}</li>
+        </ul>
+      </template>
+    </UAlert>
+    <UAlert
+      v-if="waitingFor.length"
+      class="mt-4"
+      color="warning"
+      variant="subtle"
+      icon="i-lucide-octagon-alert"
+      title="Workspaces are not on yet, and content cannot be changed until they are"
+      data-testid="enablement-waiting-for"
+    >
+      <template #description>
+        <ul class="list-disc space-y-1 ps-4">
+          <li v-for="w in waitingFor" :key="w.code">{{ w.message }}</li>
         </ul>
       </template>
     </UAlert>

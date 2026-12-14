@@ -523,7 +523,8 @@ Advance the multi-tenancy enablement flow. **Writes.**
 The flow is staged: each run advances it by one step and prints where it stopped. When it reaches
 the confirmation step, run it again with all three options to name the first workspace and adopt
 the existing content into it. Two of the steps need a fresh process, and the command says so. A
-failed run prints its reason and waits for `--retry` or `--cancel`.
+failed run prints its reason and waits for `--retry` or `--cancel`. When the last step cannot finish
+yet, the command lists what is missing and exits non-zero.
 
 ```bash
 $ php glueful thallo:tenancy:enable --slug=acme --name="Acme" --owner=you@example.com

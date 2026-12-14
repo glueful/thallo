@@ -33,6 +33,8 @@ export interface EnablementStatus {
   cli_fallback: string | null
   /** What would refuse enabling, said before it starts. */
   blockers?: { code: string; message: string }[]
+  /** What keeps `reloading` from finishing; empty when it can finish. */
+  waiting_for?: { code: string; message: string }[]
 }
 
 export const qkEnablement = () => ['tenancy', 'enablement'] as const

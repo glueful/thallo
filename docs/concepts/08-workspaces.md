@@ -148,7 +148,8 @@ Enabling workspaces rewrites the schema: it adds a workspace column to every tab
 site's content, model or settings, widens their unique constraints, and adopts everything already
 there into a first workspace, which you name as part of the flow. It is staged and resumable —
 **Settings › Workspaces**, or the same steps from the command line — and it pauses in the middle
-for a restart. Writes are blocked while the schema changes. The generic
+for a restart. Writes are blocked from the moment the schema changes until the last step is done, so
+finish it in one sitting. Commerce and Payments can be on or off. The generic
 extension toggle refuses to do it: `php glueful extensions:enable glueful/tenancy` answers that
 workspace enforcement is managed by the enablement flow.
 

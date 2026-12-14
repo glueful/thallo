@@ -160,4 +160,28 @@ describe('tenancy components', () => {
       wrapper.find('[data-testid="enablement-action-begin"]').attributes('disabled'),
     ).toBeDefined()
   })
+
+  it('says what keeps workspaces from finishing', () => {
+    const wrapper = mount(EnablementPanel, {
+      props: {
+        status: {
+          step: 'reloading',
+          enabled: true,
+          schema_state: 'widened',
+          progress: 90,
+          reloading: true,
+          mode: 'none',
+          pending_slug: 'main',
+          pending_name: 'Main',
+          failure: null,
+          cli_fallback: null,
+          blockers: [],
+          waiting_for: [{ code: 'tables', message: 'These tables are not kept apart yet: a, b.' }],
+        },
+      },
+    })
+
+    expect(wrapper.find('[data-testid="enablement-waiting-for"]').text()).toContain('a, b.')
+    expect(wrapper.find('[data-testid="enablement-reload-continue"]').exists()).toBe(true)
+  })
 })

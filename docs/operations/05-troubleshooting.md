@@ -38,8 +38,9 @@ looks healthy, or some checks failed. The command's exit status follows: a FAIL 
 | `api-routing` | Fetches `/v1/admin/render/templates/custom.css?theme=default` on your public `BASE_URL` | WARN on 404 or 405: the same web-server fault, for file-shaped API paths. Not run when `document-root` warns |
 | `environment` | `APP_ENV` against the host in `BASE_URL` | WARN when a public host runs in anything but production mode |
 | `database` | Connects with the credentials in `.env` | FAIL, with the connection error |
+| `workspaces` | Turning workspaces on or off that has stopped halfway. The row appears only then, because content cannot be changed until it is finished | WARN when the next step only has to be run, naming the command. FAIL when a step failed or something is missing, and it says what |
 
-Four of those rows are conditional. `environment`, `document-root`, `asset-routing` and
+Five of those rows are conditional. `environment`, `document-root`, `asset-routing` and
 `api-routing` need a `.env` to read. The three web probes run only when `BASE_URL` names a public host — `localhost`,
 `127.0.0.1`, `::1`, `0.0.0.0` and any host ending in `.localhost`, `.local` or `.test` are treated
 as local and skipped — and they give no verdict at all when the host cannot be reached from the
@@ -165,6 +166,7 @@ restart, so restarting PHP is not a way to clear it.
 | An installed theme has no card any more, though nobody deleted it, and its files are gone from `themes/.installed/` | Something removed the files and left the theme's `.json` record | Bring `themes/` back from a backup, or put the theme's zip in place: `php glueful render:theme:replace <name> theme.zip`, which works without a card. If the record itself is damaged, the command says so, and only a backup helps |
 | A theme you deleted is back | Your project's code has its folder in `themes/`, and a deploy copied it again | Remove the folder from the project, then delete the theme once more |
 | You change files in `themes/<name>/` and nothing happens, also after `render:cache:clear` | The theme was replaced from a zip, so the site uses that version. The card says that your own copy is not used | Choose **Restore previous** in the card's menu to use your folder again: [themes](../concepts/04-themes.md) |
+| Nothing can be saved after you began to turn workspaces on, and `thallo:tenancy:status` says `reloading` | The last step has not been done. Up to 1.0.0-beta.121 it could not finish while Commerce or Payments was off, and did not say so | Update Thallo, restart PHP and the queue workers, then run `php glueful thallo:tenancy:enable` once more, or **Reload and continue** in **Settings › Workspaces**. Nothing is lost. If it stays, the command lists what is missing: [turn multi-workspace mode on](07-multi-site.md#turn-multi-workspace-mode-on) |
 | URLs in the admin and the media library carry an internal host instead of your domain | TLS or the host name is terminated at a proxy whose forwarded headers are not trusted | Set `TRUSTED_PROXIES` in `.env` to the proxy's addresses |
 | Canonical and Open Graph URLs are missing from the rendered site | `BASE_URL` is unset or still the bare `http://localhost` default, so Thallo omits absolute URLs rather than publishing localhost | Set `BASE_URL` to the canonical public origin; see [titles, descriptions, sitemaps and redirects](../guides/10-seo.md) |
 

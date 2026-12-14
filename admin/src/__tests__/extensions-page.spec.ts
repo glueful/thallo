@@ -275,6 +275,22 @@ describe('the Extensions page', () => {
     expect(inCard('[data-test="capability-summary"]')?.textContent?.trim()).toBe('Commerce is on.')
   })
 
+  it('says what could not join a workspace, though the capability is on', async () => {
+    const notice = 'Commerce works, but 2 products belong to no workspace and are not shown.'
+    serve({
+      [MANAGE]: manage(
+        commerce({
+          requested: true,
+          effective: true,
+          activation: record({ status: 'succeeded', result: { blocks_created: 20, notice } }),
+        }),
+      ),
+    })
+    await mountExtensions()
+    expect(inCard('[data-test="capability-summary"]')?.textContent).toContain('Commerce is on.')
+    expect(inCard('[data-test="capability-notice"]')?.textContent?.trim()).toBe(notice)
+  })
+
   it('a feature already on without an activation record says only that it is on', async () => {
     serve({ [MANAGE]: manage(commerce({ requested: true, effective: true, activation: null })) })
     await mountExtensions()
