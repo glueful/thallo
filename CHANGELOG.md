@@ -5,7 +5,10 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
-## [Unreleased]
+## [1.0.0-beta.122] - 2026-12-14 — Developer Preview
+
+Upload a theme in the admin, replace it with a newer version, go back, download it or delete it.
+Turning workspaces on no longer gets stuck, and a security fix closes a gap in the template rules.
 
 ### Added
 - **Upload a theme in the admin.** Site › Appearance has an Upload theme button. Choose the zip of a
