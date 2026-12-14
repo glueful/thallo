@@ -22,9 +22,7 @@ final class LivenessTest extends TestCase
 
     protected function tearDown(): void
     {
-        if (is_file($this->base . '/grandchild.pid')) {
-            @posix_kill((int) file_get_contents($this->base . '/grandchild.pid'), SIGKILL);
-        }
+        $this->killGrandchild();
         exec('rm -rf ' . escapeshellarg($this->base));
     }
 
@@ -33,7 +31,7 @@ final class LivenessTest extends TestCase
         $op = $this->runStandIn('sleep 30');
         $paths = new Paths($this->base);
         self::assertNull(Liveness::claimIfDead($op, $paths), 'the grandchild holds the lock and the group');
-        posix_kill((int) file_get_contents($this->base . '/grandchild.pid'), SIGKILL);
+        self::assertTrue($this->killGrandchild());
         $this->waitUntil(fn () => !Liveness::groupAlive($op['pgid']));
         self::assertNotNull(Liveness::claimIfDead($op, $paths), 'dead only once every descendant is gone');
     }
@@ -62,7 +60,7 @@ final class LivenessTest extends TestCase
         $now = $ops->current();
         self::assertNotSame(999_999, $now['pgid'], 'recovery recorded fresh ownership');
         self::assertNull(Liveness::claimIfDead($now, $paths), 'the grandchild keeps the recovery run alive');
-        posix_kill((int) file_get_contents($this->base . '/grandchild.pid'), SIGKILL);
+        self::assertTrue($this->killGrandchild());
         $this->waitUntil(fn () => !Liveness::groupAlive($now['pgid']));
         self::assertNotNull(Liveness::claimIfDead($now, $paths));
     }
@@ -78,6 +76,7 @@ final class LivenessTest extends TestCase
         self::assertSame('124', $code);
         self::assertLessThan(30, (int) $took, 'termination is bounded even when SIGTERM is ignored');
         $grandchild = (int) file_get_contents($this->base . '/grandchild.pid');
+        self::assertGreaterThan(0, $grandchild);
         self::assertFalse(posix_kill($grandchild, 0), 'the grandchild is gone');
     }
 
@@ -96,6 +95,13 @@ final class LivenessTest extends TestCase
             && (int) @file_get_contents($this->base . '/grandchild.pid') > 0);
         proc_close($p);
         return ['status' => 'running', 'pgid' => (int) file_get_contents($this->base . '/pgid')];
+    }
+
+    /** Pid 0, as an empty file reads, is the group of this very run: never signal it. */
+    private function killGrandchild(): bool
+    {
+        $pid = (int) @file_get_contents($this->base . '/grandchild.pid');
+        return $pid > 0 && @posix_kill($pid, SIGKILL);
     }
 
     private function fixture(string $name): string
