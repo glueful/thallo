@@ -162,6 +162,21 @@ final class CapabilitiesCommandsTest extends AppTestCase
         self::assertSame(ActivationStatus::SUCCEEDED, $this->store()->find(self::ID)->status);
     }
 
+    /** On, but with data that belongs to no workspace: the command ends by saying so. */
+    public function testEnableEndsWithWhatCouldNotBeDone(): void
+    {
+        $config = $this->tempExtensionsConfig([]);
+        $this->glueful(['thallo:capabilities:enable', self::ID, '--prepare'], $config);
+        $this->connection()->getPDO()->exec("UPDATE capability_activations SET result = result || "
+            . "'{\"notice\": \"2 products are not shown.\"}'::jsonb WHERE capability = 'thallo.commerce'");
+
+        [$code, $out] = $this->glueful(['thallo:capabilities:resume', self::ID], $config);
+
+        self::assertSame(0, $code, $out);
+        self::assertStringContainsString('Commerce is on.', $out);
+        self::assertStringContainsString('2 products are not shown.', $out);
+    }
+
     public function testStatusListsEveryActivationFeature(): void
     {
         $this->glueful(['thallo:capabilities:enable', self::ID, '--prepare'], $this->tempExtensionsConfig([]));

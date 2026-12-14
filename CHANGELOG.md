@@ -197,6 +197,26 @@ as the next release, never a mutated tag.
   move:** only those you turned Ken Burns on for, and never for a visitor who asks for less motion.
   To keep one still, set its Ken Burns to None. In your own theme, the drift is now on the `<img>`
   inside a `<picture>`, so do not place that `<img>` with a `transform`.
+- **Turning workspaces on finishes when Commerce or Payments is off.** It stayed at "reloading" for
+  ever, as both are off on a new site: nothing could be saved, and nothing said why. It now finishes
+  with either or both off. **If your site is stuck there,** update, restart PHP and the queue workers,
+  and run `php glueful thallo:tenancy:enable` once more, or choose Reload and continue under
+  Settings › Workspaces. Nothing is lost.
+- **Data from before workspaces joins the first one, also when Commerce was off.** Products and orders
+  that a switched-off Commerce had left in the database stayed without a workspace, so nobody saw
+  them. They now join the first workspace with the rest, or when you next switch Commerce on, if there
+  is no newer shop data yet that they clash with. Where there is, Commerce is on all the same and
+  nothing is moved: its card, the command and `php glueful thallo:tenancy:diagnose` say how many
+  belong to no workspace and are not shown. The same goes for payments. While Commerce or Payments has
+  never been on, `php glueful tenant:diagnose` warns that its tables do not exist, which is normal.
+- **Payments switched on after workspaces are guarded too.** The database now refuses a payment that
+  has no workspace, as it already did when Payments was on from the start. If the site's database user
+  may not add that check, Payments is on without it, and says so.
+- **Turning workspaces on says what it waits for.** When the last step cannot finish, the command, the
+  status, Settings › Workspaces and `php glueful thallo:doctor` name what is missing and what to do.
+  The command then exits with an error. Asking to cancel or to turn workspaces off at that point
+  names the way out. A confirm step that failed can be finished in the terminal too: run the command
+  with `--retry`, then with `--slug`, `--name` and `--owner` again.
 
 ### Security
 - **A template's `sort` filter takes no argument.** A template edited in the admin could pass the name
