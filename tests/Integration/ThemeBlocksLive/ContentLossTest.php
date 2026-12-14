@@ -548,9 +548,12 @@ final class ContentLossTest extends AppTestCase
         }
         $lock = preg_grep('/pg_advisory_xact_lock_shared|pg_locks/', $new);
         self::assertCount(1, preg_grep('/pg_advisory_xact_lock_shared/', $new));
-        // What is left is the comparison of the block templates: the choices, the block types, and the names of edits.
+        // What is left is the comparison of the block templates: the choices, the block types, which have an edit.
         foreach (array_diff($new, $lock) as $sql) {
-            self::assertMatchesRegularExpression('/\b(thallo_system_flags|settings|block_types|render_templates)\b/', $sql);
+            self::assertMatchesRegularExpression(
+                '/\b(thallo_system_flags|settings|block_types|render_templates)\b/',
+                $sql,
+            );
         }
 
         // Without a choice of another theme, nothing at all is different.
