@@ -333,7 +333,7 @@ describe('saving a theme', () => {
     await choose('aurora')
     await press(SAVE)
     expect(saves()).toHaveLength(3)
-    expect(said()).toContain('Please try again')
+    expect(said()).toContain('Press Save again')
     expect(isSaveOff()).toBe(false)
     await press(SAVE)
     expect(notify.success).toHaveBeenCalledOnce()
@@ -571,18 +571,132 @@ describe('saving a theme', () => {
     expect(saves()[1]).toMatchObject({ hide_blocks: 'search000001' })
   })
 
-  it('starts again where the search is gone before all places are shown', async () => {
+  it('never saves by Show all: a list that is too old ends, and Save makes a new one', async () => {
     const long = { totals: { seen: 60, drafts: 0, saved_sections: 0 } }
-    answers.save = [would(loss(long)), would(loss({ ...long, search: 'search000002' }))]
+    answers.save = [would(loss(long))]
     answers.rows = [gone()]
-    const { choose, press, tick, isTicked } = await open()
+    const { choose, press, tick, at, said, isSaveOff, isTicked } = await open()
     await choose('aurora')
     await press(SAVE)
     await tick()
     await press('content-loss-all')
+    expect(saves()).toHaveLength(1)
+    expect(said()).toContain('too old')
+    expect(said()).not.toContain('About us')
+    for (const name of ['content-loss-all', 'content-loss-again', 'content-loss-tick']) {
+      expect(at(name).exists(), name).toBe(false)
+    }
+    expect(isSaveOff()).toBe(false)
+    expect(at('content-loss-show').attributes('aria-label')).toBe('The list is too old')
+
+    answers.save = [would(loss({ ...long, search: 'search000002' }))]
+    await press(SAVE)
     expect(saves()).toHaveLength(2)
     expect(saves()[1]).not.toHaveProperty('hide_blocks')
+    expect(at('content-loss-note').text()).toContain('was made again')
     expect(isTicked()).toBe(false)
+  })
+
+  it('saves by itself only what there was when Save was pressed', async () => {
+    const late = pending()
+    const nothing = loss({ asks: false, totals: { seen: 0, drafts: 1, saved_sections: 0 } })
+    answers.save = [would(looking('search000001', 10)), would(looking('search000002', 5)), saved()]
+    answers.goOn = [gone(), late.promise]
+    const { choose, press, at } = await open()
+    await choose('aurora')
+    await press(SAVE)
+    await press('stub-logo') // tried out while it looks
+    late.answer(ok({ loss: nothing }))
+    await settle()
+    expect(saves()).toHaveLength(3)
+    expect(saves()[0]).toMatchObject({ site_logo: '' })
+    // Started again, and then confirmed: both are that one press.
+    expect(saves()[1]).toEqual(saves()[0])
+    expect(saves()[2]).toEqual({ ...saves()[0], hide_blocks: 'search000001' })
+    // What came later is still there, and unsaved.
+    expect(notify.success).toHaveBeenCalledOnce()
+    expect(at('appearance-tab-dirty-logos').exists()).toBe(true)
+    answers.save = [saved()]
+    await press(SAVE)
+    expect(saves()[3]).toMatchObject({ theme: 'aurora', site_logo: 'blob00000042' })
+  })
+
+  it('saves the form as it is by then, where Save is pressed after the tick', async () => {
+    answers.save = [would(loss()), saved()]
+    const { choose, press, tick } = await open()
+    await choose('aurora')
+    await press(SAVE)
+    await press('stub-logo')
+    await tick()
+    await press(SAVE)
+    expect(saves()[1]).toMatchObject({ site_logo: 'blob00000042', hide_blocks: 'search000001' })
+  })
+
+  it('says on every tab that a search failed', async () => {
+    const late = pending()
+    answers.save = [would(looking('search000001', 10))]
+    answers.goOn = [late.promise]
+    const { page, choose, press, at } = await open()
+    const icon = () =>
+      page
+        .findAllComponents({ name: 'UButton' })
+        .concat(page.findAllComponents({ name: 'Button' }))
+        .find((button) => button.attributes('data-test') === 'content-loss-show')
+        ?.props('icon')
+    const why = () => document.getElementById(at(SAVE).attributes('aria-describedby')!)!.textContent
+    await choose('aurora')
+    await press(SAVE)
+    nav.route.query = { tab: 'design' }
+    await settle()
+    expect(at('content-loss-show').attributes('aria-label')).toBe('Looking for content…')
+    const searching = icon()
+    late.answer(no(500, 'Broken.'))
+    await settle()
+    expect(at('content-loss-show').attributes('aria-label')).toBe('Could not finish looking')
+    expect(why()).toContain('could not finish')
+    expect(notify.warning).toHaveBeenCalledExactlyOnceWith('Could not finish looking', 'Broken.')
+    expect(nav.route.query).toEqual({ tab: 'design' })
+
+    // And that there is a list. On a phone the button has no words, so its icon differs as well.
+    const failed = icon()
+    answers.goOn = [ok({ loss: loss() })]
+    await press('content-loss-again')
+    expect(at('content-loss-show').attributes('aria-label')).toBe('See what disappears')
+    expect(notify.warning).toHaveBeenCalledTimes(2)
+    const icons = [searching, failed, icon()]
+    expect(icons).not.toContain(undefined)
+    expect(new Set(icons).size).toBe(3)
+  })
+
+  it('keeps the way to the notice while it has a problem to tell of', async () => {
+    const nothing = () => would(loss({ asks: false }))
+    answers.save = [nothing(), nothing(), nothing()]
+    const { choose, press, at, isSaveOff } = await open()
+    await choose('aurora')
+    await press(SAVE)
+    expect(isSaveOff()).toBe(false)
+    expect(at('content-loss-show').exists()).toBe(true)
+  })
+
+  it('does not take whoever is typing to the list', async () => {
+    const late = pending()
+    answers.save = [late.promise]
+    const { page, choose, press, at } = await open()
+    await choose('aurora')
+    nav.route.query = { tab: 'design' }
+    await settle()
+    await press(SAVE)
+    const field = document.createElement('input')
+    page.element.appendChild(field)
+    field.focus()
+    late.answer(would(loss()))
+    await settle()
+    expect(document.activeElement).toBe(field)
+    expect(nav.route.query).toEqual({ tab: 'design' })
+    expect(at('content-loss-show').exists()).toBe(true)
+    expect(notify.warning).toHaveBeenCalledOnce()
+    await press('content-loss-show')
+    expect(document.activeElement).toBe(at('content-loss').element)
   })
 })
 
@@ -621,12 +735,12 @@ describe('the notice', () => {
       }),
     )
     expect(rows[0]).toContain('About us')
-    expect(rows[0]).toContain('Page')
+    expect(rows[0]).toContain('Published')
     expect(rows[0]).toContain('Card, Nest')
     expect(rows[1]).toMatch(/Post.*Layout/)
     expect(rows[2]!.match(/Header/g)).toHaveLength(1)
     expect(rows[3]!.match(/Footer/g)).toHaveLength(1)
-    expect(rows[4]).toContain(`Scheduled page, ${when.replace(/\s+/g, ' ')}`)
+    expect(rows[4]).toContain(`Scheduled for ${when.replace(/\s+/g, ' ')}`)
     expect(rows[5]).toMatch(/Ideas.*Draft/)
     expect(rows[6]).toMatch(/Hero.*Saved section/)
     expect(rows[7]).toMatch(/Deleted.*Saved section/)
@@ -645,6 +759,20 @@ describe('the notice', () => {
     expect(notice.text()).toContain('not visible to visitors now (3)')
     // The site has one language: none is named.
     expect(notice.text()).not.toContain('English')
+  })
+
+  it('can say it in the words of another change, and takes places that look the same', async () => {
+    const said = vi.spyOn(console, 'warn')
+    const { notice, rows } = await show(loss({ rows: [row(), row()] }), {
+      what: 'The new version lacks the Card block.',
+      later: 'Restore the old version to get it back.',
+    })
+    expect(rows).toHaveLength(2)
+    expect(notice.text()).toContain('The new version lacks the Card block.')
+    expect(notice.text()).toContain('Restore the old version to get it back.')
+    expect(notice.text()).not.toMatch(/This theme does not|choose a theme/)
+    expect(said.mock.calls.flat().join()).not.toContain('Duplicate keys')
+    said.mockRestore()
   })
 
   it('names the language where the site has more than one', async () => {

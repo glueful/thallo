@@ -7,6 +7,12 @@ import { placesIn, type ContentLoss, type ContentLossRow } from '@/queries/conte
 
 const props = defineProps<{
   loss: ContentLoss
+  /** What it is about, where "This theme does not show …" is not it. */
+  what?: string
+  /** How the content comes back, where that is not by choosing a theme. */
+  later?: string
+  /** The list cannot be used any more: only that is said. */
+  old?: boolean
   /** What is different about this list, for whoever agreed to one before. */
   note?: string
   /** Why it did not go on. */
@@ -62,21 +68,31 @@ const places = computed(() => placesIn(props.loss) - props.loss.rows_hidden)
 const count = (number: number, what: string) => `${number} ${what}${number === 1 ? '' : 's'}`
 const names = computed(() => Object.values(props.loss.blocks).map((name) => `“${name}”`))
 const headline = computed(() => {
+  if (props.old) return 'This list is too old.'
   if (!props.loss.complete) {
     return props.problem
       ? 'Thallo could not look through all of your content.'
       : 'Looking for content that this theme would hide…'
   }
+  if (props.what !== undefined) return props.what
   return names.value.length === 1
     ? `This theme does not show the ${names.value[0]} block.`
     : `This theme does not show these blocks: ${names.value.join(', ')}.`
 })
 
+const later = computed(
+  () =>
+    props.later ??
+    `It shows again when you choose a theme that has ${names.value.length === 1 ? 'this block' : 'these blocks'}.`,
+)
+
+const isList = computed(() => props.loss.complete && !props.old)
 const lists = computed(() => {
+  if (!isList.value) return []
   const { totals, rows } = props.loss
   return [
     {
-      title: `What visitors would no longer see (${totals.seen})`,
+      title: `What visitors would not see (${totals.seen})`,
       rows: rows.filter((row) => row.seen),
     },
     {
@@ -102,9 +118,9 @@ function when(date: string): string {
 function kind(row: ContentLossRow): string | null {
   switch (row.source) {
     case 'entry_published':
-      return 'Page'
+      return 'Published'
     case 'entry_draft':
-      return row.scheduled_for ? `Scheduled page, ${when(row.scheduled_for)}` : 'Draft'
+      return row.scheduled_for ? `Scheduled for ${when(row.scheduled_for)}` : 'Draft'
     case 'layout':
       return 'Layout'
     case 'saved_section':
@@ -132,11 +148,10 @@ const about = (row: ContentLossRow) => [kind(row), language(row)].filter(Boolean
       <p v-if="note" role="status" class="font-medium wrap-anywhere" data-test="content-loss-note">
         {{ note }}
       </p>
-      <p v-if="loss.complete && loss.asks">
+      <p v-if="isList && loss.asks">
         {{ names.length === 1 ? 'It is' : 'They are' }} used in
-        {{ count(loss.totals.seen, 'place') }} that visitors see. The content is not deleted: it
-        shows again when you choose a theme that has
-        {{ names.length === 1 ? 'this block' : 'these blocks' }}.
+        {{ count(loss.totals.seen, 'place') }} that visitors see now, or will see when a scheduled
+        draft is published. The content is not deleted. {{ later }}
       </p>
     </div>
 
@@ -167,9 +182,10 @@ const about = (row: ContentLossRow) => [kind(row), language(row)].filter(Boolean
       <div v-for="(list, i) in lists" :key="list.title" class="space-y-1.5">
         <p :id="`${id}-list-${i}`" class="font-medium">{{ list.title }}</p>
         <ul :aria-labelledby="`${id}-list-${i}`" class="space-y-2">
+          <!-- By its place in the list, which only grows: two places can look the same. -->
           <li
-            v-for="row in list.rows"
-            :key="`${row.source}:${row.id}:${row.locale}`"
+            v-for="(row, at) in list.rows"
+            :key="at"
             class="wrap-anywhere"
             data-test="content-loss-row"
           >
@@ -194,7 +210,7 @@ const about = (row: ContentLossRow) => [kind(row), language(row)].filter(Boolean
         </ul>
       </div>
     </div>
-    <p v-if="loss.complete && loss.rows_hidden > 0" class="text-muted">
+    <p v-if="isList && loss.rows_hidden > 0" class="text-muted">
       {{
         loss.rows_hidden === 1
           ? '1 place is not listed'
@@ -224,7 +240,7 @@ const about = (row: ContentLossRow) => [kind(row), language(row)].filter(Boolean
     />
 
     <UCheckbox
-      v-if="loss.complete && loss.asks"
+      v-if="isList && loss.asks"
       v-model="hide"
       label="Hide these blocks from visitors"
       data-test="content-loss-tick"

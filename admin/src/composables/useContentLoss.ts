@@ -22,11 +22,20 @@ const isSameList = (a: ContentLoss, b: ContentLoss) => {
   return shown(a) === shown(b)
 }
 
+/** `old`: the list cannot be gone on with. `stopped`: it is complete, and the change did not get through. */
+export type ContentLossStage = 'searching' | 'failed' | 'ready' | 'old' | 'stopped'
+
 /**
- * @param makeAgain makes the change again, as it was asked for, with this confirmation: null where the search is
- *        gone and has to be started again, else of a complete one in which visitors lose nothing
+ * @param makeAgain makes the change again, exactly as it was asked for, with this confirmation: null where the
+ *        search is gone and has to be started again, else of a complete one in which visitors lose nothing
+ * @param ended the search has ended by itself, with a list to agree to or a problem; not told where it goes on
+ * @param button what its owner presses for the change
  */
-export function useContentLoss(makeAgain: (confirmation: string | null) => void) {
+export function useContentLoss(
+  makeAgain: (confirmation: string | null) => void,
+  ended: () => void = () => {},
+  button = 'Save',
+) {
   const loss = shallowRef<ContentLoss | null>(null)
   /** "Hide these blocks from visitors": of the list that is shown, so another one clears it. */
   const hide = ref(false)
@@ -35,6 +44,8 @@ export function useContentLoss(makeAgain: (confirmation: string | null) => void)
   /** Why it did not go on. */
   const problem = ref('')
   const isLoadingRows = ref(false)
+  /** The server has let go of the list. */
+  const isOld = ref(false)
   /** How many of the places were asked for. */
   const asked = ref(0)
 
@@ -48,15 +59,24 @@ export function useContentLoss(makeAgain: (confirmation: string | null) => void)
 
   /** What to send with the change; null where there is nothing to confirm, or nobody has yet. */
   const confirmation = computed(() =>
-    loss.value?.complete && (!loss.value.asks || hide.value) ? loss.value.search : null,
+    loss.value?.complete && !isOld.value && (!loss.value.asks || hide.value)
+      ? loss.value.search
+      : null,
   )
   /** The change cannot be made as things are. */
-  const isWaiting = computed(() => loss.value !== null && confirmation.value === null)
-  const isShown = computed(
-    () => loss.value !== null && (isWaiting.value || loss.value.asks || problem.value !== ''),
+  const isWaiting = computed(
+    () => loss.value !== null && !isOld.value && confirmation.value === null,
   )
+  /** null where there is nothing to show. */
+  const stage = computed((): ContentLossStage | null => {
+    if (loss.value === null) return null
+    if (isOld.value) return 'old'
+    if (!loss.value.complete) return problem.value === '' ? 'searching' : 'failed'
+    if (loss.value.asks) return 'ready'
+    return problem.value === '' ? null : 'stopped'
+  })
   const hasMore = computed(() => {
-    if (!loss.value?.complete) return false
+    if (!loss.value?.complete || isOld.value) return false
     const places = placesIn(loss.value)
     return asked.value < places && loss.value.rows_hidden < places
   })
@@ -74,6 +94,7 @@ export function useContentLoss(makeAgain: (confirmation: string | null) => void)
     hide.value = false
     note.value = ''
     problem.value = ''
+    isOld.value = false
     isGone = false
     agreedTo = null
   }
@@ -85,6 +106,11 @@ export function useContentLoss(makeAgain: (confirmation: string | null) => void)
     wasStartedAgain = false
     problem.value = ''
     if (hide.value) agreedTo = loss.value
+    if (isOld.value) {
+      const before = agreedTo
+      clear()
+      agreedTo = before
+    }
   }
 
   /**
@@ -124,8 +150,7 @@ export function useContentLoss(makeAgain: (confirmation: string | null) => void)
     } else if (tries++ < MOST_TRIES) {
       makeAgain(found.search)
     } else {
-      problem.value =
-        'Your content is being changed just now, so the theme was left as it was. Please try again.'
+      problem.value = `Your content is being changed just now, so nothing was saved. Press ${button} again.`
     }
   }
 
@@ -143,29 +168,43 @@ export function useContentLoss(makeAgain: (confirmation: string | null) => void)
         return
       }
     }
+    if (from === round && stage.value !== null) ended()
   }
 
+  const statusOf = (error: unknown) => (error instanceof ApiError ? error.status : 0)
+  const reasonOf = (error: unknown) =>
+    statusOf(error) === 0 ? 'The server did not answer.' : (error as ApiError).message
+
   function failed(error: unknown): void {
-    const status = error instanceof ApiError ? error.status : 0
+    const status = statusOf(error)
     if (status === 404 && !wasStartedAgain) {
       startAgain()
       return
     }
     isGone = status === 404
-    problem.value = status === 0 ? 'The server did not answer.' : (error as ApiError).message
+    problem.value = reasonOf(error)
+    ended()
   }
 
   function startAgain(): void {
     wasStartedAgain = true
     isGone = true
-    if (hide.value) agreedTo = loss.value
-    hide.value = false
     problem.value = ''
     loss.value = { ...loss.value!, complete: false, progress: 0, rows: [] }
     makeAgain(null)
   }
 
-  /** After a problem. */
+  /** Nothing is made again for it: whoever only wanted to read the list did not ask for the change. */
+  function becomeOld(): void {
+    if (hide.value) agreedTo = loss.value
+    hide.value = false
+    note.value = ''
+    isOld.value = true
+    problem.value = `It can no longer be used, and nothing was saved. Press ${button} for a new one.`
+    ended()
+  }
+
+  /** After a search that failed. */
   function tryAgain(): void {
     if (isGone) startAgain()
     else void search()
@@ -193,7 +232,8 @@ export function useContentLoss(makeAgain: (confirmation: string | null) => void)
     } catch (error) {
       if (from !== round || mine.signal.aborted) return
       isLoadingRows.value = false
-      failed(error)
+      if (statusOf(error) === 404) becomeOld()
+      else problem.value = reasonOf(error)
     }
   }
 
@@ -204,7 +244,7 @@ export function useContentLoss(makeAgain: (confirmation: string | null) => void)
     problem,
     confirmation,
     isWaiting,
-    isShown,
+    stage,
     hasMore,
     isLoadingRows,
     round: () => round,

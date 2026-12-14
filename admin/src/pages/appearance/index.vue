@@ -627,7 +627,12 @@ appearanceChanges.onChange((change) => {
 // ── A theme that would hide published content ──────────────────────────────────────────────────
 // Such a save is refused with the list of what would disappear. The list belongs to the chosen theme: with
 // another one all of it ends, and the next save asks anew. The rest of the form is not touched by it.
-const contentLoss = useContentLoss((confirmation) => void store(confirmation))
+const contentLoss = useContentLoss(
+  (confirmation) => void store(confirmation),
+  () => {
+    if (tab.value !== 'theme') sayLoss()
+  },
+)
 const lossNotice = useTemplateRef('lossNotice')
 watch(
   () => form.theme,
@@ -645,18 +650,63 @@ async function showLoss(): Promise<void> {
   await nextTick()
   lossNotice.value?.focus()
 }
-const lossLabel = computed(() =>
-  contentLoss.loss.value?.complete ? 'See what disappears' : 'Looking for content…',
-)
+/** What the button beside Save says of it on every tab; on a phone only its icon and colour do. */
+const LOSS = {
+  searching: {
+    label: 'Looking for content…',
+    icon: 'i-lucide-loader-circle',
+    color: 'neutral',
+    why: 'Thallo is still looking for content that this theme would hide.',
+  },
+  failed: {
+    label: 'Could not finish looking',
+    icon: 'i-lucide-circle-x',
+    color: 'error',
+    why: 'Thallo could not finish looking for content that this theme would hide. Try again on the Theme tab.',
+  },
+  ready: {
+    label: 'See what disappears',
+    icon: 'i-lucide-triangle-alert',
+    color: 'warning',
+    why: 'First tick “Hide these blocks from visitors” on the Theme tab.',
+  },
+  old: { label: 'The list is too old', icon: 'i-lucide-clock-alert', color: 'error', why: '' },
+  stopped: { label: 'Nothing was saved', icon: 'i-lucide-circle-x', color: 'error', why: '' },
+} as const
+const lossState = computed(() => {
+  const { stage, isWaiting, problem } = contentLoss
+  return stage.value !== null && (isWaiting.value || problem.value !== '')
+    ? LOSS[stage.value]
+    : null
+})
+/** For whoever does not see the notice. */
+function sayLoss(): void {
+  if (lossState.value === null) return
+  warning(lossState.value.label, contentLoss.problem.value || lossState.value.why)
+}
+/** Nobody is taken away from a field by an answer that comes late. */
+const isTyping = () =>
+  document.activeElement?.matches(
+    'textarea, select, [contenteditable="true"], input:not([type="checkbox"], [type="radio"])',
+  ) === true
 const liveCard = computed(() => themeCards.value.find((card) => card.name === data.value?.theme))
 function keepLiveTheme(): void {
   form.theme = liveCard.value!.name
   void focusGallery()
 }
 
+/** The form as it was when Save was pressed: all that this press saves, however long it takes. */
+const whatToSave = () => ({
+  body: savePayload(),
+  sent: payload(),
+  brands: submission(brandRows.value, storedBrands.value),
+})
+let asked: ReturnType<typeof whatToSave> | null = null
+
 async function onSave(): Promise<void> {
   if (contentLoss.isWaiting.value) return
   contentLoss.pressed()
+  asked = whatToSave()
   await store(contentLoss.confirmation.value, true)
 }
 
@@ -665,15 +715,15 @@ async function onSave(): Promise<void> {
  * @param isPressed false where it goes on by itself: then the focus stays where its owner is by now
  */
 async function store(confirmation: string | null, isPressed = false): Promise<void> {
+  if (asked === null) return
+  const { body, sent, brands } = asked
   const round = contentLoss.round()
   errorTabs.value = new Set()
   brandError.value = null
   themeError.value = null
-  const sent = payload() // the form as it was when Save was pressed
-  const brands = submission(brandRows.value, storedBrands.value)
   try {
     const result = await save.mutateAsync({
-      ...savePayload(),
+      ...body,
       ...(confirmation === null ? {} : { hide_blocks: confirmation }),
     })
     contentLoss.clear()
@@ -699,7 +749,11 @@ async function store(confirmation: string | null, isPressed = false): Promise<vo
   } catch (e) {
     const isListed = tabs.value.includes('theme')
     if (isListed && contentLoss.take(e, round)) {
-      if (contentLoss.isShown.value && (isPressed || isFocusLost())) await showLoss()
+      const { stage } = contentLoss
+      const isTheirs = isPressed ? !isTyping() : tab.value === 'theme' && isFocusLost()
+      if (stage.value !== null && isTheirs) await showLoss()
+      // One that is started again by itself is still the same search.
+      else if (isPressed || (stage.value !== 'searching' && tab.value !== 'theme')) sayLoss()
       return
     }
     if (contentLossOf(e) !== null) {
@@ -731,22 +785,24 @@ async function store(confirmation: string | null, isPressed = false): Promise<vo
       <UDashboardNavbar title="Appearance">
         <template #right>
           <NotLoaded v-if="status === 'error' && !data" />
-          <template v-if="contentLoss.isWaiting.value">
+          <template v-if="lossState">
             <UButton
-              icon="i-lucide-triangle-alert"
-              color="warning"
+              :icon="lossState.icon"
+              :color="lossState.color"
               variant="ghost"
-              :label="lossLabel"
-              :aria-label="lossLabel"
-              :ui="{ label: 'hidden sm:inline' }"
+              :label="lossState.label"
+              :aria-label="lossState.label"
+              :ui="{
+                label: 'hidden sm:inline',
+                leadingIcon:
+                  contentLoss.stage.value === 'searching'
+                    ? 'animate-spin motion-reduce:animate-none'
+                    : '',
+              }"
               data-test="content-loss-show"
               @click="() => void showLoss()"
             />
-            <span id="appearance-save-why-not" class="sr-only">{{
-              contentLoss.loss.value?.complete
-                ? 'First tick “Hide these blocks from visitors” on the Theme tab.'
-                : 'Thallo is still looking for content that this theme would hide.'
-            }}</span>
+            <span id="appearance-save-why-not" class="sr-only">{{ lossState.why }}</span>
           </template>
           <UChip :show="dirty" color="warning" size="sm">
             <UButton
@@ -877,11 +933,12 @@ async function store(confirmation: string | null, isPressed = false): Promise<vo
                       {{ themeError }}
                     </p>
                     <ContentLossNotice
-                      v-if="contentLoss.isShown.value && contentLoss.loss.value"
+                      v-if="contentLoss.stage.value && contentLoss.loss.value"
                       ref="lossNotice"
                       v-model:hide="contentLoss.hide.value"
                       class="mt-4"
                       :loss="contentLoss.loss.value"
+                      :old="contentLoss.stage.value === 'old'"
                       :note="contentLoss.note.value"
                       :problem="contentLoss.problem.value"
                       :more="contentLoss.hasMore.value"
