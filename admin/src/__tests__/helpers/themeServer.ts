@@ -45,6 +45,7 @@ export function review(more: Partial<ThemeReview> = {}): ThemeReview {
     goes_live_on: [],
     screenshot: null,
     disappears: null,
+    keeps_current: more.action === 'replace' ? true : null,
     ...more,
   }
 }

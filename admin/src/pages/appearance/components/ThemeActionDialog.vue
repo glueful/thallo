@@ -120,7 +120,7 @@ async function make(goesOn?: { hide: string | null }): Promise<void> {
     // It may have been done, so the page shows how things are, and this what doing it now would do.
     readAgain()
     await look(message.value)
-  } else if (made !== null && made !== 'changed') {
+  } else if (made !== null && made !== 'changed' && made !== 'listed') {
     unsure.value = false
     left.value = ('left_behind' in made && made.left_behind) || ''
     emit('done', { live: wasLive, left: left.value || null })
@@ -130,7 +130,7 @@ async function make(goesOn?: { hide: string | null }): Promise<void> {
     }
     show(null)
   }
-  const isListed = made === 'changed' || contentLoss.stage.value === 'searching'
+  const isListed = made === 'changed' || made === 'listed'
   if (isListed && (await panel.value?.focusLoss())) return
   await keepFocus(button.value?.$el)
 }
@@ -249,8 +249,10 @@ const label = computed(() =>
           />
         </div>
         <p v-else-if="!isDelete && review.installable" class="text-sm text-default wrap-anywhere">
-          This is the version you had before{{ card.version ? ` ${card.version}` : '' }}. The one
-          you have now is kept, so “Restore previous” can undo this as well.
+          This is the version you had before{{ card.version ? ` ${card.version}` : '' }}.
+          <template v-if="review.keeps_current !== false"
+            >The one you have now is kept, so “Restore previous” can undo this as well.</template
+          >
         </p>
       </ThemeReviewPanel>
       <p v-else role="status" class="py-6 text-sm text-muted">

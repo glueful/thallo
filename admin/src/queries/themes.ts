@@ -83,6 +83,11 @@ export interface ThemeReview {
   screenshot: string | null
   /** The content that visitors would lose, perhaps not looked for to the end yet; null: they lose none. */
   disappears: ContentLoss | null
+  /**
+   * Whether the version of now is kept, so that "Restore previous" brings exactly that one back. Nothing is said
+   * of it where that means nothing.
+   */
+  keeps_current?: boolean | null
 }
 
 /** Why a theme was not uploaded, reviewed or changed. */

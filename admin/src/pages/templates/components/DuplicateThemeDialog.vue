@@ -2,7 +2,7 @@
 // Duplicate a theme: its files are copied on the server under a new name. The server reviews the copy
 // first. With nothing in the way that is not seen: one button, one step. Where the name is in use, or
 // something of the copy would surprise, the review is shown and the same button confirms it.
-import { computed, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { copyTheme, reviewThemeCopy, themeRefusal, type ThemeReview } from '@/queries/themes'
 import { useThemeConfirmation } from '@/composables/useThemeConfirmation'
 import { isRefused, liveOn } from '@/utils/themeReview'
@@ -113,7 +113,8 @@ async function look(why = ''): Promise<boolean> {
 }
 
 async function lookAgain(): Promise<void> {
-  isShown.value = await look('Something changed meanwhile. Look at this again, and confirm it.')
+  const isMine = await look('Something changed meanwhile. Look at this again, and confirm it.')
+  if (isMine) isShown.value = true // another name may have a review on the screen by now
 }
 
 const panel = useTemplateRef('panel')
@@ -134,11 +135,9 @@ async function submit(): Promise<void> {
 async function make(goesOn?: { hide: string | null }): Promise<void> {
   const wasLive = isLive.value
   const made = await confirm(copyTheme, goesOn)
-  if (made === 'changed') {
-    isShown.value = true
-  } else if (made === 'again') {
+  if (made === 'again') {
     await lookAgain()
-  } else if (made !== null) {
+  } else if (made !== null && made !== 'changed' && made !== 'listed') {
     unsure.value = false
     name.value = ''
     startOver()
@@ -146,8 +145,11 @@ async function make(goesOn?: { hide: string | null }): Promise<void> {
     emit('created', { ...made, live: wasLive })
     return
   }
-  const isListed = made === 'changed' || contentLoss.stage.value === 'searching'
-  if (contentLoss.stage.value !== null) isShown.value = true
+  const isListed = made === 'changed' || made === 'listed'
+  if (isListed) {
+    isShown.value = true
+    await nextTick() // the review may not have been on the screen
+  }
   if (isListed && (await panel.value?.focusLoss())) return
   await keepFocus(button.value?.$el)
 }

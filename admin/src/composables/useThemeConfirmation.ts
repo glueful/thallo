@@ -101,13 +101,13 @@ export function useThemeConfirmation({ onTaken, renew, goOn, button }: Dialog) {
   /**
    * @param goesOn for what goes on by itself after a press: it sends what was confirmed then, whatever was
    *        ticked since, with this as what confirms its list
-   * @returns what was made; 'changed' when a new review is on the screen; 'again' when one has to be asked
-   *          for; null when the same one can be confirmed again, or when the page was left
+   * @returns what was made; 'changed' when a new review is on the screen; 'listed' when there is a list with
+   *          the same review; 'again' when one has to be asked for; null when the same one can be confirmed again, or when the page was left
    */
   async function confirm<T extends ChangedThemes>(
     send: (token: string, live: boolean, hide: string | null) => Promise<T>,
     goesOn?: { hide: string | null },
-  ): Promise<T | 'changed' | 'again' | null> {
+  ): Promise<T | 'changed' | 'listed' | 'again' | null> {
     if (confirming.value) return null
     if (goesOn === undefined) {
       if (!mayBeConfirmed.value) return null
@@ -144,8 +144,10 @@ export function useThemeConfirmation({ onTaken, renew, goOn, button }: Dialog) {
       }
       say(LOOKED_AGAIN)
       contentLoss.take(error, round)
-      return null
+      // Where nothing is asked it goes on by itself, and there is no list.
+      return contentLoss.stage.value === null ? null : 'listed'
     }
+    contentLoss.take(error, round) // a search that is gone is not waited for
     if (refused.status === 409 && refused.reason === 'changed') {
       if (refused.review === null) {
         say(refused.message)

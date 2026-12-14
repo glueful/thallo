@@ -223,6 +223,7 @@ describe('Replace', () => {
               { workspace: workspace('Blog'), files: ['entry.twig'], more: 0 },
             ],
             notices: ['The version that was in use is no longer on the server.'],
+            keeps_current: false,
             conflicts: [conflict],
           }),
         }),
@@ -1477,6 +1478,159 @@ describe('content that would disappear', () => {
       ])
     },
   )
+
+  it.each([
+    ['busy', () => refusal(409, 'busy', 'Another theme is being changed.')],
+    ['lock', () => refusal(503, 'lock', 'The database could not keep others out.')],
+    [
+      'no answer',
+      () => {
+        throw new TypeError('Failed to fetch')
+      },
+    ],
+  ])(
+    'does not wait for a search that is gone, where starting it again ends in %s',
+    async (_, end) => {
+      const answers = [() => wouldHide(searching(), null), end, changed]
+      const server = themeServer({
+        [RESTORE_REVIEW]: () => ok({ review: previous(null) }),
+        [RESTORE]: () => answers.shift()!(),
+        [GO_ON('search000001')]: gone,
+      })
+      const w = await openRestore()
+      await press('theme-live-tick')
+      await press('theme-action')
+      expect(server.to(RESTORE)).toHaveLength(2)
+      expect(q('content-loss')).toBeNull()
+      expect(q('theme-confirm-message')).not.toBeNull()
+      expect(isOff('theme-action')).toBe(false)
+      await press('theme-action')
+      expect(server.to(RESTORE)[2]!.body).toEqual({ review: 'restore-1', live: true })
+      expect(w.emitted('done')).toHaveLength(1)
+    },
+  )
+
+  it('goes on with its new review where the same name is typed again', async () => {
+    const next = pending()
+    const server = themeServer({
+      [GO_ON('search000001')]: gone,
+      [`POST /themes/uploads/${ID}/review`]: () => next.promise,
+    })
+    await openInstall({ ...goingLive, disappears: searching() })
+    for (const name of ['aurora ', 'aurora']) {
+      const input = q('theme-name') as HTMLInputElement
+      input.value = name
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flushPromises()
+    }
+    next.answer(
+      ok({ review: review({ token: 'token-2', ...goingLive, disappears: contentLoss() }) }),
+    )
+    await flushPromises()
+    expect(server.to(`POST /themes/uploads/${ID}/review`)).toHaveLength(1)
+    expect(q('content-loss-tick')).not.toBeNull()
+  })
+
+  it('promises the version of now back only where it is kept', async () => {
+    for (const keeps_current of [false, null, undefined]) {
+      themeServer({
+        [REPLACE_REVIEW]: () => ok({ review: replacement(contentLoss(), { keeps_current }) }),
+      })
+      const w = await openReplace()
+      expect(q('theme-keeps')).toBeNull()
+      expect(q('content-loss')!.textContent).not.toContain('restore the previous version')
+      expect(q('content-loss')!.textContent).toContain(
+        'It shows again when a theme that has this block is used.',
+      )
+      w.unmount()
+    }
+    themeServer({
+      [RESTORE_REVIEW]: () => ok({ review: previous(contentLoss(), { keeps_current: false }) }),
+    })
+    await openRestore()
+    expect(said()).not.toContain('can undo this')
+    expect(said()).not.toContain('if you restore again')
+  })
+
+  it('gets the focus where it comes without a review, complete or not', async () => {
+    for (const found of [searching(), contentLoss()]) {
+      themeServer({
+        [RESTORE_REVIEW]: () => ok({ review: previous(null) }),
+        [RESTORE]: () => wouldHide(found, null),
+        [GO_ON('search000001')]: () => new Promise(() => {}),
+      })
+      const w = await openRestore()
+      await press('theme-live-tick')
+      await press('theme-action')
+      expect(document.activeElement).toBe(q('content-loss'))
+      w.unmount()
+    }
+  })
+
+  const REVIEW_COPY = 'POST /themes/duplicate/review'
+  const copyOf = (destination: string, more: Partial<ThemeReview> = {}) =>
+    review({ action: 'duplicate', destination, source: 'aurora', token: destination, ...more })
+  async function openDuplicate() {
+    mount(DuplicateThemeDialog, {
+      props: { open: true, from: 'aurora' },
+      attachTo: document.body,
+      global: global(),
+    })
+    await flushPromises()
+  }
+  async function copyTo(name: string) {
+    const input = q('clone-theme-name') as HTMLInputElement
+    input.value = name
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flushPromises()
+    await press('clone-theme-submit')
+  }
+
+  it('gets the focus in Duplicate too, where no review was shown before', async () => {
+    themeServer({
+      [REVIEW_COPY]: () => ok({ review: copyOf('copy') }),
+      'POST /themes': () => wouldHide(contentLoss(), null),
+    })
+    await openDuplicate()
+    await copyTo('copy')
+    expect(q('content-loss')).not.toBeNull()
+    expect(document.activeElement).toBe(q('content-loss'))
+  })
+
+  it('keeps the review of another name in Duplicate when the late one of the first arrives', async () => {
+    const late = pending()
+    const reviews = [
+      () => ok({ review: copyOf('copy', { ...goingLive, disappears: searching() }) }),
+      () => late.promise,
+      () => ok({ review: copyOf('other', { ...goingLive, disappears: contentLoss() }) }),
+    ]
+    themeServer({ [REVIEW_COPY]: () => reviews.shift()!(), [GO_ON('search000001')]: gone })
+    await openDuplicate()
+    await copyTo('copy')
+    expect(reviews).toHaveLength(1)
+    await copyTo('other')
+    expect(q('content-loss-tick')).not.toBeNull()
+    late.answer(ok({ review: copyOf('copy') }))
+    await flushPromises()
+    expect(q('content-loss-tick')).not.toBeNull()
+  })
+
+  it('says it where the search ends with nothing to ask', async () => {
+    const found = pending()
+    themeServer({
+      [RESTORE_REVIEW]: () => ok({ review: previous(searching()) }),
+      [GO_ON('search000001')]: () => found.promise,
+    })
+    await openRestore()
+    const status = q('theme-loses-nothing')!
+    expect(status.getAttribute('role')).toBe('status')
+    expect(status.textContent!.trim()).toBe('')
+    found.answer(ok({ loss: harmless() }))
+    await flushPromises()
+    // The same element: one that comes with its words is not read out.
+    expect(q('theme-loses-nothing')).toBe(status)
+    expect(status.textContent).toContain('Visitors would lose no content.')
+  })
 
   it('shows what a workspace that is not active would lose as the other warnings', async () => {
     const resting =

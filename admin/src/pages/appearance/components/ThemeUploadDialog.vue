@@ -107,10 +107,6 @@ const title = computed(() => {
   if (props.replaces) return `Replace ${props.replaces.title}`
   return review.value ? 'Install a new theme' : 'Upload a theme'
 })
-/** Where the version of now is not there any more, a notice says what is kept; the other ones do not touch it. */
-const isKept = computed(
-  () => review.value?.notices.every((notice) => notice.includes(' is not active now ')) === true,
-)
 const label = computed(() => {
   const isLive = review.value !== null && liveOn(review.value).length > 0
   if (props.replaces) return isLive ? 'Replace live theme' : 'Replace theme'
@@ -226,10 +222,12 @@ function stopAsking(): void {
 }
 
 function onName(typed: string): void {
+  const wanted = typed.trim()
+  const isSame = wanted === name.value.trim()
   name.value = typed
+  if (isSame) return // what was asked about it still counts
   stopAsking()
   say()
-  const wanted = typed.trim()
   if (wanted === review.value?.destination) {
     if (contentLoss.loss.value === null) beginLoss() // it ended with the other name
     return
@@ -318,7 +316,7 @@ async function make(goesOn?: { hide: string | null }): Promise<void> {
     name.value = review.value!.destination
   } else if (made === 'again') {
     await askAnew()
-  } else if (made !== null) {
+  } else if (made !== null && made !== 'listed') {
     upload.value = '' // it is the theme now
     unsure.value = false
     if (replaces) emit('replaced', { live: isLive })
@@ -326,7 +324,7 @@ async function make(goesOn?: { hide: string | null }): Promise<void> {
     leave()
     return
   }
-  const isListed = made === 'changed' || contentLoss.stage.value === 'searching'
+  const isListed = made === 'changed' || made === 'listed'
   if (isListed && (await panel.value?.focusLoss())) return
   await keepFocus(button.value?.$el)
 }
@@ -481,8 +479,9 @@ const content = {
         :content-loss="contentLoss"
         :aria-busy="asking"
       >
+        <!-- Where the version of now is not there any more, the review's notice says what is kept. -->
         <p
-          v-if="replaces && review.installable && !isDone && isKept"
+          v-if="replaces && review.installable && !isDone && review.keeps_current"
           class="text-sm text-default wrap-anywhere"
           data-test="theme-keeps"
         >

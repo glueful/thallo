@@ -81,14 +81,15 @@ const words = computed(() => WORDS[props.review.action])
 const later = computed(() => {
   const isOne = Object.keys(props.contentLoss.loss.value?.blocks ?? {}).length === 1
   const again = isOne ? 'It shows again' : 'They show again'
-  switch (props.review.action) {
-    case 'replace':
-      return `${again} if you restore the previous version.`
-    case 'restore':
-      return `${again} if you restore again.`
-    default:
-      return `${again} when a theme that has ${isOne ? 'this block' : 'these blocks'} is used.`
-  }
+  const { action, keeps_current } = props.review
+  if (action === 'replace' && keeps_current) return `${again} if you restore the previous version.`
+  if (action === 'restore' && keeps_current !== false) return `${again} if you restore again.`
+  return `${again} when a theme that has ${isOne ? 'this block' : 'these blocks'} is used.`
+})
+/** The notice goes when its search ends so, and a screen reader would hear nothing of it. */
+const losesNothing = computed(() => {
+  const { loss, stage } = props.contentLoss
+  return stage.value === null && loss.value?.complete === true
 })
 const lossNotice = useTemplateRef('lossNotice')
 /** @returns false where there is no list */
@@ -175,9 +176,12 @@ const others = computed(() => [
     role="group"
     :aria-label="`Review of ${review.card.title}`"
     tabindex="-1"
-    class="space-y-5 outline-none"
+    class="relative space-y-5 outline-none"
     data-test="theme-review"
   >
+    <p role="status" class="sr-only" data-test="theme-loses-nothing">
+      {{ losesNothing ? 'Visitors would lose no content.' : '' }}
+    </p>
     <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div class="min-w-0 space-y-1">
         <p class="text-base font-semibold text-highlighted wrap-anywhere">
