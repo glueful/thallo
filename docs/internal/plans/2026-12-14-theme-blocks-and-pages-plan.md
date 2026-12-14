@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - **Main rule: no site that works today may behave worse.** A theme with neither kind of file makes the same pages, bytes and query count as before. Every task that touches drawing, publishing or the delivery API proves it.
-- **Order:** 1A → 1B → 1C → 1D → 1E → 2A → 2B. Each checkpoint ends with the whole run, an independent review of the whole checkpoint, and a report. **1A may be released alone. 1B must not be released without 1C, 1D and 1E.** Part 2 starts after the user approves Part 1, and is not released without 2B.
+- **Order:** 1A → 1B → 1C → 1D → 1E → 2A → 2B. Each checkpoint ends with the whole run, an independent review of the whole checkpoint, and a report. **Everything is built before a beta is cut** (the user, 2026-12-14): nothing is released in between, and each checkpoint goes on to the next after its report. The beta waits for 2B and the user's word.
 - **The boundary:** `packages/thallo-render` never imports `Thallo\Core\`, and core never imports `Thallo\Render\` (`scripts/check-pack-boundaries.php`). What crosses is an interface or value object in `packages/thallo-contracts/src/`.
 - **Lock order:** theme changes (outside any transaction) → palette row → **live content** → document locks → rows. `docs/internal/palette-lock-order.md` is the authority and is updated in the same commit as the code.
 - **Nothing decided under a lock uses a value read before it.**
@@ -320,7 +320,7 @@ e2e: select the box, edit a field in the panel, move it, delete it.
 
 - [ ] **Step 2:** FAIL. **Step 3:** Implement. **Step 4:** PASS. **Step 5:** Commit `feat(editor): a block the theme cannot show can still be edited`.
 
-**Checkpoint 1A:** whole run, time shard N, whole-checkpoint review by a fresh reviewer, fixes, report. 1A may be released here; that is the user's call.
+**Checkpoint 1A:** whole run, time shard N, whole-checkpoint review by a fresh reviewer, fixes, report, then go on.
 
 ---
 
@@ -437,7 +437,7 @@ public function testAPageThatNeedsAMissingPackIsANotice(): void
 - [ ] **Step 2:** FAIL. **Step 3:** Implement. **Step 4:** Run with `Themes`, `ThemeChanges`, `Templates`. Expected: PASS.
 - [ ] **Step 5:** Commit `feat(themes): the check and the review know a theme's blocks and pages`.
 
-**Checkpoint 1B:** whole run, review, report. **Not to be released.**
+**Checkpoint 1B:** whole run, review, report.
 
 ---
 
@@ -735,7 +735,7 @@ The card shows the `preview`. Choosing asks the server, then `allocateIds` as fo
 - [ ] **Step 1:** Add a test that builds the guide's example from the Markdown itself, checks it with `render:theme:check` and installs it. Expected: FAIL.
 - [ ] **Step 2:** Write the docs. **Step 3:** Run it and `tests/Unit/Docs`. Expected: PASS. **Step 4:** Commit `docs(themes): blocks and starter pages in a theme`.
 
-**Checkpoint 1E, and the end of Part 1:** whole run, every Playwright proof, `composer test:skeleton`, a review of all of Part 1 by a fresh reviewer, report. **Stop:** Part 2 waits for the user's approval.
+**Checkpoint 1E, and the end of Part 1:** whole run, every Playwright proof, `composer test:skeleton`, a review of all of Part 1 by a fresh reviewer, report. Then go on with Part 2.
 
 ---
 
