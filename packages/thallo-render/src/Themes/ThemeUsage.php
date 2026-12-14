@@ -132,6 +132,44 @@ final class ThemeUsage
         ));
     }
 
+    /**
+     * The theme a workspace has chosen; '' = none.
+     *
+     * @param string $workspace its uuid; '' on a single site
+     */
+    public function choiceOf(string $workspace): string
+    {
+        foreach ($this->workspaces() as ['uuid' => $uuid, 'choice' => $choice]) {
+            if ((string) $uuid === $workspace) {
+                return $choice;
+            }
+        }
+        return '';
+    }
+
+    /**
+     * The slugs of the block types there are. One that is not active is among them: it is only hidden from
+     * the picker, and content may have it.
+     *
+     * @param ?string $only a workspace's uuid; null = every one
+     * @return array<string,list<string>> workspace uuid ('' on a single site) => slugs
+     */
+    public function blockTypes(?string $only = null): array
+    {
+        $workspace = $this->hasWorkspaces() ? 'tenant_uuid' : "''";
+        $rows = $this->rowsOf(
+            'block_types',
+            "SELECT {$workspace} AS workspace, slug FROM block_types"
+                . ($only === null ? '' : " WHERE {$workspace} = ?") . ' ORDER BY slug',
+            $only === null ? [] : [$only],
+        );
+        $slugs = [];
+        foreach ($rows as $row) {
+            $slugs[(string) $row['workspace']][] = (string) $row['slug'];
+        }
+        return $slugs;
+    }
+
     /** @param array{uuid:?string, name:?string, active:bool, choice:string} $workspace */
     private function useOf(string $name, array $workspace, string $inEffect): WorkspaceUse
     {
@@ -283,12 +321,13 @@ final class ThemeUsage
      * and until then nobody has chosen one or edited a template. The database is asked for the table only
      * once the query has failed, so a site that is set up never asks.
      *
+     * @param list<string> $values
      * @return list<array<string,mixed>>
      */
-    private function rowsOf(string $table, string $sql): array
+    private function rowsOf(string $table, string $sql, array $values = []): array
     {
         try {
-            return $this->rows($sql);
+            return $this->rows($sql, $values);
         } catch (\PDOException $e) {
             return $this->isMissing($table) ? [] : throw $e;
         }

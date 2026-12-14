@@ -43,6 +43,7 @@ use Thallo\Contracts\Delivery\EntryTargetResolver;
 use Thallo\Contracts\Delivery\FacetCountsReader;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Contracts\Themes\ThemeActivationCheck;
+use Thallo\Contracts\Themes\ThemeBlockLoss;
 use Thallo\Contracts\Themes\ThemeChangeAuthority;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Navigation\MenuReader;
@@ -72,6 +73,7 @@ use Thallo\Render\Http\ThemeRefusals;
 use Thallo\Render\Http\ThemeUploadRequest;
 use Thallo\Render\Themes\Archive\ThemeArchiveReader;
 use Thallo\Render\Themes\Archive\ThemeArchiveWriter;
+use Thallo\Render\Themes\BlockTemplates;
 use Thallo\Render\Themes\Check\TemplateDependencies;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\ThemeCheck;
@@ -82,6 +84,7 @@ use Thallo\Render\Themes\OverrideSwitch;
 use Thallo\Render\Themes\Store\ThemeCleanup;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\TemplateBlockLoss;
 use Thallo\Render\Themes\ThemeChanges;
 use Thallo\Render\Themes\ThemeConfirmations;
 use Thallo\Render\Themes\ThemeGallery;
@@ -287,6 +290,18 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ThemeActivationCheck::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeOverrideCheck'],
+            ],
+            BlockTemplates::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeBlockTemplates'],
+            ],
+            TemplateBlockLoss::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeBlockLoss'],
+            ],
+            ThemeBlockLoss::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeBlockLoss'],
             ],
             ThemeArchiveReader::class => [
                 'shared' => true,
@@ -655,6 +670,32 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(RenderContributionRegistry::class)->switchedOffTemplatePaths(),
             new TemplateLinter(self::functionNames($container)),
         );
+    }
+
+    public static function makeBlockTemplates(ContainerInterface $container): BlockTemplates
+    {
+        return new BlockTemplates(
+            $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
+            dirname(__DIR__) . '/themes/default',
+            static fn (): TemplateLinter => new TemplateLinter(self::functionNames($container)),
+            (bool) config($container->get(ApplicationContext::class), 'render.db_templates', true),
+        );
+    }
+
+    public static function makeBlockLoss(ContainerInterface $container): TemplateBlockLoss
+    {
+        return new TemplateBlockLoss(
+            $container->get(ThemeUsage::class),
+            $container->get(ThemeResolver::class),
+            $container->get(BlockTemplates::class),
+            self::workspace($container, 'theme activation'),
+        );
+    }
+
+    /** What core asks is the same object that the changes to a theme ask. */
+    public static function makeThemeBlockLoss(ContainerInterface $container): ThemeBlockLoss
+    {
+        return $container->get(TemplateBlockLoss::class);
     }
 
     /**

@@ -1,0 +1,108 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Render\Themes;
+
+use Thallo\Contracts\Themes\ThemeBlockLoss;
+use Thallo\Render\ThemeConfigError;
+use Thallo\Render\Themes\Store\ThemeResolver;
+
+/**
+ * Compares the block templates a workspace has before and after a change of theme, or of a theme's files.
+ * It reads files, the choice, the block types and the template edits, and never content. The edits are read
+ * only for blocks that no file draws afterwards, because this runs at every save of the theme.
+ *
+ * A theme is compared under the name the site has for it, to the letter: its edits are found by that.
+ */
+final class TemplateBlockLoss implements ThemeBlockLoss
+{
+    /** @param \Closure(): string $workspace the uuid of the one in context; '' on a single site */
+    public function __construct(
+        private readonly ThemeUsage $usage,
+        private readonly ThemeResolver $themes,
+        private readonly BlockTemplates $templates,
+        private readonly \Closure $workspace,
+    ) {
+    }
+
+    public function onChoosing(string $theme): array
+    {
+        $workspace = ($this->workspace)();
+        $before = $this->usage->inEffect($this->usage->choiceOf($workspace));
+        $after = $this->usage->inEffect($theme);
+        if ($before === $after) {
+            return [];
+        }
+        $slugs = $this->usage->blockTypes($workspace)[$workspace] ?? [];
+        $afterDir = $this->dirOf($after);
+        $gone = array_values(array_diff($slugs, $this->templates->of($afterDir, [])));
+        return $this->lost($workspace, $gone, [$before, $this->dirOf($before)], [$after, $afterDir]);
+    }
+
+    /**
+     * Asked before the change, while the theme still has the files it had.
+     *
+     * @param string $name the theme that changes
+     * @param ?string $dirAfter the folder that holds its theme.json afterwards; null = it is gone or does not
+     *        work, and the workspace gets what is served instead
+     * @param list<WorkspaceEffect> $effects what the change does ({@see ThemeUsage::effects()})
+     * @return array<string,list<string>> workspace uuid ('' on a single site) => the slugs of its block types
+     *         that it draws now and would not then, sorted; only the workspaces that lose any
+     */
+    public function onChange(string $name, ?string $dirAfter, array $effects): array
+    {
+        $slugs = $effects === [] ? [] : $this->usage->blockTypes();
+        $drawnByFiles = [];
+        $lost = [];
+        foreach ($effects as $effect) {
+            $workspace = (string) $effect->workspace->uuid;
+            $choice = $effect->workspace->choice;
+            // The effect has the changing theme by the name it was asked about, not by the workspace's.
+            $before = $this->usage->inEffect($choice);
+            $after = $this->usage->inEffect($choice, $name, $dirAfter !== null);
+            $afterDir = $dirAfter !== null && $this->themes->means($after, $name) ? $dirAfter : $this->dirOf($after);
+            $drawnByFiles[(string) $afterDir] ??= $this->templates->of($afterDir, []);
+            $gone = array_values(array_diff($slugs[$workspace] ?? [], $drawnByFiles[(string) $afterDir]));
+            $missing = $this->lost($workspace, $gone, [$before, $this->dirOf($before)], [$after, $afterDir]);
+            if ($missing !== []) {
+                $lost[$workspace] = $missing;
+            }
+        }
+        return $lost;
+    }
+
+    /**
+     * @param list<string> $slugs block types that no file draws afterwards
+     * @param array{string, ?string} $before the theme's name and folder
+     * @param array{string, ?string} $after
+     * @return list<string>
+     */
+    private function lost(string $workspace, array $slugs, array $before, array $after): array
+    {
+        $slugs = $slugs === [] ? [] : array_intersect($slugs, $this->drawn($workspace, $before));
+        $slugs = $slugs === [] ? [] : array_diff($slugs, $this->drawn($workspace, $after));
+        sort($slugs, SORT_STRING);
+        return $slugs;
+    }
+
+    /**
+     * @param array{string, ?string} $theme its name and folder
+     * @return list<string>
+     */
+    private function drawn(string $workspace, array $theme): array
+    {
+        [$name, $dir] = $theme;
+        return $this->templates->of($dir, $this->usage->overrideSources($name, $workspace, $name));
+    }
+
+    /** Null for the default theme, and for a RENDER_THEME whose record is broken: nobody knows what it has. */
+    private function dirOf(string $name): ?string
+    {
+        try {
+            return $name === 'default' ? null : $this->themes->resolve($name)?->dir;
+        } catch (ThemeConfigError) {
+            return null;
+        }
+    }
+}
