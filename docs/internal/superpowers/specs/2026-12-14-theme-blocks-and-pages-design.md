@@ -388,8 +388,11 @@ that the site has migrated away since. If the older version's template uses such
 Before any change of the theme in effect, Thallo compares the block templates **before and after**, as the
 workspace would really use them. This covers every theme, also those with none of the new files.
 
-- If no block type in the workspace loses its template or such a field, nothing is asked and no content is read. This is
-  the usual case.
+- If no block loses its template or such a field, nothing is asked and no content is read. This is the usual case.
+  Compared are the block types of the workspace, and every `blocks/*.twig` of the theme in effect, in its own folder
+  or as an edit, that is no block type there: up to beta.122 a type could be deleted while a layout, the header or
+  footer or a saved section held it, and such a block is still drawn as long as there is a template. The search then
+  decides whether any content holds it. Its label is its slug. A folder that cannot be listed adds none.
 - A field for inner blocks that the new version of a live theme no longer declares counts like a lost
   template, for the blocks in it.
 - Otherwise it looks for those blocks, at every depth and in every language, in published pages, drafts,
@@ -399,6 +402,8 @@ workspace would really use them. This covers every theme, also those with none o
 - The Appearance page and the review of a Replace or Restore list what is affected: the block, the place and
   a link to it. The first 50 are shown, with the totals and **Show all**. A block that the current theme cannot show either is listed
   apart, and asks for nothing.
+- What a search has found is kept for an hour. The next search deletes older ones, and so does the nightly
+  `palette_history_prune`.
 - If anything that visitors see is affected, the owner ticks **Hide these blocks from visitors**. A draft that
   is scheduled to be published counts as seen, also while the scheduler has begun with it, and is listed with its date: a schedule publishes the draft as
   it is then. Other drafts and saved sections are listed and need no tick.
@@ -425,6 +430,18 @@ content**, a PostgreSQL advisory lock that lasts as long as the transaction:
 - A change of theme waits ten seconds for it, then says that content is being published and to try again.
   Nothing has changed then.
 
+The last look asks one thing of all the workspaces together: for each source, the number of its documents and the
+sum of their marks. A mark is a digest of the document's name and of what decides whether it changed, down to a
+version that was rewritten under the same id. Only where the two differ are the marks compared one by one, and only
+the documents that changed are read again, 200 at most in all workspaces together. With more, the search starts over
+outside the lock. Measured on a laptop: 300 workspaces with 200 published entries each hold the lock for 0.7 seconds
+(15 before the marks were asked for all at once), and one workspace with 10,000 entries of 30 KB for 0.2 (2 before).
+
+A request reads 50 documents or 8 MB of JSON at a time, whichever comes first. It takes about 900 bytes of memory for
+each place found, so 128 MB are enough for about 80,000 places. Before PHP would run out of memory the request is
+refused, and says to raise `memory_limit` or to use the terminal. Choosing a theme has no command, so there only the
+first helps.
+
 It comes after the palette row and before every lock on a document in the order that
 `docs/internal/palette-lock-order.md` sets, and that file's list of writers says for each whether it takes
 it. A test fails for a writer of live content that does not. A change of theme in which no block loses its
@@ -435,10 +452,11 @@ accepted with the token, under the same rules. `render:theme:replace` and `rende
 not stand in for the new `--hide-blocks`.
 
 Nothing is written to content, so switching back shows every page as it was. `RENDER_THEME` cannot ask;
-`thallo:doctor` reports published blocks that the live theme cannot show.
+`thallo:doctor` reports blocks that visitors should see, scheduled drafts included, and the live theme cannot show.
 
-This covers a change of theme and of a live theme's version. Two other things can take away a block's
-template, and stay as they are: deleting a template in the Theme editor, and switching an extension off.
+This covers a change of theme and of a live theme's version. Other things can take away a block's template, and
+stay as they are: files in `themes/` changed by hand, `RENDER_THEME`, `RENDER_DB_TEMPLATES`, deleting a template in
+the Theme editor, and switching an extension off.
 `thallo:doctor` reports those as well.
 
 `BlockUsageScanner` learns layouts, regions and saved sections. The Usage panel and "Delete an unused block

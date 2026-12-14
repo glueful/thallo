@@ -16,6 +16,8 @@ namespace Thallo\Contracts\Themes;
  *
  * Only a workspace that is active, and that this request may work in, can be searched. For another one
  * {@see start()}, {@see assertConfirmed()} and {@see keep()} throw {@see WorkspaceOutOfReach}.
+ *
+ * Every method throws {@see ContentLossUnavailable} where the server has to be put right first.
  */
 interface ContentLossSearch
 {

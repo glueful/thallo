@@ -49,6 +49,7 @@ set it to `false` and the job is never registered.
 | `update_check` | `0 4 * * *` | Asks Packagist whether a newer `glueful/thallo-core` is published | `UPDATE_CHECK_ENABLED` |
 | `analytics_prune` | `15 4 * * *` | Deletes raw analytics events older than `analytics.retention_days` (90); daily totals stay | `ANALYTICS_PRUNE_ENABLED` |
 | `version_prune` | `30 4 * * *` | Prunes entry version history by `VERSION_KEEP` and `VERSION_MAX_AGE_DAYS`; does nothing while neither is set | `VERSION_PRUNE_ENABLED` |
+| `palette_history_prune` | `35 4 * * *` | Deletes finished brand colour replacements after 90 days, and the lists of what a theme would hide after an hour | `PALETTE_HISTORY_PRUNE_ENABLED` |
 | `commerce_carts_prune` | `20 * * * *` | Marks expired shopping carts abandoned | `COMMERCE_CARTS_PRUNE_ENABLED` |
 | `commerce_marketplace_*` | every 5 to 60 minutes | Reconciles and retries seller payouts, releases due reserves, re-sends seller webhooks | `COMMERCE_MARKETPLACE_ENABLED`, off by default |
 

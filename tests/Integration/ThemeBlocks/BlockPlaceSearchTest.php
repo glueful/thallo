@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Thallo\Core\Tests\Integration\ThemeBlocks;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Console\Tester\CommandTester;
 use Thallo\Core\Content\Blocks\Loss\BlockPlaceSearch;
+use Thallo\Core\Content\Blocks\Loss\DocumentMarks;
 use Thallo\Core\Content\Blocks\Loss\SearchRepository;
 use Thallo\Core\Content\Blocks\Loss\SearchState;
 use Thallo\Core\Content\Blocks\Sources\EntryVersionsSource;
+use Thallo\Core\Content\Console\PrunePaletteHistoryCommand;
 use Thallo\Core\Content\Layouts\LayoutWriteLock;
 use Thallo\Core\Content\Patterns\SavedSectionRepository;
 use Thallo\Core\Content\Repositories\ScheduleRepository;
@@ -49,30 +52,28 @@ final class BlockPlaceSearchTest extends AppTestCase
         $blocks = [self::nested()];
         $draft = fn (): string => $this->inFrench($blocks);
         // Layouts, regions and saved sections are one for every language.
-        [$place, $id, $locale, $version, $seen] = match ($source) {
+        [$place, $id, $locale, $seen] = match ($source) {
             'entry_published' => (function () use ($draft): array {
                 $entry = $draft();
                 $this->publisher()->publish($entry, 'fr', self::USER);
                 $this->repo()->discardDraft($entry, 'fr');
-                $version = (string) $this->row('entry_publications', ['entry_uuid' => $entry])['version_uuid'];
-                return ["entry_published:{$entry}:fr", $entry, 'fr', $version, true];
+                return ["entry_published:{$entry}:fr", $entry, 'fr', true];
             })(),
             'entry_draft' => (static function () use ($draft): array {
                 $entry = $draft();
-                return ["entry_draft:{$entry}:fr", $entry, 'fr', '1', false];
+                return ["entry_draft:{$entry}:fr", $entry, 'fr', false];
             })(),
             'layout' => (function () use ($blocks): array {
                 $this->layout('pfrep:topic', $blocks);
-                return ['layout:entry:pfrep:topic', 'entry:pfrep:topic', null, '1', true];
+                return ['layout:entry:pfrep:topic', 'entry:pfrep:topic', null, true];
             })(),
             'region' => (function () use ($blocks): array {
                 $this->region('footer', $blocks);
-                $version = (string) $this->row('regions', ['slug' => 'footer'])['lock_version'];
-                return ['region:footer', 'footer', null, $version, true];
+                return ['region:footer', 'footer', null, true];
             })(),
             'saved_section' => (function () use ($blocks): array {
                 $id = $this->section($blocks[0]);
-                return ["saved_section:{$id}", $id, null, '0', false];
+                return ["saved_section:{$id}", $id, null, false];
             })(),
         };
 
@@ -81,11 +82,32 @@ final class BlockPlaceSearchTest extends AppTestCase
         self::assertTrue($state->complete);
         self::assertSame(100, $state->progress);
         self::assertSame([$place => [
-            'source' => $source, 'id' => $id, 'locale' => $locale, 'version' => $version,
+            'source' => $source, 'id' => $id, 'locale' => $locale,
             'blocks' => ['lostcard'], 'seen' => $seen, 'scheduled_for' => null,
-        ]], $state->places);
-        self::assertSame($this->finder()->marks(), $state->marks);
-        self::assertSame([], $this->search('missing')->places);
+        ]], self::withoutMarks($state->places()));
+        $this->assertNothingChanged($state);
+        self::assertSame([], $this->search('missing')->places());
+    }
+
+    /** Its type is gone, or that of the block it is in: the site draws both as long as there are templates. */
+    public function testItFindsABlockWhoseTypeWasDeleted(): void
+    {
+        $of = static fn (string $type, array $data): array
+            => ['id' => substr("{$type}00000000", 0, 12), 'type' => $type, 'data' => $data, 'settings' => []];
+        $gone = $of('lostgone', ['title' => 'Hi']);
+        $top = $this->draft([$gone]);
+        $nested = $this->draft([$of('lostnest', ['inner' => [$gone]])]);
+        $within = $this->draft([$of('lostother', ['columns' => [$of('lostnest', ['inner' => [$gone]])]])]);
+        // These only look a little like it.
+        $this->draft([$of('lostother', ['type' => 'lostgone', 'one' => $gone, 'rows' => [['type' => 'lostgone']]])]);
+
+        $places = $this->search('lostgone')->places();
+
+        self::assertEqualsCanonicalizing(
+            array_map(static fn (string $entry): string => "entry_draft:{$entry}:en", [$top, $nested, $within]),
+            array_keys($places),
+        );
+        self::assertSame(['lostgone'], $places["entry_draft:{$within}:en"]['blocks']);
     }
 
     /** @return array<string,array{string, bool}> */
@@ -110,7 +132,7 @@ final class BlockPlaceSearchTest extends AppTestCase
                 'run_at' => '2030-01-01 00:00:00', 'status' => 'pending'],
         ]);
 
-        $places = $this->search('lostcard')->places;
+        $places = $this->search('lostcard')->places();
 
         self::assertSame($isSeen, $places["entry_draft:{$entry}:en"]['seen']);
         self::assertSame(
@@ -226,38 +248,58 @@ final class BlockPlaceSearchTest extends AppTestCase
         };
         $prepare === null || $prepare();
         $bystander = $this->draft([self::card()]);
-        $before = $this->finder()->marks();
-        self::assertSame([], array_diff($places, array_keys($before)));
+        $before = $this->search('lostcard');
+        $this->assertNothingChanged($before);
 
         $make();
 
-        $after = $this->finder()->marks();
-        self::assertEqualsCanonicalizing($places, self::changed($before, $after));
-        self::assertArrayHasKey("entry_draft:{$bystander}:en", $after);
-        // What a search remembers is what is there once it has read those again.
-        $state = $this->finder()->reread(new SearchState(['lostcard'], $before, [], '', true, 100), $places);
-        ksort($after);
-        $marks = $state->marks;
-        ksort($marks);
-        self::assertSame($after, $marks);
+        $sources = array_values(array_unique(array_map(
+            static fn (string $place): string => explode(':', $place)[0],
+            $places,
+        )));
+        self::assertEqualsCanonicalizing($sources, $this->changedSources($before));
+        // Only what has changed is read again, and then the search is what a new one would be.
+        $this->connection()->getPDO()->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [CountingPdoStatement::class]);
+        [$state, $read] = $this->finder()->catchUp($before, $sources, 200);
+        self::assertSame(count($places), $read);
+        self::assertNull($this->finder()->catchUp($before, $sources, count($places) - 1), 'no more than may be read');
+        self::assertSameSearch($this->search('lostcard'), $state);
+        $place = "entry_draft:{$bystander}:en";
+        self::assertSame($before->found[$place], $state->found[$place]);
     }
 
     public function testWhatDidNotChangeKeepsItsMark(): void
     {
-        $entry = $this->everywhere();
-        $before = $this->finder()->marks();
-        self::assertCount(5, $before);
+        $this->everywhere();
+        $state = $this->search('lostcard');
+        self::assertSame(5, $state->read());
+        $this->assertNothingChanged($state);
 
         $this->connection()->getPDO()->exec('VACUUM (FREEZE) ' . self::TABLES);
-        self::assertSame($before, $this->finder()->marks());
+        $this->assertNothingChanged($state);
 
         $this->connection()->getPDO()->exec('VACUUM FULL entry_drafts');
-        self::assertSame($before, $this->finder()->marks());
+        $this->assertNothingChanged($state);
 
         $other = $this->draft([self::card()]);
         $this->publisher()->publish($other, 'en', self::USER);
-        self::assertSame([], array_diff_assoc($before, $this->finder()->marks()));
-        self::assertArrayHasKey("entry_published:{$entry}:en", $before);
+        [$again, $read] = $this->finder()->catchUp($state, $this->changedSources($state), 200);
+        self::assertSame(2, $read);
+        self::assertSame($state->places(), array_intersect_key($again->places(), $state->places()));
+    }
+
+    /** Two that swap what they were leave the sum of all as it was only if nobody looks at which is which. */
+    public function testWhatTwoDocumentsWereIsNotMixedUp(): void
+    {
+        $half = static fn (string $of): string => substr(hash('sha256', $of, true), 0, 8);
+        $marks = static fn (array $documents): string => DocumentMarks::digest(implode('', array_map(
+            static fn (string $name, string $mark): string => $half($name) . $half("{$name} {$mark}"),
+            array_keys($documents),
+            $documents,
+        )));
+        self::assertSame($marks(['a' => '1', 'b' => '2']), $marks(['b' => '2', 'a' => '1']));
+        self::assertNotSame($marks(['a' => '1', 'b' => '2']), $marks(['a' => '2', 'b' => '1']));
+        self::assertNotSame($marks(['a' => '1']), $marks(['a' => '1', 'b' => '2']));
     }
 
     public function testStepsOfNoTimeStillEndAndFindTheSameAsOne(): void
@@ -267,8 +309,8 @@ final class BlockPlaceSearchTest extends AppTestCase
         // More than are read from the database at once.
         $this->manySections(60);
         $whole = $this->search('lostcard');
-        self::assertCount(69, $whole->marks);
-        self::assertCount(69, $whole->places);
+        self::assertSame(69, $whole->read());
+        self::assertCount(69, $whole->places());
 
         $state = SearchState::for(['lostcard']);
         $steps = 0;
@@ -282,12 +324,12 @@ final class BlockPlaceSearchTest extends AppTestCase
             ));
             self::assertGreaterThanOrEqual($before->progress, $state->progress);
             if (!$state->complete) {
-                self::assertCount(count($before->marks) + 1, $state->marks);
-                self::assertSame((int) min(99, floor(100 * count($state->marks) / 69)), $state->progress);
+                self::assertSame($before->read() + 1, $state->read());
+                self::assertSame((int) min(99, floor(100 * $state->read() / 69)), $state->progress);
             }
         }
         self::assertEquals($whole, $state);
-        self::assertSame(array_keys($whole->places), array_keys($state->places));
+        self::assertSame(array_keys($whole->places()), array_keys($state->places()));
         self::assertEquals($whole, $this->finder()->go($state, 0.0), 'there is nothing left to do');
     }
 
@@ -299,7 +341,7 @@ final class BlockPlaceSearchTest extends AppTestCase
         $last = $this->draft([self::card()]);
         $gone = $this->section(self::card());
         $state = $this->finder()->go(SearchState::for(['lostcard']), 0.0);
-        self::assertSame(["entry_draft:{$read}:en"], array_keys($state->marks));
+        self::assertSame([["entry_draft:{$read}:en"], 1], [array_keys($state->places()), $state->read()]);
 
         $this->repo()->discardDraft($read, 'en');
         $this->repo()->softDelete($next);
@@ -310,17 +352,62 @@ final class BlockPlaceSearchTest extends AppTestCase
             $state = $this->finder()->go($state, 0.0);
         }
 
-        $changed = self::changed($state->marks, $this->finder()->marks());
-        self::assertEqualsCanonicalizing(["entry_draft:{$read}:en", "entry_published:{$last}:en"], $changed);
-        $again = $this->finder()->reread($state, [...$changed, 'region:footer', 'nothing', 'nor:this', 'layout:x']);
+        $changed = $this->changedSources($state);
+        self::assertEqualsCanonicalizing(['entry_draft', 'entry_published'], $changed);
+        // The draft that is gone, and the page that came after its source was read.
+        [$again, $count] = $this->finder()->catchUp($state, [...$changed, 'region', 'layout'], 200);
+        self::assertSame(2, $count);
         self::assertTrue($again->complete);
         self::assertEqualsCanonicalizing(
             ["entry_draft:{$last}:en", "entry_draft:{$new}:en", "entry_published:{$last}:en"],
-            array_keys($again->places),
+            array_keys($again->places()),
         );
-        self::assertEquals($this->search('lostcard')->places, $again->places);
-        self::assertEquals($this->finder()->marks(), $again->marks);
-        self::assertSame($state, $this->finder()->reread($state, []));
+        self::assertSameSearch($this->search('lostcard'), $again);
+        $this->assertNothingChanged($again);
+        self::assertSame([$state, 0], $this->finder()->catchUp($state, [], 0));
+    }
+
+    /** It is found twice by a search that is under way: first as it was, and later again. */
+    public function testADraftMadeAgainDuringASearchIsThereOnce(): void
+    {
+        $entry = $this->draft([self::card()]);
+        $this->draft([self::card()]);
+        $state = $this->finder()->go(SearchState::for(['lostcard']), 0.0);
+        $this->repo()->discardDraft($entry, 'en');
+        $this->repo()->createLocaleDraft($entry, 'en', 1, self::USER);
+        while (!$state->complete) {
+            $state = $this->finder()->go($state, 0.0);
+        }
+        [$again] = $this->finder()->catchUp($state, $this->changedSources($state), 200);
+        self::assertSameSearch($this->search('lostcard'), $again);
+        $this->assertNothingChanged($again);
+    }
+
+    /** Fifty of them at once could take more memory than PHP may have. */
+    public function testLargeDocumentsAreReadFewAtATime(): void
+    {
+        $text = static fn (int $bytes): array => ['id' => 'text00000001', 'type' => 'lostcard', 'settings' => [],
+            'data' => ['title' => str_repeat('x', $bytes)]];
+        foreach ([3_000_000, 3_000_000, 3_000_000, 9_000_000, 10, 10] as $bytes) {
+            $this->draft([$text($bytes)]);
+        }
+        $this->connection()->getPDO()->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [CountingPdoStatement::class]);
+        CountingPdoStatement::$sql = [];
+
+        $state = $this->search('lostcard');
+
+        $reads = preg_grep('/d\.fields AS content/', CountingPdoStatement::$sql);
+        self::assertCount(4, $reads, 'two, one, the one that is too large by itself, and the rest');
+        self::assertCount(6, $state->places());
+        $this->assertNothingChanged($state);
+
+        // The same where they are read again.
+        $this->connection()->getPDO()->exec('UPDATE entry_drafts SET lock_version = lock_version + 1');
+        CountingPdoStatement::$sql = [];
+        [$again, $read] = $this->finder()->catchUp($state, ['entry_draft'], 200);
+        self::assertSame(6, $read);
+        self::assertCount(4, preg_grep('/d\.fields AS content/', CountingPdoStatement::$sql));
+        $this->assertNothingChanged($again);
     }
 
     public function testTrashedEntriesAndOldVersionsAreNotPlaces(): void
@@ -336,8 +423,7 @@ final class BlockPlaceSearchTest extends AppTestCase
 
         $state = $this->search('lostcard');
 
-        self::assertSame([], $state->places);
-        self::assertSame(["entry_published:{$entry}:en", "entry_draft:{$entry}:en"], array_keys($state->marks));
+        self::assertSame([[], 2], [$state->places(), $state->read()], "the page and the draft of {$entry}");
     }
 
     public function testWithoutAContentTypeThatHasBlocksTheRestIsStillSearched(): void
@@ -348,27 +434,34 @@ final class BlockPlaceSearchTest extends AppTestCase
 
         $state = $this->finder()->go(SearchState::for(['lostcard']), 0.0);
 
-        self::assertSame(['region:footer'], array_keys($state->places));
-        self::assertSame($state->marks, $this->finder()->marks());
+        self::assertSame(['region:footer'], array_keys($state->places()));
+        $this->assertNothingChanged($state);
         self::assertTrue($this->finder()->go($state, 0.0)->complete);
     }
 
-    public function testMarksReadNoContent(): void
+    public function testWhetherAnythingChangedIsAskedWithoutReadingContent(): void
     {
         $this->everywhere();
         $this->connection()->getPDO()->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [CountingPdoStatement::class]);
         CountingPdoStatement::$sql = [];
 
-        self::assertCount(5, $this->finder()->marks());
+        self::assertCount(5, $this->finder()->digests([''])['']);
 
         $statements = CountingPdoStatement::$sql;
-        self::assertCount(6, $statements, 'the content types, and one for each source');
+        self::assertCount(5, $statements, 'one for each source');
         foreach ($statements as $sql) {
             // Whether a layout was removed is asked without reading what is in it.
-            $sql = (string) preg_replace('/"?blocks"? IS NOT NULL/i', '', $sql);
+            $sql = (string) preg_replace('/"?blocks"? IS NOT NULL|@> \'.+?\'::jsonb/i', '', $sql);
             self::assertDoesNotMatchRegularExpression('/\b(fields|blocks|block|settings)\b/i', $sql);
-            str_contains($sql, 'content_types') || self::assertStringNotContainsString('*', $sql);
+            self::assertStringNotContainsString('*', str_replace('count(*)', '', $sql));
         }
+    }
+
+    public function testASourceThatVisitorsDoNotSeeIsRefusedInWords(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage("Visitors see nothing of 'saved_section'.");
+        $this->finder()->typesSeenIn('saved_section');
     }
 
     public function testASearchIsItsUsersAndLivesForAnHour(): void
@@ -402,6 +495,28 @@ final class BlockPlaceSearchTest extends AppTestCase
         self::assertNull($this->row('block_searches', ['uuid' => $id]));
     }
 
+    /** Whoever never starts another search has the old ones cleared away by the nightly job. */
+    public function testTheNightlyCleanUpDeletesOldSearches(): void
+    {
+        $searches = $this->container()->get(SearchRepository::class);
+        $old = $searches->create(self::USER, 'theme:aurora', []);
+        $new = $searches->create(self::USER, 'theme:birch', []);
+        $this->age($old, SearchRepository::SECONDS + 1);
+
+        $command = new CommandTester($this->container()->get(PrunePaletteHistoryCommand::class));
+        self::assertSame(0, $command->execute([]));
+
+        self::assertNull($this->row('block_searches', ['uuid' => $old]));
+        self::assertNotNull($this->row('block_searches', ['uuid' => $new]));
+        $sql = $this->connection()->getPDO();
+        $sql->exec('ALTER TABLE block_searches RENAME TO block_searches_later');
+        try {
+            self::assertSame(0, $command->execute([]), 'before the migrations it does the rest');
+        } finally {
+            $sql->exec('ALTER TABLE block_searches_later RENAME TO block_searches');
+        }
+    }
+
     public function testASearchKeepsNoTitlesAndNoContent(): void
     {
         $this->saveBody($this->entry()[0], [self::card()], 'Very secret');
@@ -425,14 +540,41 @@ final class BlockPlaceSearchTest extends AppTestCase
         return $this->finder()->go(SearchState::for(array_values($slugs)), 60.0);
     }
 
-    /**
-     * @param array<string,string> $before
-     * @param array<string,string> $after
-     * @return list<string>
-     */
-    private static function changed(array $before, array $after): array
+    /** @return list<string> the sources in which something is not as the search read it */
+    private function changedSources(SearchState $state): array
     {
-        return array_keys(array_diff_assoc($before, $after) + array_diff_assoc($after, $before));
+        return $state->changedSources($this->finder()->digests([''])[''] ?? []);
+    }
+
+    private function assertNothingChanged(SearchState $state): void
+    {
+        self::assertSame([], $this->changedSources($state));
+    }
+
+    /** In whatever order they were read. */
+    private static function assertSameSearch(SearchState $expected, SearchState $actual): void
+    {
+        $sorted = static function (SearchState $state): array {
+            $marks = [];
+            foreach ($state->marks as $source => $packed) {
+                $marks[$source] = str_split(bin2hex($packed), 32);
+                sort($marks[$source]);
+            }
+            $places = $state->places();
+            ksort($marks);
+            ksort($places);
+            return [$marks, $places, $state->complete, $state->schemas];
+        };
+        self::assertSame($sorted($expected), $sorted($actual));
+    }
+
+    /**
+     * @param array<string,array<string,mixed>> $places
+     * @return array<string,array<string,mixed>>
+     */
+    private static function withoutMarks(array $places): array
+    {
+        return array_map(static fn (array $place): array => array_diff_key($place, ['mark' => true]), $places);
     }
 
     /** One place of each kind with the block, the entry's draft and publication being two. */

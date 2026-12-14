@@ -6,6 +6,7 @@ namespace Thallo\Core\Tests\Integration\Tenancy;
 
 use Thallo\Core\Content\Blocks\BlockTypeRepository;
 use Thallo\Core\Content\Blocks\Loss\BlockPlaceSearch;
+use Thallo\Core\Content\Blocks\Loss\LossWorkspaces;
 use Thallo\Core\Content\Blocks\Loss\SearchRepository;
 use Thallo\Core\Content\Blocks\Loss\SearchState;
 use Thallo\Core\Content\Layouts\LayoutRepository;
@@ -38,20 +39,33 @@ final class BlockPlaceSearchTenancyTest extends RetrofittedTenantTestCase
                 $workspace,
                 static fn (): SearchState => $search->go(SearchState::for(['lostcard']), 60.0),
             );
-            self::assertSame($expected[$workspace], array_keys($states[$workspace]->places));
-            self::assertSame($expected[$workspace], array_keys($states[$workspace]->marks));
+            self::assertSame($expected[$workspace], array_keys($states[$workspace]->places()));
+            self::assertSame(5, $states[$workspace]->read());
+        }
+        // Each by its own documents, asked for both at once.
+        $of = array_map('strval', array_keys($states));
+        $across = $this->container()->get(LossWorkspaces::class);
+        $now = $across->across($of, static fn (): array => [$search->digests($of), $search->schemasNow($of)]);
+        foreach ($states as $workspace => $state) {
+            self::assertCount(5, $now[0][$workspace]);
+            self::assertSame([], $state->changedSources($now[0][$workspace]));
             self::assertSame(
-                $states[$workspace]->marks,
-                $this->runAsTenant($workspace, static fn (): array => $search->marks()),
+                $now[1][$workspace],
+                $across->across([$workspace], static fn (): array => $search->schemasNow([$workspace]))[$workspace],
             );
         }
+        self::assertNotSame(...array_values($now[1]));
 
         [$a, $b] = array_keys($expected);
-        foreach (['region:footer', 'layout:entry:lost'] as $sameName) {
-            self::assertNotSame($states[$a]->marks[$sameName], $states[$b]->marks[$sameName]);
-        }
-        $others = $this->runAsTenant($a, static fn (): SearchState => $search->reread($states[$a], $expected[$b]));
-        self::assertEquals($states[$a], $others, "another workspace's places are not there");
+        // What one changes is not a change of the other.
+        $this->runAsTenant($b, fn () => $this->container()->get(RegionRepository::class)->save('header', [], [], null));
+        $now = $across->across($of, static fn (): array => $search->digests($of));
+        self::assertSame(
+            [[], ['region']],
+            [$states[$a]->changedSources($now[$a]), $states[$b]->changedSources($now[$b])],
+        );
+        $again = $this->runAsTenant($a, static fn (): ?array => $search->catchUp($states[$a], ['region'], 200));
+        self::assertSame([$states[$a], 0], $again, "another workspace's header is not there");
 
         // One search is about all of them, and can be stored from anywhere.
         $searches = $this->container()->get(SearchRepository::class);

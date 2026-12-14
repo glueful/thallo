@@ -104,31 +104,31 @@ final class ThemeUsage
     }
 
     /**
-     * The edits of blocks that are switched on, of every workspace in one query. For the names to the letter, as
+     * The edits of blocks that are switched on, of many workspaces in one query. For the names to the letter, as
      * the site finds them.
      *
      * @param list<string> $themes
      * @param list<string> $slugs
-     * @param ?string $only a workspace's uuid; null = every one
+     * @param list<string> $workspaces their uuids; [''] on a single site
      * @return array<string,array<string,array<string,string>>> workspace uuid ('' on a single site) => theme =>
      *         path => source
      */
-    public function blockEdits(array $themes, array $slugs, ?string $only = null): array
+    public function blockEdits(array $themes, array $slugs, array $workspaces): array
     {
-        if ($themes === [] || $slugs === []) {
+        if ($themes === [] || $slugs === [] || $workspaces === []) {
             return [];
         }
         $workspace = $this->hasWorkspaces() ? 't.tenant_uuid' : "''";
-        $among = static fn (array $values): string => '(' . implode(', ', array_fill(0, count($values), '?')) . ')';
+        $among = self::among(...);
         $rows = $this->rows(
             "SELECT {$workspace} AS workspace, t.theme, t.path, v.source FROM render_templates t"
                 . ' JOIN render_template_versions v ON v.uuid = t.current_version_uuid'
                 . " WHERE t.active AND t.theme IN {$among($themes)} AND t.path IN {$among($slugs)}"
-                . ($only === null ? '' : " AND {$workspace} = ?"),
+                . " AND {$workspace} IN {$among($workspaces)}",
             [
                 ...$themes,
                 ...array_map(static fn (string $slug): string => "blocks/{$slug}.twig", $slugs),
-                ...($only === null ? [] : [$only]),
+                ...$workspaces,
             ],
         );
         $edits = [];
@@ -136,6 +136,42 @@ final class ThemeUsage
             $edits[$row['workspace']][$row['theme']][$row['path']] = $row['source'];
         }
         return $edits;
+    }
+
+    /**
+     * Which blocks have an edit that is switched on, without its source.
+     *
+     * @param list<string> $themes to the letter
+     * @param list<string> $workspaces their uuids; [''] on a single site
+     * @return array<string,array<string,list<string>>> workspace uuid ('' on a single site) => theme => slugs
+     */
+    public function editedBlocks(array $themes, array $workspaces): array
+    {
+        if ($themes === [] || $workspaces === []) {
+            return [];
+        }
+        $workspace = $this->hasWorkspaces() ? 'tenant_uuid' : "''";
+        $rows = $this->rowsOf(
+            'render_templates',
+            "SELECT {$workspace} AS workspace, theme, substr(path, 8) AS file FROM render_templates WHERE active"
+                . ' AND theme IN ' . self::among($themes) . " AND {$workspace} IN " . self::among($workspaces)
+                . " AND path LIKE 'blocks/%'",
+            [...$themes, ...$workspaces],
+        );
+        $files = [];
+        foreach ($rows as $row) {
+            $files[(string) $row['workspace']][(string) $row['theme']][] = (string) $row['file'];
+        }
+        return array_map(
+            static fn (array $ofThemes): array => array_map(BlockTemplates::blocksOf(...), $ofThemes),
+            $files,
+        );
+    }
+
+    /** @param non-empty-list<string> $values */
+    private static function among(array $values): string
+    {
+        return '(' . implode(', ', array_fill(0, count($values), '?')) . ')';
     }
 
     /** @return list<WorkspaceUse> those with such edits, whether or not they use the theme */

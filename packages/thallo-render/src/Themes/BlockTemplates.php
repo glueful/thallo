@@ -30,11 +30,46 @@ final class BlockTemplates
     }
 
     /**
+     * The blocks a theme's own folder has templates for, whether or not there is a block type of that name. What is
+     * below every theme is not among them.
+     *
+     * @param ?string $themeDir as for {@see of()}
+     * @return list<string> none for a folder that cannot be listed
+     */
+    public function named(?string $themeDir): array
+    {
+        $dir = "{$themeDir}/templates/blocks";
+        $files = $themeDir !== null && is_dir($dir) && is_readable($dir) ? scandir($dir) : false;
+        return $files === false ? [] : self::blocksOf(array_values(array_filter(
+            $files,
+            static fn (string $file): bool => is_file("{$dir}/{$file}"),
+        )));
+    }
+
+    /**
+     * @param list<string> $files names in the folder `blocks`
+     * @return list<string> the blocks that blocks() would draw with them
+     */
+    public static function blocksOf(array $files): array
+    {
+        return array_values(array_filter(
+            array_map(static fn (string $file): string => basename($file, '.twig'), preg_grep('/\.twig\z/', $files)),
+            self::isDrawnByName(...),
+        ));
+    }
+
+    /** blocks() draws no other; one starting with `_` is a part that others include. */
+    private static function isDrawnByName(string $slug): bool
+    {
+        return preg_match('/\A[a-z][a-z0-9_-]*\z/', $slug) === 1;
+    }
+
+    /**
      * Asked by name, as the site asks: a folder may be open to that and not to a list of what is in it.
      *
      * @param ?string $themeDir the folder that holds theme.json; null = the default theme itself
      * @param array<string,string> $overrides path => source
-     * @param list<string> $slugs the block types it is about
+     * @param list<string> $slugs the blocks it is about
      * @param bool $ifInDoubt what counts for an edit over a size limit, with no file of its name: the site may
      *        draw it or refuse it, and reading it here to find out could end PHP
      * @return list<string> those of them that have a template, sorted
@@ -50,8 +85,7 @@ final class BlockTemplates
         $linter = null;
         $drawn = [];
         foreach ($slugs as $slug) {
-            // blocks() draws no other; one starting with `_` is a part that others include.
-            if (preg_match('/\A[a-z][a-z0-9_-]*\z/', $slug) !== 1) {
+            if (!self::isDrawnByName($slug)) {
                 continue;
             }
             $path = "blocks/{$slug}.twig";

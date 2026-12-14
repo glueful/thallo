@@ -10,6 +10,7 @@ as the next release, never a mutated tag.
 ### Changed
 - **A theme that would hide content asks first.** If the theme you choose does not show a block that your
   site uses, Thallo now looks for that block in your pages, layouts, header and footer, in every language.
+  A block whose type was deleted counts too, if your pages still show it.
   The save is refused with the list of what visitors would no longer see, and nothing of it is stored until
   you confirm that list. A draft that is scheduled counts too; other drafts and saved sections are listed,
   and do not need confirming. If something is published in the meantime, you are asked again. Your content

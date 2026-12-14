@@ -157,7 +157,7 @@ final class TemplateBlockLossTest extends AppTestCase
         $theme = $this->theme();
         $this->choose($theme);
 
-        $this->edit($theme, 'lossnobody', 'x');
+        $this->edit($theme, 'hero', 'x');
         self::assertSame([], $loss->onChoosing('default'));
         self::assertSame(0, $built);
         $this->edit($theme, 'losscard', 'x');
@@ -183,14 +183,47 @@ final class TemplateBlockLossTest extends AppTestCase
         $this->blockTypes('product-grid');
         $files = [
             'templates/blocks/hero.twig' => 'its own', 'templates/blocks/product-grid.twig' => 'its own',
-            // One that no block type here has, and one that is no block.
-            'templates/blocks/lossnobody.twig' => 'x', 'templates/blocks/_lossnote.twig' => 'x',
+            // None of these is a block.
+            'templates/blocks/_lossnote.twig' => 'x', 'templates/blocks/more/losscard.twig' => 'x',
+            'templates/blocks/Losscard.txt' => 'x', 'templates/lossnote.twig' => 'x',
         ];
         $theme = $this->theme($files);
         $this->choose($theme);
 
         self::assertSame([], $this->loss()->onChoosing('default'));
         self::assertSame([], $this->onChange($theme, null));
+    }
+
+    /** Content can still have it, and the site draws it as long as there is a template. */
+    public function testABlockWhoseTypeWasDeletedIsLostLikeTheOthers(): void
+    {
+        $theme = $this->installed(self::CARD + ['templates/blocks/lossgone.twig' => 'gone',
+            'templates/blocks/lossstays.twig' => 'stays'])->name;
+        $this->edit($theme, 'lossedited', 'edited');
+        $this->edit($theme, 'lossoff', 'switched off');
+        (new TemplateRepository($this->connection()))->deactivate($theme, 'blocks/lossoff.twig');
+        $other = $this->theme(self::CARD + ['templates/blocks/lossstays.twig' => 'stays']);
+        $this->choose($theme);
+
+        self::assertSame(['lossedited', 'lossgone'], $this->loss()->onChoosing($other));
+        self::assertSame(['losscard', 'lossedited', 'lossgone', 'lossstays'], $this->loss()->onChoosing('default'));
+        self::assertSame(['' => ['lossgone']], $this->onChange($theme, $this->themeDir($other)), 'the edit stays');
+        $this->choose($other);
+        self::assertSame([], $this->loss()->onChoosing($theme));
+    }
+
+    /** What is in it is not known then, and the block types there are still count. */
+    public function testAFolderThatCannotBeListedNamesNoBlocks(): void
+    {
+        $theme = $this->theme(self::CARD + ['templates/blocks/lossgone.twig' => 'gone']);
+        $this->closed[] = $dir = $this->themeDir($theme) . '/templates/blocks';
+        chmod($dir, 0311);
+        clearstatcache();
+        if (is_readable($dir)) {
+            self::markTestSkipped('This user can read everything.');
+        }
+        $this->choose($theme);
+        self::assertSame(['losscard'], $this->loss()->onChoosing('default'));
     }
 
     public function testAVersionWithoutATemplateLosesItOnEveryWorkspaceThatUsesIt(): void
@@ -340,7 +373,7 @@ final class TemplateBlockLossTest extends AppTestCase
     }
 
     /** The usual case: every block is drawn by files that stay. */
-    public function testWhereNothingIsLostNoTemplateEditAndNoContentIsRead(): void
+    public function testWhereNothingIsLostNoTemplateEditIsReadAndNoContent(): void
     {
         $this->connection()->getPDO()->exec("DELETE FROM block_types WHERE slug LIKE 'loss%'");
         $mine = $this->theme(['templates/blocks/hero.twig' => 'its own']);
@@ -353,7 +386,8 @@ final class TemplateBlockLossTest extends AppTestCase
         self::assertSame([], $loss->onChoosing('default'));
         $read = implode("\n", CountingPdoStatement::$sql);
         self::assertStringContainsString('block_types', $read);
-        self::assertStringNotContainsString('render_template', $read);
+        // Which blocks have an edit is asked, because one may have no block type any more.
+        self::assertDoesNotMatchRegularExpression('/render_template_versions|source/', $read);
         self::assertDoesNotMatchRegularExpression('/entries|entry_|layouts|regions|saved_sections/', $read);
 
         CountingPdoStatement::$sql = [];

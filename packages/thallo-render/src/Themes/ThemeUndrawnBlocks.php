@@ -36,7 +36,7 @@ final class ThemeUndrawnBlocks implements UndrawnBlocks
             return null; // its record is broken, and the site says so on every page
         }
         $slugs = array_values(array_diff($slugs, $this->templates->of($dir, [], $slugs)));
-        $edits = $this->usage->blockEdits([$theme], $slugs, $workspace)[$workspace][$theme] ?? [];
+        $edits = $this->usage->blockEdits([$theme], $slugs, [$workspace])[$workspace][$theme] ?? [];
         $slugs = array_values(array_diff($slugs, $this->templates->of($dir, $edits, $slugs, true)));
         sort($slugs, SORT_STRING);
         return $slugs;

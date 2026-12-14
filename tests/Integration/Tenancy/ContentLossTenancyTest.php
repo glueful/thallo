@@ -28,6 +28,7 @@ use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Setup\Doctor\Check;
 use Thallo\Core\Setup\Doctor\UndrawnBlocksCheck;
 use Thallo\Core\Tests\Integration\Themes\ThemeFolders;
+use Thallo\Core\Tests\Support\CountingPdoStatement;
 use Thallo\Core\Tests\Support\RetrofittedTenantTestCase;
 
 /**
@@ -125,6 +126,30 @@ final class ContentLossTenancyTest extends RetrofittedTenantTestCase
         $this->runAsTenant($b, fn (): string => $this->publish('Another of B'));
         $this->expectException(ContentWouldDisappear::class);
         $searches->assertConfirmed($loss->search, true, self::USER, 'the files of a theme', $lost);
+    }
+
+    /** Everybody who publishes waits for it, so three workspaces take no more statements than two. */
+    public function testWhatIsConfirmedIsComparedForAllWorkspacesAtOnce(): void
+    {
+        $this->runAsTenant(self::$defaultTenantUuid, fn (): string => $this->page('Page of the first'));
+        $searches = $this->container()->get(ContentLossSearch::class);
+        $pdo = $this->connection()->getPDO();
+        $count = function (array $workspaces) use ($searches, $pdo): int {
+            $lost = array_fill_keys($workspaces, ['lostcard']);
+            $loss = $searches->start(self::USER, 'the files of a theme', $lost);
+            self::assertSame(2 * count($workspaces), $loss->totals['seen']);
+            $pdo->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [CountingPdoStatement::class]);
+            try {
+                $before = CountingPdoStatement::$count;
+                $searches->assertConfirmed($loss->search, true, self::USER, 'the files of a theme', $lost);
+                return CountingPdoStatement::$count - $before;
+            } finally {
+                $pdo->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [\PDOStatement::class]);
+            }
+        };
+        $two = $count([self::$tenantAUuid, self::$tenantBUuid]);
+        self::assertGreaterThan(0, $two);
+        self::assertSame($two, $count([self::$tenantAUuid, self::$tenantBUuid, self::$defaultTenantUuid]));
     }
 
     /** @return array<string,array{string}> */
