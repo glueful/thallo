@@ -5,6 +5,8 @@ import { blobDisplayUrl } from '@/queries/media'
 import { useNotify } from '@/composables/useNotify'
 import { ApiError } from '@/api/errors'
 import MediaPickerModal from '@/fields/components/MediaPickerModal.vue'
+import NotLoaded from '@/components/NotLoaded.vue'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 // Your own profile (the user menu's Profile): the name and photo you are shown with. Email and
 // username are an administrator's to change, under Users, so they are shown and not edited here.
@@ -29,6 +31,7 @@ watch(
   { immediate: true },
 )
 const dirty = computed(() => loaded.value !== '' && JSON.stringify(form.value) !== loaded.value)
+useUnsaved('Profile', () => dirty.value)
 const initial = computed(() =>
   (form.value.first_name || me.value?.email || 'A').charAt(0).toUpperCase(),
 )
@@ -62,10 +65,12 @@ async function onSave(): Promise<void> {
     <template #header>
       <UDashboardNavbar title="Profile">
         <template #right>
+          <NotLoaded v-if="status === 'error' && !me" what="Your profile" />
           <UChip :show="dirty" color="warning" size="sm">
             <UButton
               icon="i-lucide-save"
               :loading="saving"
+              :disabled="!me"
               data-test="profile-save"
               @click="onSave"
             >

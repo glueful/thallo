@@ -30,8 +30,9 @@ use Twig\Template;
  * the AST against TemplatePolicy. No runtime sandbox exists — what this scan allows
  * is what renders. Soundness rests on the render context being arrays/scalars only.
  *
- * Runs at SAVE (→ 422 with line numbers) and again in DatabaseTemplateLoader before
- * the source ever reaches the compiler (rows written around the API stay enforced).
+ * Runs at SAVE (→ 422 with line numbers), and the policy part of it again in
+ * DatabaseTemplateLoader before the source ever reaches the compiler (rows written around
+ * the API stay enforced).
  */
 final class TemplateLinter
 {
@@ -243,8 +244,32 @@ final class TemplateLinter
         }
     }
 
-    /** @return list<array{line:int,message:string}> empty = clean */
+    /**
+     * Everything a template is held to when it is saved, uploaded or checked: the policy, and for a
+     * block's template what its type asks of it today.
+     *
+     * @return list<array{line:int,message:string}> empty = clean
+     */
     public function lint(string $source, string $name = 'template.twig'): array
+    {
+        return $this->violations($source, $name, true);
+    }
+
+    /**
+     * The policy ALONE: what a template may use at all. It is the same answer for as long as
+     * TemplatePolicy::CACHE_VERSION and the version of Twig are, so it is what a template in use is
+     * held to; what a block's type asks changes with the type, and only says how well the template
+     * goes with it.
+     *
+     * @return list<array{line:int,message:string}> empty = it may be drawn
+     */
+    public function lintPolicy(string $source, string $name = 'template.twig'): array
+    {
+        return $this->violations($source, $name, false);
+    }
+
+    /** @return list<array{line:int,message:string}> */
+    private function violations(string $source, string $name, bool $withItsType): array
     {
         $env = new Environment(new ArrayLoader([]), ['autoescape' => 'html']);
         $env->addExtension($this->extension);
@@ -265,7 +290,7 @@ final class TemplateLinter
         $this->walk($module, $violations);
         // Style-target rules (visual builder spec §2.5) for a block template whose type declares
         // targets: `blocks/{type}.twig` is the name the render loads it by.
-        if (preg_match('~\Ablocks/([a-z][a-z0-9_-]*)\.twig\z~', $name, $m) === 1) {
+        if ($withItsType && preg_match('~\Ablocks/([a-z][a-z0-9_-]*)\.twig\z~', $name, $m) === 1) {
             $targets = $this->styleRegistry?->targetsFor($m[1]);
             if ($targets !== null) {
                 $violations = array_merge($violations, TargetLint::lint($module, $targets));
@@ -305,7 +330,11 @@ final class TemplateLinter
         // construct is reported even when it carries no tag/name. Children are still
         // walked by walk() (nested violations get their own lines).
         if (!TemplatePolicy::isAllowedNodeClass($node::class)) {
-            $deny(sprintf('Template construct "%s" is not allowed.', $node::class));
+            $message = TemplateWords::refusing($node);
+            // An arrow function's names, say, are said once, with the function.
+            if (!TemplateWords::isPart($node) || !in_array(compact('line', 'message'), $violations, true)) {
+                $deny($message);
+            }
             return;
         }
 
@@ -318,6 +347,12 @@ final class TemplateLinter
             $filterName = (string) $node->getAttribute('name');
             if (!in_array($filterName, TemplatePolicy::FILTERS, true)) {
                 $deny(sprintf('Filter "%s" is not allowed.', $filterName));
+            }
+            if (
+                in_array($filterName, TemplatePolicy::FILTERS_WITHOUT_ARGUMENT, true)
+                && count($node->getNode('arguments')) > 0
+            ) {
+                $deny(sprintf('Filter "%s" takes no argument here.', $filterName));
             }
         }
 

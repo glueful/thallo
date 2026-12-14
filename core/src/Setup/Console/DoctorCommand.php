@@ -7,8 +7,10 @@ namespace Thallo\Core\Setup\Console;
 use Thallo\Core\Setup\Doctor\Check;
 use Thallo\Core\Setup\Doctor\Doctor;
 use Thallo\Core\Settings\GeneralSettings;
+use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Setup\PgsqlDatabaseConfigFactory;
 use Glueful\Console\BaseCommand;
+use Glueful\Extensions\Contracts\Tenancy\TenantContextRunner;
 use Glueful\Installer\ConnectionTester;
 use Glueful\Installer\EnvWriter;
 use Glueful\Installer\InstallState;
@@ -16,6 +18,9 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
+use Thallo\Tenancy\Enablement\EnablementStep;
+use Thallo\Tenancy\Enablement\TenancyEnablement;
+use Thallo\Tenancy\System\SystemFlags;
 
 use function base_path;
 
@@ -39,7 +44,8 @@ final class DoctorCommand extends BaseCommand
     {
         $strict = (bool) $input->getOption('strict');
         $basePath = base_path($this->getContext());
-        $doctor = new Doctor($basePath, PHP_VERSION, get_loaded_extensions());
+        $environment = Doctor::applicationEnvironment();
+        $doctor = new Doctor($basePath, PHP_VERSION, get_loaded_extensions(), environment: $environment);
 
         // Reachability only when the DB is already configured in .env (best-effort).
         $reachability = null;
@@ -52,12 +58,23 @@ final class DoctorCommand extends BaseCommand
         // The Appearance page's theme wins over RENDER_THEME at runtime, so check that one when
         // the database can say what it is.
         if ($reachability?->status === Check::OK) {
-            $doctor = new Doctor($basePath, PHP_VERSION, get_loaded_extensions(), null, $this->storedTheme());
+            $doctor = new Doctor(
+                $basePath,
+                PHP_VERSION,
+                get_loaded_extensions(),
+                storedTheme: $this->storedTheme(),
+                environment: $environment,
+                workspaceThemes: $this->workspaceThemes(),
+            );
         }
 
         $checks = $doctor->preflight();
         if ($reachability !== null) {
             $checks[] = $reachability;
+        }
+        $workspaces = $reachability?->status === Check::OK ? $this->workspacesCheck() : null;
+        if ($workspaces !== null) {
+            $checks[] = $workspaces;
         }
         $declarations = $this->capabilityDeclarationsCheck();
         if ($declarations !== null) {
@@ -84,14 +101,81 @@ final class DoctorCommand extends BaseCommand
         return self::SUCCESS;
     }
 
-    /** The raw stored theme row; null before migrations run or when settings cannot be read. */
+    /**
+     * The raw stored theme row, empty when there is none. Null when no one theme can be named:
+     * before migrations run, when settings cannot be read, or when each workspace has its own.
+     */
     private function storedTheme(): ?string
     {
         try {
-            return $this->getService(GeneralSettings::class)->themeOverride();
+            return $this->getService(SystemFlags::class)->tenancyEnabled()
+                ? null
+                : ($this->getService(GeneralSettings::class)->themeOverride() ?? '');
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /**
+     * With workspaces on, the raw stored theme of each active one, empty where there is none. Null
+     * with them off, or when they cannot be read.
+     *
+     * @return list<string>|null
+     */
+    private function workspaceThemes(): ?array
+    {
+        try {
+            if (!$this->getService(SystemFlags::class)->tenancyEnabled()) {
+                return null;
+            }
+            $store = $this->getService(SettingsStore::class);
+            $settings = $this->getService(GeneralSettings::class);
+            $themes = [];
+            try {
+                $this->getService(TenantContextRunner::class)->forEachTenant(
+                    static function () use ($store, $settings, &$themes): void {
+                        // The store keeps what it read for the workspace before.
+                        $store->clearCache();
+                        $themes[] = $settings->themeOverride() ?? '';
+                    },
+                );
+            } finally {
+                $store->clearCache();
+            }
+            return $themes === [] ? null : $themes;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Turning workspaces on or off that has stopped halfway: content cannot be changed until it goes
+     * on. Null when nothing is under way, or when it cannot be read.
+     */
+    private function workspacesCheck(): ?Check
+    {
+        try {
+            if ($this->getService(SystemFlags::class)->get('tenancy.retrofit_active') !== '1') {
+                return null;
+            }
+            $status = $this->getService(TenancyEnablement::class)->status();
+        } catch (\Throwable) {
+            return null;
+        }
+        $readOnly = 'Content cannot be changed until this is finished. ';
+        if ($status->step === EnablementStep::FAILED) {
+            return Check::fail('workspaces', 'Turning workspaces on or off stopped: '
+                . ($status->failure ?? 'no reason was recorded') . ' ' . $readOnly
+                . 'Fix the cause, then run php glueful thallo:tenancy:enable --retry.');
+        }
+        if ($status->waitingFor !== []) {
+            return Check::fail('workspaces', 'Turning workspaces on cannot finish. ' . $readOnly
+                . implode(' ', array_column($status->waitingFor, 'message')));
+        }
+        $off = in_array($status->step, [EnablementStep::DISABLING, EnablementStep::DISABLED_WIDENED], true);
+
+        return Check::warn('workspaces', 'Turning workspaces ' . ($off ? 'off' : 'on') . ' is not finished. '
+            . $readOnly . 'Run php glueful thallo:tenancy:' . ($off ? 'disable' : 'enable') . '.');
     }
 
     private function badge(string $status): string

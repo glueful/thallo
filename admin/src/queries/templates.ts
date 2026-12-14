@@ -1,5 +1,6 @@
 import { authFetch } from '@/api/authFetch'
 import { runtimeConfig } from '@/runtime/config'
+import type { ThemeManagement } from './themes'
 
 // Templates admin API (glueful/thallo-render pack, /v1/admin/render/templates/*).
 // Untyped query params + slash-spanning {path} segments, so this rides on authFetch
@@ -25,6 +26,8 @@ export interface TemplateDetail {
   readonly?: boolean
   /** Present only for the pinned disk-only rows (blocks/html.twig, blocks/shortcode.twig). */
   readonly_reason?: string
+  /** What keeps a stored edit off the site, or that it is too large to check. */
+  violations?: PolicyViolation[]
 }
 
 export interface TemplateVersion {
@@ -44,11 +47,17 @@ const base = () => `${runtimeConfig.apiBase}/render/templates`
 
 const themeQs = (theme: string) => (theme === '' ? '' : `?${new URLSearchParams({ theme })}`)
 
-export async function fetchTemplates(
-  theme = '',
-): Promise<{ theme: string; themes: string[]; templates: TemplateRow[] }> {
+export interface TemplateListing {
+  theme: string
+  themes: string[]
+  templates: TemplateRow[]
+  /** As in RenderThemes. */
+  manage?: ThemeManagement
+}
+
+export async function fetchTemplates(theme = ''): Promise<TemplateListing> {
   const json = await authFetch(`${base()}${themeQs(theme)}`)
-  return (json.data ?? json) as { theme: string; themes: string[]; templates: TemplateRow[] }
+  return (json.data ?? json) as TemplateListing
 }
 
 export async function fetchTemplate(path: string, theme = ''): Promise<TemplateDetail> {
@@ -69,7 +78,7 @@ export interface SavedTemplate {
 export async function saveTemplate(
   path: string,
   source: string,
-  theme = '',
+  theme: string,
 ): Promise<SavedTemplate> {
   const json = await authFetch(`${base()}/${path}${themeQs(theme)}`, {
     method: 'PUT',
@@ -78,7 +87,7 @@ export async function saveTemplate(
   return (json.data ?? json) as SavedTemplate
 }
 
-export async function deleteTemplate(path: string, theme = ''): Promise<void> {
+export async function deleteTemplate(path: string, theme: string): Promise<void> {
   await authFetch(`${base()}/${path}${themeQs(theme)}`, { method: 'DELETE' })
 }
 
@@ -100,7 +109,7 @@ export async function fetchVersion(
 export async function restoreVersion(
   path: string,
   uuid: string,
-  theme = '',
+  theme: string,
 ): Promise<{ version_uuid: string }> {
   const json = await authFetch(`${base()}/${path}/versions/${uuid}/restore${themeQs(theme)}`, {
     method: 'POST',
@@ -120,33 +129,26 @@ export interface ThemeCard {
   colors: { background?: string; text?: string; accent?: string } | null
   /** Site-relative, versioned by the file's mtime; null when the theme ships none. */
   screenshot_url: string | null
+  /** Another one with every install, replacement and restore; null for a hand-copied theme. */
+  revision?: string | null
+  /** Whether it can go back to another version. */
+  has_previous?: boolean
+  /** The hand-copied folder of its name that is kept and not used, such as `themes/aurora/`. */
+  hidden_folder?: string | null
 }
 
 export interface RenderThemes {
   themes: string[]
   active: string
   cards: ThemeCard[]
+  /** What this user may do to the themes; an answer from before it existed has none. */
+  manage?: ThemeManagement
 }
 
 /** Selectable themes, their cards, and the active one (feeds the Site › Appearance gallery). */
 export async function fetchRenderThemes(): Promise<RenderThemes> {
   const json = await authFetch(`${runtimeConfig.apiBase}/render/themes`)
   return (json.data ?? json) as RenderThemes
-}
-
-/**
- * Clone a theme into themes/{name}/ (server-side copy; 422 carries the reason
- * — bad name, name taken, or an unwritable themes directory).
- */
-export async function cloneTheme(
-  name: string,
-  from = 'default',
-): Promise<{ theme: string; themes: string[] }> {
-  const json = await authFetch(`${runtimeConfig.apiBase}/render/themes`, {
-    method: 'POST',
-    body: JSON.stringify({ name, from }),
-  })
-  return (json.data ?? json) as { theme: string; themes: string[] }
 }
 
 /** Extract the linter violations from a thrown ApiError body (422s), else []. */

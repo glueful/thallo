@@ -122,8 +122,16 @@ vi.mock('@/queries/fontLibrary', async (importOriginal) => {
 vi.mock('@/fonts/loadFamilyFaces', () => ({ loadFamilyFaces: vi.fn(() => Promise.resolve()) }))
 // A saved appearance tells the admin's other tabs, whose open stages reload.
 const told = vi.hoisted(() => vi.fn())
+const heard = vi.hoisted(() => ({ listeners: [] as ((change: { kind: string }) => void)[] }))
 vi.mock('@/composables/useAppearanceChanges', () => ({
-  useAppearanceChanges: () => ({ notify: told, onChange: () => () => {}, dispose: () => {} }),
+  useAppearanceChanges: () => ({
+    notify: told,
+    onChange: (listener: (change: { kind: string }) => void) => {
+      heard.listeners.push(listener)
+      return () => {}
+    },
+    dispose: () => {},
+  }),
 }))
 
 import AppearancePage from '@/pages/appearance/index.vue'
@@ -325,6 +333,359 @@ describe('appearance page', () => {
     expect(imgs.length).toBe(2)
     expect(imgs[0]!.attributes('src')).toBe('/blobs/favic0000001')
     expect(preview.text()).toContain('Thallo')
+  })
+
+  describe('managing themes', () => {
+    const manage = {
+      allowed: true,
+      writable: true,
+      reason: null,
+      max_bytes: 20971520,
+      command: 'php glueful render:theme:install theme.zip',
+    }
+    const themes = (more: Record<string, unknown> = {}, names = ['default']) => ({
+      themes: names,
+      active: 'default',
+      cards: names.map((name) => themeCard(name, name)),
+      ...more,
+    })
+    const Upload = {
+      name: 'ThemeUploadDialog',
+      props: ['open', 'manage', 'reload', 'replaces', 'from'],
+      emits: ['update:open', 'installed', 'replaced'],
+      template: '<div />',
+    }
+    const mountPage = () =>
+      mount(AppearancePage, { global: { stubs: { ThemeUploadDialog: Upload } } })
+
+    it('shows nothing of it to who may not, nor when the server says nothing of it', async () => {
+      for (const answer of [
+        themes(),
+        themes({ manage: { allowed: false } }),
+        themes({ manage: { allowed: false, download: false } }),
+      ]) {
+        fetchRenderThemesMock.mockResolvedValue(answer)
+        const w = mountPage()
+        await flushPromises()
+        expect(w.find('[data-test="theme-option-default"]').exists()).toBe(true)
+        expect(w.find('[data-test="theme-upload"]').exists()).toBe(false)
+        expect(w.find('[data-test="theme-menu-default"]').exists()).toBe(false)
+      }
+    })
+
+    it('whoever may only download has the menus and no Upload', async () => {
+      fetchRenderThemesMock.mockResolvedValue(
+        themes({ manage: { allowed: false, download: true } }),
+      )
+      const w = mountPage()
+      await flushPromises()
+      expect(w.find('[data-test="theme-menu-default"]').exists()).toBe(true)
+      expect(w.find('[data-test="theme-upload"]').exists()).toBe(false)
+      expect(w.findComponent({ name: 'ThemeUploadDialog' }).exists()).toBe(false)
+    })
+
+    it('a folder that cannot be written to turns Upload off, with the reason and the command', async () => {
+      const reason = 'The site cannot write to the folder "themes" on the server.'
+      fetchRenderThemesMock.mockResolvedValue(
+        themes({ manage: { ...manage, writable: false, reason } }),
+      )
+      const w = mountPage()
+      await flushPromises()
+      const button = w.find('[data-test="theme-upload"]')
+      expect(button.attributes('disabled')).toBeDefined()
+      const why = w.find(`#${button.attributes('aria-describedby')}`)
+      expect(why.text()).toContain(reason)
+      expect(why.text()).toContain(manage.command)
+      expect(w.find('[aria-label="Copy the command"]').exists()).toBe(true)
+      // A theme can be downloaded all the same.
+      expect(w.find('[data-test="theme-menu-default"]').exists()).toBe(true)
+    })
+
+    it('an installed theme is there to be chosen, and only Save makes it live', async () => {
+      told.mockClear()
+      fetchRenderThemesMock.mockResolvedValue(themes({ manage }))
+      const w = mountPage()
+      await flushPromises()
+      await w.find('[data-test="theme-upload"]').trigger('click')
+      const dialog = w.findComponent({ name: 'ThemeUploadDialog' })
+      expect(dialog.props('open')).toBe(true)
+
+      fetchRenderThemesMock.mockResolvedValue(themes({ manage }, ['default', 'aurora']))
+      dialog.vm.$emit('installed', { name: 'aurora', title: 'Aurora', live: false })
+      await flushPromises()
+      const card = w.find('[data-test="theme-option-aurora"]')
+      expect(card.attributes('aria-checked')).toBe('false')
+      expect(String(notify.success.mock.calls[0])).toContain('Aurora')
+      expect(String(notify.success.mock.calls[0])).toContain('Save')
+      // The lists of themes in other tabs; no stage, which shows what it showed.
+      expect(told.mock.calls).toEqual([['themes']])
+      await card.trigger('click')
+      expect(await save(w)).toMatchObject({ theme: 'aurora' })
+    })
+
+    it('what is still on the page stays when the list cannot be read again', async () => {
+      fetchRenderThemesMock.mockResolvedValue(themes({ manage }))
+      const w = mountPage()
+      await flushPromises()
+      fetchRenderThemesMock.mockRejectedValue(new Error('offline'))
+      w.findComponent({ name: 'ThemeUploadDialog' }).vm.$emit('installed', {
+        name: 'aurora',
+        title: 'Aurora',
+        live: false,
+      })
+      await flushPromises()
+      expect(w.find('[data-test="theme-option-default"]').exists()).toBe(true)
+      expect(String(notify.success.mock.calls[0])).toContain('Reload')
+    })
+
+    it('one that went live at once is said to be, and open stages hear of it', async () => {
+      fetchRenderThemesMock.mockResolvedValue(themes({ manage }))
+      const w = mountPage()
+      await flushPromises()
+      told.mockClear()
+      w.findComponent({ name: 'ThemeUploadDialog' }).vm.$emit('installed', {
+        name: 'aurora',
+        title: 'Aurora',
+        live: true,
+      })
+      await flushPromises()
+      expect(String(notify.success.mock.calls[0])).toContain('live')
+      expect(told).toHaveBeenCalledWith('appearance')
+    })
+
+    describe('replacing, restoring and deleting one', () => {
+      const Action = {
+        name: 'ThemeActionDialog',
+        props: ['open', 'card', 'action', 'from', 'reload'],
+        emits: ['update:open', 'done'],
+        template: '<div />',
+      }
+      const Preview = { name: 'AppearancePreview', template: '<div />' }
+      const aurora = { ...themeCard('aurora', 'Aurora'), has_previous: true }
+      const answer = (cards = [themeCard('default', 'Default'), aurora]) => ({
+        ...themes(
+          { manage },
+          cards.map((card) => card.name),
+        ),
+        cards,
+      })
+      const opened = async () => {
+        fetchRenderThemesMock.mockResolvedValue(answer())
+        const w = mount(AppearancePage, {
+          global: {
+            stubs: {
+              ThemeUploadDialog: Upload,
+              ThemeActionDialog: Action,
+              AppearancePreview: Preview,
+            },
+          },
+        })
+        await flushPromises()
+        told.mockClear()
+        return w
+      }
+      type Page = Awaited<ReturnType<typeof opened>>
+      const choose = async (w: Page, action: string, from = document.createElement('button')) => {
+        w.findComponent({ name: 'ThemeGallery' }).vm.$emit('change', action, aurora, from)
+        await flushPromises()
+        return from
+      }
+      const replacing = (w: Page) => w.findAllComponents({ name: 'ThemeUploadDialog' })[1]!
+      const acting = (w: Page) => w.findComponent({ name: 'ThemeActionDialog' })
+
+      it('opens the dialog of that action for that card, with the button it came from', async () => {
+        const w = await opened()
+        expect(w.findComponent({ name: 'ThemeGallery' }).props('changeable')).toBe(true)
+        const button = await choose(w, 'replace')
+        expect(replacing(w).props()).toMatchObject({ open: true, replaces: aurora, from: button })
+        for (const action of ['restore', 'delete']) {
+          const from = await choose(w, action)
+          expect(acting(w).props()).toMatchObject({ open: true, action, card: aurora, from })
+        }
+      })
+
+      it('reads the gallery and what hangs on the theme again, and keeps what is being edited', async () => {
+        const { useQueryCache } = await import('@pinia/colada')
+        const { qk } = await import('@/queries/keys')
+        const w = await opened()
+        const invalidate = vi.spyOn(useQueryCache(), 'invalidateQueries')
+        const page = w.vm as unknown as { form: Record<string, string> }
+        page.form.theme_radius = 'sharp'
+        page.form.theme = 'aurora' // chosen, not saved
+        await flushPromises()
+        const preview = w.findComponent(Preview).vm
+        await choose(w, 'replace')
+        fetchRenderThemesMock.mockClear()
+        replacing(w).vm.$emit('replaced', { live: true })
+        await flushPromises()
+        expect(fetchRenderThemesMock).toHaveBeenCalledTimes(1)
+        const keys = invalidate.mock.calls.map(([filter]) => filter!.key)
+        expect(keys).toEqual(
+          expect.arrayContaining([['settings', 'general'], qk.styleSchema(), qk.blockTypes()]),
+        )
+        expect(told.mock.calls).toEqual([['themes'], ['appearance']])
+        expect(w.findComponent(Preview).vm).not.toBe(preview) // it shows the new version
+        // The settings are read again and say what is stored: the edits stay.
+        settingsData.value = { ...settings() }
+        await flushPromises()
+        expect(page.form).toMatchObject({ theme_radius: 'sharp', theme: 'aurora' })
+        expect(String(notify.success.mock.calls[0])).toContain('Aurora was replaced')
+        expect(String(notify.success.mock.calls[0])).toContain('next page view')
+      })
+
+      it('a dialog opened before the list was read again speaks of the version of now', async () => {
+        const w = await opened()
+        await choose(w, 'replace')
+        let arrive = (_: unknown) => {}
+        fetchRenderThemesMock.mockReturnValue(new Promise((resolve) => (arrive = resolve)))
+        replacing(w).vm.$emit('replaced', { live: true })
+        await choose(w, 'restore') // its card is the one from before the replacement
+        const now = { ...aurora, version: '3.0.0', revision: 'three' }
+        arrive({ ...answer(), cards: [themeCard('default', 'Default'), now] })
+        await flushPromises()
+        expect(acting(w).props('card')).toMatchObject({ version: '3.0.0' })
+        // One that is gone keeps its name for the dialog that says so.
+        fetchRenderThemesMock.mockResolvedValue(answer([themeCard('default', 'Default')]))
+        await (acting(w).props('reload') as () => Promise<unknown>)()
+        await flushPromises()
+        expect(acting(w).props('card')).toMatchObject({ name: 'aurora', title: 'Aurora' })
+      })
+
+      it('where it is live nowhere, open stages are left alone', async () => {
+        const w = await opened()
+        await choose(w, 'restore')
+        acting(w).vm.$emit('done', { live: false, left: null })
+        await flushPromises()
+        expect(told.mock.calls).toEqual([['themes']])
+        expect(String(notify.success.mock.calls[0])).toContain('previous version of Aurora is back')
+      })
+
+      it('a deleted theme that was only chosen goes back to the live one; other edits stay', async () => {
+        const w = await opened()
+        const page = w.vm as unknown as { form: Record<string, string> }
+        page.form.theme_radius = 'sharp'
+        page.form.theme = 'aurora'
+        await choose(w, 'delete')
+        fetchRenderThemesMock.mockResolvedValue(answer([themeCard('default', 'Default')]))
+        acting(w).vm.$emit('done', { live: false, left: null })
+        await flushPromises()
+        expect(w.find('[data-test="theme-option-aurora"]').exists()).toBe(false)
+        expect(page.form).toMatchObject({ theme_radius: 'sharp', theme: 'default' })
+        expect(acting(w).exists()).toBe(true) // it closes by itself
+        expect(String(notify.success.mock.calls[0])).toContain('Aurora is deleted')
+      })
+
+      it('a deleted card takes no focus with it, however late the list is', async () => {
+        fetchRenderThemesMock.mockResolvedValue(answer())
+        const w = mount(AppearancePage, {
+          attachTo: document.body,
+          global: { stubs: { ThemeActionDialog: Action, AppearancePreview: Preview } },
+        })
+        await flushPromises()
+        await choose(w as unknown as Page, 'delete')
+        const menu = w.find<HTMLElement>('[data-test="theme-menu-aurora"]').element
+        menu.focus() // as the dialog gave it back
+        fetchRenderThemesMock.mockResolvedValue(answer([themeCard('default', 'Default')]))
+        acting(w as unknown as Page).vm.$emit('done', { live: false, left: null })
+        await flushPromises()
+        expect(menu.isConnected).toBe(false)
+        expect(document.activeElement).toBe(w.find('[data-test="theme-option-default"]').element)
+        w.unmount()
+      })
+
+      it('gives every dialog the button that gets the focus back', async () => {
+        const w = await opened()
+        const replaced = await choose(w, 'replace')
+        expect(replacing(w).props('from')).toBe(replaced)
+        const deleted = await choose(w, 'delete')
+        expect(acting(w).props('from')).toBe(deleted)
+      })
+
+      it('a deleted theme goes from the gallery when the list cannot be read', async () => {
+        const w = await opened()
+        await choose(w, 'delete')
+        fetchRenderThemesMock.mockRejectedValue(new Error('offline'))
+        acting(w).vm.$emit('done', { live: false, left: null })
+        await flushPromises()
+        expect(w.find('[data-test="theme-option-aurora"]').exists()).toBe(false)
+        expect(w.find('[data-test="theme-option-default"]').exists()).toBe(true)
+      })
+
+      it('where nobody knows whether it was made, the other tabs read again, list or no list', async () => {
+        for (const read of [
+          () => Promise.resolve(answer()),
+          () => Promise.reject(new Error('off')),
+        ]) {
+          const w = await opened()
+          fetchRenderThemesMock.mockImplementation(read)
+          const dialogs = [w.findComponent({ name: 'ThemeUploadDialog' })]
+          await choose(w, 'restore')
+          dialogs.push(acting(w))
+          for (const dialog of dialogs) {
+            told.mockClear()
+            await (dialog.props('reload') as () => Promise<unknown>)().catch(() => undefined)
+            expect(told.mock.calls).toEqual([['themes'], ['appearance']])
+          }
+          w.unmount()
+        }
+      })
+
+      it('the preview of a chosen theme shows its new files, though it is not live', async () => {
+        const w = await opened()
+        ;(w.vm as unknown as { form: Record<string, string> }).form.theme = 'aurora'
+        await flushPromises()
+        const preview = w.findComponent(Preview).vm
+        await choose(w, 'replace')
+        replacing(w).vm.$emit('replaced', { live: false })
+        await flushPromises()
+        expect(w.findComponent(Preview).vm).not.toBe(preview)
+        // Of a theme that it does not show, it stays as it is.
+        const now = w.findComponent(Preview).vm
+        ;(w.vm as unknown as { form: Record<string, string> }).form.theme = 'default'
+        await choose(w, 'replace')
+        replacing(w).vm.$emit('replaced', { live: false })
+        await flushPromises()
+        expect(w.findComponent(Preview).vm).toBe(now)
+      })
+
+      it('what a Delete left behind is said in its dialog, not in a toast', async () => {
+        const w = await opened()
+        await choose(w, 'delete')
+        acting(w).vm.$emit('done', { live: false, left: 'Some of its files are still there.' })
+        await flushPromises()
+        expect(notify.success).not.toHaveBeenCalled()
+      })
+
+      it('a change made in another tab has the gallery read again', async () => {
+        heard.listeners = []
+        await opened()
+        fetchRenderThemesMock.mockClear()
+        heard.listeners.forEach((listener) => listener({ kind: 'fonts' }))
+        expect(fetchRenderThemesMock).not.toHaveBeenCalled()
+        heard.listeners.forEach((listener) => listener({ kind: 'themes' }))
+        expect(fetchRenderThemesMock).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    it('a refused theme says why under the gallery, all of it, until the next save', async () => {
+      const files = Array.from({ length: 20 }, (_, i) => `partials/<b>${i}</b>.twig: is missing`)
+      const why = `The theme "corporate" does not work with changes saved for it: ${files.join('; ')}.`
+      const { ApiError } = await import('@/api/errors')
+      saveMock.mockRejectedValueOnce(new ApiError(why, 422, { theme: why }, null))
+      const w = mount(AppearancePage)
+      await flushPromises()
+      await w.find('[data-test="theme-option-corporate"]').trigger('click')
+      await save(w)
+      const error = w.find('[data-test="theme-error"]')
+      expect(error.attributes('role')).toBe('alert')
+      expect(error.text()).toBe(why)
+      expect(notify.error).toHaveBeenCalled()
+      // Choosing another does not take it away: it is about what was sent.
+      await w.find('[data-test="theme-option-default"]').trigger('click')
+      expect(w.find('[data-test="theme-error"]').exists()).toBe(true)
+      await save(w)
+      expect(w.find('[data-test="theme-error"]').exists()).toBe(false)
+    })
   })
 
   describe('the live preview', () => {

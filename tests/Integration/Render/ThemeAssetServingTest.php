@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Render;
 
+use Glueful\Application;
+use Glueful\Cache\CacheStore;
 use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Core\Tests\Support\ThemeFixture;
 use Symfony\Component\HttpFoundation\Request;
 
 /**
@@ -57,5 +60,54 @@ final class ThemeAssetServingTest extends AppTestCase
         $layers = $this->handle(Request::create('/_thallo/layers.css', 'GET'));
         self::assertSame(200, $layers->getStatusCode());
         self::assertStringContainsString('@layer theme, settings;', (string) $layers->getContent());
+    }
+
+    /**
+     * A page still renders when a stylesheet cannot be read. The page cached meanwhile, and the
+     * stylesheet it links, are not what visitors get once the file can be read.
+     */
+    public function testAStylesheetThatCannotBeReadIsNotKept(): void
+    {
+        $name = 'unreadablecss' . bin2hex(random_bytes(3));
+        $dir = $this->appContext()->getBasePath() . '/themes/' . $name;
+        $sheet = $dir . '/assets/site.css';
+        ThemeFixture::write($dir, $name);
+        $built = [];
+        try {
+            chmod($sheet, 0);
+            if (is_readable($sheet)) {
+                self::markTestSkipped('This user can read everything.');
+            }
+            $app = self::bootAppWithConfigOverride('render', ['theme' => $name, 'cache_enabled' => true]);
+            $kernel = new Application($app);
+            [$partial, $css] = $this->linkedStylesheet($kernel);
+            $built[] = $partial;
+            self::assertStringNotContainsString('--fixture', $css);
+            self::assertSame($partial, $this->linkedStylesheet($kernel)[0]);
+
+            chmod($sheet, 0644);
+            [$good, $css] = $this->linkedStylesheet($kernel);
+            $built[] = $good;
+            self::assertNotSame($partial, $good);
+            self::assertStringContainsString("--fixture: {$name}", $css);
+        } finally {
+            exec('rm -rf ' . escapeshellarg($dir));
+            foreach ($built as $file) {
+                @unlink($this->appContext()->getBasePath() . '/storage/cache/style/' . $file);
+            }
+            $this->container()->get(CacheStore::class)->deletePattern("render:{$name}:*");
+        }
+    }
+
+    /** @return array{string, string} the theme stylesheet the homepage links, and what it serves */
+    private function linkedStylesheet(Application $kernel): array
+    {
+        $page = $kernel->handle(Request::create('/', 'GET'));
+        self::assertSame(200, $page->getStatusCode());
+        $found = preg_match('~/theme-assets/(theme-[0-9a-f]{16}\.css)~', (string) $page->getContent(), $m);
+        self::assertSame(1, $found);
+        $css = $kernel->handle(Request::create('/theme-assets/' . $m[1], 'GET'));
+        self::assertSame(200, $css->getStatusCode());
+        return [$m[1], (string) $css->getContent()];
     }
 }

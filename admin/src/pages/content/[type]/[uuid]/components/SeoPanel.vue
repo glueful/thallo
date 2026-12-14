@@ -2,6 +2,8 @@
 import { reactive, watch } from 'vue'
 import { useSeoMeta, useSaveSeoMeta, type SeoMeta } from '@/queries/seo'
 import { useNotify } from '@/composables/useNotify'
+import NotLoaded from '@/components/NotLoaded.vue'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 
 const props = defineProps<{ uuid: string; locale: string; enabled: boolean }>()
 const { success, error: notifyError } = useNotify()
@@ -28,12 +30,14 @@ const form = reactive({
   robots: 'index',
 })
 
-const { data } = useSeoMeta(
+const { data, status } = useSeoMeta(
   () => props.uuid,
   () => props.locale,
   () => props.enabled,
 )
 const save = useSaveSeoMeta(props.uuid, props.locale)
+
+const edits = useUnsavedForm('SEO', () => form)
 
 // Hydrate ONCE per mount (the parent keys us by `${uuid}-${locale}`, so a locale switch remounts and
 // resets this guard). A later background refetch must not overwrite in-progress edits.
@@ -50,6 +54,7 @@ watch(
     form.twitter_card = d.twitter_card || TWITTER_NONE
     form.robots = d.robots ?? 'index'
     hydrated = true
+    edits.kept()
   },
   { immediate: true },
 )
@@ -67,8 +72,10 @@ async function onSave() {
     twitter_card: form.twitter_card === TWITTER_NONE ? null : form.twitter_card,
     robots: form.robots,
   }
+  const edited = edits.now()
   try {
     await save.mutateAsync(payload)
+    edits.kept(edited)
     success('SEO saved')
   } catch (e) {
     notifyError(e, 'Couldn’t save SEO')
@@ -142,8 +149,14 @@ async function onSave() {
         </template>
       </UCollapsible>
 
-      <div class="flex justify-end">
-        <UButton :loading="save.isLoading.value" data-test="seo-save" @click="onSave">
+      <div class="flex items-center justify-end gap-2">
+        <NotLoaded v-if="status === 'error' && !data" />
+        <UButton
+          :loading="save.isLoading.value"
+          :disabled="!data"
+          data-test="seo-save"
+          @click="onSave"
+        >
           Save SEO
         </UButton>
       </div>

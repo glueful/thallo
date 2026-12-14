@@ -26,6 +26,7 @@ import {
 import { useContentTypes } from '@/queries/contentTypes'
 import { runtimeConfig } from '@/runtime/config'
 import { useNotify } from '@/composables/useNotify'
+import { useUnsaved } from '@/composables/useUnsaved'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import MarkdownFolderFields from './MarkdownFolderFields.vue'
 import { MARKDOWN_FOLDER, folderOptions, reportLines } from './markdownFolder'
@@ -87,6 +88,7 @@ const modeItems = [
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput')
 const selectedFile = ref<File | null>(null)
 const importing = ref(false)
+useUnsaved('The import', () => selectedFile.value !== null)
 
 // ── Import mapping wizard (CSV + Markdown + WordPress) ────────────────────────
 // CSV, Markdown and WordPress adapters need an options bag (target type + a field→source mapping);

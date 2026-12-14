@@ -8,6 +8,7 @@ import {
   type MediaDetail,
 } from '@/queries/media'
 import { useNotify } from '@/composables/useNotify'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 const props = defineProps<{ item: MediaDetail }>()
 const emit = defineEmits<{ deleted: [uuid: string] }>()
@@ -60,6 +61,10 @@ const dirty = computed(
     form.value.alt_text !== (props.item.alt_text ?? '') ||
     form.value.caption !== (props.item.caption ?? '') ||
     JSON.stringify(form.value.tags) !== JSON.stringify(props.item.tags ?? []),
+)
+useUnsaved(
+  () => props.item.name,
+  () => dirty.value,
 )
 
 function addTag() {

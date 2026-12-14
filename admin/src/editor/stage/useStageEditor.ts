@@ -2030,7 +2030,10 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
     }
     await refreshAfterAppearanceChange()
   }
-  appearanceChanges.onChange(() => void onAnnouncedChange())
+  appearanceChanges.onChange((change) => {
+    // Of a theme that is live somewhere, `appearance` is said as well.
+    if (change.kind !== 'themes') void onAnnouncedChange()
+  })
   const onWindowFocus = (): void => void checkAppearance()
   let appearanceTimer: ReturnType<typeof setInterval> | null = null
   onMounted(() => {

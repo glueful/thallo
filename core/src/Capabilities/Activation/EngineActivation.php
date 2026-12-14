@@ -14,6 +14,7 @@ use Glueful\Extensions\Schema\ExtensionSchemaExecutor;
 use Glueful\Extensions\Schema\ReadinessState;
 use Glueful\Extensions\Schema\SchemaReadiness;
 use Thallo\Contracts\Extensions\ExtensionStateCoordinator;
+use Thallo\Tenancy\Adoption\LateAdoption;
 
 /**
  * Enables a feature's engine through Thallo's own path (feature activation spec §3.2, step 2):
@@ -37,12 +38,19 @@ final class EngineActivation
     /**
      * Migrates the engine, then writes it into the enabled list and rebuilds the cache, under the
      * lock. A failed rebuild leaves the engine listed and reports cache_stale; a failed migration
-     * throws.
+     * throws. Between the two its tables join the site's workspaces ({@see adopt()}).
      *
-     * @return array{status: 'prepared'|'cache_stale'|'already', error: ?string}
+     * @param ?string $capability the capability the engine is for, whose adoption contributor has its id
+     * @param bool $running it was on when the activation began ({@see adopt()})
+     * @return array{status: 'prepared'|'cache_stale'|'already', error: ?string, notice: ?string}
      */
-    public function prepare(string $package, string $provider, string $actor): array
-    {
+    public function prepare(
+        string $package,
+        string $provider,
+        string $actor,
+        ?string $capability = null,
+        bool $running = false,
+    ): array {
         $operation = app($this->context, ExtensionSchemaExecutor::class)->migrateProtected($package, $actor);
         $migrated = [ExtensionOperation::STATUS_SUCCEEDED, ExtensionOperation::STATUS_CACHE_STALE];
         if (!in_array($operation->status, $migrated, true)) {
@@ -51,7 +59,9 @@ final class EngineActivation
             );
         }
 
-        return $this->lock->within(function () use ($provider): array {
+        $notice = $capability === null ? null : $this->adopt($capability, $running);
+
+        return $this->lock->within(function () use ($provider, $notice): array {
             $already = $this->isListed($provider);
             if (!$already) {
                 (new ExtensionStateWriter())->enable($this->enabledListPath(), $provider);
@@ -59,10 +69,21 @@ final class EngineActivation
             try {
                 $this->rebuildCache();
             } catch (\Throwable $e) {
-                return ['status' => 'cache_stale', 'error' => $e->getMessage()];
+                return ['status' => 'cache_stale', 'error' => $e->getMessage(), 'notice' => $notice];
             }
-            return ['status' => $already ? 'already' : 'prepared', 'error' => null];
+            return ['status' => $already ? 'already' : 'prepared', 'error' => null, 'notice' => $notice];
         });
+    }
+
+    /**
+     * On a site that has workspaces, gives the capability's tables what they lack for them, also when
+     * the engine was listed by a deploy ({@see LateAdoption}). Returns what could not join, for the
+     * owner, with the engine free to go on. Any other failure throws, and the engine stays off, unless
+     * it was $running: then it goes on as before, and the failure is returned too.
+     */
+    public function adopt(string $capability, bool $running = false): ?string
+    {
+        return app($this->context, LateAdoption::class)->adopt($capability, $running);
     }
 
     /**

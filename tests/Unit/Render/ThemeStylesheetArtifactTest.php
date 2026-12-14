@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Unit\Render;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Thallo\Render\Style\ThemeCssLint;
 use Thallo\Render\Style\ThemeStylesheetArtifact;
@@ -112,6 +113,61 @@ final class ThemeStylesheetArtifactTest extends TestCase
             ),
             'nested block rules are still checked',
         );
+    }
+
+    /** What was accepted before keeps its bytes and its address; what is accepted now is served as written. */
+    public function testAStylesheetThatOnlyMentionsAForbiddenRuleIsServedAsItIs(): void
+    {
+        $plain = ThemeStylesheetArtifact::build([$this->file('a.css', ".a { color: red }\n")]);
+        self::assertSame("@layer theme {\n/* a.css */\n.a { color: red }\n}\n", $plain->css);
+        self::assertSame('edcfb97f22f42dc7', $plain->hash);
+
+        $css = "/* no @import here */\n.card:not(.thallo-block) { color: red !important }";
+        $artifact = ThemeStylesheetArtifact::build([$this->file('a.css', $css), $this->file('b.css', $css)]);
+        self::assertSame("@layer theme {\n/* a.css */\n{$css}\n\n/* b.css */\n{$css}\n}\n", $artifact->css);
+    }
+
+    /** A statement that is done leaves nothing open either. */
+    public function testAMentionAfterAStylesheetThatEndsInAStatementIsAccepted(): void
+    {
+        $first = $this->file('a.css', "@layer reset, base;\n/* the order */\n");
+        $card = "/* no @import here */\n.card:not(.thallo-block) { color: red !important }";
+        $artifact = ThemeStylesheetArtifact::build([$first, $this->file('b.css', $card)]);
+
+        self::assertStringContainsString($card, $artifact->css);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function sheetsThatRunOn(): iterable
+    {
+        yield 'an open block' => ['.thallo-block {'];
+        yield 'an open comment' => ['.a { } /* x'];
+        yield 'an open address' => ['.a { background: url(x'];
+        yield 'an open string' => [".a { content: \"x\\\n"];
+        yield 'an open bracket' => ['.a:not('];
+        yield 'an open selector' => ['.a { } .thallo-block'];
+        yield 'a brace too many' => ['.a { } }'];
+        yield 'a statement that is not done' => ['@layer reset, base'];
+        yield 'a semicolon that ends no statement' => ['.a;'];
+        yield 'a semicolon in a statement' => ['@layer reset (;'];
+        yield 'a second semicolon' => ['@layer reset;;'];
+        yield 'a semicolon after a rule' => ['.a { };'];
+        yield 'a selector after a statement' => ['@layer reset; .a;'];
+    }
+
+    /** It is read with the end of the one before it, so what is in a comment or a string may not be. */
+    #[DataProvider('sheetsThatRunOn')]
+    public function testAMentionAfterAStylesheetThatRunsOnIsStillRefused(string $css): void
+    {
+        $before = $this->file('a.css', $css);
+        ThemeStylesheetArtifact::build([$before, $this->file('b.css', '.b { color: red }')]);
+        $this->expectExceptionMessage('c.css:1: @import cannot be delivered inside @layer theme');
+
+        ThemeStylesheetArtifact::build([
+            $before,
+            $this->file('b.css', '.b { color: red }'),
+            $this->file('c.css', '.c { content: ")@import" } /* @import */'),
+        ]);
     }
 
     public function testAMissingFileIsAnError(): void

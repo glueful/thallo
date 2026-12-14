@@ -12,6 +12,8 @@ import {
   type Ref,
 } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
+import { isPageClosed } from '@/api/send'
+import { useUnsavedNames } from './useUnsaved'
 
 // Single-page product editor plan, Task C2: the section state machine, cross-section dirty
 // registry, and navigation guard that later tasks (C4-C8) build every section panel against
@@ -294,8 +296,12 @@ export function useUnsavedGuard(registry: DirtyRegistry): {
     })
   })
 
+  // Before another workspace is selected, the admin asks by itself (stores/tenant.ts).
+  useUnsavedNames(() => registry.blockedSections().map((section) => section.label))
+
   function handleBeforeUnload(event: BeforeUnloadEvent): void {
-    if (!registry.isBlocked.value) return
+    // Loaded again for another workspace: the user has answered.
+    if (!registry.isBlocked.value || isPageClosed()) return
     event.preventDefault()
     // Legacy `returnValue` assignment: Chrome still requires it to show its native confirmation,
     // even though the string itself is never displayed by any modern browser.

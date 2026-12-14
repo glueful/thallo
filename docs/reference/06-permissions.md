@@ -29,7 +29,8 @@ key with no scopes at all is refused on every admin route. Scopes are described 
 [the content API](../concepts/07-api.md#api-keys-and-their-scopes).
 
 A few permissions are read in code rather than on a route. `workflow.bypass` is one: it is checked
-as an entry is published, against the language being published.
+as an entry is published, against the language being published. `tenancy.access_any` is another, where
+a theme is uploaded, installed, duplicated, replaced, restored or deleted on an install with workspaces.
 
 ## Thallo's permissions
 
@@ -45,7 +46,7 @@ the capabilities a workspace role can hold.
 | `content.edit` | Saving and discarding an entry's draft for a language, setting and clearing its route, applying an edit made in the preview, inserting a block instance, and submitting an entry for review. |
 | `content.publish` | Publishing, unpublishing and rolling back a language, and creating and cancelling a scheduled publish or unpublish. |
 | `content.delete` | Deleting an entry. |
-| `content.manage` | Creating, changing, activating, deactivating and deleting content types and block types, and running their schema migrations. Saving a region. **Settings › General**. Editing and deleting a file in the media library, and asking for it to be optimised. Form submissions. Uploading an import and downloading an export. Reading the themes on disk and the style vocabulary. The accounts settings. Creating the documentation content type. Reading a language's usage. |
+| `content.manage` | Creating, changing, activating, deactivating and deleting content types and block types, and running their schema migrations. Saving a region. **Settings › General**. Editing and deleting a file in the media library, and asking for it to be optimised. Form submissions. Uploading an import and downloading an export. Reading the list of themes and the style vocabulary. The accounts settings. Creating the documentation content type. Reading a language's usage. |
 | `content.routes` | Listing and creating a content type's redirects, and deleting one. |
 
 ### Experience
@@ -54,7 +55,7 @@ the capabilities a workspace role can hold.
 |---|---|
 | `navigation.manage` | Menus: listing, creating, reading, renaming, reordering and deleting one, and setting its items. |
 | `seo.manage` | Reading and writing an entry's SEO meta. |
-| `templates.manage` | The theme editor: listing templates, reading, writing and deleting one, its version history and restoring a version, and creating a theme. **Site › Layouts**: opening a layout's editor, its samples, applying, saving and removing a layout. The list of layouts needs only `content.view`. |
+| `templates.manage` | The theme editor: listing templates, reading, writing and deleting one, its version history and restoring a version. Uploading, installing, duplicating, replacing, restoring, deleting and downloading a theme; with workspaces on, all of these but the download also need `tenancy.access_any`. **Site › Layouts**: opening a layout's editor, its samples, applying, saving and removing a layout. The list of layouts needs only `content.view`. |
 | `styles.manage` | Creating, changing and deleting a style class, and starting a detach-everywhere or remove-everywhere job on one. |
 
 ### Operations
@@ -121,7 +122,7 @@ part of the catalogue above, so a workspace role cannot hold them: they are inst
 | `roles.delete` | Deleting a role. |
 | `roles.assign` | Giving a role to an account and taking it away, one account or several at a time. |
 | `tenancy.manage` | Workspaces: the list, creating, seeding, suspending, reactivating, trashing, restoring and purging one. The enablement flow and its diagnostics. Host resolution, the public origin and the workspace signup settings. **Settings › Payments**. Binding an API key to a workspace. |
-| `tenancy.access_any` | Entering a workspace you are not a member of, as a platform operator. Every escalation granted is written to the audit log. |
+| `tenancy.access_any` | Entering a workspace you are not a member of, as a platform operator. Every escalation granted is written to the audit log. With workspaces on, also needed, on top of `templates.manage`, to upload, install, duplicate, replace, restore or delete a theme, because [every workspace uses the same themes](../concepts/08-workspaces.md#who-may-change-the-themes). A single site never asks for it. |
 | `audit.view` | **Users & Access › Audit Log**: the list and one entry. |
 | `email.templates.manage` | **Settings › Email**: the templates, resetting one, the transport settings, and a test send. |
 | `i18n.view` | Reading the configured languages, the translations and the missing ones. |

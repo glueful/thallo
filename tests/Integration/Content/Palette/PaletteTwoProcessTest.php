@@ -60,16 +60,17 @@ final class PaletteTwoProcessTest extends AppTestCase
         return [$process, $pipes];
     }
 
+    /** Waits for what the file says: it exists before its content is in it. */
     private function waitFor(string $file, float $seconds, string $what): string
     {
         $deadline = microtime(true) + $seconds;
-        while (!is_file("{$this->dir}/{$file}")) {
+        while (($content = (string) @file_get_contents("{$this->dir}/{$file}")) === '') {
             if (microtime(true) > $deadline) {
                 self::fail($what);
             }
             usleep(10000);
         }
-        return (string) file_get_contents("{$this->dir}/{$file}");
+        return $content;
     }
 
     /** @param array{0: resource, 1: array<int,resource>} $p */

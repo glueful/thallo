@@ -6,6 +6,7 @@ const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }))
 vi.mock('@/api/authFetch', () => ({ authFetch }))
 vi.mock('@/runtime/config', () => ({ runtimeConfig: { apiBase: '/v1/admin' } }))
 
+import { ApiError } from '@/api/errors'
 import { useTenantStore } from '@/stores/tenant'
 
 describe('tenant store', () => {
@@ -15,54 +16,39 @@ describe('tenant store', () => {
     localStorage.clear()
   })
 
-  it('loads tenants and selects the first when no valid selection exists', async () => {
+  const answered = (...uuids: string[]) =>
     authFetch.mockResolvedValue({
-      data: {
-        tenants: [
-          { uuid: 'tenant000001', slug: 'alpha', name: 'Alpha', status: 'active' },
-          { uuid: 'tenant000002', slug: 'beta', name: 'Beta', status: 'active' },
-        ],
-      },
+      data: { tenants: uuids.map((uuid) => ({ uuid, slug: uuid, name: uuid, status: 'active' })) },
     })
+
+  it('loads the workspaces and selects the first when none is selected', async () => {
+    answered('tenant000001', 'tenant000002')
     const store = useTenantStore()
-    store.selectedUuid = 'stale0000000'
-
     await store.ensureLoaded()
-
     expect(store.selectedUuid).toBe('tenant000001')
     expect(store.tenants).toHaveLength(2)
   })
 
-  it('preserves a valid selected tenant and can clear it after revocation', async () => {
-    authFetch.mockResolvedValue({
-      data: {
-        tenants: [{ uuid: 'tenant000002', slug: 'beta', name: 'Beta', status: 'active' }],
-      },
-    })
+  it('keeps the selected one', async () => {
+    answered('tenant000001', 'tenant000002')
     const store = useTenantStore()
     store.select('tenant000002')
     await store.ensureLoaded()
     expect(store.selectedUuid).toBe('tenant000002')
+  })
 
-    store.clearSelection()
+  it('a site without workspaces has none selected, whatever was stored', async () => {
+    authFetch.mockRejectedValue(new ApiError('Not found', 404, {}, null))
+    const store = useTenantStore()
+    store.selectedUuid = 'tenant000001'
+    await store.ensureLoaded()
     expect(store.selectedUuid).toBeNull()
   })
 
-  it('invalidates the query cache on an actual switch so views refetch for the new workspace', () => {
+  it('what was read before signup selected the workspace is read again', () => {
     const invalidate = vi.spyOn(useQueryCache(), 'invalidateQueries').mockResolvedValue(undefined)
-    const store = useTenantStore()
-    store.select('tenant000001')
-
-    // First selection from null → a real change → refetch everything for the new workspace.
+    useTenantStore().select('tenant000001')
     expect(invalidate).toHaveBeenCalledTimes(1)
-
-    // Re-selecting the SAME workspace is a no-op — no needless cache-wide refetch.
-    store.select('tenant000001')
-    expect(invalidate).toHaveBeenCalledTimes(1)
-
-    // Switching to a different workspace invalidates again.
-    store.select('tenant000002')
-    expect(invalidate).toHaveBeenCalledTimes(2)
   })
 
   it('keeps operator mode in memory and resets it at every tenant boundary', () => {
@@ -71,10 +57,6 @@ describe('tenant store', () => {
 
     store.setOperatorMode(true)
     store.select('tenant000001')
-    expect(store.operatorMode).toBe(false)
-
-    store.setOperatorMode(true)
-    store.clearSelection()
     expect(store.operatorMode).toBe(false)
 
     store.setOperatorMode(true)

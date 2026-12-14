@@ -11,6 +11,7 @@ import { useCapabilitiesStore } from '@/stores/capabilities'
 import { runtimeConfig } from '@/runtime/config'
 import { useNotify } from '@/composables/useNotify'
 import { localeStatus } from './localeStatus'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 const props = defineProps<{
   uuid: string
@@ -48,16 +49,19 @@ watch(
 )
 // No saved route and the user hasn't typed -> the input follows the entry
 // title (slugified); one manual keystroke or a real route stops the sync.
+// Not before the routes are known: publishing saves the suggestion, over the address there is.
 watch(
-  () => props.suggestedSlug,
-  (suggested) => {
-    if (!slugTouched.value && savedSlug.value === '' && suggested) slug.value = suggested
+  [() => props.suggestedSlug, routes],
+  ([suggested, known]) => {
+    if (known && !slugTouched.value && savedSlug.value === '' && suggested) slug.value = suggested
   },
   { immediate: true },
 )
 // The save affordance only appears when the slug is actually dirty — routes are
 // otherwise not a separate "workflow" competing with Publish.
 const slugDirty = computed(() => slug.value !== savedSlug.value)
+// The suggestion is nobody's edit.
+useUnsaved('Slug', () => slugTouched.value && slugDirty.value)
 const saveRoute = useSaveRoute(props.uuid, props.locale)
 async function onSaveRoute() {
   try {

@@ -11,6 +11,7 @@ import {
 import { useNotify } from '@/composables/useNotify'
 import WebhookSecretModal from './WebhookSecretModal.vue'
 import WebhookDeliveriesPane from './WebhookDeliveriesPane.vue'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 const props = defineProps<{ item: WebhookSubscription }>()
 const emit = defineEmits<{ deleted: [uuid: string] }>()
@@ -41,6 +42,7 @@ const dirty = computed(
     form.is_active !== props.item.is_active ||
     JSON.stringify([...events.value].sort()) !== JSON.stringify([...props.item.events].sort()),
 )
+useUnsaved('Webhook', () => dirty.value)
 
 const newSecret = ref('')
 const showSecret = ref(false)

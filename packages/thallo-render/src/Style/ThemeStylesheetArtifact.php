@@ -19,6 +19,8 @@ final class ThemeStylesheetArtifact
     private function __construct(
         public readonly string $css,
         public readonly string $hash,
+        /** @var list<string> the stylesheets that could not be read, left out of $css */
+        public readonly array $unreadable = [],
     ) {
     }
 
@@ -30,14 +32,22 @@ final class ThemeStylesheetArtifact
     public static function build(array $files, array $contributed = []): self
     {
         $parts = [];
+        $unreadable = [];
+        $startsAfresh = ThemeCssMentions::noneRunsOn($parts);
         $hash = hash_init('sha256');
         hash_update($hash, 'theme-artifact/v' . self::VERSION);
         foreach ([...$files, ...$contributed] as $file) {
             if (!is_file($file)) {
                 throw new ThemeConfigError("stylesheet {$file} does not exist");
             }
-            $css = (string) file_get_contents($file);
-            $errors = ThemeCssLint::lint($css, basename($file));
+            $css = @file_get_contents($file);
+            if ($css === false) {
+                // The page still renders. Its hash is not the one an empty stylesheet gives.
+                $unreadable[] = $file;
+                hash_update($hash, basename($file) . "\0unreadable\0\0");
+                continue;
+            }
+            $errors = ThemeCssLint::lint($css, basename($file), $startsAfresh);
             if ($errors !== []) {
                 throw new ThemeConfigError($errors[0]);
             }
@@ -45,7 +55,7 @@ final class ThemeStylesheetArtifact
             hash_update($hash, basename($file) . "\0" . $css . "\0");
         }
         $digest = substr(hash_final($hash), 0, 16);
-        return new self("@layer theme {\n" . implode("\n", $parts) . "}\n", $digest);
+        return new self("@layer theme {\n" . implode("\n", $parts) . "}\n", $digest, $unreadable);
     }
 
     /** The served file name for a hash, `theme-{hash}.css`, or null when it is not one. */

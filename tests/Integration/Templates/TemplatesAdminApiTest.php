@@ -36,7 +36,6 @@ final class TemplatesAdminApiTest extends AppTestCase
             $c->get(\Glueful\Events\EventService::class),
             $c->get(\Glueful\Bootstrap\ApplicationContext::class),
             $c->get(\Thallo\Render\Themes\ThemeGallery::class),
-            $c->get(\Thallo\Render\Templates\ThemeCloner::class),
         );
     }
 
@@ -189,6 +188,14 @@ final class TemplatesAdminApiTest extends AppTestCase
         $errors = $this->json($res)['errors'];
         self::assertSame(2, $errors[0]['line']);
 
+        $res = $this->api()->save($this->putReq("ok\n{{ x|sort('strcmp')|join }}"), 'entry.twig');
+        self::assertSame(422, $res->getStatusCode());
+        self::assertSame(
+            [['line' => 2, 'message' => 'Filter "sort" takes no argument here.']],
+            $this->json($res)['errors'],
+        );
+        self::assertNull((new TemplateRepository($this->connection()))->findCurrentSource('default', 'entry.twig'));
+
         // Path traversal / non-.twig / URL-significant characters / empty segments →
         // 422 (the segment grammar keeps raw slash-preserving admin URLs deterministic).
         foreach (
@@ -217,6 +224,47 @@ final class TemplatesAdminApiTest extends AppTestCase
         // Missing/non-string source → 422.
         $bad = Request::create('/x', 'PUT', [], [], [], ['CONTENT_TYPE' => 'application/json'], '{}');
         self::assertSame(422, $this->api()->save($bad, 'entry.twig')->getStatusCode());
+    }
+
+    /** An edit saved under older rules: what is wrong with it is said where it is corrected. */
+    public function testShowSaysWhyAnEditIsNotUsed(): void
+    {
+        $show = fn (string $path): array
+            => $this->json($this->api()->show(Request::create('/x', 'GET'), $path))['data'];
+        self::assertSame([], $show('entry.twig')['violations']);
+
+        $repo = $this->container()->get(TemplateRepository::class);
+        $repo->save('default', 'entry.twig', "A\n{{ names|sort('strcmp')|join }}", null);
+        $shown = $show('entry.twig');
+        self::assertSame("A\n{{ names|sort('strcmp')|join }}", $shown['source']);
+        self::assertSame(
+            [['line' => 2, 'message' => 'Filter "sort" takes no argument here.']],
+            $shown['violations'],
+        );
+
+        // This one is used: a save would ask for more, the site does not.
+        $this->container()->get(\Thallo\Core\Content\Blocks\BlockTypeRepository::class)->create([
+            'slug' => 'notice_board', 'label' => 'Notice board', 'schema' => [['name' => 'notes', 'type' => 'blocks']],
+        ]);
+        $this->container()->get(\Thallo\Contracts\Style\BlockStyleRegistry::class)->reset();
+        $repo->save('default', 'blocks/notice_board.twig', '<p>plain</p>', null);
+        self::assertNotSame([], $this->container()->get(\Thallo\Render\Templates\TemplateLinter::class)
+            ->lint('<p>plain</p>', 'blocks/notice_board.twig'));
+        self::assertSame([], $show('blocks/notice_board.twig')['violations']);
+
+        // Reading all of this one could end PHP.
+        $repo->save('default', 'large.twig', str_repeat('y', 600 * 1024) . '{% nope %}', null);
+        self::assertSame(
+            [['line' => 1, 'message' => 'This template is too large to check. '
+                . 'The template has 601 KB, and may have at most 512 KB.']],
+            $show('large.twig')['violations'],
+        );
+
+        $repo->save('default', 'custom.css', 'a{} {% nope %}', null);
+        self::assertSame([], $show('custom.css')['violations']);
+        foreach (['assets/site.css', 'index.twig', 'blocks/html.twig'] as $file) {
+            self::assertSame([], $show($file)['violations'] ?? null, $file);
+        }
     }
 
     public function testReadOnlyThemeFilesListAndShowButNeverSave(): void
@@ -456,6 +504,48 @@ final class TemplatesAdminApiTest extends AppTestCase
         self::assertSame(1, $this->json($res)['errors'][0]['line']);
         self::assertSame('two', $repo->findCurrentSource('default', 'entry.twig')['source']); // unchanged
         self::assertCount(2, $repo->versions('default', 'entry.twig'));                        // no append
+    }
+
+    /** Either would end PHP if the policy linter read it. */
+    public function testASaveThatIsTooLargeOrTooDeepIsRefusedInPlainWords(): void
+    {
+        $tooDeep = str_repeat('{% if a %}', 6000) . str_repeat('{% endif %}', 6000);
+        $refused = [
+            'The template has 2,051 KB, and may have at most 512 KB.' => str_repeat('{{ a }}', 300_000),
+            'The template has more than 500 tags inside each other.' => $tooDeep,
+        ];
+        foreach ($refused as $message => $source) {
+            $res = $this->api()->save($this->putReq($source), 'entry.twig');
+            self::assertSame(422, $res->getStatusCode());
+            self::assertSame([
+                'success' => false,
+                'message' => 'Template policy violations.',
+                'errors' => [['line' => 1, 'message' => $message]],
+            ], $this->json($res));
+        }
+        $repo = new TemplateRepository($this->connection());
+        self::assertNull($repo->findCurrentSource('default', 'entry.twig'));
+
+        // Saved before there was a limit: it stays what the site draws, and is not saved again.
+        $this->api()->save($this->putReq('one'), 'entry.twig');
+        $this->api()->save($this->putReq('two'), 'entry.twig');
+        $old = $repo->versions('default', 'entry.twig')[1]['uuid'];
+        $this->connection()->table('render_template_versions')
+            ->where('uuid', '=', $old)
+            ->update(['source' => $tooDeep]);
+        $res = $this->api()->restore($this->putReq(''), 'entry.twig', $old);
+        self::assertSame(422, $res->getStatusCode());
+        self::assertSame(array_key_last($refused), $this->json($res)['errors'][0]['message']);
+        self::assertSame('two', $repo->findCurrentSource('default', 'entry.twig')['source']);
+    }
+
+    public function testALargeOrdinaryTemplateIsSaved(): void
+    {
+        $row = "{% if a %}<p class=\"lead\">{{ a.title|upper }}, and some words that say something.</p>{% endif %}\n";
+        $source = str_repeat($row, 4500);
+        self::assertGreaterThan(400 * 1024, strlen($source));
+
+        self::assertSame(200, $this->api()->save($this->putReq($source), 'entry.twig')->getStatusCode());
     }
 
     public function testRouteGrammarAndPermissions(): void

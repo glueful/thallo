@@ -8,6 +8,8 @@ import {
   type Role,
 } from '@/queries/rbac'
 import { useNotify } from '@/composables/useNotify'
+import NotLoaded from '@/components/NotLoaded.vue'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 const props = defineProps<{ role: Role }>()
 
@@ -32,6 +34,13 @@ watch(
     if (c) assignedIds.value = new Set(c)
   },
   { immediate: true },
+)
+
+// As they are stored, in whatever order.
+const listed = (slugs: Iterable<string>) => [...slugs].sort().join()
+useUnsaved(
+  () => props.role.name,
+  () => current.value !== undefined && listed(assignedIds.value) !== listed(current.value),
 )
 
 function permLabel(p: Permission): string {
@@ -281,11 +290,15 @@ async function onSave() {
       </div>
 
       <div class="flex w-full items-center justify-between gap-2">
-        <p class="text-xs text-muted">Click items to select, then use the arrows to move them.</p>
+        <NotLoaded v-if="!current" what="These permissions" />
+        <p v-else class="text-xs text-muted">
+          Click items to select, then use the arrows to move them.
+        </p>
         <UButton
           icon="i-lucide-check"
           label="Save permissions"
           :loading="replace.isLoading.value"
+          :disabled="!current"
           @click="onSave"
         />
       </div>

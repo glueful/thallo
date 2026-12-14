@@ -309,6 +309,8 @@ final class RenderContextExtension extends AbstractExtension
         private readonly ?\Thallo\Render\Style\RequestPalette $paletteRequest = null,
         /** The workspace's colours stylesheets (custom palette spec §3.4): null → none is linked. */
         private readonly ?\Thallo\Render\Style\ColorsArtifacts $colorsArtifacts = null,
+        /** The theme the site serves: its assets and its revision. Null = $themeAssetsDir, and no revision. */
+        private readonly ?ThemeLocator $activeTheme = null,
     ) {
         $this->locale = $defaultLocale;
     }
@@ -569,7 +571,8 @@ final class RenderContextExtension extends AbstractExtension
     /**
      * The layered theme artifact for the bound theme: every manifest stylesheet and every
      * contributed package stylesheet inside `@layer theme`, content-fingerprinted (spec §2.4).
-     * Under a preview asset base the same file name serves from the preview theme.
+     * Under a preview asset base the same file name serves from the preview theme. What its CSS
+     * links is relative to its address, so that names the version too.
      */
     public function themeStylesheetUrl(): string
     {
@@ -577,7 +580,8 @@ final class RenderContextExtension extends AbstractExtension
             throw new RuntimeError('theme_stylesheet_url(): no theme is bound to the render context.');
         }
         $hash = $this->themeArtifacts->forTheme($this->boundTheme)->hash;
-        return ($this->assetBase ?? '/theme-assets') . '/' . ThemeStylesheetArtifact::fileName($hash);
+        $base = $this->assetBase ?? '/theme-assets' . $this->boundTheme->assetSegment();
+        return $base . '/' . ThemeStylesheetArtifact::fileName($hash);
     }
 
     /**
@@ -602,8 +606,8 @@ final class RenderContextExtension extends AbstractExtension
      * `hover: false` leaves out the target's hover look, for an element that is a link only
      * sometimes: a Rich text block without a link keeps its colour under the pointer.
      *
-     * @throws RuntimeError for a target the block type does not declare (the lint refuses
-     *         it at save; a declaration edited out from under a template still fails loudly)
+     * Nothing for a target the block type does not declare: the lint refuses it at save, and a
+     * declaration that changed under a template does not take the block off the site.
      */
     public function styleClasses(string $target, ?string $over = null, bool $hover = true): string
     {
@@ -1043,12 +1047,10 @@ final class RenderContextExtension extends AbstractExtension
         if ($targets === null) {
             return [null, null];
         }
+        // The type no longer has it: it carries no settings, and no block goes off the site for that.
+        // Saving or checking the template says so.
         if (!in_array($target, $targets->names(), true) && !$targets->isPart($target)) {
-            throw new RuntimeError(sprintf(
-                'Style target "%s" is not declared by block type "%s".',
-                $target,
-                $frame['type'],
-            ));
+            return [null, null];
         }
         return [$frame, $targets];
     }
@@ -2589,6 +2591,7 @@ final class RenderContextExtension extends AbstractExtension
      * constructor-backed live-theme behavior: '/theme-assets' base with ?t/&v busters and
      * the boot theme's assets dir. A themed preview passes ITS base AND ITS dir so URL
      * emission and existence checks can never disagree on which theme is being served.
+     * Its base names the version it was rendered from, when the theme has one, for the same reason.
      * Cleared inside resetPerRenderState() — boundaries RESET FIRST, THEN set.
      */
     public function setAssetContext(?string $base, ?string $assetsDir): void
@@ -2600,7 +2603,7 @@ final class RenderContextExtension extends AbstractExtension
     /** The directory asset()/font_faces_style() existence+mtime checks consult. */
     private function effectiveAssetsDir(): ?string
     {
-        return $this->assetContextDir ?? $this->themeAssetsDir;
+        return $this->assetContextDir ?? $this->activeTheme?->activePaths()['assets'] ?? $this->themeAssetsDir;
     }
 
     /** @return list<string> drained (and cleared) tags collected during the render */
@@ -2635,7 +2638,9 @@ final class RenderContextExtension extends AbstractExtension
                 $rel,
             ));
         }
-        $url = ($this->assetBase ?? '/theme-assets') . '/' . $rel;
+        // The version this page is rendered from: its files, and what they link, stay served under it
+        // after the theme is replaced.
+        $url = ($this->assetBase ?? '/theme-assets' . $this->activeTheme?->assetSegment()) . '/' . $rel;
         // Theme cache-buster (theme-setting spec §3 P1): live base only — the
         // preview pipeline's setAssetContext override is already theme-pinned and
         // must not be rewritten. Browser caches don't see page-cache purges;

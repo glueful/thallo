@@ -35,6 +35,7 @@ import CanvasOutline from './components/CanvasOutline.vue'
 import { useStageEditor } from '@/editor/stage/useStageEditor'
 import type { FieldEditorExposed, StageHost } from '@/editor/stage/types'
 import { fetchAppearanceFingerprint } from '@/queries/appearanceFingerprint'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 // The visual canvas (visual-canvas spec §1): a FULL-SCREEN sibling of the entry
 // editor — iframe stage (real theme render via a preview session), left outline,
@@ -228,6 +229,7 @@ const {
   clearInsertTarget,
   paletteDrag,
 } = editor
+useUnsaved('This entry', () => dirty.value)
 // The page body's library: the header's and footer's own sections and templates stay on theirs.
 const pagePatterns = computed(() => patterns.value.filter((p) => belongsIn(p, { scope: 'page' })))
 

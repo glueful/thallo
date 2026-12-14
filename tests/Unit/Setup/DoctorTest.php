@@ -6,6 +6,7 @@ namespace Thallo\Core\Tests\Unit\Setup;
 
 use Thallo\Core\Setup\Doctor\Check;
 use Thallo\Core\Setup\Doctor\Doctor;
+use Thallo\Core\Tests\Support\ThemeFixture;
 use Glueful\Installer\ConnectionTester;
 use Glueful\Installer\DatabaseConfig;
 use PHPUnit\Framework\TestCase;
@@ -344,6 +345,176 @@ final class DoctorTest extends TestCase
         self::assertStringContainsString('RENDER_THEME', $checks['theme-vocabulary']->message);
     }
 
+    /** Both break the site as RENDER_THEME, and lose a chosen theme its place. */
+    public function testAThemeTheSiteCannotServeFailsAndNamesTheProblem(): void
+    {
+        $bad = [
+            'unknown setting `settings.sidebar`' => [['settings' => ['sidebar' => true]], ''],
+            'assets/site.css:2 @import' => [[], "\n@import 'x.css';"],
+        ];
+        foreach ($bad as $problem => [$json, $css]) {
+            $dir = $this->tempProjectWithEnv("APP_ENV=production\nRENDER_THEME=custom\n");
+            $this->writeTheme($dir, $json, $css);
+            foreach (['', 'custom'] as $chosen) {
+                $checks = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, $chosen))->preflight());
+
+                self::assertSame(Check::FAIL, $checks['theme-vocabulary']->status);
+                self::assertStringContainsString($problem, $checks['theme-vocabulary']->message);
+                self::assertStringContainsString(
+                    'php glueful render:theme:check custom',
+                    $checks['theme-vocabulary']->message,
+                );
+                self::assertArrayNotHasKey('style-artifact', $checks);
+            }
+        }
+    }
+
+    public function testACssProblemIsAWarningWhileThePageCacheIsOff(): void
+    {
+        foreach (['false' => Check::WARN, '0' => Check::WARN, '' => Check::WARN, 'true' => Check::FAIL] as $on => $is) {
+            $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\nRENDER_CACHE_ENABLED={$on}\n");
+            $this->writeTheme($dir, [], "@import 'x.css';");
+            foreach (['', 'custom'] as $chosen) {
+                $check = $this->byName(
+                    (new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, $chosen))->preflight(),
+                )['theme-vocabulary'];
+
+                self::assertSame($is, $check->status, "RENDER_CACHE_ENABLED={$on}");
+                self::assertStringContainsString('assets/site.css:1 @import', $check->message);
+            }
+        }
+        $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\nRENDER_CACHE_ENABLED=false\n");
+        $this->writeTheme($dir, ['settings' => ['sidebar' => true]], "@import 'x.css';");
+        $check = $this->byName(
+            (new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, ''))->preflight(),
+        )['theme-vocabulary'];
+        self::assertSame(Check::FAIL, $check->status);
+        self::assertStringContainsString('unknown setting', $check->message);
+    }
+
+    /** Provision runs the preflight without knowing the chosen theme: a site may not use this one. */
+    public function testAProblemInAThemeTheSiteMayNotUseIsAWarning(): void
+    {
+        $bad = [
+            'unknown setting `settings.sidebar`' => [['settings' => ['sidebar' => true]], ''],
+            'assets/site.css:1 @import' => [[], "@import 'x.css';"],
+        ];
+        foreach ($bad as $problem => [$json, $css]) {
+            $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+            $this->writeTheme($dir, $json, $css);
+            $this->assertWarnsWhenUnknown($dir, $problem);
+        }
+        $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+        $this->writeTheme($dir, [], '');
+        rmdir($dir . '/themes/custom/templates');
+        $this->assertWarnsWhenUnknown($dir, 'templates');
+
+        $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+        $this->writeTheme($dir, [], '');
+        file_put_contents($dir . '/themes/custom/theme.json', ThemeFixture::json(''));
+        $this->assertWarnsWhenUnknown($dir, '`name` must be a non-empty string');
+    }
+
+    private function assertWarnsWhenUnknown(string $dir, string $problem): void
+    {
+        $checks = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql']))->preflight());
+
+        self::assertSame(Check::WARN, $checks['theme-vocabulary']->status, $problem);
+        self::assertStringContainsString($problem, $checks['theme-vocabulary']->message);
+        self::assertStringContainsString('RENDER_THEME=custom', $checks['theme-vocabulary']->message);
+        self::assertStringContainsString('render:theme:check custom', $checks['theme-vocabulary']->message);
+        self::assertArrayHasKey('style-artifact', $checks);
+    }
+
+    public function testWhatAlwaysFailedStillFailsWhenTheThemeInUseIsNotKnown(): void
+    {
+        $bad = [
+            'vocabulary' => ['vocabulary' => []],
+            'assets/none.css' => ['stylesheets' => ['assets/none.css']],
+            // The settings problem comes first in the list; the message names what stops it.
+            'assets/gone.css' => ['stylesheets' => ['assets/gone.css'], 'settings' => ['sidebar' => true]],
+        ];
+        foreach ($bad as $problem => $json) {
+            $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+            $this->writeTheme($dir, $json, '');
+            $check = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql']))->preflight())['theme-vocabulary'];
+
+            self::assertSame(Check::FAIL, $check->status, $problem);
+            self::assertStringContainsString($problem, $check->message);
+        }
+        file_put_contents($dir . '/themes/custom/theme.json', '{nope');
+        $check = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql']))->preflight())['theme-vocabulary'];
+        self::assertSame(Check::FAIL, $check->status);
+        self::assertStringContainsString('not valid JSON', $check->message);
+    }
+
+    public function testAnIdleRenderThemeWithAProblemIsAWarningBesideTheThemeInUse(): void
+    {
+        foreach ([['settings' => ['sidebar' => true]], ['vocabulary' => []]] as $json) {
+            $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+            $this->writeTheme($dir, $json, '');
+            $checks = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, 'default'))->preflight());
+
+            self::assertSame(Check::OK, $checks['theme-vocabulary']->status);
+            self::assertSame(Check::WARN, $checks['theme-fallback']->status);
+            self::assertStringContainsString('RENDER_THEME=custom', $checks['theme-fallback']->message);
+            self::assertStringContainsString('render:theme:check custom', $checks['theme-fallback']->message);
+            self::assertArrayHasKey('style-artifact', $checks);
+        }
+    }
+
+    public function testRenderThemeIsInUseWhenTheChosenThemeIsBroken(): void
+    {
+        $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+        $this->writeTheme($dir, ['settings' => ['sidebar' => true]], '');
+        $checks = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, 'ghost'))->preflight());
+
+        self::assertSame(Check::FAIL, $checks['theme-vocabulary']->status);
+        self::assertSame(Check::FAIL, $checks['theme-fallback']->status);
+    }
+
+    public function testAHealthyFallbackHasNoRow(): void
+    {
+        $dir = $this->tempProjectWithEnv("RENDER_THEME=custom\n");
+        $this->writeTheme($dir, [], '');
+        foreach (['default', 'custom', '', null] as $chosen) {
+            $checks = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, $chosen))->preflight());
+            self::assertSame(Check::OK, $checks['theme-vocabulary']->status);
+            self::assertArrayNotHasKey('theme-fallback', $checks);
+        }
+
+        // A brand colour it maps is ignored, which breaks nothing.
+        $json = (array) json_decode(ThemeFixture::json('custom'), true);
+        $json['vocabulary']['color.brand-2'] = '#b4552f';
+        file_put_contents($dir . '/themes/custom/theme.json', json_encode($json));
+        $checks = $this->byName((new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, 'default'))->preflight());
+        self::assertArrayNotHasKey('theme-fallback', $checks);
+    }
+
+    /** As the application reads them: comments, quotes and spaces are not part of the value. */
+    public function testEnvValuesAreReadAsTheApplicationReadsThem(): void
+    {
+        $off = ['=false # dev', '="false" # dev', "='false'", ' = false', '=False'];
+        $on = ['=true # false', '="true"', '=1 # 0'];
+        foreach ([...array_fill_keys($off, Check::WARN), ...array_fill_keys($on, Check::FAIL)] as $set => $is) {
+            $dir = $this->tempProjectWithEnv("RENDER_THEME=custom # ours\nRENDER_CACHE_ENABLED{$set}\n");
+            $this->writeTheme($dir, [], "@import 'x.css';");
+            $check = $this->byName(
+                (new Doctor($dir, '8.3.0', ['pdo_pgsql'], null, ''))->preflight(),
+            )['theme-vocabulary'];
+
+            self::assertSame($is, $check->status, "RENDER_CACHE_ENABLED{$set}");
+            self::assertStringContainsString('assets/site.css:1 @import', $check->message);
+        }
+    }
+
+    /** @param array<string,mixed> $json */
+    private function writeTheme(string $dir, array $json, string $css): void
+    {
+        ThemeFixture::write($dir . '/themes/custom', 'custom', $json);
+        file_put_contents($dir . '/themes/custom/assets/site.css', $css);
+    }
+
     public function testAMissingAppThemeDirectoryFails(): void
     {
         $dir = $this->tempProjectWithEnv("APP_ENV=production\nRENDER_THEME=ghost\n");
@@ -364,6 +535,139 @@ final class DoctorTest extends TestCase
         self::assertStringContainsString('"custom"', $checks['theme-vocabulary']->message);
         self::assertStringContainsString('Appearance', $checks['theme-vocabulary']->message);
         self::assertStringContainsString('RENDER_THEME=default', $checks['theme-vocabulary']->message);
+    }
+
+    /** @param array<string,string> $server what the application got from outside `.env` */
+    private function themeRows(
+        string $dir,
+        array $server = [],
+        ?string $stored = null,
+        ?array $workspaces = null,
+        bool $updating = false,
+    ): array {
+        $doctor = new Doctor(
+            $dir,
+            '8.3.0',
+            ['pdo_pgsql'],
+            storedTheme: $stored,
+            environment: static fn (string $key): ?string => $server[$key] ?? null,
+            workspaceThemes: $workspaces,
+            updating: $updating,
+        );
+        return $this->byName($doctor->preflight());
+    }
+
+    private function badTheme(string $dir, string $name): void
+    {
+        ThemeFixture::write("{$dir}/themes/{$name}", $name, ['settings' => ['sidebar' => true]]);
+    }
+
+    /** The application keeps a variable the server sets, and takes the rest from `.env`. */
+    public function testTheServersEnvironmentWinsOverTheEnvFile(): void
+    {
+        $dir = $this->tempProjectWithEnv("RENDER_THEME=good\nRENDER_CACHE_ENABLED=true\n");
+        ThemeFixture::write($dir . '/themes/good', 'good');
+        $this->badTheme($dir, 'bad');
+        ThemeFixture::write($dir . '/themes/css', 'css');
+        file_put_contents($dir . '/themes/css/assets/site.css', "@import 'x';");
+
+        self::assertSame(Check::OK, $this->themeRows($dir, stored: '')['theme-vocabulary']->status);
+        $row = $this->themeRows($dir, ['RENDER_THEME' => 'bad'], '')['theme-vocabulary'];
+        self::assertSame(Check::FAIL, $row->status);
+        self::assertStringContainsString("RENDER_THEME=bad in the server's environment", $row->message);
+
+        $css = ['RENDER_THEME' => 'css'];
+        self::assertSame(Check::FAIL, $this->themeRows($dir, $css, '')['theme-vocabulary']->status);
+        $off = $this->themeRows($dir, $css + ['RENDER_CACHE_ENABLED' => 'false'], '')['theme-vocabulary'];
+        self::assertSame(Check::WARN, $off->status);
+    }
+
+    /** A site with a themes folder and an empty RENDER_THEME has no theme to serve. */
+    public function testAnEmptyRenderThemeIsNotTheDefault(): void
+    {
+        foreach (['', 'null', '(empty)', 'false'] as $value) {
+            $dir = $this->tempProjectWithEnv("RENDER_THEME={$value}\n");
+            self::assertSame(Check::OK, $this->themeRows($dir, stored: '')['theme-vocabulary']->status);
+            mkdir($dir . '/themes');
+
+            $row = $this->themeRows($dir, stored: '')['theme-vocabulary'];
+            self::assertSame(Check::FAIL, $row->status, $value);
+            self::assertStringContainsString('RENDER_THEME is empty', $row->message);
+            self::assertSame(Check::WARN, $this->themeRows($dir)['theme-vocabulary']->status);
+        }
+    }
+
+    /** An update went through before the doctor read the server's environment, and still does. */
+    public function testAnUpdateDoesNotStopOnWhatOnlyTheServersEnvironmentNames(): void
+    {
+        $dir = $this->tempProjectWithEnv("RENDER_THEME=good\n");
+        ThemeFixture::write($dir . '/themes/good', 'good');
+        ThemeFixture::write($dir . '/themes/broken', 'broken', ['vocabulary' => []]);
+        $server = ['RENDER_THEME' => 'broken'];
+
+        self::assertSame(Check::FAIL, $this->themeRows($dir, $server)['theme-vocabulary']->status);
+        $row = $this->themeRows($dir, $server, updating: true)['theme-vocabulary'];
+        self::assertSame(Check::WARN, $row->status);
+        self::assertStringContainsString('"broken"', $row->message);
+
+        // What stopped one before still does.
+        file_put_contents($dir . '/.env', "RENDER_THEME=broken\n");
+        self::assertSame(Check::FAIL, $this->themeRows($dir, updating: true)['theme-vocabulary']->status);
+        $other = $this->themeRows($dir, ['RENDER_THEME' => 'ghost'], updating: true)['theme-vocabulary'];
+        self::assertSame(Check::FAIL, $other->status);
+        $good = $this->themeRows($dir, ['RENDER_THEME' => 'good'], updating: true)['theme-vocabulary'];
+        self::assertSame(Check::OK, $good->status);
+    }
+
+    /** ThemeLocator serves the default theme when RENDER_THEME's folder is not there. */
+    public function testWithNoRenderThemeFolderTheSiteFallsBackToTheDefaultTheme(): void
+    {
+        $dir = $this->tempProjectWithEnv("RENDER_THEME=ghost\n");
+        $this->badTheme($dir, 'bad');
+        ThemeFixture::write($dir . '/themes/good', 'good');
+
+        $rows = $this->themeRows($dir, stored: 'bad');
+        self::assertSame(Check::FAIL, $rows['theme-vocabulary']->status);
+        self::assertStringContainsString('the site serves the default theme', $rows['theme-vocabulary']->message);
+        self::assertStringNotContainsString('serves RENDER_THEME', $rows['theme-vocabulary']->message);
+        self::assertSame(Check::WARN, $rows['theme-fallback']->status);
+        self::assertStringContainsString('themes/ghost', $rows['theme-fallback']->message);
+        self::assertStringContainsString('the site is on the default theme', $rows['theme-fallback']->message);
+
+        $idle = $this->themeRows($dir, stored: 'good')['theme-fallback'];
+        self::assertSame(Check::WARN, $idle->status);
+        self::assertStringContainsString('falls back to the default theme', $idle->message);
+
+        // A folder that is there and broken is served, and fails.
+        mkdir($dir . '/themes/ghost');
+        self::assertSame(Check::FAIL, $this->themeRows($dir, stored: 'bad')['theme-fallback']->status);
+    }
+
+    public function testWithWorkspacesOnABrokenRenderThemeFailsOnlyWhenOneUsesIt(): void
+    {
+        $themes = ['bad' => ['settings' => ['sidebar' => true]], 'broken' => ['vocabulary' => []]];
+        foreach ($themes as $name => $json) {
+            $dir = $this->tempProjectWithEnv("RENDER_THEME={$name}\n");
+            ThemeFixture::write("{$dir}/themes/{$name}", $name, $json);
+            $this->badTheme($dir, 'worse');
+            ThemeFixture::write($dir . '/themes/good', 'good');
+
+            $idle = $this->themeRows($dir, workspaces: ['good', 'default'])['theme-vocabulary'];
+            self::assertSame(Check::WARN, $idle->status);
+            self::assertStringContainsString('No workspace uses it', $idle->message);
+            self::assertStringContainsString("render:theme:check {$name}", $idle->message);
+
+            // None chosen, the same one chosen, and one chosen that no longer loads.
+            foreach (['', $name, 'worse'] as $chosen) {
+                $used = $this->themeRows($dir, workspaces: ['good', $chosen])['theme-vocabulary'];
+                self::assertSame(Check::FAIL, $used->status, $chosen);
+                self::assertStringContainsString('used by 1 workspace', $used->message);
+            }
+        }
+        // With nothing read of them, what it always said.
+        self::assertSame(Check::FAIL, $this->themeRows($dir)['theme-vocabulary']->status);
+        $good = $this->tempProjectWithEnv("RENDER_THEME=default\n");
+        self::assertSame(Check::OK, $this->themeRows($good, workspaces: ['', 'x'])['theme-vocabulary']->status);
     }
 
     public function testAMissingAppearanceThemeSaysTheSiteFallsBack(): void

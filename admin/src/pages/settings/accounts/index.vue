@@ -9,6 +9,8 @@ import {
 } from '@/queries/accountSettings'
 import PathCombobox from './components/PathCombobox.vue'
 import AccountEmailsSection from './components/AccountEmailsSection.vue'
+import NotLoaded from '@/components/NotLoaded.vue'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 // Verified-capability guard: direct navigation to this page requires thallo.accounts to be
 // ENABLED (not merely visible in the sidebar). The router guard reads isEnabled().
@@ -22,10 +24,18 @@ const saving = ref(false)
 const error = ref<string | null>(null)
 const saved = ref(false)
 
+useUnsaved(
+  'Accounts',
+  () =>
+    settings.value !== null &&
+    (afterLogin.value !== (settings.value.after_login ?? '') ||
+      afterLogout.value !== (settings.value.after_logout ?? '')),
+)
+
 const loginInvalid = computed(() => !isSafeReturnPath(afterLogin.value))
 const logoutInvalid = computed(() => !isSafeReturnPath(afterLogout.value))
 const canSave = computed(
-  () => !loading.value && !saving.value && !loginInvalid.value && !logoutInvalid.value,
+  () => settings.value !== null && !saving.value && !loginInvalid.value && !logoutInvalid.value,
 )
 
 async function load(): Promise<void> {
@@ -164,6 +174,7 @@ onMounted(load)
                 @click="save"
                 >Save</UButton
               >
+              <NotLoaded v-if="!settings" />
               <span v-if="saved" class="text-sm text-success" data-testid="account-settings-saved"
                 >Saved.</span
               >

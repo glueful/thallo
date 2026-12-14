@@ -1,0 +1,137 @@
+#!/usr/bin/env php
+<?php
+/**
+ * The site that admin/e2e/tests/theme-upload.spec.ts uploads a theme to: the real one, on the test
+ * database and PHP's own web server, with a published homepage, somebody who may manage themes and the
+ * settings, and a change made to the default theme in the Theme editor.
+ *
+ *   DB_PGSQL_DATABASE=app_test APP_ENV=testing CACHE_DRIVER=array php scripts/theme-upload-proof {port}
+ *
+ * Writes one line of JSON when the site answers: its address, the key that signs in, a theme name that is
+ * free, and the template that was changed. It runs until its input is closed, which it also is when the
+ * proof dies, and then removes everything it and the proof made: the theme, the key, the user and the rows.
+ */
+
+declare(strict_types=1);
+
+use Thallo\Core\Tests\Integration\Seo\Concerns\SeedsPublishedContent;
+use Thallo\Core\Tests\Integration\ThemeChanges\ThemesApi;
+use Thallo\Core\Tests\Support\AppTestCase;
+
+require __DIR__ . '/../vendor/autoload.php';
+
+foreach (getenv() as $key => $value) {
+    $_ENV[$key] ??= $value;
+}
+$_ENV['DB_POOLING_ENABLED'] = 'false';
+$root = dirname(__DIR__);
+if (is_file($root . '/.env')) {
+    Dotenv\Dotenv::createImmutable($root)->safeLoad();
+}
+if (($_ENV['APP_ENV'] ?? 'development') !== 'testing') {
+    fwrite(STDERR, "Refusing to run outside APP_ENV=testing (it clears the test database).\n");
+    exit(1);
+}
+$database = (string) ($_ENV['DB_PGSQL_DATABASE'] ?? '');
+if ($database !== 'app_test' && !str_ends_with($database, '_test')) {
+    fwrite(STDERR, "Refusing to clear non-test database '{$database}'.\n");
+    exit(1);
+}
+$port = (int) ($argv[1] ?? 0);
+if ($port < 1024 || $port > 65535) {
+    fwrite(STDERR, "Usage: php scripts/theme-upload-proof {port}\n");
+    exit(1);
+}
+
+/** The suite's own set-up and clean-up, for a process that is no test. */
+final class ThemeUploadProof extends AppTestCase
+{
+    use SeedsPublishedContent;
+    use ThemesApi;
+
+    public const TEMPLATE = 'layout.twig';
+    public const MARK = '<meta name="theme-upload-proof" content="edited">';
+
+    /** @return array<string,mixed> */
+    public function begin(): array
+    {
+        self::setUpBeforeClass();
+        $this->setUp();
+        $home = $this->seedBilingualPublishedEntry();
+        $this->container()->get(Thallo\Core\Settings\SettingsStore::class)->putMany(['homepage_entry' => $home]);
+        $layout = $this->appContext()->getBasePath() . '/packages/thallo-render/themes/default/templates/';
+        $source = (string) file_get_contents($layout . self::TEMPLATE);
+        $this->edit('default', self::TEMPLATE, str_replace('</head>', self::MARK . '</head>', $source));
+        $name = $this->free();
+        $user = $this->signIn('theme-upload-proof', ['templates.manage', 'content.manage', 'content.view']);
+        return [
+            'name' => $name,
+            'key' => $user['headers']['HTTP_X_API_KEY'],
+            'template' => self::TEMPLATE,
+            'mark' => self::MARK,
+        ];
+    }
+
+    public function end(): void
+    {
+        $this->removeWhatWasSent();
+        $this->tearDown();
+        self::tearDownAfterClass();
+    }
+}
+
+if (is_resource($taken = @fsockopen('127.0.0.1', $port))) {
+    fclose($taken);
+    fwrite(STDERR, "Something answers on port {$port} already. Stop it, or set THEME_PROOF_PORT.\n");
+    exit(1);
+}
+
+$proof = new ThemeUploadProof('proof');
+$server = null;
+register_shutdown_function(static function () use ($proof, &$server): void {
+    if (is_resource($server)) {
+        proc_terminate($server);
+        proc_close($server);
+    }
+    $proof->end();
+});
+if (function_exists('pcntl_async_signals')) {
+    pcntl_async_signals(true);
+    foreach ([SIGINT, SIGTERM, SIGHUP] as $signal) {
+        pcntl_signal($signal, static function (): void {
+            exit(130); // runs the clean-up above
+        });
+    }
+}
+
+$about = $proof->begin();
+// The limits of PHP as it comes are smaller than the default theme.
+$options = ['-d', 'upload_max_filesize=32M', '-d', 'post_max_size=33M'];
+// And with the variables_order it comes with, the site would not see which database it is to use.
+array_push($options, '-d', 'variables_order=EGPCS');
+$server = proc_open(
+    [PHP_BINARY, ...$options, '-S', "127.0.0.1:{$port}", '-t', $root . '/public', $root . '/public/index.php'],
+    [['file', '/dev/null', 'r'], STDERR, STDERR],
+    $pipes,
+    $root,
+    // One process: the server's own workers would outlive it.
+    array_diff_key(getenv(), ['PHP_CLI_SERVER_WORKERS' => 1]) + ['DB_POOLING_ENABLED' => 'false'],
+);
+$url = "http://127.0.0.1:{$port}";
+for ($i = 0; $i < 100 && ($home = @file_get_contents($url . '/')) === false; $i++) {
+    usleep(200_000);
+}
+if ($i === 100) {
+    fwrite(STDERR, "The site did not answer.\n");
+    exit(1);
+}
+// A server that does not show what was just made reads another database than this one.
+if (!str_contains((string) $home, ThemeUploadProof::MARK)) {
+    fwrite(STDERR, "The site that answers is not the one on the test database.\n");
+    exit(1);
+}
+fwrite(STDOUT, json_encode(['url' => $url] + $about, JSON_UNESCAPED_SLASHES) . "\n");
+
+while (!feof(STDIN)) {
+    fgets(STDIN);
+}

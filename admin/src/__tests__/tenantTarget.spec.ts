@@ -6,11 +6,10 @@ const { router, tenant, access } = vi.hoisted(() => ({
     selectedUuid: 'tenant000001' as string | null,
     tenants: [{ uuid: 'tenant000001' }, { uuid: 'tenant000002' }],
     ensureLoaded: vi.fn().mockResolvedValue(undefined),
-    select: vi.fn<(uuid: string) => void>(),
+    switchTo: vi.fn<(uuid: string, path?: string) => Promise<void>>(),
   },
   access: { refresh: vi.fn().mockResolvedValue(undefined) },
 }))
-tenant.select.mockImplementation((uuid) => (tenant.selectedUuid = uuid))
 
 vi.mock('vue-router', () => ({ useRouter: () => router }))
 vi.mock('@/stores/tenant', () => ({ useTenantStore: () => tenant }))
@@ -21,26 +20,40 @@ import { useTenantTarget } from '@/composables/useTenantTarget'
 describe('tenant target synchronization', () => {
   beforeEach(() => {
     tenant.selectedUuid = 'tenant000001'
-    tenant.select.mockClear()
+    tenant.switchTo.mockReset().mockResolvedValue(undefined)
     access.refresh.mockClear()
     router.push.mockClear()
   })
 
-  it('selects and refreshes access before navigation', async () => {
+  it('refreshes access before it navigates within the selected workspace', async () => {
     const order: string[] = []
-    tenant.select.mockImplementation((uuid) => {
-      order.push('select')
-      tenant.selectedUuid = uuid
-    })
     access.refresh.mockImplementation(async () => {
       order.push('refresh')
     })
     router.push.mockImplementation(async () => {
       order.push('navigate')
     })
+    await useTenantTarget().selectThenNavigate('tenant000001', 'domains')
+    expect(order).toEqual(['refresh', 'navigate'])
+    expect(tenant.switchTo).not.toHaveBeenCalled()
+  })
 
+  it('another one is loaded at the page that was asked for', async () => {
+    tenant.switchTo.mockReturnValue(new Promise(() => {})) // the admin is loaded again
+    void useTenantTarget().selectThenNavigate('tenant000002', 'domains')
+    await vi.waitFor(() =>
+      expect(tenant.switchTo).toHaveBeenCalledWith(
+        'tenant000002',
+        '/workspaces/tenant000002/domains',
+      ),
+    )
+    expect(router.push).not.toHaveBeenCalled()
+  })
+
+  it('goes nowhere when the user stays for unsaved edits', async () => {
     await useTenantTarget().selectThenNavigate('tenant000002', 'domains')
-    expect(order).toEqual(['select', 'refresh', 'navigate'])
+    expect(router.push).not.toHaveBeenCalled()
+    expect(access.refresh).not.toHaveBeenCalled()
   })
 
   it('refuses unavailable route targets without querying or navigating', async () => {

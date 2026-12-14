@@ -6,6 +6,7 @@ import {
   saveWorkspaceSignupSettings,
   type WorkspaceSignupSettings,
 } from '@/queries/signupSettings'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 // Multi-workspace mode must be on to save workspace signup: the backend refuses (409) otherwise.
 // The page passes this down because it can't be derived from the settings payload alone (both
@@ -32,6 +33,7 @@ const savedButInactive = computed(
 const canEnable = computed(() => props.workspacesEnabled && emailChannelAvailable.value)
 
 const dirty = computed(() => settings.value !== null && enabled.value !== settings.value.enabled)
+useUnsaved('Workspace signup', () => dirty.value)
 
 async function load(): Promise<void> {
   loading.value = true

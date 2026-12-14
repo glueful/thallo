@@ -26,14 +26,20 @@ export function useSettingsForm<K extends keyof GeneralSettings>(
   // before Save.
   const dirty = ref(false)
   let syncing = false
+  // The first settings can come late, over what was typed meanwhile: only that is an edit then. All else
+  // holds a default, which must not count as one, or Save writes it.
+  let first = true
+  const unfilled = new Map(synced.map((key) => [key, JSON.stringify(defaults[key])]))
   watch(
     data,
     (settings) => {
-      if (!settings || dirty.value) return
+      if (!settings || (dirty.value && !first)) return
       syncing = true
       for (const key of synced) {
+        if (dirty.value && JSON.stringify(form[key]) !== unfilled.get(key)) continue
         if (settings[key] !== undefined) form[key] = settings[key]
       }
+      first = false
       void nextTick(() => {
         syncing = false
       })

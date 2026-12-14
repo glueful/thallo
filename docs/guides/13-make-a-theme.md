@@ -26,8 +26,12 @@ The default theme ships inside the `glueful/thallo-render` pack. You never edit 
    ```
 
    The name must start with a lower-case letter or digit and hold only lower-case letters,
-   digits, dashes and underscores. `default` is refused, and so is a name whose folder already
-   exists. `--from=<theme>` copies one of your own themes instead of the default.
+   digits, dashes and underscores, 64 at most. `default` is refused, and so is a name that a theme
+   already has. `--from=<theme>` copies one of your own themes instead of the default.
+
+   A copy never goes live by itself. If the site, a workspace or `RENDER_THEME` is already set to use
+   the name, the command says where and makes nothing. Add `--live` to make the copy there all the
+   same: it then asks, and the copy is live at once.
 
 2. Look at what you got:
 
@@ -44,19 +48,28 @@ The default theme ships inside the `glueful/thallo-render` pack. You never edit 
    gone, and `description` says which theme it came from. The screenshot is kept, which is true
    until you change the look.
 
-The `themes/` directory has to be writable by whoever runs the command.
+The `themes/` directory has to be writable by whoever runs the command. If the copy is made on the
+server itself, [keep it through your deploys](../production.md#themes-on-the-server).
 
 ## Make the theme live
 
-1. Open **Site › Appearance** in the admin. The **Theme** card shows a card per theme; the one
+1. Open **Site › Appearance** in the admin. The **Theme** tab shows a card per theme; the one
    being served is badged **Live**.
 2. Press your theme's card. It says **Chosen — Save to make it live**, and the preview beside the
    cards switches to it.
 3. Press **Save**. The next page view uses it.
 
-A folder is only offered as a card when it holds `templates/` and a `theme.json` whose vocabulary
-is complete and whose stylesheets all exist, so a half-finished theme cannot reach the site by
-accident.
+A folder is only offered as a card when the site can load it: it holds `templates/` and a
+`theme.json` with a complete vocabulary and a valid `settings` block, and its stylesheets all exist
+and pass [the rules the build enforces](#ship-your-own-css). So a half-finished theme cannot reach
+the site by accident. If the theme you chose stops loading, the site serves the `RENDER_THEME` one
+until you fix it. [Check the theme](#check-the-theme) says what is wrong.
+
+With `RENDER_CACHE_ENABLED=false`, a theme whose only problem is a rule in its CSS keeps its card: a
+theme that links its own stylesheets works that way. It stops working when the cache is switched on.
+
+A stylesheet that is there but that the server may not read does not cost a theme its card either. The
+site serves the theme without that file, and the log names it, until the server can read it.
 
 `RENDER_THEME` in `.env` names the theme to use when nothing has been chosen in the admin. The
 saved choice wins over it, and a change to it takes effect when the app restarts.
@@ -79,7 +92,10 @@ Templates live in `themes/my-theme/templates/`, named as the
    cache stays out of the way.
 
 **Fallback is per template file.** Delete a template you have not changed and the default theme's
-copy renders in its place, so a theme can be a handful of files. **Stylesheets do not fall back**:
+copy renders in its place, so a theme can be a handful of files. **Templates nest up to 128 deep**,
+blocks and macros included. A page that goes deeper, usually a template that includes itself without
+end, is stopped: the visitor gets your theme's error page, and the log names the templates going
+round. **Stylesheets do not fall back**:
 the CSS a page loads is exactly the files your `theme.json` lists, and nothing of the default
 theme's.
 
@@ -89,13 +105,26 @@ The theme's stylesheets are concatenated in manifest order into one artifact, se
 hash. Add a file by putting it in `assets/` and adding it to `stylesheets` in `theme.json`; never
 link it from a template.
 
-The build refuses two things, fails the page, and names the file and line:
+The build refuses two things, and names the file and line. While the page cache is on, a theme that
+has either is not offered as a card:
 
 - `@import`, `@charset` and `@namespace`. The artifact is delivered inside `@layer theme` and
   cannot carry them; declare the stylesheet in `theme.json` instead.
 - `!important` on a property the Style tab writes — padding, margin, width, colours, radius,
   border, shadow, `font-size`, `display` and their kin — in a rule whose selector holds
   `.thallo-block`. A block's settings sit in the layer above the theme and must always win.
+
+Only mentioning one of these is fine: an at-rule's name in a comment or in quotes, and
+`!important` in a rule for elements with a class of your own that leaves every block out
+(`.card:not(.thallo-block)`) or whose class only looks like a block's (`.thallo-blockade`). This
+needs stylesheets that close every comment, quote, bracket and brace they open and finish their last
+rule, with a `}` or, as in `@layer reset, base;`, a semicolon. After one that does not, a mention is
+refused too.
+
+A relative `url()` in a stylesheet starts from the top of `assets/`, whatever folder the stylesheet
+is in, because the artifact is served from there. In `assets/css/site.css`, write `url(img/a.jpg)`
+for `assets/img/a.jpg`, not `url(../img/a.jpg)`. `php glueful render:theme:check` warns about a link
+that finds its file only from the stylesheet's own folder, and gives the one to write.
 
 One more rule has no error message: `var(--x)` with no fallback, where nothing defines `--x`,
 makes the whole declaration invalid and the property silently takes its initial value. Define
@@ -106,8 +135,9 @@ every custom property your CSS reads.
 Three keys are required. `name` is the theme's own name. `vocabulary` maps every name of the
 style vocabulary to a CSS value, and `stylesheets` lists the theme's CSS files in load order.
 Miss a vocabulary name, or list a stylesheet that is not there, and the theme cannot load, cannot
-be switched to, and is reported by `php glueful thallo:doctor` — which checks the theme chosen on
-the Appearance page, or the one `RENDER_THEME` names when none is chosen.
+be switched to, and is reported by `php glueful render:theme:check` and by
+`php glueful thallo:doctor` — which checks the theme chosen on the Appearance page, or the one
+`RENDER_THEME` names when none is chosen.
 
 These are the names, written `domain.name` — `spacing.lg`, `typography.size.2xl`:
 
@@ -197,10 +227,11 @@ The copy carries all of this already. Keep it as you rewrite the markup.
   canvas; the editor finds them by that, never by your classes, which is why the classes are
   yours to change.
 - **Behaviour is the pack's.** Keep `{{ runtime_script() }}` in a copied `layout.twig`: the
-  carousel, tabs, navigation, colour mode and forms all run from it. Themes ship CSS, not
-  JavaScript.
+  carousel, tabs, navigation, colour mode and forms all run from it, so a theme needs no JavaScript
+  of its own.
 - **Ken Burns.** Where a block sets a picture drifting, the picture stays the direct child of the
-  element that carries the frame's target, and you set no `transform` of your own on it.
+  element that carries the frame's target, and you set no `transform` of your own on it. An `<img>`
+  in a `<picture>` counts: the `<picture>` is the direct child, and the `<img>` is what moves.
 - **The container.** If you restyle `.thallo-block-container`, keep `display: flex` and
   `flex-direction: column` on its inner element, keep its `gap`, and keep the rule that clears the
   vertical margin of its children. Without them a container's children touch.
@@ -211,7 +242,10 @@ The copy carries all of this already. Keep it as you rewrite the markup.
 templates** permission.
 
 The switcher at the top left chooses which theme you are editing, and the button beside it
-duplicates that theme into a new `themes/{name}` folder — the same copy the command makes. The
+duplicates that theme into a new `themes/{name}` folder — the same copy the command makes. If the
+name you give is already in use, the dialog says where, and makes the copy only once you tick **Make it
+live on: …**. On an install with workspaces, the button is there only for somebody who
+[may change the themes](../concepts/08-workspaces.md#who-may-change-the-themes). The
 list below groups the theme's files by folder, each badged with where it comes from: `db`,
 `theme`, `package` or `default`.
 
@@ -223,7 +257,148 @@ cascade. `theme.json`, the theme's `assets/`, `blocks/html.twig` and `blocks/sho
 read-only.
 
 A saved template is checked against the template policy, and a refusal is reported line by line —
-which is the one difference from editing on disk, where nothing checks your work.
+which is the one difference from editing on disk, where nothing checks your work until you
+[check the theme](#check-the-theme).
+
+## Check the theme
+
+```bash
+$ php glueful render:theme:check my-theme
+```
+
+It lists every problem as file, line and message, and exits 1 when there is one. Give it a zip
+instead of a name, `php glueful render:theme:check my-theme.zip`, to check a theme that is not on the
+site yet. It installs nothing.
+
+A theme in a zip is held to more than a folder you copied to the server: **any** problem, in any of
+these lists, keeps it from being installed. Problems come in these lists:
+
+- **Stops the site using this theme**: a missing `templates/`, and what is wrong in its `theme.json`
+  and its stylesheets. Such a theme has no card, and look here when the site has dropped the one you
+  chose. While the page cache is off, a problem in the CSS does not cost a theme its card, so it is
+  listed apart, as what will stop the site once the cache is on.
+- **Could not be checked**: stylesheets the command may not read. If the web server may not read them
+  either, the site uses the theme without them.
+- **Template rules**: what the template policy refuses, by the same rules as a template saved in the
+  admin, and templates that need one another in a way that cannot work: one that names a template
+  that is not there, and a circle that never ends. These do not take a theme you copied to the
+  server off the Appearance page.
+
+**CSS to look at** holds warnings, not problems. Each is an `!important` that beats a block's
+settings like the ones [the build refuses](#ship-your-own-css), written in a way the build does not
+notice: before a nested rule, as `! important`, after a brace or `/*` in a string, in a last rule with
+no closing brace, or with an escape in the name. The site uses the theme as it is, but what you set
+on the Style tab for that property does nothing in those blocks.
+
+A template that includes itself inside an `if` or a `for` is an ordinary way to draw a tree, so it is
+only mentioned. So is a template that is a link to a file elsewhere on the server: it works, and an
+upload refuses links. A linked folder works too, but what is in it is not checked.
+
+A template may have at most 512 KB, at most 500 tags inside each other or steps in one expression, and
+no name of more than 500 characters, and all of a theme's templates together at most 5 MB. One with
+far more in its tags than any real template is over a limit too. A template over a limit is listed and not read
+further, and the Theme editor does not save one. A theme you copied to the server goes on being drawn.
+
+A templates folder the command cannot open is a problem, because nothing in it was checked. The site
+keeps running and draws the default theme's templates in place of those it cannot open.
+
+The command also lists what it finds that runs in your visitors' browsers: script files, `<script>`
+tags other than `runtime_script()`, inline event handlers, `javascript:` links, a page refresh to
+`javascript:` or `data:`, and `data:` documents in frames, in templates and in SVG files. It says so
+when it cannot tell, such as a link a template may join from parts, or a file it could not read to
+its end. It lists up to 50 for one file. That list is a help when you are handed somebody else's
+theme, not a guarantee. `blocks/html.twig` and `blocks/shortcode.twig` are never checked, because the
+policy does not allow what they do.
+
+## Package the theme as a zip
+
+A zip is how you hand a theme to somebody who installs it
+[on the Appearance page](01-appearance.md#upload-a-theme) or in a terminal.
+
+The easiest way is to let Thallo make it: **Site › Appearance**, the three dots on the theme's card,
+**Download…**. It leaves out what may not be in it, and says whether another site would refuse it.
+
+To make it yourself, zip the theme's folder, or what is in it. One folder around the theme is fine, and
+its name does not matter. With anything beside that folder, the zip is refused. It may hold:
+
+| Where | What |
+|---|---|
+| The top | `theme.json`, which must be there and may have 1 MB at most. The screenshot, as `.png`, `.jpg`, `.jpeg` or `.webp`. Documentation: `.md` and `.txt` files, and files named `LICENSE`, `LICENCE`, `COPYING`, `NOTICE` or `OFL`. |
+| `templates/` | `.twig` files and nothing else. |
+| `assets/` | `.css`, `.js`, `.mjs`, `.json`, `.map`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf`, and the same documentation. |
+
+A theme may have CSS only: without a `templates/` folder every page uses the default theme's templates.
+Its `theme.json` still needs its [required keys](#what-themejson-declares).
+
+**Refused**, with the name of the file:
+
+- Any other file, such as `package.json`, a `.scss` source, a video, or anything with a PHP ending.
+  Keep your build tools outside the theme's folder.
+- A name with a space, an accent or a sign other than a dot, a hyphen or an underscore. Two names that
+  differ only in capitals.
+- A path of more than 200 characters or 12 folders.
+- A link, and a file protected with a password.
+
+**Left out**, and the theme is installed without them:
+
+- Hidden files, and what macOS and Windows add by themselves: `__MACOSX`, `.DS_Store`, `Thumbs.db`,
+  `desktop.ini`.
+- `blocks/html.twig` and `blocks/shortcode.twig`. Every site uses the default theme's.
+
+The zip may have 20 MB, its files 50 MB once unpacked, and there may be 2,000 of them. A site can
+[set other limits](../reference/02-configuration.md#what-an-uploaded-theme-may-be), and its server may
+take less. The templates have [limits of their own](#check-the-theme), and the stylesheets that
+`theme.json` lists may have 8 MB together. A check that has not ended after about 20 seconds refuses
+the theme too.
+
+`name` in `theme.json` is the folder name the site suggests. Whoever installs the theme can change it,
+and their site then writes the new name into its own copy. Set `title`, `version` and `author`: they
+are what that person sees before they decide.
+
+Check the zip before you send it:
+
+```bash
+$ php glueful render:theme:check my-theme.zip
+```
+
+## Install a theme in a terminal
+
+Use this where the server does not let the site write to `themes/`, or where the zip is larger than
+the server takes as an upload:
+
+```bash
+$ php glueful render:theme:install my-theme.zip
+```
+
+It shows what the Appearance page shows, and then asks whether you trust where the theme came from.
+`--name=another-name` installs it under another name. Where the name is in use the theme would be live
+at once, so the command stops, unless you add `--live`. In a script, where nobody can answer, add
+`--yes`. The theme is then on the Appearance page, and you
+[make it live](#make-the-theme-live) there.
+
+An installed theme is kept in `themes/.installed/`, not in `themes/{name}/`. Do not change files in
+there. To change its templates, use the Theme editor. To change its other files, duplicate it: the copy
+is an ordinary folder, `themes/{name}/`.
+
+## Replace, restore and delete in a terminal
+
+These do what the menu on a theme's card does
+[on the Appearance page](01-appearance.md#replace-a-theme-with-a-newer-version):
+
+```bash
+$ php glueful render:theme:replace my-theme my-theme-2.zip
+$ php glueful render:theme:restore my-theme
+$ php glueful render:theme:delete my-theme
+```
+
+Each shows what will change and asks before it does anything. Where the theme is live, `replace` and
+`restore` change what visitors see at once, so they stop unless you add `--live`. `--yes` answers the
+question for a script, which has nobody to ask, and does not stand in for `--live`. `replace` ends with
+the command that takes you back. Ctrl-C at the question leaves everything as it was. `delete` has no
+`--live`: a theme that is in use is not deleted.
+
+Replacing a theme you copied to `themes/{name}/` leaves that folder as it is, and the site no longer uses
+it. To work on the files there again, go back with `restore`.
 
 ## Check it worked
 

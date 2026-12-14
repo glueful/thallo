@@ -8,6 +8,8 @@ import { useContentTypes } from '@/queries/contentTypes'
 import ReferencePicker from '@/fields/components/ReferencePicker.vue'
 import { useNotify } from '@/composables/useNotify'
 import { client } from '@/api/client'
+import NotLoaded from '@/components/NotLoaded.vue'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
@@ -32,6 +34,7 @@ const { form, dirty, payload, saved } = useSettingsForm(data, {
   admin_url: '',
   listing_types: [] as string[],
 })
+useUnsaved('General', () => dirty.value)
 
 // Homepage picker (homepage-setting spec §1): the entries query is
 // type-scoped, so picking = choose a type, then search its entries.
@@ -111,8 +114,14 @@ async function onSave() {
     <template #header>
       <UDashboardNavbar title="General">
         <template #right>
+          <NotLoaded v-if="status === 'error' && !data" />
           <UChip :show="dirty" color="warning" size="sm">
-            <UButton icon="i-lucide-save" :loading="save.isLoading.value" @click="onSave">
+            <UButton
+              icon="i-lucide-save"
+              :loading="save.isLoading.value"
+              :disabled="!data"
+              @click="onSave"
+            >
               Save
             </UButton>
           </UChip>

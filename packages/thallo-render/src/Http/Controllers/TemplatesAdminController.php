@@ -7,17 +7,23 @@ namespace Thallo\Render\Http\Controllers;
 use Glueful\Bootstrap\ApplicationContext;
 use Glueful\Events\EventService;
 use Glueful\Http\Response;
+use Thallo\Contracts\Authorization\PermissionRequirementAuthority;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\Themes\ThemeChangeAuthority;
+use Thallo\Contracts\Themes\ThemeChangeBusy;
+use Thallo\Contracts\Themes\ThemeChangeLock;
+use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Render\Http\TemplateSaveBody;
 use Thallo\Render\Templates\TemplateCatalog;
+use Thallo\Render\Templates\TemplateLimits;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplatePolicy;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\Templates\TemplateUpdated;
-use Thallo\Render\Templates\ThemeCloner;
 use Thallo\Render\ThemeLocator;
 use Thallo\Render\Themes\ThemeCard;
 use Thallo\Render\Themes\ThemeGallery;
+use Thallo\Render\Themes\ThemeManagement;
 use Glueful\Routing\Attributes\ApiOperation;
 use Glueful\Routing\Attributes\ApiResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -43,57 +49,61 @@ final class TemplatesAdminController
         private readonly EventService $events,
         private readonly ApplicationContext $context,
         private readonly ThemeGallery $gallery,
-        private readonly ?ThemeCloner $themeCloner = null,
+        private readonly ?ThemeManagement $management = null,
+        private readonly ?ThemeChangeLock $themeLock = null,
+        private readonly ?PermissionRequirementAuthority $permissions = null,
+        private readonly ?ThemeChangeAuthority $themeAuthority = null,
     ) {
     }
 
     #[ApiOperation(
         summary: 'List selectable themes (validator-accepted) and the active one',
+        description: 'Each card also says where its theme comes from (`source`: pack, folder or installed), its '
+            . '`revision`, whether it `has_previous`, a version to go back to, and as `hidden_folder` the '
+            . 'hand-copied folder of its name that is kept and not used, such as `themes/aurora/`, or null. '
+            . '`manage` says what you may do with the themes: whether changing them is `allowed` and whether you '
+            . 'may `download` one. Where it is allowed, it also has `writable`, the `reason` why not, `max_bytes` '
+            . 'of a zip, and the `command` that installs one from a terminal.',
         tags: ['Thallo Templates'],
     )]
     #[ApiResponse(200, description: 'Selectable themes + the currently active theme.')]
-    public function themes(): Response
+    public function themes(?Request $request = null): Response
     {
+        $cards = $this->gallery->cards();
         return Response::success([
-            'themes' => $this->availableThemes(),
+            'themes' => array_map(static fn (ThemeCard $card): string => $card->toArray()['name'], $cards),
             'active' => $this->activeTheme->activePaths()['name'],
             // What each theme says about itself, for the Appearance page's gallery.
-            'cards' => array_map(
-                static fn (ThemeCard $card): array => $card->toArray(),
-                $this->gallery->cards(),
-            ),
+            'cards' => array_map(function (ThemeCard $card): array {
+                $about = $card->toArray();
+                return $about + $this->gallery->about($about['name']);
+            }, $cards),
+            'manage' => $this->manage($request),
         ]);
     }
 
-    #[ApiOperation(
-        summary: 'Clone a theme into a new app theme directory (themes/{name})',
-        tags: ['Thallo Templates'],
-    )]
-    #[ApiResponse(200, description: 'Created; response carries the new theme and the refreshed theme list.')]
-    #[ApiResponse(422, description: 'Invalid name/source, name taken, or the themes directory is not writable.')]
-    public function createTheme(Request $request): Response
+    /**
+     * What somebody may do with the themes, asked as the routes do that do it, {@see ThemesAdminController}:
+     * a theme is downloaded by whoever manages templates, and changed by whoever may do that for everybody.
+     *
+     * @return array<string,mixed>
+     */
+    private function manage(?Request $request): array
     {
-        if ($this->themeCloner === null) {
-            return Response::error('Theme cloning is unavailable.', 404);
-        }
-        $body = (array) json_decode((string) $request->getContent(), true);
-        $name = is_string($body['name'] ?? null) ? $body['name'] : '';
-        $from = is_string($body['from'] ?? null) && $body['from'] !== '' ? $body['from'] : 'default';
-        try {
-            $created = $this->themeCloner->clone($name, $from);
-        } catch (\InvalidArgumentException | \RuntimeException $e) {
-            return Response::error($e->getMessage(), 422);
-        }
-        return Response::success([
-            'theme' => $created['name'],
-            'themes' => $this->availableThemes(),
-        ], 'Theme created.');
+        $download = $request !== null && $this->permissions?->allows($request, ['templates.manage']) === true;
+        return $download && $this->management !== null && $this->themeAuthority?->allows($request) === true
+            ? ['allowed' => true, 'download' => true] + $this->management->toArray()
+            : ['allowed' => false, 'download' => $download];
     }
 
     /**
      * @queryParam theme:string="Theme name; defaults to the active theme."
      */
-    #[ApiOperation(summary: 'List resolvable templates (filesystem + DB) for a theme', tags: ['Thallo Templates'])]
+    #[ApiOperation(
+        summary: 'List resolvable templates (filesystem + DB) for a theme',
+        description: '`manage` says what you may do with the themes, as `GET /v1/admin/render/themes` does.',
+        tags: ['Thallo Templates'],
+    )]
     #[ApiResponse(200, description: 'Merged listing with per-path origin (db|theme|package|default).')]
     public function index(Request $request): Response
     {
@@ -133,30 +143,19 @@ final class TemplatesAdminController
         );
         return Response::success([
             'theme' => $theme,
-            'themes' => $this->availableThemes(),
+            'themes' => $this->gallery->names(),
             'templates' => [...$templates, ...$readonly],
+            'manage' => $this->manage($request),
         ]);
-    }
-
-    /**
-     * Selectable themes for the admin switcher: the pack 'default' plus every app theme
-     * directory the validator accepts — the gallery's set, by name.
-     *
-     * @return list<string>
-     */
-    private function availableThemes(): array
-    {
-        return array_map(
-            static fn (ThemeCard $card): string => $card->toArray()['name'],
-            $this->gallery->cards(),
-        );
     }
 
     /**
      * @queryParam theme:string="Theme name; defaults to the active theme."
      */
     #[ApiOperation(summary: 'Current template source (DB override or filesystem)', tags: ['Thallo Templates'])]
-    #[ApiResponse(200, description: 'Source + origin; filesystem sources are the copy-from-disk start.')]
+    #[ApiResponse(200, description: 'Source + origin; filesystem sources are the copy-from-disk start. '
+        . '`violations`, `[{line, message}]`, says why the site does not use a stored override that breaks the '
+        . 'template rules, or that it is too large to check; empty otherwise.')]
     #[ApiResponse(404, description: 'Unknown theme, invalid path, or nothing at this path.')]
     public function show(Request $request, string $path): Response
     {
@@ -177,6 +176,7 @@ final class TemplatesAdminController
                 'origin' => $file['origin'],
                 'source' => $file['source'],
                 'version_uuid' => null,
+                'violations' => [],
                 'readonly' => true,
             ]);
         }
@@ -194,6 +194,7 @@ final class TemplatesAdminController
                 'origin' => $file['origin'],
                 'source' => $file['source'],
                 'version_uuid' => null,
+                'violations' => [],
                 'readonly' => true,
                 'readonly_reason' => TemplatePolicy::DISK_ONLY_TEMPLATES[$path],
             ]);
@@ -209,6 +210,7 @@ final class TemplatesAdminController
                 'origin' => 'db',
                 'source' => $db['source'],
                 'version_uuid' => $db['version_uuid'],
+                'violations' => $this->whyNotUsed($db['source'], $path),
             ]);
         }
         // custom.css is DB-only by contract (spec §1): never fall through to the
@@ -230,6 +232,7 @@ final class TemplatesAdminController
                 'origin' => 'starter',
                 'source' => $starter,
                 'version_uuid' => null,
+                'violations' => [],
             ]);
         }
         return Response::success([
@@ -238,6 +241,7 @@ final class TemplatesAdminController
             'origin' => $file['origin'],
             'source' => $file['source'],
             'version_uuid' => null,
+            'violations' => [],
         ]);
     }
 
@@ -259,7 +263,13 @@ final class TemplatesAdminController
     )]
     #[ApiResponse(404, description: 'Unknown theme.')]
     #[ApiResponse(422, description: 'Invalid path/source, or policy violations ({line, message} list).')]
+    #[ApiResponse(409, description: 'A theme is being changed just now. Nothing was saved; try again.')]
     public function save(Request $request, string $path): Response
+    {
+        return $this->whileNoThemeChanges(fn (): Response => $this->saveNow($request, $path));
+    }
+
+    private function saveNow(Request $request, string $path): Response
     {
         $theme = $this->theme($request);
         if ($theme === null) {
@@ -283,6 +293,10 @@ final class TemplatesAdminController
         if (!is_string($source)) {
             return Response::error('source must be a string.', 422);
         }
+        $tooLong = $this->whyNoEdits($theme);
+        if ($tooLong !== null) {
+            return Response::error($tooLong, 422);
+        }
         // Type-aware validation (custom-css spec §2): the well-known CSS path
         // skips the Twig policy linter — CSS cannot 500 the site, so only
         // encoding + size gate it. Twig paths lint exactly as before.
@@ -292,7 +306,7 @@ final class TemplatesAdminController
                 return Response::error($cssError, 422);
             }
         } else {
-            $violations = $this->linter->lint($source, $path);
+            $violations = $this->violations($source, $path);
             if ($violations !== []) {
                 return new Response([
                     'success' => false,
@@ -322,7 +336,13 @@ final class TemplatesAdminController
     )]
     #[ApiResponse(200, description: 'Override deactivated.')]
     #[ApiResponse(404, description: 'No active override at this path.')]
+    #[ApiResponse(409, description: 'A theme is being changed just now. Nothing was saved; try again.')]
     public function delete(Request $request, string $path): Response
+    {
+        return $this->whileNoThemeChanges(fn (): Response => $this->deleteNow($request, $path));
+    }
+
+    private function deleteNow(Request $request, string $path): Response
     {
         $theme = $this->theme($request);
         if ($theme === null || !$this->pathAllowed($path) || $this->isDiskOnlyPath($path)) {
@@ -386,11 +406,30 @@ final class TemplatesAdminController
     #[ApiResponse(200, description: 'Restored; response carries the NEW version uuid.')]
     #[ApiResponse(404, description: 'Unknown version for this path.')]
     #[ApiResponse(422, description: 'The stored version violates the CURRENT policy ({line, message} list).')]
+    #[ApiResponse(409, description: 'A theme is being changed just now. Nothing was saved; try again.')]
     public function restore(Request $request, string $path, string $uuid): Response
+    {
+        return $this->whileNoThemeChanges(fn (): Response => $this->restoreNow($request, $path, $uuid));
+    }
+
+    /** Why no edit of the theme can be stored, for the owner; null: one can. */
+    private function whyNoEdits(string $theme): ?string
+    {
+        $longest = TemplateRepository::LONGEST_THEME;
+        return strlen($theme) <= $longest ? null
+            : "\"{$theme}\" cannot be edited here, because its name is longer than {$longest} characters: duplicate it "
+                . 'under a shorter name, and edit that.';
+    }
+
+    private function restoreNow(Request $request, string $path, string $uuid): Response
     {
         $theme = $this->theme($request);
         if ($theme === null || !$this->pathAllowed($path) || $this->isDiskOnlyPath($path)) {
             return Response::error('Not Found', 404);
+        }
+        $tooLong = $this->whyNoEdits($theme);
+        if ($tooLong !== null) {
+            return Response::error($tooLong, 422);
         }
         $version = $this->templates->findVersion($theme, $path, $uuid);
         if ($version === null) {
@@ -407,7 +446,7 @@ final class TemplatesAdminController
                 return Response::error($cssError, 422);
             }
         } else {
-            $violations = $this->linter->lint($version['source'], $path);
+            $violations = $this->violations($version['source'], $path);
             if ($violations !== []) {
                 return new Response([
                     'success' => false,
@@ -423,6 +462,55 @@ final class TemplatesAdminController
             'theme' => $theme,
             'version_uuid' => $ids['version_uuid'],
         ], 'Version restored.');
+    }
+
+    /**
+     * What keeps a stored override off the site: the policy alone, as when it is drawn.
+     *
+     * @return list<array{line:int,message:string}>
+     */
+    private function whyNotUsed(string $source, string $path): array
+    {
+        if ($this->isCustomCss($path)) {
+            return [];
+        }
+        // Twig does not read one over the limits here: that could end PHP, and then nobody could open it.
+        foreach (TemplateLimits::problems($source) as ['line' => $line, 'message' => $message]) {
+            return [['line' => $line, 'message' => 'This template is too large to check. ' . $message]];
+        }
+        return $this->linter->lintPolicy($source, $path);
+    }
+
+    /**
+     * The limits come first: a template over one of them could end PHP in the linter.
+     *
+     * @return list<array{line:int,message:string}>
+     */
+    private function violations(string $source, string $path): array
+    {
+        return TemplateLimits::problems($source) ?: $this->linter->lint($source, $path);
+    }
+
+    /**
+     * For every write of an override: all of it, from finding the theme on, so that a theme change that
+     * checks the overrides never reads them half way, and no override is saved for a theme that went away
+     * during the wait. A host with no connection left for the lock saves without it, as it always did:
+     * what it risks is a check that misses this one edit.
+     *
+     * @param \Closure(): Response $write
+     */
+    private function whileNoThemeChanges(\Closure $write): Response
+    {
+        if ($this->themeLock === null) {
+            return $write();
+        }
+        try {
+            return $this->themeLock->shared($write);
+        } catch (ThemeChangeBusy $e) {
+            return Response::error($e->getMessage(), 409);
+        } catch (ThemeChangeLockUnavailable) {
+            return $write();
+        }
     }
 
     /** @return string|null resolved theme; null = invalid (caller 404s) */

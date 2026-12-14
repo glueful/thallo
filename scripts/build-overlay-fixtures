@@ -23,6 +23,20 @@
  * Linked containers (container-link.spec.js): `lnkband` links to /menu over a dark overlay and holds
  * a link of its own and a button; `lnkouter` links to /outer and holds `lnkinner`, linked to /nested.
  *
+ * A second page, published (`video.html`) and on the editor's stage (`video-stage.html`), holds the
+ * containers of container-video.spec.js, each with the same text, link and button: a background video
+ * from an address, from an upload, under an overlay and a link, and beside a background image; a
+ * background image alone; a YouTube and a Vimeo video; and no background at all. Then linked containers
+ * around such a one, and around Video blocks.
+ *
+ * A third, `corners.html` and `corners-stage.html`, holds the containers of
+ * container-image-corners.spec.js: each rounding twice, `-webp` with a background image the server
+ * also has as WebP (in a `<picture>`) and `-plain` with one it has not. The spec answers the images.
+ *
+ * A fourth, `drift.html` and `drift-stage.html`, holds the frames of ken-burns.spec.js, again
+ * `-webp` and `-plain`: a Container's background and a Hero's image under each Ken Burns drift, a
+ * background that does not fill, a video, and images deeper in the content, which keep still.
+ *
  *   CACHE_DRIVER=array DB_PGSQL_DATABASE=app_test APP_ENV=testing php scripts/build-overlay-fixtures
  */
 
@@ -36,12 +50,15 @@ use Thallo\Contracts\Style\BrandSlot;
 use Thallo\Contracts\Style\StyleClassProvider;
 use Thallo\Core\Content\Blocks\StarterBlockTypeSeeder;
 use Thallo\Core\Content\Blocks\StarterBlockTypeSync;
+use Thallo\Core\Content\Http\Controllers\PreviewController;
+use Thallo\Core\Content\Http\DTOs\MintPreviewData;
 use Thallo\Core\Content\Palette\PaletteFence;
 use Thallo\Core\Content\Repositories\ContentTypeRepository;
 use Thallo\Core\Settings\BrandColors;
 use Thallo\Core\Settings\GeneralSettings;
 use Thallo\Core\Tests\Support\ListingPageSeed;
 use Thallo\Core\Tests\Support\TestApplication;
+use Thallo\Render\Http\Controllers\RenderController;
 use Thallo\Render\RenderContextExtension;
 use Thallo\Render\Style\RequestPalette;
 use Thallo\Render\ThemeLocator;
@@ -86,7 +103,7 @@ $db = $container->get(Connection::class);
 $selfContained = static fn (string $html): string => layout_self_contained(
     $html,
     static fn (Request $request): Response => $app->handle($request),
-    [],
+    ['videoimage01' => 'tests/fixtures/commerce/product-cover.png'],
     $root,
 );
 
@@ -231,9 +248,114 @@ $body = [
     ]], 'settings' => ['advanced' => ['css_classes' => ['lnkouter', 'proof-tall']]]],
 ];
 
+// Background videos (container-video.spec.js). No clip is ever loaded: the spec measures the boxes.
+$video = static fn (string $marker, array $data, array $style = []): array => [
+    'id' => str_pad($marker, 12, '0'), 'type' => 'container', 'data' => $data + ['content' => [
+        ['id' => str_pad($marker . 't', 12, '0'), 'type' => 'rich_text', 'settings' => [],
+            'data' => ['body' => '<p>Words over it, with <a href="/inner">a link</a>.</p>']],
+        ['id' => str_pad($marker . 'b', 12, '0'), 'type' => 'button', 'settings' => [],
+            'data' => ['label' => 'Book a table', 'url' => '/book']],
+    ]], 'settings' => [
+        'style' => $style + ['radius' => $tok('radius.lg')],
+        'advanced' => ['css_classes' => [$marker]],
+    ]];
+$clip = ['background_video_url' => 'https://cdn.example.com/clip.mp4'];
+$videos = [
+    $video('vidnone', []),
+    $video('vidfile', $clip),
+    $video('vidupload', ['background_video' => 'videoclip001']),
+    $video('vidover', $clip + ['url' => '/menu', 'link_label' => 'See the menu'],
+        ['overlay' => ['tone' => ['base' => $choice('dark')]]]),
+    $video('vidboth', $clip + ['background_image' => 'videoimage01']),
+    $video('vidimage', ['background_image' => 'videoimage01']),
+    $video('vidyoutube', ['background_video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ']),
+    $video('vidvimeo', ['background_video_url' => 'https://vimeo.com/123456']),
+];
+// Linked containers around those: `lnkfile`, `lnkyoutube` and `lnkvimeo` hold a card with that
+// background, `lnkdeep` holds its card one container deeper, and the card in `lnkplayer` holds Video
+// blocks, whose players keep the pointer.
+$youtube = ['background_video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'];
+$around = static fn (string $marker, array $content, array $data = ['url' => '/menu', 'link_label' => 'The menu']): array => [
+    'id' => str_pad($marker, 12, '0'), 'type' => 'container', 'data' => $data + ['content' => $content],
+    'settings' => ['advanced' => ['css_classes' => [$marker]]],
+];
+array_push(
+    $videos,
+    $around('lnkfile', [$video('cardfile', $clip)]),
+    $around('lnkyoutube', [$video('cardyt', $youtube)]),
+    $around('lnkvimeo', [$video('cardvm', ['background_video_url' => 'https://vimeo.com/123456'])]),
+    $around('lnkdeep', [$around('between', [$video('carddeep', $clip)], [])]),
+    $around('lnkplayer', [['id' => 'cardplayer00', 'type' => 'container', 'data' => $clip + ['content' => [
+        ['id' => 'playerfile00', 'type' => 'video', 'settings' => [],
+            'data' => ['source' => 'upload', 'video' => 'videoclip001']],
+        ['id' => 'playerembed0', 'type' => 'video', 'settings' => [],
+            'data' => ['source' => 'embed', 'url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ']],
+    ]], 'settings' => []]]),
+);
+
+// Background images and corners (container-image-corners.spec.js).
+$corners = [];
+foreach (['webp' => 'web', 'plain' => 'old'] as $format => $stored) {
+    $picture = static fn (string $name, string $colour, array $style, array $data = [], array $content = []): array => [
+        'id' => str_pad($name . $format, 12, '0'), 'type' => 'container',
+        'data' => $data + ['background_image' => "corner{$stored}{$colour}", 'content' => $content],
+        'settings' => ['style' => $style, 'advanced' => ['css_classes' => ["{$name}-{$format}", 'corner']]],
+    ];
+    $round = ['radius' => $tok('radius.lg')];
+    array_push(
+        $corners,
+        $picture('all', 'red', $round),
+        $picture('tl', 'red', $round + ['corners' => $choice('tl')]),
+        $picture('tr', 'red', $round + ['corners' => $choice('tr')]),
+        $picture('br', 'red', $round + ['corners' => $choice('br')]),
+        $picture('bl', 'red', $round + ['corners' => $choice('bl')]),
+        $picture('none', 'red', []),
+        $picture('border', 'red', $round + ['border' => ['width' => $choice('thick')]]),
+        $picture('over', 'red', $round + [
+            'overlay' => ['tone' => ['base' => $choice('dark')]],
+            'colors' => ['surface' => $tok('color.accent')],
+        ], ['url' => '/menu', 'link_label' => 'See the menu']),
+        // A square one and a rounded one inside a rounded one.
+        $picture('outer', 'red', $round, [], [
+            $picture('insq', 'blu', []),
+            $picture('inrd', 'blu', $round),
+        ]),
+    );
+}
+
+// Ken Burns (ken-burns.spec.js): the same images, drifting in a Container and in a Hero.
+$drifts = [];
+foreach (['webp' => 'web', 'plain' => 'old'] as $format => $stored) {
+    $drift = static fn (string $name, string $type, string $way, array $data): array => [
+        'id' => str_pad($name . $format, 12, '0'), 'type' => $type, 'data' => $data, 'settings' => [
+            'style' => ['motion' => ['ken_burns' => $choice($way)]],
+            'advanced' => ['css_classes' => ["{$name}-{$format}", 'drift']],
+        ],
+    ];
+    $image = "corner{$stored}red";
+    $inside = static fn (string $in): array => [['id' => str_pad("in{$in}{$format}", 12, '0'), 'type' => 'image', 'settings' => [],
+        'data' => ['image' => $image, 'alt' => 'Deeper']]];
+    $link = static fn (string $in): array => [['id' => str_pad("b{$in}{$format}", 12, '0'), 'type' => 'button', 'settings' => [],
+        'data' => ['label' => 'Book a table', 'url' => '/book']]];
+    foreach (['zin' => 'zoom-in', 'zout' => 'zoom-out', 'pleft' => 'pan-left', 'prite' => 'pan-right'] as $name => $way) {
+        $drifts[] = $drift("c{$name}", 'container', $way, ['background_image' => $image, 'content' => $link($name)]);
+        $drifts[] = $drift("h{$name}", 'hero', $way, ['title' => 'Hero', 'image' => $image]);
+    }
+    $drifts[] = $drift('cfit', 'container', 'zoom-in', ['background_image' => $image, 'bg_size' => 'contain',
+        'bg_position' => 'left', 'content' => []]);
+    $drifts[] = $drift('cauto', 'container', 'pan-left', ['background_image' => $image, 'bg_size' => 'auto',
+        'bg_position' => 'top', 'content' => []]);
+    $drifts[] = $drift('cdeep', 'container', 'zoom-in', ['background_image' => $image, 'content' => $inside('c')]);
+    $drifts[] = $drift('hdeep', 'hero', 'zoom-in', ['title' => 'Hero', 'aside' => $inside('h')]);
+}
+$drifts[] = ['id' => 'driftvideo00', 'type' => 'container', 'data' => $clip + ['content' => []], 'settings' => [
+    'style' => ['motion' => ['ken_burns' => $choice('zoom-in')]],
+    'advanced' => ['css_classes' => ['cvideo', 'drift']],
+]];
+
 try {
     // The palette row first (docs/internal/palette-lock-order.md): the seeding saves brand colours.
-    $container->get(PaletteFence::class)->within(static function () use ($container, $context, $app, $selfContained, $out, $body): void {
+    $container->get(PaletteFence::class)->within(static function () use ($container, $context, $app, $selfContained, $out, $body, $videos, $corners, $drifts): void {
         // A test database seeded before this release keeps the container's old capabilities.
         $container->get(StarterBlockTypeSync::class)->sync();
         // Overlay control (Part 2): Bronze, and a class that fades the overlay to it.
@@ -319,13 +441,62 @@ try {
         );
         file_put_contents($out . '/page.html', $selfContained($html));
 
+        $disk = (string) config($context, 'thallo.media_disk', 'local');
+        $blobs = [
+            'videoimage01' => 'image/png', 'videoclip001' => 'video/mp4',
+            'cornerwebred' => 'image/png', 'cornerwebblu' => 'image/png',
+            'corneroldred' => 'image/gif', 'corneroldblu' => 'image/gif',
+        ];
+        foreach ($blobs as $blob => $mime) {
+            $container->get(Connection::class)->table('blobs')->insert([
+                'uuid' => $blob, 'name' => $blob, 'mime_type' => $mime, 'size' => 1, 'url' => 'uploads/' . $blob,
+                'visibility' => 'public', 'status' => 'active', 'storage_type' => $disk,
+                'created_by' => 'user00000001', 'created_at' => '2026-07-01 00:00:00',
+            ]);
+        }
+        // Each page's blocks, and how often its mark must be on it: published, and on the stage, where a
+        // Hero shows its aside slot and not its image.
+        $pages = [
+            'video' => [$videos, '<video class="thallo-block-container__video"', 7, 7],
+            'corners' => [$corners, '<picture class="thallo-picture">', 11, 11],
+            'drift' => [$drifts, '<picture class="thallo-picture">', 13, 9],
+        ];
+        foreach ($pages as $slug => [$blocks, $mark, $times, $staged]) {
+            $entry = (new ListingPageSeed($container, $context))->publish(
+                $type,
+                $slug,
+                ['title' => ucfirst($slug), 'body' => $blocks],
+                '2026-07-01 09:00:00',
+            );
+            $public = $app->handle(Request::create('/landing/' . $slug, 'GET'));
+            $mint = $container->get(PreviewController::class)->mint(
+                new MintPreviewData(),
+                Request::create('/x', 'POST', [], [], [], ['CONTENT_TYPE' => 'application/json'], '{}'),
+                $entry,
+                'en',
+            );
+            $token = (string) (json_decode((string) $mint->getContent(), true)['data']['token'] ?? '');
+            $stage = $container->get(RenderController::class)->preview(
+                Request::create('/_preview/' . $token . '?canvas=1', 'GET'),
+                $token,
+            );
+            foreach ([[$slug, $public, $times], ["{$slug}-stage", $stage, $staged]] as [$name, $response, $times]) {
+                $html = (string) $response->getContent();
+                if ($response->getStatusCode() !== 200 || substr_count($html, $mark) !== $times) {
+                    throw new RuntimeException("{$name}: {$response->getStatusCode()}, or not {$times} of {$mark}");
+                }
+                file_put_contents("{$out}/{$name}.html", $selfContained($html));
+            }
+        }
+
         throw new OverlayFixtureWritten();
     });
 } catch (OverlayFixtureWritten) {
     // Written, and rolled back.
 } catch (Throwable $e) {
-    fwrite(STDERR, 'the container overlay fixture failed: ' . $e::class . ': ' . $e->getMessage() . "\n");
+    $detail = $e instanceof \Thallo\Core\Content\Validation\ValidationException ? ' ' . json_encode($e->errors()) : '';
+    fwrite(STDERR, 'the container overlay fixture failed: ' . $e::class . ': ' . $e->getMessage() . $detail . "\n");
     exit(1);
 }
 
-fwrite(STDOUT, "Wrote page.html to tools/runtime-browser/fixtures/container-overlay.\n");
+fwrite(STDOUT, "Wrote page.html, video, corners and drift (public and stage) to tools/runtime-browser/fixtures/container-overlay.\n");

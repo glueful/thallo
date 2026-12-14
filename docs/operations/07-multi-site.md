@@ -48,15 +48,18 @@ $ php glueful thallo:tenancy:diagnose
 
 `thallo:tenancy:status` prints the enablement machine as a table: `step`, `enabled`,
 `schema_state`, `progress`, `reloading`, `mode`, `pending slug`, `pending name`, `failure`, `cli
-fallback` and `blockers`. `--json` prints the same status as JSON for a script. On an install that
+fallback`, `blockers` and `waiting for`. `--json` prints the same status as JSON for a script. On an install that
 has never been through the flow, `step` is `off`, `enabled` is `no` and `schema_state` is
 `none`. The other steps are `migrating_extension`, `awaiting_confirm`, `retrofitting`,
 `enabling_enforcement`, `reloading`, `finalizing`, `on`, `disabling`, `disabled_widened` and
 `failed`.
 
 `thallo:tenancy:diagnose` prints one line per check — `schema`, `state`, `enforcement`,
-`provenance`, `collections`, `domain_reverification`, `static_write_audit`, `role_policy` and
-`public_signup` — each with its status and its detail, and exits non-zero if any of them fails.
+`provenance`, `collections`, `without_workspace`, `domain_reverification`, `static_write_audit`,
+`role_policy` and `public_signup` — each with its status and its detail, and exits non-zero if any
+of them fails.
+`without_workspace` warns about products, orders and payments from before the site had workspaces
+that belong to none, so nobody sees them.
 
 ## Turn multi-workspace mode on
 
@@ -106,6 +109,23 @@ next stage.
    $ php glueful thallo:tenancy:enable
    ```
 
+   If something is still missing, the step stays `reloading`, the command lists what it waits for and
+   exits non-zero, and `waiting for` in `thallo:tenancy:status` says the same. Put it right, then run
+   the command again.
+
+Commerce and Payments can be on or off for all of this. What a store left in the database before its
+extension was switched off goes into the first workspace with the rest.
+
+When you switch either on later, what it still has from before the site had workspaces goes into the
+first workspace then. That is not possible where the workspaces have newer shop data or payments that
+it clashes with. The feature is on all the same, nothing is moved or deleted, and the card, the
+command and `thallo:tenancy:diagnose` say how much belongs to no workspace and is not shown. Anything
+unexpected leaves the feature as it was: off with the reason, or on with a notice if it was on
+already. Nothing is moved, and you can run the same command again.
+
+Until Commerce or Payments has been on for the first time, `php glueful tenant:diagnose` warns that
+its tables do not exist. That is normal.
+
 You have finished when `thallo:tenancy:status` reports `step` `on`, `enabled` `yes` and
 `schema_state` `widened`, and `thallo:tenancy:diagnose` exits 0. The admin's sidebar now has a
 **Workspaces** group.
@@ -113,7 +133,8 @@ You have finished when `thallo:tenancy:status` reports `step` `on`, `enabled` `y
 If a stage fails, the step becomes `failed` and `failure` carries the reason, and the command
 prints it. Fix the cause, then run it with `--retry`, which picks up at the stage that failed — or
 use **Retry** in **Settings › Workspaces**. A failure before the confirm stage can be abandoned
-instead with `--cancel`, which returns the step to `off`.
+instead with `--cancel`, which returns the step to `off`. After the confirm stage there is no way
+back in the middle: finish, then [turn it off again](#turn-it-off-again) if you do not want it.
 
 ### Payments on a site that turned workspaces on earlier
 

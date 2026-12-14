@@ -23,7 +23,7 @@ the release's **Upgrade Notes** in [CHANGELOG.md](https://github.com/glueful/tha
 starts it on the new code.
 
 Your own files are never touched by an upgrade: `.env`, `config/` overrides, `app/`, `routes/`,
-`database/migrations/`, `themes/{name}/`, `storage/`.
+`database/migrations/`, `themes/`, `storage/`.
 
 ## One-time move for installs created before beta.21
 
@@ -95,10 +95,53 @@ as a clear error, not a quiet vulnerability. Clear and it heals.
 
 ## What is yours and survives every upgrade
 
-`.env`, `storage/` (uploads, cache, logs, backups), the database, your theme overrides under
-`themes/{name}/`, and any code you added under `app/`, `routes/` or `database/migrations/`.
+`.env`, `storage/` (uploads, cache, logs, backups), the database, your themes under `themes/`,
+installed ones included, and any code you added under `app/`, `routes/` or `database/migrations/`.
 An upgrade never rewrites these. Changes you made *inside* Thallo's own files are not carried
 across — put customisations in the places above.
+
+## If your project came before theme uploads
+
+A new project's `.gitignore` leaves out the folders where uploaded themes wait for an answer. An upgrade
+does not touch your own `.gitignore`, so add the line yourself:
+
+```text
+/themes/.incoming-*/
+```
+
+Then make sure that your deploys keep the themes installed on the server: see
+[themes on the server](production.md#themes-on-the-server).
+
+## If your code duplicates themes over the API
+
+`POST /v1/admin/render/themes` took a `name` and the theme to copy `from`. It now refuses that body with
+a 422 and copies nothing. Duplicating takes two requests:
+
+1. `POST /v1/admin/render/themes/duplicate/review` with the theme to copy and the new name. The answer
+   has the review in `data.review`, with a `token`.
+
+   ```json
+   { "from": "default", "name": "my-theme" }
+   ```
+
+2. `POST /v1/admin/render/themes` with that token, within an hour. The answer is as before: the new
+   `theme`, and the list of `themes`.
+
+   ```json
+   { "review": "REVIEW_TOKEN" }
+   ```
+
+Where the review has something in `goes_live_on` or `reserved`, the name is in use. Add `"live": true` to
+the second request only if the copy may be live there at once; without it the answer is a 422. A 409
+with the reason `changed` means something changed since the review: it brings a new one, or `null` when
+you have to ask for one.
+
+With workspaces on, both requests need `tenancy.access_any` besides `templates.manage`. Duplicating with
+`php glueful render:theme:clone` is still one command, but a name that is in use now takes `--live`, and
+`--yes` in a script.
+
+Saving a template or the theme setting can now answer 409 while a theme is being changed. Nothing was
+saved: send the request again.
 
 ## Capabilities
 
@@ -266,6 +309,10 @@ else updates from the terminal.
   runner's own records allow: **Roll back the code** (while anything it replaced is still in
   place), **Retry provision** (only when the whole new `vendor/` and `composer.lock` are in place)
   and **Reopen the site** (typed confirmation).
+
+While an installed theme is live, a version from before theme uploads (1.0.0-beta.121 or older) shows
+the `RENDER_THEME` theme, or the default one, until you update again; the choice of theme is kept. A
+theme you copied to the server yourself and then replaced shows its old folder, not the new version.
 
 The database is never restored by Thallo. If an update changed it and you roll the code back,
 restore it yourself first, as the code owner (only that user can read the backup), into an empty

@@ -13,6 +13,20 @@ use Symfony\Component\HttpFoundation\Request;
 
 final class TenantMembershipRoleReaderTest extends AppTestCase
 {
+    /** @var list<string> */
+    private array $tenants = [];
+
+    protected function tearDown(): void
+    {
+        // With SQL of its own: the query builder only marks a tenant deleted.
+        $pdo = $this->connection()->getPDO();
+        foreach ($this->tenants as $tenant) {
+            $pdo->prepare('DELETE FROM tenant_memberships WHERE tenant_uuid = ?')->execute([$tenant]);
+            $pdo->prepare('DELETE FROM tenants WHERE uuid = ?')->execute([$tenant]);
+        }
+        parent::tearDown();
+    }
+
     public function testRoleLookupIsMemoizedOnlyWithinOneRequest(): void
     {
         $tenant = Utils::generateNanoID(12);
@@ -59,6 +73,7 @@ final class TenantMembershipRoleReaderTest extends AppTestCase
     private function seedMembership(string $tenantUuid, string $userUuid, string $role, string $status): void
     {
         $now = gmdate('Y-m-d H:i:s');
+        $this->tenants[] = $tenantUuid;
         $this->connection()->table('tenants')->insert([
             'uuid' => $tenantUuid,
             'slug' => $tenantUuid,

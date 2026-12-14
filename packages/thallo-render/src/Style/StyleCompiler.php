@@ -61,7 +61,8 @@ final class StyleCompiler
     // 39: overlay opacities are percentages, and a custom one reads `--t-custom-ovopacity*`.
     // 40: overlay From / Fade to — overlay.to, .to_opacity, .fade_start; the tone's on switch; a
     //     fade's stops carry both ends' colour and opacity.
-    public const VERSION = 40;
+    // 41: Ken Burns moves the <img> in a frame's <picture>, not the <picture>, which has no box.
+    public const VERSION = 41;
 
     /** The colour properties that paint a background: a brand colour keeps its entered value there. */
     private const BACKGROUND_PATHS = [
@@ -717,14 +718,15 @@ final class StyleCompiler
             static fn (string $name): string => ClassNames::selector(ClassNames::for('motion.entrance', $name)),
             array_keys(self::ENTRANCES),
         )) . ')';
-        // Ken Burns: the picture that is the frame's DIRECT child drifts — never one deeper inside
+        // Ken Burns: the image or video that is the frame's DIRECT child drifts, or the image of a
+        // <picture> that is (the <picture> itself may have no box to move) — never one deeper inside
         // (a container's content is not its background). Where a drift starts and ends is only a
         // pair of values, so it stands outside the reduced-motion query: the editor's Play
         // replays a drift by hand and reads them.
-        $picture = ' > :is(img, picture, video)';
+        $media = static fn (string $frame): string => "{$frame} > :is(img, video), {$frame} > picture > img";
         foreach (self::KEN_BURNS as $name => [$from, $to]) {
-            $out .= ClassNames::selector(ClassNames::for('motion.ken_burns', $name))
-                . "{$picture} { --t-kb-from: {$from}; --t-kb-to: {$to}; }\n";
+            $out .= $media(ClassNames::selector(ClassNames::for('motion.ken_burns', $name)))
+                . " { --t-kb-from: {$from}; --t-kb-to: {$to}; }\n";
         }
         $out .= "@media (prefers-reduced-motion: no-preference) {\n";
         $out .= "html[data-thallo-motion] {$entrances}:not([data-thallo-entered]) { opacity: 0; "
@@ -739,9 +741,9 @@ final class StyleCompiler
         // One drift there and back, then it rests; it holds still under the pointer or keyboard
         // focus. Motion that runs on its own for longer than five seconds must be stoppable
         // (WCAG 2.2.2), and a background that never settles is the one visitors cannot stop.
-        $out .= "{$frames}{$picture} { animation: t-kenburns 20s ease-in-out 2 alternate both; "
+        $out .= $media($frames) . " { animation: t-kenburns 20s ease-in-out 2 alternate both; "
             . "transform-origin: center; }\n";
-        $out .= "{$frames}:is(:hover, :focus-within){$picture} { animation-play-state: paused; }\n";
+        $out .= $media("{$frames}:is(:hover, :focus-within)") . " { animation-play-state: paused; }\n";
         $out .= "@keyframes t-kenburns { from { transform: var(--t-kb-from); } "
             . "to { transform: var(--t-kb-to); } }\n";
         return $out . "}\n";

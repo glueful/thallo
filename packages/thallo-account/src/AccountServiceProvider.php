@@ -154,6 +154,11 @@ final class AccountServiceProvider extends ServiceProvider implements DeclaresCa
         // /auth/* APIs and the session-cookie transport are never gated by it — this switch
         // controls Thallo's product surface, not global identity infrastructure.
         if (!$registry->isEnabled('thallo.accounts')) {
+            // No part of the site, but a theme may hold changed copies of some, which need the others.
+            if ($container->has(RenderContributionRegistry::class)) {
+                $container->get(RenderContributionRegistry::class)
+                    ->registerSwitchedOffTemplatePaths(new AccountTemplatePathContributor(), 'Accounts');
+            }
             return;
         }
 

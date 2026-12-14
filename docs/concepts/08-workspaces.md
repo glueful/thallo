@@ -55,7 +55,8 @@ A workspace owns:
 The install shares:
 
 - **User accounts.** One person has one account and can be a member of several workspaces.
-- **The code.** Packs, extensions and the themes on disk are the same files for everybody.
+- **The code.** Packs, extensions and the themes on disk are the same files for everybody, so
+  [changing the themes](#who-may-change-the-themes) takes more than a role in one workspace.
 - **The capability switchboard.** `capability.<id>.enabled` is an install-wide row: switching
   **Search** off switches it off for every workspace.
 - **A handful of install-wide settings** that have to be readable before a request knows its
@@ -79,8 +80,10 @@ neither resolves to no workspace and is not served.
 
 The admin does not go by host. It names the workspace it is working in on every request, with the
 `X-Tenant-Id` header, and the server checks that you are a member of the workspace you asked for.
-When you belong to more than one, a **Workspace** picker appears at the bottom of the sidebar and
-switching it re-points the whole admin.
+When you belong to more than one, a **Workspace** picker appears at the top of the sidebar and
+switching it loads the admin again for the other workspace, so nothing of the old one stays on the
+screen. With unsaved edits in a page you are asked first. A few smaller forms and dialogs cannot ask,
+so save those before you switch.
 
 Adding a host is a proof of ownership, not a claim. **Workspaces › Domains** takes a host and
 answers with a **TXT name** and a **TXT value**; you publish that record in your DNS and press
@@ -118,13 +121,35 @@ workspace, whatever they hold elsewhere. The one way past that is a platform ope
 holding `tenancy.access_any` can turn on **Operate as platform administrator** and act in a
 workspace it does not belong to. Each escalation that is granted is written to the audit log.
 
+## Who may change the themes
+
+Every workspace chooses from the same themes, and a new theme can go live in a workspace whose setting
+already names it. So with workspaces on, uploading, installing, duplicating, replacing, restoring and
+deleting a theme each take two
+permissions: `templates.manage`, and `tenancy.access_any`, which opens every workspace. Of the roles a
+new install has, only **Superuser** holds both. The `owner` and `admin` roles of a workspace bring only
+the first, and without the second there is no **Upload theme** on the Appearance page, only
+**Download…** in the menu of a theme's card, and no button that duplicates a theme in the Theme editor.
+
+What touches one workspace takes no more than a role in it: choosing its theme, editing the theme's
+templates for it, and downloading a theme. A download has the changes of the workspace you are working
+in, and of no other.
+
+Before a theme goes live anywhere without a **Save**, the dialog lists the workspaces where it would,
+suspended ones and those in the trash included, and asks for a separate yes. The same goes for replacing
+a live theme or going back to its previous version.
+
+A theme that an active workspace uses cannot be deleted. A suspended workspace does not stop it: once
+active again, it shows the `RENDER_THEME` theme, or the default one.
+
 ## Turning workspaces on is a change, not a switch
 
 Enabling workspaces rewrites the schema: it adds a workspace column to every table that holds a
 site's content, model or settings, widens their unique constraints, and adopts everything already
 there into a first workspace, which you name as part of the flow. It is staged and resumable —
 **Settings › Workspaces**, or the same steps from the command line — and it pauses in the middle
-for a restart. Writes are blocked while the schema changes. The generic
+for a restart. Writes are blocked from the moment the schema changes until the last step is done, so
+finish it in one sitting. Commerce and Payments can be on or off. The generic
 extension toggle refuses to do it: `php glueful extensions:enable glueful/tenancy` answers that
 workspace enforcement is managed by the enablement flow.
 

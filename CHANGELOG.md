@@ -5,6 +5,241 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [1.0.0-beta.122] - 2026-12-14 — Developer Preview
+
+Upload a theme in the admin, replace it with a newer version, go back, download it or delete it.
+Turning workspaces on no longer gets stuck, and a security fix closes a gap in the template rules.
+
+### Added
+- **Upload a theme in the admin.** Site › Appearance has an Upload theme button. Choose the zip of a
+  theme, and Thallo checks it and shows what it is: its picture, its author, and what in it runs in your
+  visitors' browsers. A theme with problems is not installed, and each problem is listed with its file
+  and line. Otherwise you say that you trust where it came from, and install it. It then has a card
+  like the others: choose it to see it in the preview, and Save makes it live. Where its name is
+  already chosen on your site, it would be live at once, so the page says where and asks you for that
+  as well. If the server does not let the site add themes, the button is off, and beside it are the
+  reason and the command that installs a theme in a terminal.
+- **Replace a theme with a newer version, and go back.** The menu on a theme's card has Replace: choose
+  the new zip, and Thallo checks it and shows what it is, as with an upload. Where the theme is live,
+  visitors get the new version at once, so the page names the sites and asks you for that as well. The
+  version you had is kept, and Restore previous brings it back. Restore again, and you have the newer
+  one. Only one previous version is kept. Your changes in the Theme editor stay. If one of them cannot
+  work with the new version on a live site, nothing is replaced, and the page names the file. A folder
+  that you copied to the server yourself stays there unchanged and is not used, which the card says.
+- **Delete a theme you do not need.** It is in the same menu, with a download offered first. It is for
+  good: every version goes, and the theme's folder in `themes/` too. A theme that a site uses cannot be
+  deleted, and the page says what uses it. Changes made to it in the Theme editor are switched off, and
+  their history stays.
+- **Replace, restore and delete in a terminal.** `render:theme:replace <name> <zip>`,
+  `render:theme:restore <name>` and `render:theme:delete <name>` show what will change and ask first.
+  The first two take `--live` where the theme is live, and all take `--yes` for a script.
+- **Download a theme from its card.** The menu on each card has Download, with or without what you
+  changed in the Theme editor. It says first what is left out of the zip, and what another site would
+  refuse.
+- **Check a theme before you use it.** `php glueful render:theme:check <name>` lists every problem in
+  a theme on disk, with the file and line. What stops the site using the theme comes first, apart
+  from what the template rules refuse and templates that name a missing one or go round for ever. It
+  also lists the scripts it finds in the theme, and warns about CSS that overrides what you set on a
+  block's Style tab where the site does not refuse it, such as `! important` with a space. It warns,
+  too, about a link to a picture or font that cannot work: the site serves every stylesheet from the
+  top of `assets/`, so in `assets/css/site.css` a `url(../img/a.jpg)` finds nothing, and the warning
+  gives the address to write. A warning does not stop the site using the theme. The list of scripts
+  includes ones that are easy to miss, such as a page written inside a frame's address or a link
+  joined from parts, and says when it cannot tell. A templates folder that cannot be opened is
+  reported, and a linked template is mentioned, as is one that needs a template of Commerce or
+  Accounts while that is switched off.
+- **A template can no longer be too large to read.** Saving a template in the Theme editor, or
+  restoring an old version of one, is refused when it is over 512 KB, has more than 500 tags inside
+  each other, has a name of more than 500 characters, or has far more in its tags than any real
+  template. Such a template could use all of the server's memory. The message names the limit.
+  Checking a theme reports the same, and also templates that come to more than 5 MB together. A theme
+  or a template you have already goes on working as it did.
+- **Install a theme from a zip, in a terminal.** `php glueful render:theme:install theme.zip` says who
+  made the theme, what is wrong with it and what in it runs in your visitors' browsers, and then asks
+  whether you trust where it came from. `--name=` gives it another name, and `--yes` installs it
+  without asking. Where the name is already chosen by the site, a workspace or `RENDER_THEME`, the
+  theme would be live at once, and that takes `--live` as well. A theme with a problem is not
+  installed. `render:theme:check` now takes a `.zip` too, so you can look at a theme before it is on
+  the site.
+- **Themes over the admin API.** New addresses under `/v1/admin/render/themes` upload the zip of a
+  theme, review it, install what was reviewed, replace, restore and delete a theme, and download one as a
+  zip, with what you changed in the Theme editor if you ask for it. They take the permission to manage
+  templates. With workspaces on, all but the download also take somebody who may open every workspace,
+  because every workspace uses the same themes. The API reference lists them, and the answers that
+  saving a template or the settings gives while a theme is being changed. `GET /v1/admin/render/themes`
+  now also says whether you may upload themes, whether the server can take one, and where each theme
+  comes from.
+- **The audit log's filters know themes.** There is a Themes category, and an action each for a theme
+  that was installed, duplicated, replaced, restored or deleted.
+
+### Changed
+- **Duplicating a theme over the API takes two requests.** `POST /v1/admin/render/themes` took a
+  `name` and the theme to copy `from`. It now takes the token of a review, which
+  `POST /v1/admin/render/themes/duplicate/review` gives for that name and source, and refuses the old
+  request. With workspaces on, it also takes somebody who may open every workspace.
+
+### Fixed
+- **Choosing a theme checks what you changed for it in the Theme editor.** A template you edited can
+  need a file that the theme no longer has, and choosing that theme made the pages that use the
+  template fail. Site › Appearance now refuses the choice and names the templates and what each is
+  missing, so you can correct them or remove your changes first. With more than five problems it
+  names the first five and says how many more there are, and the message stays under the themes until
+  you save again. Nothing else in that save is stored. A
+  problem the theme has without your changes, and changes made for the theme the site is already
+  using, do not stop a save. While Commerce or Accounts is switched off, a template that needs one of
+  theirs stops it only if it is always part of the front page, the general page for entries or an
+  error page.
+- **A chosen theme that stopped working no longer blocks the Appearance page.** The page sends the
+  current theme with every save, so when that theme was broken or gone, no other setting on the page
+  could be saved.
+- **Duplicating a theme never changes the live site unasked.** A copy whose name the site, or any
+  workspace, had already chosen, or that `RENDER_THEME` names, went live the moment it was made.
+  Duplicate, and `render:theme:clone`, now say where such a name is chosen, also for a workspace
+  that is not active now, and make the copy only when you say that it may be live there: with a tick
+  in the Theme editor, over the API with `live`, in a terminal with `--live` and a yes to the
+  question, or `--yes`. They refuse a name that differs only in capitals from a theme you have, and
+  one that a link in the `themes` folder leads to. A copy that fails halfway, on a full disk for
+  example, leaves no folder behind. When the server cannot write to one of its folders, the message
+  names it and says what to do.
+- **The admin never saves what belongs to one workspace into another.** On a site with several
+  workspaces, a page kept what it showed when another workspace was selected, and the next Save wrote
+  it to that one, live. This could happen on Settings › General, Accounts and Signup, Appearance,
+  Navigation, Header & footer, Layouts, Commerce › Settings, block types, content types, Collections
+  and the Theme editor. Now the admin loads again when you switch, and every page starts afresh. A
+  page about one thing, such as an order, leads to its list. With unsaved edits you are asked first on
+  these pages and in the entry editor, and can stay. A few smaller forms and dialogs cannot ask: save
+  those before you switch. If you lose access to a workspace, the page stays on the screen so that you
+  can copy what you typed. It says why nothing can be saved any more, and you go on in another workspace
+  when you choose to.
+- **A page is no longer empty right after you sign in.** On a site with several workspaces, the first
+  page could ask for its content before the admin knew your workspace, and stayed empty. It now waits.
+  Where your workspaces take very long to load, the page opens without them and reads its content again
+  once they are there. Email, Accounts and a few other pages do not: open those again.
+- **A form that could not load its values can no longer be saved.** After a failed or interrupted
+  request, some forms stood there empty, and Save replaced what was stored with nothing or with the
+  defaults: Settings › General, Appearance, Email and Accounts, your profile, a block type, a collection,
+  the SEO of an entry and the permissions of a role. Save is now off until the values are there, and the
+  page says when they could not be loaded; open it again to get them. Publishing an entry whose address could not be loaded also no longer replaces
+  that address with one made from the title.
+- **Leaving an entry you did not change asks nothing.** A new entry counted as edited before you typed.
+- **Undo in the Theme editor stays in the template you have open.** After you opened a second template,
+  Undo brought back the text of the first, and Save then put it into the second. Each template you open
+  now has its own history.
+- **The Theme editor no longer saves over a newer version without asking.** When somebody else saved
+  the template you have open, or its theme was replaced, your Save took the place of what they had made.
+  Now it is not saved at first: the page says that the template was changed, keeps what you typed, and
+  lets you save it anyway or open the new one. A template you have not typed in is read again when the
+  themes are changed in another tab.
+- **A new theme's name has 64 characters at most.** An edit of a theme with a longer name could not be
+  stored, and saving one in the Theme editor failed with a server error. A theme that has a longer name
+  already goes on working, and the Theme editor now says why a template of it cannot be saved.
+- **The Theme editor names what a template may not use.** It said, for example, that `Template
+  construct "Twig\Node\Expression\Filter\RawFilter"` is not allowed. It now says `Filter "raw" is not
+  allowed.`, and names a tag, an operator or a test the same way. `render:theme:check` says the same.
+  When you open a saved edit that breaks the rules, or is too large to check, the editor now says that
+  the site may not be using it, and names the lines. Before, only the log did.
+- **Template changes and theme changes no longer run into each other.** Saving, restoring or removing
+  a template in the Theme editor waits while a theme is being changed, and the other way round. If it
+  takes too long you are asked to try again in a moment.
+- **A theme that would break the site is no longer offered.** A theme with a wrong `settings` entry
+  in its `theme.json`, or with CSS that Thallo cannot deliver, had a card under Site › Appearance,
+  and choosing it made the pages fail. It now has no card until it is fixed. If it is already the
+  chosen theme, the site serves the `RENDER_THEME` theme until then, and the log says so. With the
+  page cache off (`RENDER_CACHE_ENABLED=false`), CSS alone does not cost a theme its card. The line
+  given for a stylesheet problem is now the line it is on.
+- **`thallo:doctor` names what is wrong with the live theme.** It said the theme was fine when its
+  `settings` or its CSS kept the site from serving it. It now gives the first problem and the
+  command that lists them all. A problem in a `RENDER_THEME` theme the site is not using is a
+  warning; with workspaces on, it is a failure only when a workspace uses that theme. When the chosen
+  theme is broken and `RENDER_THEME` names a folder that is not there, it says the site is on the
+  default theme. It now also counts `RENDER_THEME` and `RENDER_CACHE_ENABLED` when the server sets
+  them outside `.env`. None of this stops a `thallo:provision` that went through before: it prints
+  a warning. Duplicating such a theme says the same, where it said the theme was unknown.
+- **CSS that only mentions a forbidden rule is accepted.** A theme could not be used when its CSS had
+  the word `@import`, `@charset` or `@namespace` in a comment or in quotes, or `!important` in a rule
+  that leaves blocks out, such as `.card:not(.thallo-block)`, or that only looks like one for a block,
+  such as `.thallo-blockade`. These now pass. A real `@import`, and `!important` that overrides what
+  you set on a block's Style tab, are refused as before, and so is a mention in CSS that leaves a
+  comment, a quote, a brace or its last rule open.
+- **A theme with a lot of CSS no longer runs the server out of memory.** A few megabytes of ordinary
+  CSS were enough to end a page. Five megabytes now take well under a second and little memory. A
+  comment of a megabyte or more also hid a forbidden `!important` after it; Thallo now finds it, and
+  lists at most 50 problems for one stylesheet.
+- **A stylesheet the server cannot read no longer spoils the site.** A theme's CSS file with the
+  wrong permissions gave an error page, or dropped out of the site's CSS without a word. The page now
+  shows without that file, and the next request after you fix it has the full CSS. The theme stays in
+  use and keeps its card. The log names the file, and so do `thallo:doctor` and `render:theme:check`.
+- **A template that never ends no longer takes the server down.** A template that kept including
+  itself, from a theme or from the Theme editor, ran until the server was out of memory. Thallo now
+  stops a page whose templates, blocks and macros nest more than 128 deep: the visitor gets your
+  theme's error page, and the log names the templates going round, such as
+  `_tree.twig > _tree.twig > _tree.twig`. Ordinary nesting, like a menu 40 levels deep, draws as
+  before.
+- **A Container's background video is a background again.** Since beta.29, a video file set as a
+  Container's background, uploaded or from an address, sat above the content as a small picture and
+  made the Container taller. It now fills the Container behind the content and follows its corners,
+  and the content alone sets the height. YouTube and Vimeo backgrounds were never affected and look
+  as they did. **Check your pages after the update:** a Container with a
+  background video file may look different, and shorter. If your theme has its own copy of the
+  default theme's `blocks.css`, the copy keeps the fault. A little above
+  `.thallo-block-container__video` in it, a comment lists names such as `t-bg-*`: put a comma and a
+  space in place of each slash between them. Copy two rules to the end of the file as well, for the
+  next two fixes: the one on `.thallo-block-container > .thallo-picture`, and the one that ends in
+  `.thallo-block-container__video-frame) { pointer-events: none; }`.
+- **A Container's background image follows its rounded corners.** Where the server makes WebP copies,
+  a JPEG or PNG background kept square corners in a Container with rounded ones. It is now cut to
+  them, whatever the image's format. Only Containers with both a background image and rounded
+  corners look different.
+- **A background video no longer blocks a Container's link.** In a Container that is a link, a
+  Container inside it with a YouTube or Vimeo background took the clicks on its words and empty
+  space, and a video file did where it showed. Those clicks now follow the link, and the inner
+  Container's own links and buttons still work. A Video block inside a linked Container plays as before.
+- **Ken Burns moves a picture in every format.** Where the server makes WebP copies, a JPEG or PNG
+  with Ken Burns on stood still, as a Container's background or a Hero's image. It now drifts,
+  and Play shows it for a Container in the editor. **Some pictures that are still today will start to
+  move:** only those you turned Ken Burns on for, and never for a visitor who asks for less motion.
+  To keep one still, set its Ken Burns to None. In your own theme, the drift is now on the `<img>`
+  inside a `<picture>`, so do not place that `<img>` with a `transform`.
+- **Turning workspaces on finishes when Commerce or Payments is off.** It stayed at "reloading" for
+  ever, as both are off on a new site: nothing could be saved, and nothing said why. It now finishes
+  with either or both off. **If your site is stuck there,** update, restart PHP and the queue workers,
+  and run `php glueful thallo:tenancy:enable` once more, or choose Reload and continue under
+  Settings › Workspaces. Nothing is lost.
+- **Data from before workspaces joins the first one, also when Commerce was off.** Products and orders
+  that a switched-off Commerce had left in the database stayed without a workspace, so nobody saw
+  them. They now join the first workspace with the rest, or when you next switch Commerce on, if there
+  is no newer shop data yet that they clash with. Where there is, Commerce is on all the same and
+  nothing is moved: its card, the command and `php glueful thallo:tenancy:diagnose` say how many
+  belong to no workspace and are not shown. The same goes for payments. While Commerce or Payments has
+  never been on, `php glueful tenant:diagnose` warns that its tables do not exist, which is normal.
+- **Payments switched on after workspaces are guarded too.** The database now refuses a payment that
+  has no workspace, as it already did when Payments was on from the start. If the site's database user
+  may not add that check, Payments is on without it, and says so.
+- **Turning workspaces on says what it waits for.** When the last step cannot finish, the command, the
+  status, Settings › Workspaces and `php glueful thallo:doctor` name what is missing and what to do.
+  The command then exits with an error. Asking to cancel or to turn workspaces off at that point
+  names the way out. A confirm step that failed can be finished in the terminal too: run the command
+  with `--retry`, then with `--slug`, `--name` and `--owner` again.
+
+### Security
+- **A template's `sort` filter takes no argument.** A template edited in the admin could pass the name
+  of a PHP function to `sort`, which the template rules should have refused. Whoever has the Manage
+  templates permission could do it. It is refused now when a template is saved, and reported with its
+  line. `|sort` by itself works as before, and so do themes on the server's disk. A saved edit that gives `sort` an
+  argument is no longer used until you correct it, and the same goes for any saved edit that a newer
+  version's template rules refuse; before, its pages showed an error. The theme's own template is drawn
+  instead. Where the theme has none, an entry type gets the general entry template, and a custom block
+  is left out of the page. The log in `storage/logs` names each such edit. The Theme editor names the
+  lines to correct when you open it.
+
+### Upgrade Notes
+- **Keep and back up the `themes` folder.** A theme that is installed or duplicated on the server is
+  only there, installed ones in the hidden folder `themes/.installed/`. Add `themes` to your backups,
+  and make sure that a deploy does not remove what it does not know. With several servers, give each
+  the same `themes` folder.
+- Add the line `/themes/.incoming-*/` to your project's `.gitignore`. Uploaded themes wait there for an
+  answer.
+
 ## [1.0.0-beta.121] - 2026-12-11 — Developer Preview
 
 A template's test email names your site instead of Glueful.

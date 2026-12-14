@@ -20,6 +20,29 @@ describe('useSettingsForm', () => {
     expect(dirty.value).toBe(false)
   })
 
+  it('what was typed before the settings were there stays; everything else is filled', async () => {
+    const data = ref<GeneralSettings | undefined>(undefined)
+    const { form, dirty, payload } = useSettingsForm(data, {
+      site_name: '',
+      site_logo: '',
+      listing_types: [],
+    })
+    form.site_name = 'typed'
+    await nextTick()
+    data.value = settings({ site_name: 'stored', site_logo: 'blob00000001', listing_types: ['a'] })
+    await nextTick()
+    expect(payload()).toEqual({
+      site_name: 'typed',
+      site_logo: 'blob00000001',
+      listing_types: ['a'],
+    })
+    expect(dirty.value).toBe(true)
+    // Later readings leave an edited form alone.
+    data.value = settings({ site_logo: 'blob00000002' })
+    await nextTick()
+    expect(form.site_logo).toBe('blob00000001')
+  })
+
   it('a save marks the form clean only if nothing changed since it was sent', async () => {
     const data = ref<GeneralSettings | undefined>(settings())
     const { form, dirty, payload, saved } = useSettingsForm(data, {

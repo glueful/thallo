@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Thallo\Render\Http\Controllers\StyleSchemaController;
 use Thallo\Render\Http\Controllers\TemplatesAdminController;
+use Thallo\Render\Http\Controllers\ThemesAdminController;
 use Glueful\Routing\Router;
 
 /** @var Router $router */
@@ -55,9 +56,46 @@ $router->whenEnabled('render.db_templates', function (Router $router): void {
             $router->get('/style-schema', [StyleSchemaController::class, 'show'])
                 ->middleware('content_permission:content.edit,content.manage,templates.manage,styles.manage');
 
-            // Clone-theme: scaffold themes/{name}/ from an existing theme. Same
-            // operator trust tier as template editing.
-            $router->post('/themes', [TemplatesAdminController::class, 'createTheme'])
+            // Uploading, installing, duplicating and downloading themes. Same operator trust tier as
+            // template editing; the controller asks for more where a site has workspaces.
+            $router->post('/themes/uploads', [ThemesAdminController::class, 'upload'])
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes/uploads/{id}/review', [ThemesAdminController::class, 'review'])
+                ->where('id', '[0-9a-f]{32}')
+                ->middleware('content_permission:templates.manage');
+            $router->delete('/themes/uploads/{id}', [ThemesAdminController::class, 'discard'])
+                ->where('id', '[0-9a-f]{32}')
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes/install', [ThemesAdminController::class, 'install'])
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes/duplicate/review', [ThemesAdminController::class, 'reviewDuplicate'])
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes', [ThemesAdminController::class, 'duplicate'])
+                ->middleware('content_permission:templates.manage');
+            $router->get('/themes/{name}/download', [ThemesAdminController::class, 'download'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+            $router->get('/themes/{name}/download/check', [ThemesAdminController::class, 'checkDownload'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+
+            $router->post('/themes/{name}/replace/review', [ThemesAdminController::class, 'reviewReplace'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes/{name}/replace', [ThemesAdminController::class, 'replace'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes/{name}/restore/review', [ThemesAdminController::class, 'reviewRestore'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes/{name}/restore', [ThemesAdminController::class, 'restore'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes/{name}/delete/review', [ThemesAdminController::class, 'reviewDelete'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+            $router->delete('/themes/{name}', [ThemesAdminController::class, 'delete'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
                 ->middleware('content_permission:templates.manage');
 
             $router->get('/templates', [TemplatesAdminController::class, 'index'])

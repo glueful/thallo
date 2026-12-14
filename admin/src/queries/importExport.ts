@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryCache } from '@pinia/colada'
 import { toValue, type MaybeRefOrGetter } from 'vue'
+import { authRequest } from '@/api/authFetch'
 import { core } from '@/api/client'
-import { responseError, toApiError } from '@/api/errors'
-import { useSessionStore } from '@/stores/session'
+import { toApiError } from '@/api/errors'
 import { runtimeConfig } from '@/runtime/config'
 
 // ── Import/Export (glueful/import-export extension, /import-export/*) ──────────────────────────────
@@ -199,26 +199,24 @@ export interface UploadedImport {
 
 /** Upload an .ndjson import file to the uploads disk; returns {disk, path} for createImport. */
 export async function uploadImportFile(file: File): Promise<UploadedImport> {
-  const token = useSessionStore().accessToken
   const form = new FormData()
   form.append('file', file)
-  const res = await fetch(`${runtimeConfig.apiBase}/import-export/upload`, {
-    method: 'POST',
-    headers: token ? { authorization: `Bearer ${token}` } : {},
-    body: form,
-  })
-  if (!res.ok) throw await responseError(res, 'Could not upload the import file.')
+  const res = await authRequest(
+    `${runtimeConfig.apiBase}/import-export/upload`,
+    { method: 'POST', body: form },
+    'Could not upload the import file.',
+  )
   const json = (await res.json().catch(() => ({}))) as { data?: UploadedImport }
   return json.data ?? { disk: 'uploads', path: '' }
 }
 
 /** Fetch a completed export's result and trigger a browser download. */
 export async function downloadExport(uuid: string): Promise<void> {
-  const token = useSessionStore().accessToken
-  const res = await fetch(`${runtimeConfig.apiBase}/import-export/jobs/${uuid}/download`, {
-    headers: token ? { authorization: `Bearer ${token}` } : {},
-  })
-  if (!res.ok) throw await responseError(res, 'Could not download the export.')
+  const res = await authRequest(
+    `${runtimeConfig.apiBase}/import-export/jobs/${uuid}/download`,
+    {},
+    'Could not download the export.',
+  )
   const blob = await res.blob()
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')

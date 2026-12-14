@@ -2,10 +2,11 @@
 //
 // These framework AuthController endpoints exist in the OpenAPI spec but carry NO typed
 // request/response bodies (`requestBody: never`), so the typed `core` client can't model them.
-// We POST them with raw fetch and normalize failures through responseError — the same approach
+// We POST them with send() and normalize failures through responseError — the same approach
 // setup.vue uses for /admin/setup. Keeping the paths here (one place) rather than inline in each
 // page is the equivalent of the typed-client guarantee: a backend path change is fixed once.
 import { responseError } from './errors'
+import { send } from './send'
 
 export interface Envelope<T> {
   success?: boolean
@@ -18,7 +19,7 @@ export async function postJson<T>(
   body: unknown,
   fallback: string,
 ): Promise<Envelope<T>> {
-  const res = await fetch(path, {
+  const res = await send(path, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),

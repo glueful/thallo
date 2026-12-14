@@ -13,6 +13,7 @@ import { useCommerceDraftMutations, type CommerceDraft } from '@/queries/commerc
 import { useDraftEditQueue } from '@/composables/useDraftEditQueue'
 import { useCommerceShippingZones } from '@/queries/commerceSettings'
 import { toApiError } from '@/api/errors'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 
 const props = defineProps<{
   draft: CommerceDraft
@@ -44,6 +45,19 @@ const fieldErrors = ref<Record<string, string>>({})
 const saveError = ref<string | null>(null)
 const saved = ref(false)
 
+const edits = useUnsavedForm('Fulfillment', () => [
+  mode.value,
+  name.value,
+  line1.value,
+  line2.value,
+  city.value,
+  region.value,
+  postcode.value,
+  country.value,
+  phone.value,
+  shippingMethod.value,
+])
+
 function syncFromDraft() {
   mode.value = props.draft.fulfillment_mode
   const shipping = (props.draft.addresses?.shipping ?? {}) as Record<string, unknown>
@@ -60,6 +74,7 @@ function syncFromDraft() {
   fieldErrors.value = {}
   saveError.value = null
   saved.value = false
+  edits.kept()
 }
 
 watch(() => props.draft.uuid, syncFromDraft, { immediate: true })
@@ -81,7 +96,12 @@ async function save() {
   const uuid = props.draft.uuid
   const fallback = props.draft.draft_revision
   try {
-    await queue.run(() => send(uuid, fallback))
+    let edited = ''
+    await queue.run(() => {
+      edited = edits.now()
+      return send(uuid, fallback)
+    })
+    edits.kept(edited)
     saved.value = true
   } catch (e) {
     const err = toApiError(e)

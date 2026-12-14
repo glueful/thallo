@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Render;
 
+use Thallo\Contracts\Style\BlockStyleRegistry;
+use Thallo\Contracts\Style\StyleTargets;
+use Thallo\Core\Content\Blocks\BlockTypeRepository;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Render\RenderContextExtension;
 use Thallo\Render\Templates\DatabaseTemplateLoader;
@@ -13,6 +16,7 @@ use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\ThemeLocator;
 use Thallo\Render\TwigFactory;
 use Twig\Environment;
+use Twig\Error\RuntimeError;
 
 final class BlocksRenderingTest extends AppTestCase
 {
@@ -131,18 +135,20 @@ final class BlocksRenderingTest extends AppTestCase
         // cap. No resetBlockDepth() between renders here: the unwind alone must hold.
         $this->saveBlockTemplate('nest', 'N({{ blocks(data.inner) }})');
         $this->saveBlockTemplate('leaf', 'LEAF');
-        $this->saveBlockTemplate('boom', '{{ undefined_function_boom() }}');
+        $this->saveBlockTemplate('boom', '{{ 1|sort }}'); // passes the policy, and fails while drawn
 
+        $thrown = null;
         try {
             $this->env()->createTemplate("{{ blocks(list) }}")->render(['list' => [
                 ['id' => 'a', 'type' => 'nest', 'data' => ['inner' => [
                     ['id' => 'b', 'type' => 'boom', 'data' => []], // throws at depth 2
                 ]]],
             ]]);
-            self::fail('expected the boom template to throw');
-        } catch (\Throwable) {
-            $this->addToAssertionCount(1);
+        } catch (RuntimeError $e) {
+            $thrown = $e;
         }
+        self::assertNotNull($thrown, 'the boom template was not drawn');
+        self::assertStringContainsString('"sort" filter', $thrown->getMessage());
 
         // A FULL-DEPTH (3) render right after must succeed — proves depth is 0 again.
         $out = $this->env()->createTemplate("{{ blocks(list) }}")->render(['list' => [
@@ -153,6 +159,46 @@ final class BlocksRenderingTest extends AppTestCase
             ]]],
         ]]);
         self::assertStringContainsString('N(N(LEAF))', $out);
+    }
+
+    /** What a save asks of a block's template changes with its type; the one in use is drawn on. */
+    public function testABlockIsStillDrawnWhenItsTypeGetsABlocksField(): void
+    {
+        $types = $this->container()->get(BlockTypeRepository::class);
+        $schema = [['name' => 'title', 'type' => 'string']];
+        $uuid = $types->create(['slug' => 'notice_board', 'label' => 'Notice board', 'schema' => $schema]);
+        $this->saveBlockTemplate('notice_board', '<p>BOARD {{ data.title }}</p>');
+        $draw = fn (): string => $this->env()->createTemplate('{{ blocks(list) }}')->render(['list' => [
+            ['id' => 'n1', 'type' => 'notice_board', 'data' => ['title' => 'Hi']],
+        ]]);
+
+        $types->updateSchema($uuid, [...$schema, ['name' => 'notes', 'type' => 'blocks']], 'Notice board', null, null);
+        $this->container()->get(BlockStyleRegistry::class)->reset(); // the next request
+        $linter = $this->container()->get(TemplateLinter::class);
+        self::assertNotSame([], $linter->lint('<p>BOARD {{ data.title }}</p>', 'blocks/notice_board.twig'));
+
+        self::assertSame('<p>BOARD Hi</p>', $draw()); // not compiled yet, as after a cache clear
+        self::assertSame('<p>BOARD Hi</p>', $draw());
+    }
+
+    /** An update may take a style target from a type whose template somebody has changed. */
+    public function testABlockIsStillDrawnWhenItsTypeLosesAStyleTarget(): void
+    {
+        $types = $this->container()->get(BlockTypeRepository::class);
+        $types->create(['slug' => 'notice_board', 'label' => 'Notice board', 'schema' => [],
+            'style_capabilities' => ['spacing'], 'style_targets' => StyleTargets::root('box', ['spacing'])]);
+        $this->container()->get(BlockStyleRegistry::class)->reset();
+        $this->saveBlockTemplate(
+            'notice_board',
+            "<p{{ style_element('old', 'board') }}>BOARD</p><i class=\"i{{ style_classes('old') }}\"></i>",
+        );
+
+        self::assertSame(
+            '<p class="board">BOARD</p><i class="i"></i>',
+            $this->env()->createTemplate('{{ blocks(list) }}')->render(['list' => [
+                ['id' => 'n1', 'type' => 'notice_board', 'data' => []],
+            ]]),
+        );
     }
 
     public function testBlocksJoinsTheSandboxAllowlistWithACacheVersionBump(): void
@@ -191,7 +237,7 @@ final class BlocksRenderingTest extends AppTestCase
         // 31 = fonts_stylesheet_url() joined the allowlist (block typeface: the fonts stylesheet)
         // 32 = parent_style_classes() joined the allowlist (a Social link draws Social links' Icon section)
         // 33 = style_element() joined the allowlist (custom style values: classes and variables together)
-        self::assertSame(33, TemplatePolicy::CACHE_VERSION);
+        self::assertSame(34, TemplatePolicy::CACHE_VERSION);
 
         // DB templates calling the allowlisted functions lint clean.
         $linter = $this->container()->get(TemplateLinter::class);

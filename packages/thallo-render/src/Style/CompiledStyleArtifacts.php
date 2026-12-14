@@ -18,7 +18,7 @@ final class CompiledStyleArtifacts
     public const RETAIN_NEWEST = 3;
     public const RETAIN_SECONDS = 86400;
 
-    /** @var array<string, array{hash: string, css: string}> theme name => artifact */
+    /** @var array<string, array{hash: string, css: string}> theme's cache name => artifact */
     private array $memo = [];
 
     public function __construct(private readonly string $cacheDir)
@@ -28,7 +28,7 @@ final class CompiledStyleArtifacts
     /** @return array{hash: string, css: string} */
     public function forTheme(ThemeLocator $theme): array
     {
-        $name = $theme->activePaths()['name'];
+        $name = $theme->cacheName();
         if (isset($this->memo[$name])) {
             return $this->memo[$name];
         }

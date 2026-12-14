@@ -46,6 +46,11 @@ const activation = computed<ActivationRecord | null>(() =>
   flow.superseded.value ? null : (flow.record.value ?? props.capability.activation),
 )
 
+/** What turning it on could not do, though it is on: data that belongs to no workspace. */
+const notice = computed(() =>
+  activation.value?.status === 'succeeded' ? activation.value.result.notice : undefined,
+)
+
 type CardState =
   | 'simple'
   | 'external'
@@ -251,6 +256,9 @@ async function toggleSimple(): Promise<void> {
       <ULink v-for="link in copy.links" :key="link.to" :to="link.to" class="text-primary">
         {{ link.label }}
       </ULink>
+      <p v-if="notice" class="basis-full text-warning" data-test="capability-notice">
+        {{ notice }}
+      </p>
     </div>
 
     <div v-else-if="state === 'read-only'" class="flex flex-col gap-1 text-sm">

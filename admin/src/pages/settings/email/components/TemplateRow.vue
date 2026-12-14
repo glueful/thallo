@@ -8,6 +8,7 @@ import {
   type EmailTemplateRow as TemplateData,
 } from '@/queries/email'
 import TemplateEditor from '@/pages/templates/components/TemplateEditor.vue'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 const props = defineProps<{ template: TemplateData }>()
 const emit = defineEmits<{ saved: []; reset: [] }>()
@@ -18,6 +19,10 @@ const chip = (name: string) => '{{' + name + '}}'
 const subject = ref(props.template.subject)
 const body = ref(props.template.body)
 const dirty = ref(false)
+useUnsaved(
+  () => props.template.label,
+  () => dirty.value,
+)
 const saving = ref(false)
 const violations = ref<string[]>([])
 

@@ -26,7 +26,10 @@ use Thallo\Render\Templates\DatabaseTemplateLoader;
 use Thallo\Render\Templates\RenderTemplateLoader;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplateRepository;
+use Thallo\Render\ThemeConfigError;
 use Thallo\Render\ThemeLocator;
+use Thallo\Render\Themes\AssetRevision;
+use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\SiteContext;
 use Thallo\Render\TwigFactory;
 use Thallo\Tenancy\Cache\TenantCacheSegment;
@@ -68,6 +71,8 @@ final class RenderController
     public const PREVIEW_BRIDGE_PATH = '/_thallo/preview-bridge.js';
 
     private ?Environment $twig = null;
+    /** The unit of work $twig was built in; a worker's next job may have another theme. */
+    private ?int $twigUnit = null;
 
     public function __construct(
         private readonly ApplicationContext $context,
@@ -120,6 +125,10 @@ final class RenderController
         private readonly ?\Thallo\Render\Style\RequestFontSnapshot $fontSnapshots = null,
         /** The workspace's colours stylesheets (custom palette spec §3.4), served by hash. */
         private readonly ?\Thallo\Render\Style\ColorsArtifacts $colorsArtifacts = null,
+        /** Which folder a preview's theme is, and which one a revision in an asset's URL was. */
+        private readonly ?ThemeResolver $themeResolver = null,
+        /** Keeps which template edits pass the policy, for a themed preview. */
+        private readonly ?\Glueful\Cache\CacheStore $templateAnswers = null,
     ) {
     }
 
@@ -389,6 +398,7 @@ final class RenderController
                 $base . '/themes',
                 null,
                 $this->contributions?->frozenTemplatePaths() ?? [],
+                $this->themeResolver,
             );
             // DB overrides for the LOCATOR-RESOLVED theme (spec §3): a vanished theme
             // that fell back to `default` must not carry the vanished theme's overrides.
@@ -401,6 +411,8 @@ final class RenderController
                     $this->context,
                 )
                 : null;
+            $db?->logTo($this->logger);
+            $db?->rememberIn($this->templateAnswers);
             $factory = new TwigFactory(
                 $locator,
                 $this->extension,
@@ -409,7 +421,7 @@ final class RenderController
             );
             return [
                 $factory->environment(),
-                self::PREVIEW_ASSETS_PREFIX . '/' . $session->token,
+                self::PREVIEW_ASSETS_PREFIX . '/' . $session->token . $locator->assetSegment(),
                 $locator->activePaths()['assets'],
                 $locator,
             ];
@@ -916,7 +928,9 @@ final class RenderController
      * a settings-driven theme switch applies without a restart. Explicit
      * extension→MIME map (content-sniffing answers text/plain for CSS/JS —
      * the 1.65.3 serveFrontend lesson). asset() emits ?t={theme}, so the
-     * day-long cache never crosses a theme switch.
+     * day-long cache never crosses a theme switch. A path under ~{theme}/{revision}/
+     * is served from the version that had that revision, so a page rendered before
+     * a theme was replaced goes on getting its files, and what those link.
      */
     #[\Glueful\Routing\Attributes\ApiOperation(
         summary: 'Theme asset (not an API endpoint)',
@@ -924,13 +938,18 @@ final class RenderController
     )]
     public function themeAsset(Request $request, string $path): Response
     {
-        $bad = $path === ''
-            || str_starts_with($path, '/')
-            || str_contains($path, '\\')
-            || preg_match('#^[a-z][a-z0-9+.-]*://#i', $path) === 1
-            || in_array('..', explode('/', $path), true);
-        if ($bad) {
+        if (self::isUnsafePath($path)) {
             return ApiResponse::error('Not Found', 404);
+        }
+        $version = $this->versionIn($path);
+        if ($version !== null) {
+            if ($version['assets'] === null) {
+                return AssetRevision::unkept(ApiResponse::error('Not Found', 404));
+            }
+            $path = $version['file'];
+            if (self::isUnsafePath($path)) {
+                return ApiResponse::error('Not Found', 404);
+            }
         }
         // The layered theme artifact (visual builder spec §2.4): served by content hash,
         // immutable, from the artifact store rather than the theme's own files.
@@ -966,8 +985,11 @@ final class RenderController
                     'Cache-Control' => 'public, max-age=31536000, immutable',
                 ]);
         }
-        $assets = $this->themes?->activePaths()['assets'] ?? null;
+        $assets = $version['assets'] ?? $this->themes?->activePaths()['assets'] ?? null;
         $file = $assets !== null ? $assets . '/' . $path : null;
+        if ($version === null) {
+            $file = $this->fileBeforeReplacing($request, $path, $file !== null && is_file($file)) ?? $file;
+        }
         if ($file === null || !is_file($file)) {
             return ApiResponse::error('Not Found', 404);
         }
@@ -979,8 +1001,68 @@ final class RenderController
         ]);
     }
 
+    /**
+     * What a page links that was made before its hand-copied theme was replaced. Such a page names no version,
+     * only the theme and when the file was changed; what its files link has not even that, and is found only
+     * where the theme that replaced it has no such file. It is for this site's own theme, and for a day: by
+     * then no such page is open or kept any more.
+     *
+     * @return ?string null: it is of no such page, as far as can be told
+     */
+    private function fileBeforeReplacing(Request $request, string $path, bool $isThere): ?string
+    {
+        $active = $this->themes?->activePaths()['name'];
+        $theme = $request->query->all()['t'] ?? ($isThere ? null : $active);
+        if ($active === null || $theme !== $active || $this->themeResolver === null) {
+            return null;
+        }
+        $folder = $this->themeResolver->replacedFolder($active, 86400);
+        $file = $folder === null ? null : "{$folder}/assets/{$path}";
+        return $file !== null && is_file($file)
+            && (!$isThere || (string) filemtime($file) === ($request->query->all()['v'] ?? null))
+            ? $file
+            : null;
+    }
+
+    /** Whether a path could lead out of the folder it is looked for in, or is no path at all. */
+    private static function isUnsafePath(string $path): bool
+    {
+        return $path === ''
+            || str_starts_with($path, '/')
+            || str_contains($path, '\\')
+            || preg_match('#^[a-z][a-z0-9+.-]*://#i', $path) === 1
+            || in_array('..', explode('/', $path), true);
+    }
+
+    /**
+     * The version of a theme a path names ({@see AssetRevision}), and what is left of the path.
+     *
+     * @return ?array{theme: string, assets: ?string, file: string} null: it names none, and is a file's
+     *         as it stands; no assets: the theme's record does not know the revision
+     */
+    private function versionIn(string $path): ?array
+    {
+        $asked = AssetRevision::split($path);
+        if ($asked === null || $this->themeResolver === null) {
+            return null;
+        }
+        try {
+            if (!$this->themeResolver->hasRecord($asked['theme'])) {
+                return null;
+            }
+            $dir = $this->themeResolver->resolveRevision($asked['theme'], $asked['revision'])?->dir;
+        } catch (ThemeConfigError) {
+            $dir = null;
+        }
+        return [
+            'theme' => $asked['theme'],
+            'assets' => $dir === null ? null : $dir . '/assets',
+            'file' => $asked['file'],
+        ];
+    }
+
     /** Extension→MIME for theme assets (explicit — never content-sniffed). */
-    private const ASSET_MIME = [
+    public const ASSET_MIME = [
         'css' => 'text/css; charset=UTF-8',
         'js' => 'application/javascript; charset=UTF-8',
         'mjs' => 'application/javascript; charset=UTF-8',
@@ -1007,16 +1089,25 @@ final class RenderController
         if ($session === null || $session->theme === null) {
             return ApiResponse::error('Not Found', 404);
         }
-        $bad = $path === ''
-            || str_starts_with($path, '/')
-            || str_contains($path, '\\')
-            || preg_match('#^[a-z][a-z0-9+.-]*://#i', $path) === 1
-            || in_array('..', explode('/', $path), true);
-        if ($bad) {
+        if (self::isUnsafePath($path)) {
             return ApiResponse::error('Not Found', 404);
         }
+        $version = $this->versionIn($path);
+        if ($version !== null) {
+            if ($version['assets'] === null || $version['theme'] !== strtolower($session->theme)) {
+                return AssetRevision::unkept(ApiResponse::error('Not Found', 404));
+            }
+            $path = $version['file'];
+            if (self::isUnsafePath($path)) {
+                return ApiResponse::error('Not Found', 404);
+            }
+        }
         try {
-            $locator = new ThemeLocator($session->theme, $this->context->getBasePath() . '/themes');
+            $locator = new ThemeLocator(
+                $session->theme,
+                $this->context->getBasePath() . '/themes',
+                resolver: $this->themeResolver,
+            );
             $assets = $locator->activePaths()['assets'];
         } catch (\Throwable) {
             return ApiResponse::error('Not Found', 404);
@@ -1047,9 +1138,16 @@ final class RenderController
             } elseif ($hash !== null) {
                 $artifact = $this->themeArtifacts?->forTheme($locator);
                 $css = $artifact !== null && $artifact->hash === $hash ? $artifact->css : null;
+                if ($css === null && $version !== null) {
+                    // Of a version that has been replaced since the page was rendered.
+                    $css = $this->themeArtifacts?->read($hash);
+                }
             } else {
                 $artifact = $this->compiledArtifacts?->forTheme($locator);
                 $css = $artifact !== null && $artifact['hash'] === $compiled ? $artifact['css'] : null;
+                if ($css === null && $version !== null) {
+                    $css = $this->compiledArtifacts?->read($compiled);
+                }
             }
             if ($css === null) {
                 return ApiResponse::error('Not Found', 404);
@@ -1058,7 +1156,7 @@ final class RenderController
             $response->headers->set('Cache-Control', 'no-store');
             return $response;
         }
-        $file = $assets . '/' . $path;
+        $file = ($version['assets'] ?? $assets) . '/' . $path;
         if (!is_file($file)) {
             return ApiResponse::error('Not Found', 404);
         }
@@ -1519,7 +1617,12 @@ final class RenderController
 
     private function twig(): Environment
     {
-        return $this->twig ??= $this->twigFactory->environment();
+        $unit = $this->themeResolver?->unit();
+        if ($this->twig === null || $unit !== $this->twigUnit) {
+            $this->twig = $this->twigFactory->environment();
+            $this->twigUnit = $unit;
+        }
+        return $this->twig;
     }
 
     private function defaultLocale(): string

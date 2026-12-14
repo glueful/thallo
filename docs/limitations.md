@@ -61,6 +61,8 @@ built yet.
   in a fresh process, so the app is restarted between them; how many times depends on how it is
   deployed. With more than one workspace, workspaces cannot be turned off. See
   [run several sites](operations/07-multi-site.md).
+- **A theme is changed on one server.** On a site with several, the others do not get what you install,
+  replace or delete: deploy `themes/` to all of them. See [themes on the server](production.md#themes-on-the-server).
 - **A pack's config is changed by adding the file.** `config/render.php`, `config/search.php`,
   `config/seo.php` and the other pack configs do not ship in a new site; to change one, create the
   file with just the keys you set. Nothing shows the merged, effective configuration.

@@ -1106,10 +1106,12 @@ final class CommerceIntegrationServiceProvider extends ServiceProvider implement
             ? $container->get(AvailabilityFingerprint::class)
             : null;
 
+        $theme = $container->get(ThemeLocator::class);
+
         return new ShopPageCache(
             $container->get(CacheStore::class),
             $container->get(CommerceTenantResolution::class),
-            $container->get(ThemeLocator::class)->activePaths()['name'],
+            static fn (): string => $theme->activePaths()['name'],
             static fn (): string => $appearance->fingerprint()
                 . ($availability !== null ? '-a' . $availability->current() : ''),
             (bool) config($context, 'thallo-commerce.shop_cache.enabled', true),
@@ -1209,13 +1211,18 @@ final class CommerceIntegrationServiceProvider extends ServiceProvider implement
         );
     }
 
-    /** Soft-resolves {@see TenantAdopter} (Commerce's provider may be inactive, design spec §3). */
+    /**
+     * {@see TenantAdopter} needs nothing of Commerce's provider, which may be inactive: the rows of a
+     * store whose extension was switched off are adopted as well, or the store would come back empty.
+     */
     public static function makeCommerceAdoptionContributor(
         ContainerInterface $container,
     ): CommerceAdoptionContributor {
         return new CommerceAdoptionContributor(
             $container->get(Connection::class),
-            $container->has(TenantAdopter::class) ? $container->get(TenantAdopter::class) : null,
+            class_exists(TenantAdopter::class) ? new TenantAdopter() : null,
+            $container->get(SystemFlags::class),
+            $container->has(TenantAdopter::class),
         );
     }
 
@@ -1370,6 +1377,8 @@ final class CommerceIntegrationServiceProvider extends ServiceProvider implement
             // notification pipeline. Both are soft-gated on the email/notification services
             // actually being bound, so an install without glueful/email-notification boots clean.
             $this->registerOrderEmails($context);
+        } else {
+            $this->registerSwitchedOffShopTemplatePaths($context);
         }
 
         // The reconcile sweep + diagnostics commands are maintenance/read-only surfaces too, for
@@ -2047,6 +2056,19 @@ final class CommerceIntegrationServiceProvider extends ServiceProvider implement
             $tenants,
             new \Glueful\Extensions\Commerce\Catalog\TagRepository(),
         ));
+    }
+
+    /**
+     * While Commerce is off its templates are no part of the site, but a theme may hold changed copies of
+     * them, which need the others. Checking the theme has to know that those are not missing.
+     */
+    private function registerSwitchedOffShopTemplatePaths(ApplicationContext $context): void
+    {
+        $container = $context->getContainer();
+        if ($container->has(RenderContributionRegistry::class)) {
+            $container->get(RenderContributionRegistry::class)
+                ->registerSwitchedOffTemplatePaths(new ShopTemplatePathContributor(), 'Commerce');
+        }
     }
 
     /**

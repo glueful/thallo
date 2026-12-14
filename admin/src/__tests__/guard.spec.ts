@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 // Mutable doubles the guard reads through the mocked modules. Declared via vi.hoisted so they
 // exist before the hoisted vi.mock factories run (which reference them).
-const { cfg, session, caps } = vi.hoisted(() => ({
+const { cfg, session, caps, tenant } = vi.hoisted(() => ({
+  tenant: { isSettled: true, ensureLoaded: vi.fn() },
   cfg: { installed: false },
   session: { isAuthenticated: false },
   caps: {
@@ -16,6 +17,8 @@ vi.mock('@/runtime/config', () => ({ runtimeConfig: cfg }))
 vi.mock('@/stores/session', () => ({ useSessionStore: () => session }))
 vi.mock('@/stores/capabilities', () => ({ useCapabilitiesStore: () => caps }))
 
+vi.mock('@/stores/tenant', () => ({ useTenantStore: () => tenant }))
+
 import { installAndAuthGuard } from '@/router/guard'
 
 function to(path: string, meta: Record<string, unknown> = {}) {
@@ -28,6 +31,54 @@ describe('install + auth guard', () => {
     session.isAuthenticated = false
     caps.isEnabled = (_: string): boolean => false
     caps.status = 'ready'
+    tenant.isSettled = true
+  })
+
+  describe('before the workspace is known', () => {
+    const open = (path = '/media') => installAndAuthGuard(to(path, { requiresAuth: true }))
+    beforeEach(() => {
+      cfg.installed = true
+      session.isAuthenticated = true
+      tenant.isSettled = false
+    })
+
+    it('a page behind the sign-in waits for it; the sign-in page does not', async () => {
+      let known = () => {}
+      tenant.ensureLoaded.mockReturnValue(
+        new Promise<void>((done) => {
+          known = () => {
+            tenant.isSettled = true
+            done()
+          }
+        }),
+      )
+      const opened = vi.fn()
+      const waits = (open() as Promise<unknown>).then(opened)
+      await new Promise((later) => setTimeout(later))
+      expect(opened).not.toHaveBeenCalled()
+      known()
+      await waits
+      expect(opened).toHaveBeenCalledWith(true)
+      session.isAuthenticated = false
+      tenant.isSettled = false
+      expect(installAndAuthGuard(to('/login'))).toBe(true)
+    })
+
+    it('goes to the sign-in when the session turns out to have ended', async () => {
+      tenant.ensureLoaded.mockImplementation(async () => {
+        session.isAuthenticated = false
+      })
+      await expect(open()).resolves.toEqual({ path: '/login', query: { redirect: '/media' } })
+    })
+
+    it('a list that never comes keeps nobody out', async () => {
+      vi.useFakeTimers()
+      tenant.ensureLoaded.mockReturnValue(new Promise(() => {}))
+      const opened = open()
+      await vi.advanceTimersByTimeAsync(5_000)
+      vi.useRealTimers()
+      await expect(opened).resolves.toBe(true)
+    })
   })
 
   it('redirects everything to /setup when not installed', () => {

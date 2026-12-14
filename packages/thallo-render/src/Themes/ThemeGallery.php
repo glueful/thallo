@@ -5,52 +5,88 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes;
 
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Render\ThemeConfigError;
+use Thallo\Render\Themes\Store\ThemeRecord;
+use Thallo\Render\Themes\Store\ThemeRecords;
+use Thallo\Render\Themes\Store\ThemeResolver;
 
 /**
  * The themes an operator may switch to, each with its {@see ThemeCard}: the pack's `default`
- * first, then every app `themes/{name}` directory the validator accepts — the same set and order
- * as the switcher always offered. A directory that is not a loadable theme has no card, and so no
+ * first, then every app theme the validator accepts — the same set and order as the switcher
+ * always offered. A directory that is not a loadable theme has no card, and so no
  * screenshot the site would serve.
  */
 final class ThemeGallery
 {
+    private readonly ThemeResolver $themes;
+    private readonly ThemeRecords $records;
+
     public function __construct(
-        private readonly string $appThemesDir,
-        private readonly string $packThemesDir,
+        string $appThemesDir,
+        string $packThemesDir,
         private readonly PreviewThemeValidator $validator,
+        ?ThemeResolver $themes = null,
     ) {
+        $this->themes = $themes ?? new ThemeResolver($appThemesDir, $packThemesDir);
+        $this->records = new ThemeRecords($appThemesDir);
     }
 
     /** @return list<ThemeCard> */
     public function cards(): array
     {
-        $cards = [ThemeCard::fromDir('default', $this->dirOf('default'))];
-        $dir = rtrim($this->appThemesDir, '/');
-        $names = [];
-        foreach (is_dir($dir) ? (scandir($dir) ?: []) : [] as $entry) {
-            if ($entry !== '.' && $entry !== '..' && $entry !== 'default' && is_dir($dir . '/' . $entry)) {
-                $names[] = $entry;
-            }
+        try {
+            $names = $this->themes->names();
+        } catch (ThemeConfigError) {
+            // The records cannot be read, so no site theme can be told from one a record hides.
+            $names = ['default'];
         }
-        sort($names);
-        foreach ($names as $name) {
-            if ($this->validator->isValidTheme($name)) {
-                $cards[] = ThemeCard::fromDir($name, $this->dirOf($name));
-            }
-        }
-        return $cards;
+        return array_values(array_filter(array_map(fn (string $name): ?ThemeCard => $this->card($name), $names)));
     }
 
-    /** One selectable theme's card; null for anything the validator does not accept. */
-    public function card(string $name): ?ThemeCard
+    /** @return list<string> the names of the themes with a card */
+    public function names(): array
     {
-        return $this->validator->isValidTheme($name) ? ThemeCard::fromDir($name, $this->dirOf($name)) : null;
+        return array_map(static fn (ThemeCard $card): string => $card->toArray()['name'], $this->cards());
     }
 
-    private function dirOf(string $name): string
+    /**
+     * Where a theme with a card comes from, and what its record still has.
+     *
+     * @return array{source: ?string, revision: ?string, has_previous: bool, hidden_folder: ?string} `source`:
+     *         `pack`, `folder` or `installed`; `has_previous`: it can go back to another version;
+     *         `hidden_folder`: the hand-copied folder of its name that is there and not used, from the site's own
+     */
+    public function about(string $name): array
     {
-        return $name === 'default'
-            ? rtrim($this->packThemesDir, '/') . '/default'
-            : rtrim($this->appThemesDir, '/') . '/' . $name;
+        try {
+            $theme = $this->themes->resolve($name);
+            $record = $theme?->source === 'pack' ? null : $this->records->read($name);
+            $hasPrevious = $record?->previous !== null && $this->themes->previous($name) !== null;
+        } catch (ThemeConfigError) {
+            $theme = $record = null; // it went since the card was made
+            $hasPrevious = false;
+        }
+        return [
+            'source' => $theme?->source,
+            'revision' => $theme?->revision,
+            'has_previous' => $hasPrevious,
+            'hidden_folder' => $record !== null && $record->current !== ThemeRecord::FOLDER
+                && $this->themes->hasFolder($name) ? "themes/{$name}/" : null,
+        ];
+    }
+
+    /**
+     * One selectable theme's card; null for anything the validator does not accept.
+     *
+     * @param ?string $revision of the version it had under that revision; null = the one served now
+     */
+    public function card(string $name, ?string $revision = null): ?ThemeCard
+    {
+        $theme = match (true) {
+            !$this->validator->isValidTheme($name) => null,
+            $revision !== null => $this->themes->resolveRevision($name, $revision),
+            default => $this->themes->resolve($name),
+        };
+        return $theme === null ? null : ThemeCard::fromDir($name, $theme->dir, $theme->revision);
     }
 }

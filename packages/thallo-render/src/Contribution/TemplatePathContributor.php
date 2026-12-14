@@ -10,7 +10,10 @@ namespace Thallo\Render\Contribution;
  * thallo-render pack default: the app theme overrides a contribution, and a contribution
  * overrides the render default. Register with
  * {@see RenderContributionRegistry::registerTemplatePaths()} during provider boot(); consumed
- * once, at the registry's first frozen read, by {@see \Thallo\Render\ThemeLocator}.
+ * once, at the registry's first frozen read, by {@see \Thallo\Render\ThemeLocator}. A pack that does
+ * not register while it is switched off calls
+ * {@see RenderContributionRegistry::registerSwitchedOffTemplatePaths()} then, so that checking a theme
+ * does not take its templates for missing.
  */
 interface TemplatePathContributor
 {

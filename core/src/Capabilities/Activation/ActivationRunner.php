@@ -70,7 +70,7 @@ final class ActivationRunner
                 }
                 try {
                     $record = match ($step) {
-                        ActivationStep::ENABLE_ENGINE => $this->enableEngine($lease, $capability, $engine),
+                        ActivationStep::ENABLE_ENGINE => $this->enableEngine($lease, $record, $engine),
                         ActivationStep::VERIFY_BOOT => $this->verifyBoot($lease, $capability, $engine['provider']),
                         ActivationStep::SEED_BLOCKS => $this->seedBlocks($lease, $capability, $record),
                         ActivationStep::GRANT_PERMISSIONS => $this->grantPermissions($lease, $capability),
@@ -100,11 +100,19 @@ final class ActivationRunner
     }
 
     /** @param array{package: string, provider: class-string} $engine */
-    private function enableEngine(ActivationLease $lease, string $capability, array $engine): ActivationRecord
+    private function enableEngine(ActivationLease $lease, ActivationRecord $record, array $engine): ActivationRecord
     {
+        $capability = $lease->capability;
+        // On until this activation began: what its tables lack must not take it from the site.
+        $running = ($record->result['was_on'] ?? false) === true && $this->engine->isListed($engine['provider']);
         if ($this->engine->isPrepared($engine['package'], $engine['provider'])) {
+            $notice = self::notice($this->engine->adopt($capability, $running));
             if ($this->container->get(ExtensionManager::class)->hasProvider($engine['provider'])) {
-                return $this->store->completeStep($lease, ActivationStep::ENABLE_ENGINE, ['engine' => 'already']);
+                return $this->store->completeStep(
+                    $lease,
+                    ActivationStep::ENABLE_ENGINE,
+                    ['engine' => 'already'] + $notice,
+                );
             }
             // Listed and ready, but this application didn't load it: the extension cache was built
             // from a stale list. Rebuild it; the check then runs in a request booted from it.
@@ -113,7 +121,7 @@ final class ActivationRunner
                 'engine' => 'already',
                 'cache_refreshed' => $refreshed['status'] === 'refreshed',
                 'cache_stale' => $refreshed['status'] === 'cache_stale',
-            ] + ($refreshed['error'] !== null ? ['cache_error' => $refreshed['error']] : []));
+            ] + $notice + ($refreshed['error'] !== null ? ['cache_error' => $refreshed['error']] : []));
         }
         if (!$this->engine->applicationFilesWritable()) {
             return $this->store->failStep(
@@ -124,13 +132,26 @@ final class ActivationRunner
                 "php glueful thallo:capabilities:enable {$capability} --prepare",
             );
         }
-        $prepared = $this->engine->prepare($engine['package'], $engine['provider'], 'activation:' . $capability);
-        $patch = ['engine' => $prepared['status'] === 'already' ? 'already' : 'prepared'];
+        $prepared = $this->engine->prepare(
+            $engine['package'],
+            $engine['provider'],
+            'activation:' . $capability,
+            $capability,
+            $running,
+        );
+        $patch = ['engine' => $prepared['status'] === 'already' ? 'already' : 'prepared']
+            + self::notice($prepared['notice']);
         $patch['cache_stale'] = $prepared['status'] === 'cache_stale';
         if ($prepared['error'] !== null) {
             $patch['cache_error'] = $prepared['error'];
         }
         return $this->store->completeStep($lease, ActivationStep::ENABLE_ENGINE, $patch);
+    }
+
+    /** @return array{notice?: string} what the owner is told once the capability is on */
+    private static function notice(?string $notice): array
+    {
+        return $notice === null ? [] : ['notice' => $notice];
     }
 
     private function verifyBoot(ActivationLease $lease, string $capability, string $provider): ActivationRecord

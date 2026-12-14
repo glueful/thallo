@@ -10,6 +10,11 @@ use Glueful\Bootstrap\ApplicationContext;
 use Glueful\Cache\CacheStore;
 use Glueful\Database\Connection;
 use Glueful\Events\EventService;
+use Glueful\Events\Scheduler\ScheduledJobFailed;
+use Glueful\Events\Scheduler\ScheduledJobSucceeded;
+use Glueful\Extensions\Contracts\Tenancy\CurrentTenantResolver;
+use Glueful\Extensions\Contracts\Tenancy\TenantContextRequiredException;
+use Glueful\Extensions\Contracts\Tenancy\TenantContextRunner;
 use Glueful\Extensions\ServiceProvider;
 use Thallo\Render\Templates\CustomCssUrl;
 use Thallo\Render\Templates\DatabaseTemplateLoader;
@@ -37,13 +42,22 @@ use Thallo\Contracts\Delivery\EntryListReader;
 use Thallo\Contracts\Delivery\EntryTargetResolver;
 use Thallo\Contracts\Delivery\FacetCountsReader;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\Themes\ThemeActivationCheck;
+use Thallo\Contracts\Themes\ThemeChangeAuthority;
+use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Navigation\MenuReader;
 use Thallo\Contracts\Content\RegionUpdated;
 use Thallo\Contracts\Navigation\MenuUpdated;
 use Thallo\Render\Console\ClearRenderCacheCommand;
 use Thallo\Render\Contribution\RenderContributionRegistry;
 use Thallo\Tenancy\Cache\TenantCacheSegment;
+use Thallo\Tenancy\System\SystemFlags;
+use Thallo\Render\Console\ThemeCheckCommand;
 use Thallo\Render\Console\ThemeCloneCommand;
+use Thallo\Render\Console\ThemeDeleteCommand;
+use Thallo\Render\Console\ThemeInstallCommand;
+use Thallo\Render\Console\ThemeReplaceCommand;
+use Thallo\Render\Console\ThemeRestoreCommand;
 use Thallo\Contracts\Delivery\PreviewSessionVerifier;
 use Thallo\Contracts\Delivery\SeoHeadResolver;
 use Thallo\Contracts\Delivery\StorefrontLinkResolver;
@@ -53,7 +67,29 @@ use Thallo\Render\Http\Controllers\RenderAdminController;
 use Thallo\Render\Http\Controllers\StyleSchemaController;
 use Thallo\Render\Http\Controllers\RuntimeAssetController;
 use Thallo\Render\Http\Controllers\ThemeScreenshotController;
+use Thallo\Render\Http\Controllers\ThemesAdminController;
+use Thallo\Render\Http\ThemeRefusals;
+use Thallo\Render\Http\ThemeUploadRequest;
+use Thallo\Render\Themes\Archive\ThemeArchiveReader;
+use Thallo\Render\Themes\Archive\ThemeArchiveWriter;
+use Thallo\Render\Themes\Check\TemplateDependencies;
+use Thallo\Render\Themes\Check\TemplateGraph;
+use Thallo\Render\Themes\Check\ThemeCheck;
+use Thallo\Render\Themes\Check\ThemeLoadCheck;
+use Thallo\Render\Themes\JobBoundaryMonitor;
+use Thallo\Render\Themes\OverrideCheck;
+use Thallo\Render\Themes\OverrideSwitch;
+use Thallo\Render\Themes\Store\ThemeCleanup;
+use Thallo\Render\Themes\Store\ThemeIncoming;
+use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\ThemeChanges;
+use Thallo\Render\Themes\ThemeConfirmations;
 use Thallo\Render\Themes\ThemeGallery;
+use Thallo\Render\Themes\ThemeLock;
+use Thallo\Render\Themes\ThemeManagement;
+use Thallo\Render\Themes\ThemeReviews;
+use Thallo\Render\Themes\ThemeUploads;
+use Thallo\Render\Themes\ThemeUsage;
 use Thallo\Render\Http\Controllers\TemplatesAdminController;
 use Thallo\Render\Templates\TemplateCatalog;
 use Thallo\Render\Http\Middleware\PreviewSessionMiddleware;
@@ -65,7 +101,6 @@ use Thallo\Render\Listeners\PurgeRenderCacheOnAppearanceChange;
 use Thallo\Render\Listeners\PurgeRenderCacheOnStyleClassChange;
 use Thallo\Render\Listeners\PurgeRenderCacheOnThemeChange;
 use Thallo\Render\Templates\TemplateUpdated;
-use Thallo\Render\Templates\ThemeCloner;
 use Psr\Container\ContainerInterface;
 use Thallo\Contracts\Delivery\RenderedPageCachePurge;
 use Thallo\Contracts\Preview\PreviewFragmentRenderer;
@@ -73,6 +108,7 @@ use Thallo\Render\Http\Middleware\RenderCachePurge;
 use Thallo\Contracts\Style\BlockStyleRegistry;
 use Thallo\Contracts\Style\BlockTemplateTargetCheck;
 use Thallo\Contracts\Style\StyleArtifactCompiler;
+use Thallo\Contracts\Tenancy\WriteBarrier;
 use Thallo\Render\Fragments\FragmentRenderer;
 use Thallo\Render\Fragments\FragmentVerification;
 use Thallo\Render\Fragments\PreviewFragments;
@@ -116,6 +152,12 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ThemeLocator::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeLocator'],
+            ],
+            // The framework's worker, with a monitor that tells the resolver when a job starts. The
+            // monitor's own binding is another extension's to make (queue-ops), so it is wrapped here.
+            \Glueful\Queue\QueueWorker::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeQueueWorker'],
             ],
             ActiveThemeSource::class => [
                 'shared' => true,
@@ -229,6 +271,56 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'shared' => true,
                 'autowire' => true,
             ],
+            ThemeResolver::class => [
+                'class' => ThemeResolver::class,
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeResolver'],
+            ],
+            ThemeChangeLock::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeLock'],
+            ],
+            ThemeUsage::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeUsage'],
+            ],
+            ThemeActivationCheck::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeOverrideCheck'],
+            ],
+            ThemeArchiveReader::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeArchiveReader'],
+            ],
+            ThemeArchiveWriter::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeArchiveWriter'],
+            ],
+            ThemeIncoming::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeIncoming'],
+            ],
+            ThemeUploads::class => [
+                'class' => ThemeUploads::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            ThemeReviews::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeReviews'],
+            ],
+            ThemeChanges::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeChanges'],
+            ],
+            ThemeCleanup::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeCleanup'],
+            ],
+            TemplateGraph::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeTemplateGraph'],
+            ],
             ThemeGallery::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeGallery'],
@@ -258,13 +350,49 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'shared' => true,
                 'factory' => [self::class, 'makeIconInventory'],
             ],
-            ThemeCloner::class => [
+            ThemeManagement::class => [
                 'shared' => true,
-                'factory' => [self::class, 'makeThemeCloner'],
+                'factory' => [self::class, 'makeThemeManagement'],
+            ],
+            ThemeConfirmations::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeConfirmations'],
+            ],
+            ThemesAdminController::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemesAdminController'],
+            ],
+            ThemeInstallCommand::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeInstallCommand'],
+            ],
+            ThemeReplaceCommand::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeReplaceCommand'],
+            ],
+            ThemeRestoreCommand::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeRestoreCommand'],
+            ],
+            ThemeDeleteCommand::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeDeleteCommand'],
             ],
             ThemeCloneCommand::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeCloneCommand'],
+            ],
+            ThemeLoadCheck::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeLoadCheck'],
+            ],
+            ThemeCheck::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeCheck'],
+            ],
+            ThemeCheckCommand::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeCheckCommand'],
             ],
             ClearRenderCacheCommand::class => [
                 'shared' => true,
@@ -335,6 +463,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             // The SAME frozen snapshot ThemeLocator consumes (spec §1) — catalog and
             // runtime can never disagree about what is contributed.
             $container->get(RenderContributionRegistry::class)->frozenTemplateContributions(),
+            $container->get(ThemeResolver::class),
         );
     }
 
@@ -376,8 +505,51 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(EventService::class),
             $container->get(ApplicationContext::class),
             $container->get(ThemeGallery::class),
-            $container->get(ThemeCloner::class),
+            $container->get(ThemeManagement::class),
+            $container->get(ThemeChangeLock::class),
+            $container->has(\Thallo\Contracts\Authorization\PermissionRequirementAuthority::class)
+                ? $container->get(\Thallo\Contracts\Authorization\PermissionRequirementAuthority::class)
+                : null,
+            $container->has(ThemeChangeAuthority::class) ? $container->get(ThemeChangeAuthority::class) : null,
         );
+    }
+
+    public static function makeThemesAdminController(ContainerInterface $container): ThemesAdminController
+    {
+        $logger = $container->get(\Psr\Log\LoggerInterface::class);
+        return new ThemesAdminController(
+            $container->get(ThemeChangeAuthority::class),
+            new ThemeUploadRequest($container->get(ThemeManagement::class), $logger),
+            $container->get(ThemeUploads::class),
+            $container->get(ThemeReviews::class),
+            $container->get(ThemeChanges::class),
+            $container->get(ThemeConfirmations::class),
+            new ThemeRefusals(
+                $container->get(ThemeReviews::class),
+                $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+                $logger,
+            ),
+            $container->get(ThemeGallery::class),
+            $container->get(ThemeResolver::class),
+            $container->get(ThemeUsage::class),
+            $container->get(ThemeArchiveWriter::class),
+            self::workspace($container, 'theme download'),
+            $logger,
+        );
+    }
+
+    public static function makeThemeManagement(ContainerInterface $container): ThemeManagement
+    {
+        $context = $container->get(ApplicationContext::class);
+        return new ThemeManagement(
+            $context->getBasePath() . '/themes',
+            (int) config($context, 'render.themes.max_zip_bytes', 20971520),
+        );
+    }
+
+    public static function makeThemeConfirmations(ContainerInterface $container): ThemeConfirmations
+    {
+        return new ThemeConfirmations($container->get(ThemeResolver::class), self::cacheIfThereIsOne($container));
     }
 
     public static function makePurgeRenderCacheOnTemplateUpdate(
@@ -408,7 +580,218 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
     public static function makeRenderThemeValidator(ContainerInterface $container): RenderThemeValidator
     {
         $context = $container->get(ApplicationContext::class);
-        return new RenderThemeValidator($context->getBasePath() . '/themes');
+        return new RenderThemeValidator(
+            $context->getBasePath() . '/themes',
+            $container->get(ThemeLoadCheck::class),
+            (bool) config($context, 'render.cache_enabled', true),
+            $container->get(ThemeResolver::class),
+        );
+    }
+
+    /**
+     * ActiveThemeSource asks the validator, which asks this: it may ask the container for nothing
+     * that needs the active theme.
+     */
+    public static function makeThemeLoadCheck(ContainerInterface $container): ThemeLoadCheck
+    {
+        return new ThemeLoadCheck(self::cacheIfThereIsOne($container));
+    }
+
+    /** For what goes on without one: an unreachable Redis, say, must not stop it. */
+    private static function cacheIfThereIsOne(ContainerInterface $container): ?CacheStore
+    {
+        try {
+            return $container->has(CacheStore::class) ? $container->get(CacheStore::class) : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    public static function makeThemeCheck(ContainerInterface $container): ThemeCheck
+    {
+        return new ThemeCheck(
+            $container->get(ThemeLoadCheck::class),
+            new TemplateLinter(
+                self::functionNames($container),
+                $container->has(BlockStyleRegistry::class) ? $container->get(BlockStyleRegistry::class) : null,
+            ),
+            $container->get(TemplateGraph::class),
+            $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
+            dirname(__DIR__) . '/themes/default',
+            (bool) config($container->get(ApplicationContext::class), 'render.cache_enabled', true),
+            $container->get(RenderContributionRegistry::class)->switchedOffTemplatePaths(),
+        );
+    }
+
+    public static function makeTemplateGraph(ContainerInterface $container): TemplateGraph
+    {
+        return new TemplateGraph(new TemplateDependencies(self::functionNames($container)));
+    }
+
+    /**
+     * For checking templates, where only its function names matter. Over the default theme, because the
+     * active one may be the broken theme somebody is checking.
+     */
+    private static function functionNames(ContainerInterface $container): RenderContextExtension
+    {
+        $contributed = $container->get(RenderContributionRegistry::class)->frozenTemplatePaths();
+        return self::makeRenderContextExtension(
+            $container,
+            new ThemeLocator('default', dirname(__DIR__) . '/themes', null, $contributed),
+        );
+    }
+
+    public static function makeOverrideCheck(ContainerInterface $container): OverrideCheck
+    {
+        $context = $container->get(ApplicationContext::class);
+        return new OverrideCheck(
+            $container->get(ThemeUsage::class),
+            $container->get(ThemeResolver::class),
+            static fn (): TemplateGraph => $container->get(TemplateGraph::class),
+            $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
+            dirname(__DIR__) . '/themes/default',
+            self::workspace($container, 'theme activation'),
+            (bool) config($context, 'render.db_templates', true),
+            $container->get(RenderContributionRegistry::class)->switchedOffTemplatePaths(),
+            new TemplateLinter(self::functionNames($container)),
+        );
+    }
+
+    /**
+     * The workspace that asks, by its uuid; '' on a single site.
+     *
+     * @return \Closure(): string
+     */
+    private static function workspace(ContainerInterface $container, string $for): \Closure
+    {
+        return static function () use ($container, $for): string {
+            if (!$container->get(SystemFlags::class)->tenancyEnabled()) {
+                return '';
+            }
+            $uuid = $container->has(CurrentTenantResolver::class)
+                ? $container->get(CurrentTenantResolver::class)->tenantUuid($container->get(ApplicationContext::class))
+                : '';
+            return $uuid !== '' ? $uuid : throw new TenantContextRequiredException($for);
+        };
+    }
+
+    public static function makeThemeArchiveReader(ContainerInterface $container): ThemeArchiveReader
+    {
+        $context = $container->get(ApplicationContext::class);
+        return new ThemeArchiveReader(
+            (int) config($context, 'render.themes.max_zip_bytes', 20971520),
+            (int) config($context, 'render.themes.max_unpacked_bytes', 52428800),
+            (int) config($context, 'render.themes.max_files', 2000),
+        );
+    }
+
+    public static function makeThemeArchiveWriter(ContainerInterface $container): ThemeArchiveWriter
+    {
+        return new ThemeArchiveWriter(
+            $container->get(ThemeCheck::class),
+            $container->get(ThemeArchiveReader::class),
+        );
+    }
+
+    public static function makeThemeIncoming(ContainerInterface $container): ThemeIncoming
+    {
+        return new ThemeIncoming(
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+            $container->get(\Psr\Log\LoggerInterface::class),
+        );
+    }
+
+    public static function makeThemeReviews(ContainerInterface $container): ThemeReviews
+    {
+        return new ThemeReviews(
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+            $container->get(ThemeIncoming::class),
+            $container->get(ThemeUploads::class),
+            $container->get(ThemeResolver::class),
+            $container->get(ThemeUsage::class),
+            $container->get(ThemeCheck::class),
+            self::makeOverrideCheck($container),
+        );
+    }
+
+    public static function makeThemeChanges(ContainerInterface $container): ThemeChanges
+    {
+        return new ThemeChanges(
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+            $container->get(ThemeIncoming::class),
+            $container->get(ThemeUploads::class),
+            $container->get(ThemeReviews::class),
+            $container->get(ThemeResolver::class),
+            $container->get(ThemeUsage::class),
+            $container->get(ThemeCheck::class),
+            self::makeOverrideCheck($container),
+            $container->get(ThemeCleanup::class),
+            $container->get(ThemeChangeLock::class),
+            $container->get(EventService::class),
+            $container->get(\Psr\Log\LoggerInterface::class),
+            confirmations: $container->get(ThemeConfirmations::class),
+        );
+    }
+
+    public static function makeThemeCleanup(ContainerInterface $container): ThemeCleanup
+    {
+        $base = $container->get(ApplicationContext::class)->getBasePath();
+        return new ThemeCleanup(
+            $base . '/themes',
+            $base . '/storage/cache/twig',
+            $container->get(ThemeIncoming::class),
+            $container->get(ThemeChangeLock::class),
+            $container->get(\Psr\Log\LoggerInterface::class),
+            new OverrideSwitch(
+                $container->get(Connection::class),
+                $container->get(ThemeUsage::class),
+                $container->has(TenantContextRunner::class) ? $container->get(TenantContextRunner::class) : null,
+                $container->has(WriteBarrier::class) ? $container->get(WriteBarrier::class) : null,
+            ),
+            $container->get(ThemeUsage::class)->renderTheme,
+        );
+    }
+
+    public static function makeThemeCheckCommand(ContainerInterface $container): ThemeCheckCommand
+    {
+        return new ThemeCheckCommand(
+            // Built when the command runs: the console builds every command it lists.
+            static fn (): ThemeCheck => $container->get(ThemeCheck::class),
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+            dirname(__DIR__) . '/themes',
+            $container->get(ThemeResolver::class),
+            static fn (): ThemeArchiveReader => $container->get(ThemeArchiveReader::class),
+        );
+    }
+
+    /** The one every theme service asks, so that a request has one answer. */
+    public static function makeThemeResolver(ContainerInterface $container): ThemeResolver
+    {
+        return new ThemeResolver(
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+            dirname(__DIR__) . '/themes',
+        );
+    }
+
+    public static function makeThemeLock(ContainerInterface $container): ThemeLock
+    {
+        return new ThemeLock(
+            $container->get(Connection::class),
+            $container->get(ThemeResolver::class),
+            $container->get(\Psr\Log\LoggerInterface::class),
+        );
+    }
+
+    public static function makeThemeUsage(ContainerInterface $container): ThemeUsage
+    {
+        return new ThemeUsage(
+            $container->get(Connection::class),
+            $container->get(SystemFlags::class),
+            $container->get(PreviewThemeValidator::class),
+            $container->get(ThemeResolver::class),
+            (string) config($container->get(ApplicationContext::class), 'render.theme', 'default'),
+            $container->has(TenantContextRunner::class) ? $container->get(TenantContextRunner::class) : null,
+        );
     }
 
     public static function makeThemeGallery(ContainerInterface $container): ThemeGallery
@@ -417,22 +800,55 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ApplicationContext::class)->getBasePath() . '/themes',
             dirname(__DIR__) . '/themes',
             $container->get(PreviewThemeValidator::class),
-        );
-    }
-
-    public static function makeThemeCloner(ContainerInterface $container): ThemeCloner
-    {
-        $context = $container->get(ApplicationContext::class);
-        return new ThemeCloner(
-            $context->getBasePath() . '/themes',
-            dirname(__DIR__) . '/themes',
-            $container->get(PreviewThemeValidator::class),
+            $container->get(ThemeResolver::class),
         );
     }
 
     public static function makeThemeCloneCommand(ContainerInterface $container): ThemeCloneCommand
     {
-        return new ThemeCloneCommand($container->get(ThemeCloner::class));
+        return new ThemeCloneCommand(
+            static fn (): ThemeReviews => $container->get(ThemeReviews::class),
+            static fn (): ThemeChanges => $container->get(ThemeChanges::class),
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+        );
+    }
+
+    public static function makeThemeInstallCommand(ContainerInterface $container): ThemeInstallCommand
+    {
+        return new ThemeInstallCommand(
+            static fn (): ThemeUploads => $container->get(ThemeUploads::class),
+            static fn (): ThemeReviews => $container->get(ThemeReviews::class),
+            static fn (): ThemeChanges => $container->get(ThemeChanges::class),
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+        );
+    }
+
+    public static function makeThemeReplaceCommand(ContainerInterface $container): ThemeReplaceCommand
+    {
+        return new ThemeReplaceCommand(
+            static fn (): ThemeUploads => $container->get(ThemeUploads::class),
+            static fn (): ThemeReviews => $container->get(ThemeReviews::class),
+            static fn (): ThemeChanges => $container->get(ThemeChanges::class),
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+        );
+    }
+
+    public static function makeThemeRestoreCommand(ContainerInterface $container): ThemeRestoreCommand
+    {
+        return new ThemeRestoreCommand(
+            static fn (): ThemeReviews => $container->get(ThemeReviews::class),
+            static fn (): ThemeChanges => $container->get(ThemeChanges::class),
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+        );
+    }
+
+    public static function makeThemeDeleteCommand(ContainerInterface $container): ThemeDeleteCommand
+    {
+        return new ThemeDeleteCommand(
+            static fn (): ThemeReviews => $container->get(ThemeReviews::class),
+            static fn (): ThemeChanges => $container->get(ThemeChanges::class),
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+        );
     }
 
     public static function makeClearRenderCacheCommand(
@@ -467,13 +883,14 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
     {
         $context = $container->get(ApplicationContext::class);
         $appearance = $container->get(ThemeAppearanceSource::class);
+        $theme = $container->get(ThemeLocator::class);
         // Which features are on is part of a cached page's identity (search block spec §3.6).
         $availability = $container->has(AvailabilityFingerprint::class)
             ? $container->get(AvailabilityFingerprint::class)
             : null;
         return new RenderErrorCache(
             $container->get(CacheStore::class),
-            $container->get(ThemeLocator::class)->activePaths()['name'],
+            static fn (): string => $theme->activePaths()['name'],
             static fn (): string => $appearance->fingerprint()
                 . ($availability !== null ? '-a' . $availability->current() : ''),
             (bool) config($context, 'render.cache_enabled', true),
@@ -490,6 +907,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
     {
         $context = $container->get(ApplicationContext::class);
         $appearance = $container->get(ThemeAppearanceSource::class);
+        $theme = $container->get(ThemeLocator::class);
         // Which features are on is part of a cached page's identity (search block spec §3.6).
         $availability = $container->has(AvailabilityFingerprint::class)
             ? $container->get(AvailabilityFingerprint::class)
@@ -498,7 +916,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             // The SAME binding InvalidateCacheTagsListener invalidates (spec §3 pin) —
             // this identity is what makes zero-new-purge-code true.
             $container->get(CacheStore::class),
-            $container->get(ThemeLocator::class)->activePaths()['name'],
+            static fn (): string => $theme->activePaths()['name'],
             static fn (): string => $appearance->fingerprint()
                 . ($availability !== null ? '-a' . $availability->current() : ''),
             (bool) config($context, 'render.cache_enabled', true),
@@ -567,6 +985,8 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(\Thallo\Render\Style\FontsArtifacts::class),
             $container->get(\Thallo\Render\Style\RequestFontSnapshot::class),
             $container->get(\Thallo\Render\Style\ColorsArtifacts::class),
+            $container->get(ThemeResolver::class),
+            self::cacheIfThereIsOne($container),
         );
     }
 
@@ -601,6 +1021,20 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         return $container->get(RenderCachePurge::class);
     }
 
+    public static function makeQueueWorker(ContainerInterface $container): \Glueful\Queue\QueueWorker
+    {
+        return new \Glueful\Queue\QueueWorker(
+            $container->get(\Glueful\Queue\QueueManager::class),
+            new JobBoundaryMonitor(
+                $container->get(\Glueful\Queue\Contracts\WorkerMonitorInterface::class),
+                $container->get(ThemeResolver::class),
+            ),
+            $container->get(\Psr\Log\LoggerInterface::class),
+            $container->get(ApplicationContext::class),
+            $container->get(\Glueful\Queue\RestartSignal::class),
+        );
+    }
+
     public static function makeThemeLocator(ContainerInterface $container): ThemeLocator
     {
         $context = $container->get(ApplicationContext::class);
@@ -612,8 +1046,9 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         // first) takes the ONE snapshot for both reserved paths and template dirs. Both factories
         // are lazy DI factories, only invoked when a request actually needs the service — always
         // after every provider's register()+boot() has completed.
-        return new ThemeLocator(
-            $container->get(ActiveThemeSource::class)->name(),
+        return ThemeLocator::following(
+            $container->get(ActiveThemeSource::class)->name(...),
+            $container->get(ThemeResolver::class),
             $context->getBasePath() . '/themes',
             null,
             $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
@@ -658,6 +1093,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             )
                 ? \Thallo\Contracts\Settings\ColorModeSetting::SYSTEM
                 : \Thallo\Contracts\Settings\ColorModeSetting::LIGHT,
+            themeRevision: static fn (): ?string => $container->get(ThemeLocator::class)->revision(),
         );
     }
 
@@ -716,14 +1152,16 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->has(TemplateRepository::class) ? $container->get(TemplateRepository::class) : null,
             $container->has(CacheStore::class) ? $container->get(CacheStore::class) : null,
             // Built per call: the theme active in the workspace in context now, never the
-            // request's locator, which named the theme of whichever workspace came first.
+            // request's locator, which named the theme of whichever workspace came first. Whoever goes
+            // from one workspace to the next empties the settings memory, as SettingsConversion does.
             static function () use ($container): ThemeLocator {
                 $context = $container->get(ApplicationContext::class);
                 return new ThemeLocator(
-                    self::makeActiveThemeSource($container)->name(),
+                    $container->get(ActiveThemeSource::class)->nameNow(),
                     $context->getBasePath() . '/themes',
                     null,
                     $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
+                    $container->get(ThemeResolver::class),
                 );
             },
         );
@@ -747,6 +1185,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ThemeLocator::class),
             $context->getBasePath() . '/themes',
             $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
+            $container->get(ThemeResolver::class),
         );
     }
 
@@ -756,6 +1195,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         return new ThemeStylesheetArtifacts(
             $context->getBasePath() . '/storage/cache/style',
             $container->get(RenderContributionRegistry::class),
+            $container->get(\Psr\Log\LoggerInterface::class),
         );
     }
 
@@ -770,6 +1210,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(PreviewThemeValidator::class),
             (string) config($context, 'render.theme', 'default'),
             $container->get(\Psr\Log\LoggerInterface::class),
+            $container->get(ThemeResolver::class),
         );
     }
 
@@ -791,8 +1232,12 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         return new PurgeRenderCacheOnAppearanceChange($container);
     }
 
-    public static function makeRenderContextExtension(ContainerInterface $container): RenderContextExtension
-    {
+    /** @param ThemeLocator|null $theme null = the active one */
+    public static function makeRenderContextExtension(
+        ContainerInterface $container,
+        ?ThemeLocator $theme = null,
+    ): RenderContextExtension {
+        $theme ??= $container->get(ThemeLocator::class);
         $context = $container->get(ApplicationContext::class);
         // MenuReader is OPTIONAL — render has no hard dependency on thallo-navigation.
         $menus = $container->has(MenuReader::class) ? $container->get(MenuReader::class) : null;
@@ -840,7 +1285,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             // custom_css() (custom-css spec): pack-internal — repo + active theme.
             new CustomCssUrl(
                 $container->get(TemplateRepository::class),
-                $container->get(ThemeLocator::class),
+                $theme,
             ),
             // asset() theme buster (theme-setting spec §3).
             $container->get(ActiveThemeSource::class),
@@ -855,7 +1300,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             // asset() content fingerprint (theme-setting spec §3 P1): the active theme's
             // assets dir — the SAME dir themeAsset() serves from — so ?v=<mtime> matches
             // the file the browser actually fetches.
-            themeAssetsDir: $container->get(ThemeLocator::class)->activePaths()['assets'],
+            activeTheme: $theme,
             // entries() (blog-posts spec): soft-bound; null = [] (block renders nothing).
             entryReader: $container->has(EntryListReader::class)
                 ? $container->get(EntryListReader::class)
@@ -930,6 +1375,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
     public static function makeTwigFactory(ContainerInterface $container): TwigFactory
     {
         $context = $container->get(ApplicationContext::class);
+        $theme = $container->get(ThemeLocator::class);
         $db = null;
         if ((bool) config($context, 'render.db_templates', true)) {
             $db = new DatabaseTemplateLoader(
@@ -938,13 +1384,15 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 // The RESOLVED active theme (activePaths()['name']) — matches the page
                 // cache's theme keying; a fallen-back locator must not apply another
                 // theme's overrides.
-                $container->get(ThemeLocator::class)->activePaths()['name'],
+                static fn (): string => $theme->activePaths()['name'],
                 $container->get(TenantCacheSegment::class),
                 $context,
             );
+            $db->logTo($container->get(\Psr\Log\LoggerInterface::class));
+            $db->rememberIn(self::cacheIfThereIsOne($container));
         }
         return new TwigFactory(
-            $container->get(ThemeLocator::class),
+            $theme,
             $container->get(RenderContextExtension::class),
             $context->getBasePath() . '/storage/cache/twig',
             $db,
@@ -1056,8 +1504,25 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             );
         }
 
+        // OUTSIDE the capability gate, as the worker's monitor is: the scheduler runs its tasks in one
+        // process, and the next one has the themes of its own time.
+        $nextTask = static function () use ($context): void {
+            app($context, ThemeResolver::class)->forget();
+        };
+        $scheduled = app($context, EventService::class);
+        $scheduled->addListener(ScheduledJobSucceeded::class, $nextTask);
+        $scheduled->addListener(ScheduledJobFailed::class, $nextTask);
+
         // OUTSIDE the capability gate (analytics-pack precedent): an operator may need
         // to clear stale pages right after disabling the capability.
-        $this->commands([ClearRenderCacheCommand::class, ThemeCloneCommand::class]);
+        $this->commands([
+            ClearRenderCacheCommand::class,
+            ThemeCloneCommand::class,
+            ThemeCheckCommand::class,
+            ThemeInstallCommand::class,
+            ThemeReplaceCommand::class,
+            ThemeRestoreCommand::class,
+            ThemeDeleteCommand::class,
+        ]);
     }
 }

@@ -32,13 +32,15 @@ looks healthy, or some checks failed. The command's exit status follows: a FAIL 
 | `keys` | `APP_KEY`, `TOKEN_SALT` and `JWT_KEY` all have a value | WARN, naming the ones that are empty |
 | `document-root` | Fetches `/admin/` on your public `BASE_URL` | WARN on 403 or 404: the web server's document root is not the project's `public/` folder, so no request reaches PHP. Names the folder to point at. Skipped with `ADMIN_ENABLED=false` |
 | `asset-routing` | Fetches `/theme-assets/site.css?t=default` on your public `BASE_URL` | WARN on 404: the web server is serving PHP-generated paths from disk | Not run when `document-root` warns |
-| `theme-vocabulary` | The live theme (the one chosen on the Appearance page, else `RENDER_THEME`) has a `theme.json` that maps the platform vocabulary and lists its stylesheets | FAIL, with the reason the manifest was rejected |
+| `theme-vocabulary` | The live theme (the one chosen on the Appearance page, else `RENDER_THEME`) has a `theme.json` the site accepts, and stylesheets it can deliver | FAIL, naming the first problem and the command that lists them all. WARN when the problem is only in the CSS and `RENDER_CACHE_ENABLED` is off, because the site may still serve the theme, when a stylesheet cannot be read, or when the doctor cannot tell whether the site uses the theme (below) |
+| `theme-fallback` | With a theme chosen on the Appearance page, the `RENDER_THEME` theme the site falls back to. The row appears only when that theme has a problem | WARN, naming the first problem. FAIL when the chosen theme is broken too, because the site is then on this one. When `themes/` has no folder by that name the site falls back to the default theme, and the row says so as a WARN |
 | `style-artifact` | The compiled stylesheet for that theme is published under `storage/cache/style/` | WARN, naming the file — run `php glueful thallo:provision` |
 | `api-routing` | Fetches `/v1/admin/render/templates/custom.css?theme=default` on your public `BASE_URL` | WARN on 404 or 405: the same web-server fault, for file-shaped API paths. Not run when `document-root` warns |
 | `environment` | `APP_ENV` against the host in `BASE_URL` | WARN when a public host runs in anything but production mode |
 | `database` | Connects with the credentials in `.env` | FAIL, with the connection error |
+| `workspaces` | Turning workspaces on or off that has stopped halfway. The row appears only then, because content cannot be changed until it is finished | WARN when the next step only has to be run, naming the command. FAIL when a step failed or something is missing, and it says what |
 
-Four of those rows are conditional. `environment`, `document-root`, `asset-routing` and
+Five of those rows are conditional. `environment`, `document-root`, `asset-routing` and
 `api-routing` need a `.env` to read. The three web probes run only when `BASE_URL` names a public host — `localhost`,
 `127.0.0.1`, `::1`, `0.0.0.0` and any host ending in `.localhost`, `.local` or `.test` are treated
 as local and skipped — and they give no verdict at all when the host cannot be reached from the
@@ -46,9 +48,24 @@ machine you run the command on. The `database` row appears only once the databas
 in `.env`.
 
 `theme-vocabulary` checks the theme chosen on the **Appearance** page when the database can be
-reached, and the one `RENDER_THEME` names in `.env` otherwise; the row says which it checked. A
-chosen theme that no longer loads does not take the site down: the site serves the `RENDER_THEME`
-theme until you fix it or choose another, and the row says so.
+reached, and the one `RENDER_THEME` names otherwise; the row says which it checked. `RENDER_THEME`
+and `RENDER_CACHE_ENABLED` are read as the site reads them: one set in the server's own environment
+wins over the line in `.env`. An empty `RENDER_THEME=` is not the default theme; remove the line.
+
+With workspaces on, each chooses its own theme, so the row is about the `RENDER_THEME` theme. A
+problem in it FAILs when a workspace uses it: one that has chosen no theme, or whose own no longer
+loads. When none does it is a WARN. When the database or the workspaces cannot be read, the doctor
+cannot tell which theme is in use. A wrong `settings` entry or a CSS problem in the `RENDER_THEME`
+theme is then a WARN; a theme with no usable vocabulary or stylesheet list still FAILs.
+
+`thallo:provision` judges the theme that last way, so such a WARN never stops an update, and neither
+does a theme that only the server's environment names. A chosen theme that no longer loads does not
+take the site down: the site serves the `RENDER_THEME` theme until you fix it or choose another, and
+the row says so.
+
+With Commerce on, a broken `theme.json` in the `RENDER_THEME` theme can stop every `php glueful`
+command, the check included. Name the default theme for that one command, and it lists what is wrong:
+`RENDER_THEME=default php glueful render:theme:check my-theme`.
 
 ## Read the Health page
 
@@ -133,6 +150,7 @@ restart, so restarting PHP is not a way to clear it.
 |---|---|---|
 | `/` answers 403 and `/admin/setup` 404 (nginx's own error page) | The web server's document root is the project folder, or a panel's empty default, not `public/`, so nginx never reaches PHP | Point the root (nginx `root`; CloudPanel: **Settings › Root Directory**) at the project's `public/` folder and reload the web server. `thallo:provision` and `thallo:doctor` report this as `document-root` |
 | The rendered site, or the Design view, loads unstyled | A web-server rule serves every `.css`, `.js` and `.woff2` URL from the document root, so `/theme-assets/*` and `/_thallo/*` answer 404 instead of reaching PHP | Add the location rule above the static-file rule: [running in production](../production.md#php-served-asset-paths-web-server). `thallo:doctor` reports this as `asset-routing` |
+| Part of a theme's styling is missing, and the log says a stylesheet "cannot be read" | The web server's user may not read that CSS file, so the site is served without it. The theme keeps its card, and `thallo:doctor` warns | Give that user read permission on the file the log names. The next request has the full CSS |
 | Saving the site's custom CSS fails | The same rule, eating the file-shaped API path `/v1/admin/render/templates/custom.css` | The same fix; the rule covers `/v1/` and `/api-docs/` too. `thallo:doctor` reports it as `api-routing` |
 | `/admin` loads a blank page and its assets 404 | The admin bundle was never published into `public/admin`, so the web server has no files to serve | `php glueful thallo:provision` |
 | `/admin` answers 404 entirely | `ADMIN_ENABLED=false` in `.env`, or the bundle has no `index.html`; boot records the skipped mount as a warning in `framework.log` | Unset `ADMIN_ENABLED`, then `php glueful thallo:provision` |
@@ -142,6 +160,13 @@ restart, so restarting PHP is not a way to clear it.
 | An import or export stays "queued" | No worker is taking the `import-export` queue | [Import content from CSV, WordPress or Markdown](../guides/12-import-content.md) |
 | The preview bar's **Edit** and **Design** links go somewhere that is not the admin | **Settings › General › Admin URL** holds an address that is not where the admin runs. Left empty, it means this site's own admin | Clear the field, or set it to the admin's real address |
 | You changed a theme's templates or CSS on disk and the site still serves the old HTML | The rendered-page cache; nothing on disk raises an event | `php glueful render:cache:clear` |
+| **Upload theme** on the Appearance page is greyed out | The user PHP runs as may not write to `themes/` or a folder in it. The text beside the button names the folder and its owner | Open the folder to that user, or install the theme in a terminal: [themes on the server](../production.md#themes-on-the-server) |
+| A theme's zip is refused as too large, below the 20 MB that Thallo takes | PHP's `upload_max_filesize` or `post_max_size`, or the web server's own limit | Raise them: [themes on the server](../production.md#themes-on-the-server) |
+| After a deploy a theme has no card any more, and the site shows another theme | It was installed or duplicated on the server, and the deploy removed it | Bring `themes/` back from [a backup](04-backups.md#restore-a-site), or install the theme again, and [keep it through deploys](../production.md#themes-on-the-server) |
+| An installed theme has no card any more, though nobody deleted it, and its files are gone from `themes/.installed/` | Something removed the files and left the theme's `.json` record | Bring `themes/` back from a backup, or put the theme's zip in place: `php glueful render:theme:replace <name> theme.zip`, which works without a card. If the record itself is damaged, the command says so, and only a backup helps |
+| A theme you deleted is back | Your project's code has its folder in `themes/`, and a deploy copied it again | Remove the folder from the project, then delete the theme once more |
+| You change files in `themes/<name>/` and nothing happens, also after `render:cache:clear` | The theme was replaced from a zip, so the site uses that version. The card says that your own copy is not used | Choose **Restore previous** in the card's menu to use your folder again: [themes](../concepts/04-themes.md) |
+| Nothing can be saved after you began to turn workspaces on, and `thallo:tenancy:status` says `reloading` | The last step has not been done. Up to 1.0.0-beta.121 it could not finish while Commerce or Payments was off, and did not say so | Update Thallo, restart PHP and the queue workers, then run `php glueful thallo:tenancy:enable` once more, or **Reload and continue** in **Settings › Workspaces**. Nothing is lost. If it stays, the command lists what is missing: [turn multi-workspace mode on](07-multi-site.md#turn-multi-workspace-mode-on) |
 | URLs in the admin and the media library carry an internal host instead of your domain | TLS or the host name is terminated at a proxy whose forwarded headers are not trusted | Set `TRUSTED_PROXIES` in `.env` to the proxy's addresses |
 | Canonical and Open Graph URLs are missing from the rendered site | `BASE_URL` is unset or still the bare `http://localhost` default, so Thallo omits absolute URLs rather than publishing localhost | Set `BASE_URL` to the canonical public origin; see [titles, descriptions, sitemaps and redirects](../guides/10-seo.md) |
 

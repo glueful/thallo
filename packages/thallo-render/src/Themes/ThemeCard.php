@@ -42,10 +42,12 @@ final class ThemeCard
         private readonly array $tags,
         private readonly ?array $colors,
         private readonly ?string $screenshotFile,
+        private readonly ?string $revision,
     ) {
     }
 
-    public static function fromDir(string $name, string $dir): self
+    /** @param ?string $revision what the theme is served under, when a record names it */
+    public static function fromDir(string $name, string $dir, ?string $revision = null): self
     {
         $dir = rtrim($dir, '/');
         $manifest = is_file($dir . '/theme.json')
@@ -62,6 +64,7 @@ final class ThemeCard
             self::tags($manifest['tags'] ?? null),
             self::colors($manifest['colors'] ?? null),
             self::screenshot($dir, $manifest['screenshot'] ?? null),
+            $revision,
         );
     }
 
@@ -86,7 +89,8 @@ final class ThemeCard
             'screenshot_url' => $this->screenshotFile === null
                 ? null
                 : self::SCREENSHOT_ROUTE . '/' . rawurlencode($this->name)
-                    . '?v=' . (int) @filemtime($this->screenshotFile),
+                    . '?v=' . (int) @filemtime($this->screenshotFile)
+                    . ($this->revision === null ? '' : '&r=' . $this->revision),
         ];
     }
 

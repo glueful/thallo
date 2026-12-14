@@ -78,4 +78,12 @@ return [
     'custom_css' => [
         'max_bytes' => (int) env('CUSTOM_CSS_MAX_BYTES', 262144),
     ],
+
+    // What an uploaded theme may be: its zip, its files once unpacked (counted as they are read),
+    // and how many of them. PHP's own upload limit may be lower than the first.
+    'themes' => [
+        'max_zip_bytes' => 20971520,
+        'max_unpacked_bytes' => 52428800,
+        'max_files' => 2000,
+    ],
 ];

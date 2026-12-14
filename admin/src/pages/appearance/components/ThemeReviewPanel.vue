@@ -1,0 +1,296 @@
+<script setup lang="ts">
+// What a change to the themes would do, before it is made: what the theme is, what is wrong with it, where
+// it would be live, and what its owner has to agree to. Every text here may be the theme's own and is shown
+// as text; the screenshot is the picture the server read and checked itself, never an address.
+import { computed } from 'vue'
+import type { ThemeProblem, ThemeReview } from '@/queries/themes'
+import { hasProblems, isRefused, liveOn, notShown, place, workspaceName } from '@/utils/themeReview'
+import ThemeFindings from './ThemeFindings.vue'
+
+const props = defineProps<{ review: ThemeReview }>()
+/** "I trust where this theme came from." Only asked for what comes from outside. */
+const trust = defineModel<boolean>('trust', { default: false })
+/** "Make it live on: …" */
+const live = defineModel<boolean>('live', { default: false })
+
+const asksForTrust = computed(() => ['install', 'replace'].includes(props.review.action))
+
+/** What differs between the changes. The server says of which theme, and of a Delete what keeps it. */
+const CORRECT_THERE = 'Correct them before you make it live there:'
+const ofNew = {
+  refusing:
+    'Changes saved under this name in the Theme editor do not work with this theme, and it would be live ' +
+    'with them. Choose another name, or correct them first:',
+  conflicting: `Changes saved under this name in the Theme editor do not work with this theme. ${CORRECT_THERE}`,
+  edited:
+    'Templates were changed under this name in the Theme editor before. Those changes are used in place of ' +
+    'this theme’s own files:',
+}
+const ofOther = (version: string) => ({
+  refusing:
+    `Changes made in the Theme editor do not work with ${version}, and it would be live with them. ` +
+    'Correct them first:',
+  conflicting: `Changes made in the Theme editor do not work with ${version}. ${CORRECT_THERE}`,
+  edited: `Changes made in the Theme editor are kept. They are used in place of these files of ${version}:`,
+  notices: 'Worth knowing first:',
+})
+const WORDS = {
+  install: { ...ofNew, cannot: 'This theme cannot be installed.', has: '', notices: '' },
+  duplicate: {
+    ...ofNew,
+    cannot: 'This theme cannot be copied.',
+    has: 'Problems the copy will have too',
+    notices: 'About the copy:',
+  },
+  replace: { ...ofOther('the new version'), cannot: 'This version cannot be used.', has: '' },
+  restore: {
+    ...ofOther('the previous version'),
+    cannot: 'The previous version cannot be used.',
+    has: 'Problems it has',
+  },
+  delete: {
+    ...ofOther(''),
+    cannot: '',
+    has: '',
+    edited: 'Changes made in the Theme editor are switched off. Their history stays:',
+    notices: 'What else happens:',
+  },
+}
+const words = computed(() => WORDS[props.review.action])
+const check = computed(() => props.review.check)
+const refused = computed(() => isRefused(props.review))
+/** What a Delete does besides is not said of one that is refused: nothing of it happens. */
+const isKept = computed(() => props.review.in_use.length > 0)
+const liveNames = computed(() => liveOn(props.review))
+
+const picture = computed(() => {
+  const given = props.review.screenshot ?? ''
+  return /^data:image\/(?:png|jpeg|webp);base64,/.test(given) ? given : null
+})
+
+const count = (number: number, what: string) => `${number} ${what}${number === 1 ? '' : 's'}`
+const counts = computed(() => {
+  const { templates, stylesheets, fonts } = check.value.counts
+  return [
+    count(templates, 'template'),
+    count(stylesheets, 'stylesheet'),
+    count(fonts, 'font'),
+  ].join(' · ')
+})
+
+const rows = (found: ThemeProblem[]) => found.map((p) => ({ place: place(p), text: p.message }))
+const texts = (found: string[]) => found.map((text) => ({ text }))
+const scripts = computed(() =>
+  check.value.scripts.map((s) =>
+    s.what === 'script file' ? { place: s.file, text: '' } : { place: place(s), text: s.what },
+  ),
+)
+const problemCount = computed(
+  () => check.value.problems.length + notShown(check.value.more, 'problems'),
+)
+/** Where one refuses, the others only distract. */
+const conflicts = computed(() => {
+  const refusing = props.review.conflicts.filter((conflict) => conflict.refuses)
+  return (refusing.length > 0 ? refusing : props.review.conflicts).map((conflict) => ({
+    place: place(conflict),
+    text: `${conflict.message} (in ${workspaceName(conflict.workspace)})`,
+  }))
+})
+const overridden = computed(() =>
+  props.review.overridden.map((one) => ({
+    name: workspaceName(one.workspace),
+    files: one.files,
+    more: one.more,
+  })),
+)
+const others = computed(() => [
+  {
+    title: 'Worth knowing',
+    rows: rows(check.value.notices),
+    more: notShown(check.value.more, 'notices'),
+  },
+  {
+    title: 'CSS to look at',
+    rows: rows(check.value.warnings),
+    more: notShown(check.value.more, 'warnings'),
+  },
+  // A copy has what its source has, and this did not stop that one. Nor the version that comes back.
+  ...(words.value.has === '' || hasProblems(props.review)
+    ? []
+    : [
+        {
+          title: words.value.has,
+          rows: rows(check.value.problems),
+          more: notShown(check.value.more, 'problems'),
+        },
+      ]),
+  { title: 'Left out, because a site uses its own', rows: texts(props.review.left_out), more: 0 },
+])
+</script>
+
+<template>
+  <div
+    role="group"
+    :aria-label="`Review of ${review.card.title}`"
+    tabindex="-1"
+    class="space-y-5 outline-none"
+    data-test="theme-review"
+  >
+    <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div class="min-w-0 space-y-1">
+        <p class="text-base font-semibold text-highlighted wrap-anywhere">
+          {{ review.card.title }}
+          <span v-if="review.card.version" class="font-normal text-muted">{{
+            review.card.version
+          }}</span>
+        </p>
+        <p v-if="review.card.author" class="text-sm text-muted wrap-anywhere">
+          by {{ review.card.author }}
+        </p>
+        <p v-if="review.card.description" class="text-sm text-toned wrap-anywhere">
+          {{ review.card.description }}
+        </p>
+        <p v-if="review.action !== 'delete'" class="text-sm text-muted">{{ counts }}</p>
+      </div>
+      <img
+        v-if="picture"
+        :src="picture"
+        :alt="`Screenshot of ${review.card.title}`"
+        class="aspect-[4/3] w-full shrink-0 rounded-md object-cover object-top ring ring-default sm:w-48"
+        data-test="theme-screenshot"
+      />
+    </div>
+
+    <!-- The folder's name, or what becomes of the theme. Neither helps one that has problems of its own. -->
+    <slot v-if="!hasProblems(review)" />
+
+    <div
+      v-if="isKept"
+      class="space-y-2 rounded-lg border border-error/40 bg-error/5 p-3 text-default"
+      data-test="theme-in-use"
+    >
+      <ThemeFindings
+        title="This theme is in use, so it cannot be deleted:"
+        :rows="texts(review.in_use)"
+      />
+      <p class="text-sm">Once that has changed, you can delete it.</p>
+    </div>
+
+    <ThemeFindings
+      v-if="!isKept && review.notices.length > 0"
+      :title="words.notices"
+      :rows="texts(review.notices)"
+      data-test="theme-notices"
+    />
+
+    <div
+      v-if="hasProblems(review)"
+      class="rounded-lg border border-error/40 bg-error/5 p-3 text-default"
+      data-test="theme-problems"
+    >
+      <ThemeFindings
+        :title="`${words.cannot} ${count(problemCount, 'problem')} to correct first:`"
+        :rows="rows(check.problems)"
+        :more="notShown(check.more, 'problems')"
+      />
+    </div>
+
+    <div
+      v-if="conflicts.length > 0"
+      class="rounded-lg border p-3"
+      :class="refused ? 'border-error/40 bg-error/5' : 'border-warning/40 bg-warning/5'"
+      data-test="theme-conflicts"
+    >
+      <ThemeFindings
+        :title="refused ? words.refusing : words.conflicting"
+        :rows="conflicts"
+        :more="notShown(review.more, 'conflicts')"
+      />
+    </div>
+
+    <div
+      v-if="!refused && liveNames.length > 0"
+      class="space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-3"
+      data-test="theme-live-box"
+    >
+      <p class="text-sm text-default wrap-anywhere">
+        <template v-if="review.action === 'replace'"
+          >This theme is live, so visitors see the new version at once, without Save. To look at it
+          first, install the zip under another name with Upload theme.</template
+        >
+        <template v-else-if="review.action === 'restore'"
+          >This theme is live, so visitors see the previous version at once, without Save.</template
+        >
+        <template v-else
+          >“{{ review.destination }}” is in use already, so this theme would be live at once,
+          without Save. Choose another name to look at it first.</template
+        >
+      </p>
+      <UCheckbox v-model="live" data-test="theme-live-tick" :ui="{ label: 'wrap-anywhere' }">
+        <template #label>
+          <span class="block max-h-40 overflow-y-auto"
+            >Make it live on: {{ liveNames.join(', ') }}</span
+          >
+        </template>
+      </UCheckbox>
+    </div>
+
+    <div
+      v-if="!refused && asksForTrust"
+      class="space-y-3 rounded-lg border border-warning/40 bg-warning/5 p-3"
+      data-test="theme-trust-box"
+    >
+      <p class="text-sm font-medium text-default">
+        A theme can run code in your visitors’ browsers.
+      </p>
+      <ThemeFindings
+        v-if="scripts.length > 0"
+        title="This one does:"
+        :rows="scripts"
+        :more="notShown(check.more, 'scripts')"
+        data-test="theme-scripts"
+      />
+      <p class="text-xs text-muted">
+        {{
+          scripts.length > 0
+            ? 'This is what could be found. There may be more.'
+            : 'None was found in this one, but that is no guarantee.'
+        }}
+      </p>
+      <UCheckbox
+        v-model="trust"
+        label="I trust where this theme came from."
+        data-test="theme-trust"
+      />
+    </div>
+
+    <div v-if="!isKept && overridden.length > 0" class="space-y-2" data-test="theme-overridden">
+      <p class="text-sm text-default">{{ words.edited }}</p>
+      <div class="max-h-72 space-y-2 overflow-y-auto">
+        <ThemeFindings
+          v-for="(one, i) in overridden"
+          :key="i"
+          :title="`In ${one.name}`"
+          :rows="texts(one.files)"
+          :more="one.more"
+          folded
+        />
+        <p v-if="notShown(review.more, 'overridden')" class="text-sm text-muted">
+          and {{ notShown(review.more, 'overridden') }} more workspaces
+        </p>
+      </div>
+    </div>
+
+    <div v-if="others.some((list) => list.rows.length > 0)" class="space-y-2">
+      <template v-for="list in others" :key="list.title">
+        <ThemeFindings
+          v-if="list.rows.length > 0"
+          :title="list.title"
+          :rows="list.rows"
+          :more="list.more"
+          folded
+        />
+      </template>
+    </div>
+  </div>
+</template>

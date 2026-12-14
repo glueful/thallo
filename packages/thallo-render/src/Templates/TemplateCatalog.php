@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Templates;
 
+use Thallo\Render\Themes\Store\ThemeResolver;
+
 /**
  * The merged template listing (spec §6): pack-default files + app-theme files + active
  * DB rows, with per-path origin (db > theme > package > default — loader precedence). Also reads
@@ -12,13 +14,23 @@ namespace Thallo\Render\Templates;
  */
 final class TemplateCatalog
 {
+    private readonly ThemeResolver $themes;
+
     public function __construct(
         private readonly TemplateRepository $repo,
-        private readonly string $appThemesDir,
+        string $appThemesDir,
         private readonly string $packThemesDir,
         /** @var list<array{contributor_id: string, dir: string}> registry order = precedence order */
         private readonly array $contributions = [],
+        ?ThemeResolver $themes = null,
     ) {
+        $this->themes = $themes ?? new ThemeResolver($appThemesDir, $packThemesDir);
+    }
+
+    /** The app theme's own folder; null for the pack's, and when there is no such theme. */
+    private function appThemeDir(string $theme): ?string
+    {
+        return $theme === 'default' ? null : $this->themes->resolve($theme)?->dir;
     }
 
     /** @return list<array{path:string,origin:string,overridden:bool,updated_at:?string}> */
@@ -33,8 +45,9 @@ final class TemplateCatalog
                 $files[$p] = 'package';
             }
         }
-        if ($theme !== 'default') {
-            foreach ($this->walk(rtrim($this->appThemesDir, '/') . '/' . $theme . '/templates') as $p) {
+        $themeRoot = $this->appThemeDir($theme);
+        if ($themeRoot !== null) {
+            foreach ($this->walk($themeRoot . '/templates') as $p) {
                 $files[$p] = 'theme';
             }
         }
@@ -57,8 +70,9 @@ final class TemplateCatalog
     /** @return array{source:string,origin:string}|null filesystem read (db handled by caller) */
     public function readFile(string $theme, string $path): ?array
     {
-        if ($theme !== 'default') {
-            $themeFile = rtrim($this->appThemesDir, '/') . '/' . $theme . '/templates/' . $path;
+        $themeRoot = $this->appThemeDir($theme);
+        if ($themeRoot !== null) {
+            $themeFile = $themeRoot . '/templates/' . $path;
             if (is_file($themeFile)) {
                 return ['source' => (string) file_get_contents($themeFile), 'origin' => 'theme'];
             }
@@ -93,8 +107,8 @@ final class TemplateCatalog
         if (is_file($this->packThemesDir . '/default/theme.json')) {
             $files['theme.json'] = 'default';
         }
-        if ($theme !== 'default') {
-            $themeRoot = rtrim($this->appThemesDir, '/') . '/' . $theme;
+        $themeRoot = $this->appThemeDir($theme);
+        if ($themeRoot !== null) {
             foreach ($this->walkAssets($themeRoot) as $p) {
                 $files[$p] = 'theme';
             }
@@ -119,8 +133,9 @@ final class TemplateCatalog
      */
     public function readReadOnlyFile(string $theme, string $path): ?array
     {
-        if ($theme !== 'default') {
-            $themeFile = rtrim($this->appThemesDir, '/') . '/' . $theme . '/' . $path;
+        $themeRoot = $this->appThemeDir($theme);
+        if ($themeRoot !== null) {
+            $themeFile = $themeRoot . '/' . $path;
             if (is_file($themeFile)) {
                 return ['source' => (string) file_get_contents($themeFile), 'origin' => 'theme'];
             }
@@ -148,29 +163,6 @@ final class TemplateCatalog
             if ($file->isFile() && (str_ends_with($name, '.css') || str_ends_with($name, '.js'))) {
                 $rel = ltrim(str_replace('\\', '/', substr($file->getPathname(), strlen($dir))), '/');
                 $out[] = 'assets/' . $rel;
-            }
-        }
-        sort($out);
-        return $out;
-    }
-
-    /**
-     * App-theme DIRECTORY candidates for the theme switcher — names only;
-     * the caller validates each via PreviewThemeValidator (single source of
-     * theme-validity truth; no duplicate rules here).
-     *
-     * @return list<string>
-     */
-    public function themeCandidates(): array
-    {
-        $dir = rtrim($this->appThemesDir, '/');
-        if (!is_dir($dir)) {
-            return [];
-        }
-        $out = [];
-        foreach (scandir($dir) ?: [] as $entry) {
-            if ($entry !== '.' && $entry !== '..' && is_dir($dir . '/' . $entry)) {
-                $out[] = $entry;
             }
         }
         sort($out);

@@ -523,7 +523,8 @@ Advance the multi-tenancy enablement flow. **Writes.**
 The flow is staged: each run advances it by one step and prints where it stopped. When it reaches
 the confirmation step, run it again with all three options to name the first workspace and adopt
 the existing content into it. Two of the steps need a fresh process, and the command says so. A
-failed run prints its reason and waits for `--retry` or `--cancel`.
+failed run prints its reason and waits for `--retry` or `--cancel`. When the last step cannot finish
+yet, the command lists what is missing and exits non-zero.
 
 ```bash
 $ php glueful thallo:tenancy:enable --slug=acme --name="Acme" --owner=you@example.com
@@ -864,7 +865,9 @@ $ php glueful thallo:availability:purge
 
 ### render:theme:clone
 
-Clone a theme into a new `themes/{name}` directory. **Writes** files into `themes/`.
+Clone a theme into a new `themes/{name}` directory. **Writes** files into `themes/`. Where the site, a
+workspace or `RENDER_THEME` already uses the name, the copy would be live at once: it then takes
+`--live`, shows a review and asks. Otherwise it does not ask. Exits 1 when nothing was made.
 
 | Argument | What it is |
 |---|---|
@@ -873,12 +876,127 @@ Clone a theme into a new `themes/{name}` directory. **Writes** files into `theme
 | Option | What it does |
 |---|---|
 | `--from=FROM` | Source theme to copy [default: `"default"`] |
+| `--live` | Allow a name that is in use: the theme is live there at once |
+| `--yes` | Do not ask |
 
 ```bash
 $ php glueful render:theme:clone my-theme
 ```
 
 [Make a theme](../guides/13-make-a-theme.md) starts here.
+
+### render:theme:install
+
+Install a theme from a zip. **Writes** files into `themes/.installed/`, and nothing until you agree. It
+prints who made the theme, its problems and what in it runs in your visitors' browsers, and then asks
+whether you trust where it came from. A theme with a problem is not installed, nor one whose name is
+taken. Installing does not make a theme live, unless its name is in use. Exits 1 when nothing was
+installed.
+
+| Argument | What it is |
+|---|---|
+| `zip` | The zip of the theme |
+
+| Option | What it does |
+|---|---|
+| `--name=NAME` | The name to install it under, in place of the one in its `theme.json` |
+| `--live` | Allow a name that is in use: the theme is live there at once |
+| `--yes` | Do not ask. Without a terminal to ask in, nothing is installed unless you add it |
+
+`--yes` does not stand in for `--live`: a name that is in use takes `--live` as well.
+
+```bash
+$ php glueful render:theme:install my-theme.zip --name=my-theme
+```
+
+[Install a theme in a terminal](../guides/13-make-a-theme.md#install-a-theme-in-a-terminal) says when
+to use it.
+
+### render:theme:replace
+
+Put another version of a theme, from a zip, in the place of the one you have. **Writes** files into
+`themes/.installed/`, and nothing until you agree. It shows what `render:theme:install` shows, and the
+Theme editor changes that stay. The version you had is kept, and `render:theme:restore` goes back to it.
+It refuses a theme with a problem, the default theme, and a version that a live site's Theme editor
+changes cannot work with. It also repairs an installed theme whose files were removed. Exits 1 when
+nothing was changed.
+
+| Argument | What it is |
+|---|---|
+| `name` | The theme to replace |
+| `zip` | The zip of the new version |
+
+| Option | What it does |
+|---|---|
+| `--live` | Allow it where the theme is live: visitors get the new version at once |
+| `--yes` | Do not ask. Without a terminal to ask in, nothing is changed unless you add it |
+
+`--yes` does not stand in for `--live`.
+
+```bash
+$ php glueful render:theme:replace my-theme my-theme-2.zip
+```
+
+### render:theme:restore
+
+Go back to the version a theme had before it was last replaced. **Writes** to `themes/.installed/`. It
+swaps the two versions, so the same command again undoes it. Shows a review and asks. Exits 1 when
+nothing was changed.
+
+| Argument | What it is |
+|---|---|
+| `name` | The theme to put back |
+
+| Option | What it does |
+|---|---|
+| `--live` | Allow it where the theme is live: visitors get the previous version at once |
+| `--yes` | Do not ask. Without a terminal to ask in, nothing is changed unless you add it |
+
+```bash
+$ php glueful render:theme:restore my-theme
+```
+
+### render:theme:delete
+
+Delete a theme that nobody uses, **for good**: every version of it, and its folder in `themes/`. Shows
+what goes and asks. A theme in use is refused, and the command says what uses it. There is no `--live`.
+Exits 1 when nothing was deleted.
+
+| Argument | What it is |
+|---|---|
+| `name` | The theme to delete |
+
+| Option | What it does |
+|---|---|
+| `--yes` | Do not ask. Without a terminal to ask in, nothing is deleted unless you add it |
+
+```bash
+$ php glueful render:theme:delete my-theme
+```
+
+[Replace, go back and delete](../guides/01-appearance.md#replace-a-theme-with-a-newer-version) says what
+each keeps and removes.
+
+### render:theme:check
+
+Check a theme on disk, or in a zip, and list every problem in it, as file, line and message. What stops the site
+using the theme is listed apart from the template rules: what the template policy refuses, and
+templates that name a missing one or never end. So are stylesheets it may not read. Also lists CSS
+that overrides a block's settings and that the site does not refuse, and what it finds that runs in a
+visitor's browser; neither changes the exit code. Exits 1 when there is a problem. **Reads only.**
+
+| Argument | What it is |
+|---|---|
+| `name` | The theme: its name in `themes/`, `default`, or the path of a `.zip` |
+
+```bash
+$ php glueful render:theme:check my-theme
+$ php glueful render:theme:check my-theme.zip
+```
+
+A zip is unpacked in the system's temporary folder, and removed again when the command ends.
+
+[Check the theme](../guides/13-make-a-theme.md#check-the-theme) explains what it looks for.
 
 ### thallo:forms:prune
 

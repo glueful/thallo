@@ -6,13 +6,15 @@ namespace Thallo\Render;
 
 use Thallo\Render\Templates\DatabaseTemplateLoader;
 use Thallo\Render\Templates\RenderTemplateLoader;
+use Thallo\Render\Twig\RenderDepthExtension;
 use Twig\Environment;
 use Twig\Loader\FilesystemLoader;
 
 /**
  * Builds the render Twig environment: active-theme-first loader (per-template fallback
  * to the pack default), autoescape html, filesystem compile cache with auto_reload
- * (recompiles on template mtime change — zero-friction theme development).
+ * (recompiles on template mtime change — zero-friction theme development). A theme with a record
+ * has a cache of its own for each revision: an older version's files are not newer than the compiled.
  */
 final class TwigFactory
 {
@@ -34,7 +36,7 @@ final class TwigFactory
             $this->dbTemplates === null ? $fs : new RenderTemplateLoader($this->dbTemplates, $fs),
             [
                 'autoescape' => 'html',
-                'cache' => rtrim($this->cacheDir, '/') . '/' . $paths['name'],
+                'cache' => rtrim($this->cacheDir, '/') . '/' . $this->themes->cacheName(),
                 'auto_reload' => true,
                 'strict_variables' => false,
             ],
@@ -43,6 +45,7 @@ final class TwigFactory
         // theme artifact; the render re-binds per request (preview themes included).
         $this->extension->bindTheme($this->themes);
         $twig->addExtension($this->extension);
+        $twig->addExtension(new RenderDepthExtension());
         return $twig;
     }
 }

@@ -1,24 +1,30 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
 import { useQueryCache } from '@pinia/colada'
 import { qk } from '@/queries/keys'
 import { ApiError } from '@/api/errors'
 import { useNotify } from '@/composables/useNotify'
+import { useAppearanceChanges } from '@/composables/useAppearanceChanges'
+import { useThemeOutcome } from '@/composables/useThemeOutcome'
+import { useUnsavedNames } from '@/composables/useUnsaved'
+import { useTenantStore } from '@/stores/tenant'
 import {
-  cloneTheme,
   deleteTemplate,
   fetchTemplate,
   fetchTemplates,
   saveTemplate,
   violationsFrom,
   type PolicyViolation,
+  type TemplateDetail,
   type TemplateRow,
 } from '@/queries/templates'
 import TemplateEditor from './components/TemplateEditor.vue'
 import HistoryPanel from './components/HistoryPanel.vue'
+import DuplicateThemeDialog from './components/DuplicateThemeDialog.vue'
 
 const notify = useNotify()
+const tenant = useTenantStore()
 const theme = ref('')
 const themes = ref<string[]>([])
 const templates = ref<TemplateRow[]>([])
@@ -30,11 +36,53 @@ const origin = ref<string>('')
 const isReadOnly = ref(false)
 const readonlyReason = ref<string | null>(null)
 const violations = ref<PolicyViolation[]>([])
+/** Why the site may not use the text as it is stored. */
+const storedViolations = ref<PolicyViolation[]>([])
+/** Those of a save that was just refused are about the text as it is now. */
+const shownViolations = computed(() =>
+  violations.value.length > 0 ? violations.value : storedViolations.value,
+)
 /** What the last save advised without refusing it (custom values that will not apply). */
 const warnings = ref<string[]>([])
 const queryCache = useQueryCache()
 const saving = ref(false)
 const historyOpen = ref(false)
+
+/** The theme that the open template is of. A new one with every one opened. */
+const from = shallowRef({ theme: '' })
+/** The text as it is stored. */
+const stored = ref('')
+const sameLines = (text: string) => text.replace(/\r\n?/g, '\n')
+const isDirty = () =>
+  selectedPath.value !== null && sameLines(source.value) !== sameLines(stored.value)
+useUnsavedNames(() => (isDirty() ? [selectedPath.value!] : []))
+
+/** Answers to what was asked before the last of these are late, and dropped. */
+let openTurn = 0
+let listTurn = 0
+
+function show(path: string, theme: string, detail: TemplateDetail | null) {
+  selectedPath.value = path
+  from.value = { theme: theme || (detail?.theme ?? '') }
+  source.value = stored.value = detail?.source ?? ''
+  origin.value = detail?.origin ?? 'empty'
+  isReadOnly.value = detail?.readonly === true
+  readonlyReason.value = detail?.readonly_reason ?? null
+  violations.value = []
+  storedViolations.value = detail?.violations ?? []
+  warnings.value = []
+  saving.value = false
+  changed.value = null
+}
+
+function close() {
+  openTurn++
+  selectedPath.value = null
+  source.value = stored.value = ''
+  from.value = { theme: '' }
+  historyOpen.value = false
+  saving.value = false
+}
 
 const groups = computed(() => {
   const q = query.value.trim().toLowerCase()
@@ -52,32 +100,6 @@ const groups = computed(() => {
 /** The saved custom.css row, when one exists (drives the pinned entry's badge). */
 const customCssRow = computed(() => templates.value.find((t) => t.path === 'custom.css'))
 
-/** Open custom.css: a 404 (never saved) is the EMPTY state, not an error. */
-async function openCustomCss() {
-  try {
-    const detail = await fetchTemplate('custom.css', theme.value)
-    selectedPath.value = 'custom.css'
-    source.value = detail.source
-    origin.value = detail.origin
-    isReadOnly.value = false
-    readonlyReason.value = null
-    violations.value = []
-    warnings.value = []
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 404) {
-      selectedPath.value = 'custom.css'
-      source.value = ''
-      origin.value = 'empty'
-      isReadOnly.value = false
-      readonlyReason.value = null
-      violations.value = []
-      warnings.value = []
-      return
-    }
-    notify.error(err, "Couldn't load custom.css")
-  }
-}
-
 /** Searching force-opens matching folders; otherwise the user's toggle state rules. */
 const searching = computed(() => query.value.trim() !== '')
 
@@ -90,57 +112,133 @@ function fileName(path: string, family: string): string {
 async function switchTheme(next: string) {
   if (next === theme.value) return
   theme.value = next
-  selectedPath.value = null
-  source.value = ''
+  close()
   await loadList()
 }
 
-// Clone-theme: server-side copy of the CURRENT theme into themes/{name}/.
+// Duplicate: a server-side copy of the CURRENT theme into themes/{name}/, which is edited next.
 const cloneOpen = ref(false)
-const cloneName = ref('')
-const cloning = ref(false)
+/** Not for whoever may not change the themes that every workspace uses; an older answer does not say. */
+const mayDuplicate = ref(true)
 
-async function submitClone() {
-  const name = cloneName.value.trim()
-  if (name === '') return
-  cloning.value = true
-  try {
-    const result = await cloneTheme(name, theme.value)
-    themes.value = result.themes
-    cloneOpen.value = false
-    cloneName.value = ''
-    notify.success(`Theme “${result.theme}” created`, 'You are now editing the new theme.')
-    await switchTheme(result.theme)
-  } catch (err) {
-    notify.error(err, "Couldn't create the theme")
-  } finally {
-    cloning.value = false
-  }
+/** Nobody can tell whether a theme was made here, or somebody else made it. */
+async function onStale() {
+  themeOutcome.changed(true)
+  await loadList()
+}
+
+async function onDuplicated(made: { theme: string; themes: string[]; live: boolean }) {
+  themes.value = made.themes
+  themeOutcome.changed(made.live)
+  notify.success(
+    `Theme “${made.theme}” created`,
+    made.live ? 'It is live now, and you are editing it.' : 'You are now editing the new theme.',
+  )
+  await switchTheme(made.theme)
 }
 
 async function loadList() {
+  const mine = ++listTurn
   try {
     const result = await fetchTemplates(theme.value)
+    if (mine !== listTurn) return
     theme.value = result.theme
     themes.value = result.themes ?? []
     templates.value = result.templates
+    mayDuplicate.value = result.manage?.allowed !== false
   } catch (err) {
-    notify.error(err, "Couldn't load templates")
+    if (mine === listTurn) notify.error(err, "Couldn't load templates")
+  }
+}
+
+/** The theme that was deleted while a template of it was being edited here. */
+const goneTheme = ref('')
+
+/** The themes were changed in another tab. What is being typed here stays, whatever became of its theme. */
+async function readThemesAgain() {
+  if (theme.value === '') return
+  const was = theme.value
+  const mine = ++listTurn
+  try {
+    const result = await fetchTemplates(was).catch((err: unknown) => {
+      // It is gone; the live one is there.
+      if (err instanceof ApiError && err.status === 404) return fetchTemplates('')
+      throw err
+    })
+    if (mine !== listTurn) return
+    themes.value = result.themes ?? []
+    goneTheme.value = result.theme !== was && isDirty() ? was : ''
+    if (goneTheme.value !== '') return
+    if (result.theme !== was) close()
+    theme.value = result.theme
+    templates.value = result.templates
+    await readOpenAgain(mine)
+  } catch {
+    // Nothing was asked for here. The next thing that is opened says what is wrong.
+  }
+}
+const appearanceChanges = useAppearanceChanges()
+const themeOutcome = useThemeOutcome(appearanceChanges)
+appearanceChanges.onChange((change) => {
+  if (change.kind === 'themes') void readThemesAgain()
+})
+
+/** Null: custom.css that was never saved, which is empty and no error. */
+async function read(path: string, of: string): Promise<TemplateDetail | null> {
+  if (path !== 'custom.css') return fetchTemplate(path, of)
+  try {
+    return { ...(await fetchTemplate(path, of)), readonly: false }
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null
+    throw err
   }
 }
 
 async function open(path: string) {
+  const mine = ++openTurn
+  const asked = theme.value
   try {
-    const detail = await fetchTemplate(path, theme.value)
-    selectedPath.value = path
-    source.value = detail.source
-    origin.value = detail.origin
-    isReadOnly.value = detail.readonly === true
-    readonlyReason.value = detail.readonly_reason ?? null
-    violations.value = []
-    warnings.value = []
+    const detail = await read(path, asked)
+    if (mine === openTurn) show(path, asked, detail)
   } catch (err) {
-    notify.error(err, "Couldn't load template")
+    if (mine !== openTurn) return
+    notify.error(err, path === 'custom.css' ? "Couldn't load custom.css" : "Couldn't load template")
+  }
+}
+
+// ── The open template, changed by somebody else ────────────────────────────────────────────────
+/** What is stored now, where that is not what was opened, and something was typed. */
+const changed = shallowRef<{
+  now: TemplateDetail | null
+  /** A Save was not made because of it. */
+  stopped: boolean
+  /** The theme has no such template any more. */
+  gone?: boolean
+} | null>(null)
+/** Another editor for another text of the same template: its Undo must not bring back the one before. */
+const edition = ref(0)
+const textOf = (detail: TemplateDetail | null) => sameLines(detail?.source ?? '')
+
+function openNew(now: TemplateDetail | null): void {
+  if (textOf(now) !== sameLines(source.value)) edition.value++
+  show(selectedPath.value!, from.value.theme, now)
+}
+
+/** @param turn of the list that this goes with: whatever reads or saves after it knows better */
+async function readOpenAgain(turn: number): Promise<void> {
+  const path = selectedPath.value
+  const mine = from.value
+  const isLate = () => turn !== listTurn || mine !== from.value || saving.value
+  if (path === null || isLate()) return
+  try {
+    const now = await read(path, mine.theme)
+    if (isLate()) return
+    if (!isDirty() || textOf(now) === sameLines(source.value)) openNew(now)
+    else changed.value = textOf(now) === sameLines(stored.value) ? null : { now, stopped: false }
+  } catch (err) {
+    if (isLate() || !(err instanceof ApiError) || err.status !== 404) return
+    if (isDirty()) changed.value = { now: null, stopped: false, gone: true }
+    else close()
   }
 }
 
@@ -162,46 +260,67 @@ const editorLanguage = computed<'twig' | 'css' | 'json' | 'javascript'>(() => {
   return 'twig'
 })
 
-async function save() {
-  if (!selectedPath.value || isReadOnly.value) return
+/**
+ * Another browser says nothing of what it changed, so what is stored is looked at first.
+ *
+ * @param over the text that this one may take the place of
+ */
+async function save(over = stored.value) {
+  const path = selectedPath.value
+  if (path === null || isReadOnly.value) return
+  const mine = from.value
+  const text = source.value
   saving.value = true
   violations.value = []
   warnings.value = []
   try {
-    const saved = await saveTemplate(selectedPath.value, source.value, theme.value)
-    warnings.value = saved.warnings ?? []
+    // Where it cannot be read, it is saved all the same.
+    const now = await read(path, mine.theme).catch(() => undefined)
+    if (now !== undefined && ![over, text].some((known) => sameLines(known) === textOf(now))) {
+      if (mine === from.value) changed.value = { now, stopped: true }
+      else notify.error(new Error('It was changed since you opened it.'), `${path} was not saved`)
+      return
+    }
+    const saved = await saveTemplate(path, text, mine.theme)
+    if (mine === from.value) {
+      changed.value = null
+      warnings.value = saved.warnings ?? []
+      origin.value = 'db'
+      stored.value = text
+      storedViolations.value = []
+    }
     notify.success('Template saved — live now')
-    origin.value = 'db'
     // Which targets a block offers Custom on follows its template.
     void queryCache.invalidateQueries({ key: qk.blockTypes() })
     await loadList()
   } catch (err) {
     const errs = violationsFrom(err)
-    if (err instanceof ApiError && err.status === 422 && errs.length > 0) {
+    if (mine === from.value && err instanceof ApiError && err.status === 422 && errs.length > 0) {
       violations.value = errs
     } else {
       notify.error(err, "Couldn't save template")
     }
   } finally {
-    saving.value = false
+    if (mine === from.value) saving.value = false
   }
 }
 
 async function removeOverride() {
   if (!selectedPath.value) return
+  const mine = from.value
   try {
-    await deleteTemplate(selectedPath.value, theme.value)
-    notify.success('Override removed — filesystem template is live')
-    await loadList()
-    await open(selectedPath.value)
+    await deleteTemplate(selectedPath.value, mine.theme)
+    await reopen('Override removed — filesystem template is live', mine)
   } catch (err) {
     notify.error(err, "Couldn't delete the override")
   }
 }
 
-async function reopenAfterRestore() {
+/** Something else of the template is live now: show it. */
+async function reopen(what: string, mine = from.value) {
+  notify.success(what)
   await loadList()
-  if (selectedPath.value) await open(selectedPath.value)
+  if (selectedPath.value && mine === from.value) await open(selectedPath.value)
 }
 
 // Void handler for UButton's typed onClick — an inline assignment returns a value.
@@ -213,6 +332,7 @@ function openHistory(): void {
 // block template that does not exist yet comes back as a starter, which saving creates.
 const route = useRoute()
 onMounted(async () => {
+  await tenant.ensureLoaded()
   await loadList()
   if (typeof route.query.path === 'string' && route.query.path !== '') {
     await open(route.query.path)
@@ -243,6 +363,8 @@ onMounted(async () => {
               @update:model-value="switchTheme($event as string)"
             />
             <UButton
+              v-if="mayDuplicate"
+              :disabled="theme === ''"
               size="sm"
               variant="ghost"
               color="neutral"
@@ -268,7 +390,7 @@ onMounted(async () => {
                 class="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-sm hover:bg-elevated"
                 :class="{ 'bg-elevated': selectedPath === 'custom.css' }"
                 data-test="template-item-custom.css"
-                @click="openCustomCss()"
+                @click="open('custom.css')"
               >
                 <UIcon name="i-lucide-paintbrush" class="size-4 shrink-0 text-muted" />
                 <span class="min-w-0 flex-1 truncate">custom.css</span>
@@ -380,10 +502,55 @@ onMounted(async () => {
               :loading="saving"
               icon="i-lucide-save"
               label="Save"
-              @click="save"
+              @click="() => save()"
             />
           </div>
 
+          <div
+            v-if="changed"
+            role="alert"
+            class="flex flex-wrap items-center gap-2 text-sm text-warning"
+            data-test="template-changed"
+          >
+            <span class="wrap-anywhere">{{
+              changed.gone
+                ? 'The theme was changed and has no such template any more: your text is based on an earlier version.'
+                : changed.stopped
+                  ? 'This template was changed since you opened it, so your text was not saved.'
+                  : 'This template was changed since you opened it: your text is based on an earlier version.'
+            }}</span>
+            <template v-if="!changed.gone">
+              <UButton
+                v-if="changed.stopped"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                label="Save anyway"
+                :disabled="saving"
+                data-test="save-anyway"
+                @click="() => save(changed!.now?.source ?? '')"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                label="Open the new one"
+                :disabled="saving"
+                data-test="open-new"
+                @click="() => openNew(changed!.now)"
+              />
+            </template>
+          </div>
+
+          <p
+            v-if="goneTheme !== '' && from.theme === goneTheme"
+            role="alert"
+            class="text-sm text-error wrap-anywhere"
+            data-test="theme-gone"
+          >
+            The theme “{{ goneTheme }}” was deleted, so this cannot be saved. Copy what you need,
+            then choose another theme.
+          </p>
           <p
             v-if="isReadOnly && readonlyReason"
             class="text-xs text-muted"
@@ -426,21 +593,33 @@ onMounted(async () => {
 
           <!-- Only THIS region scrolls: the file header and notes above stay fixed. -->
           <div class="min-h-0 flex-1 space-y-3 overflow-y-auto">
-            <!-- Keyed by language+mode: the editor builds its CodeMirror extensions
-                 once at mount, so language/readonly switches must remount it. -->
+            <!-- An editor for each template: Undo must not bring back the text of the one before. By mode
+                 as well, which the editor reads only when it is mounted, as it does the language. -->
             <TemplateEditor
-              :key="`${editorLanguage}-${isReadOnly ? 'ro' : 'rw'}`"
+              :key="`${selectedPath}-${isReadOnly ? 'ro' : 'rw'}-${edition}`"
               v-model="source"
               :language="editorLanguage"
               :readonly="isReadOnly"
             />
 
+            <p
+              v-if="storedViolations.length"
+              class="text-sm text-error"
+              role="status"
+              data-test="not-used"
+            >
+              The site may not be using this edit. Correct these lines and save:
+            </p>
             <ul
-              v-if="violations.length"
+              v-if="shownViolations.length"
               class="space-y-1 text-sm text-error"
               data-test="violations"
             >
-              <li v-for="v in violations" :key="`${v.line}-${v.message}`" data-test="violation">
+              <li
+                v-for="v in shownViolations"
+                :key="`${v.line}-${v.message}`"
+                data-test="violation"
+              >
                 Line {{ v.line }}: {{ v.message }}
               </li>
             </ul>
@@ -460,53 +639,21 @@ onMounted(async () => {
 
           <HistoryPanel
             v-model:open="historyOpen"
-            :theme="theme"
+            :theme="from.theme"
             :path="selectedPath"
-            @restored="reopenAfterRestore"
+            @restored="reopen('Version restored — live now')"
           />
         </main>
         <main v-else class="grid flex-1 place-items-center text-sm text-muted">
           Select a template to view or override it.
         </main>
 
-        <UModal v-model:open="cloneOpen" title="Duplicate theme">
-          <template #body>
-            <div class="space-y-3">
-              <p class="text-sm text-muted">
-                Copies “{{ theme }}” (templates, assets, theme.json) into a new
-                <code>themes/{name}</code> directory you can edit independently.
-              </p>
-              <UFormField
-                label="New theme name"
-                description="Lowercase letters/digits, dashes or underscores."
-              >
-                <UInput
-                  v-model="cloneName"
-                  placeholder="my-theme"
-                  class="w-full"
-                  data-test="clone-theme-name"
-                  @keyup.enter="submitClone"
-                />
-              </UFormField>
-              <div class="flex justify-end gap-2">
-                <UButton
-                  variant="ghost"
-                  color="neutral"
-                  label="Cancel"
-                  @click="cloneOpen = false"
-                />
-                <UButton
-                  :loading="cloning"
-                  :disabled="cloneName.trim() === ''"
-                  icon="i-lucide-copy-plus"
-                  label="Create theme"
-                  data-test="clone-theme-submit"
-                  @click="submitClone"
-                />
-              </div>
-            </div>
-          </template>
-        </UModal>
+        <DuplicateThemeDialog
+          v-model:open="cloneOpen"
+          :from="theme"
+          @created="onDuplicated"
+          @stale="onStale"
+        />
       </div>
     </template>
   </UDashboardPanel>

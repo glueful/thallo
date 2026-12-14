@@ -36,8 +36,120 @@ Press a card to choose it, or move the choice with the arrow keys. A chosen them
 live one says **Chosen — Save to make it live**, and the preview switches to it. The tab is absent
 on an install whose renderer serves no theme list, and Appearance then opens on **Colours**.
 
+**Save** is refused when a template you changed in the Theme editor for that theme needs a file the
+theme does not have. The message under the cards names the template and what it is missing. Correct
+the template, or delete your change, and save again.
+
 What a theme is, and how to make one: [themes](../concepts/04-themes.md) and
 [make your own theme](13-make-a-theme.md).
+
+## Upload a theme
+
+You have the theme as a `.zip` file, from its author or from another Thallo site. Besides what opens
+this page, you need the **Manage templates** permission. On an install with [workspaces](../concepts/08-workspaces.md#who-may-change-the-themes)
+you must also be allowed to open every workspace. Without these there is no **Upload theme** button.
+
+1. On the **Theme** tab, press **Upload theme** and choose the zip. The dialog says how large it may
+   be. Thallo then checks the theme, which can take half a minute, and shows what it is: its picture,
+   its author, and how many templates, stylesheets and fonts it has. Nothing is installed yet.
+2. If the theme has problems, you get a list of them, each with its file and line, and no **Install**
+   button. Send the list to the theme's author, or press **Choose another zip**.
+3. Look at **Folder name**, the theme's name on the server. Change it if another theme has that name
+   already. To put a newer version in the place of a theme you have, use
+   [**Replace…** in its menu](#replace-a-theme-with-a-newer-version) instead.
+4. Read what the theme runs in your visitors' browsers. The list is what Thallo could find, and there
+   may be more. Tick **I trust where this theme came from.** only if you do:
+   [what a theme can do](../operations/06-security.md#what-a-theme-can-do) says why it matters.
+5. Press **Install**. The theme gets a card like the others. Press the card to see the theme in the
+   preview, and **Save** to make it live.
+
+**A name that is in use goes live at once.** Your site may already be set to use a theme of that name,
+one that was removed, for example. The dialog then says where, and asks you to tick **Make it live
+on: …** as well. The button reads **Install and make live**, and visitors get the theme without a
+**Save**. To look at the theme first, give it another folder name.
+
+Templates that were changed in the Theme editor under the same name are used in place of the new
+theme's own. The dialog lists them. If one of them cannot work with the new theme, and the theme would
+be live with it, the theme is not installed under that name.
+
+An upload waits for an hour. After that, upload the zip again.
+
+If **Upload theme** is greyed out, the server does not let the site add themes. The reason is beside
+the button, with the command that installs the zip in a terminal instead. Whoever runs the server finds
+both in [themes on the server](../production.md#themes-on-the-server).
+
+## Download a theme
+
+Download a theme to keep a copy, to change it on your own computer, or to use it on another site. This
+too needs the **Manage templates** permission.
+
+1. Press the button with three dots on the theme's card, and choose **Download…**.
+2. Leave **With the changes made in the Theme editor** ticked to get the theme as your site shows it.
+   Without it you get the files as they are on the server.
+3. Read what the dialog says. **Not in the zip** lists what is left out, such as `custom.css`, which
+   belongs to your site and not to the theme. If another site would refuse the zip, the dialog says
+   why, and you can still press **Download anyway**.
+4. Press **Download**.
+
+The zip holds the theme alone: no pages, no images from the media library, and nothing you chose on
+this page. To install a copy of the default theme, give it another folder name, because `default` is
+taken.
+
+## Replace a theme with a newer version
+
+The author of your theme made a new version, or you changed it on your own computer. This takes what an
+upload takes: the **Manage templates** permission, and with workspaces also access to every workspace.
+
+1. Press the three dots on the theme's card, choose **Replace…**, and choose the zip.
+2. Read the review, which is like that of an upload. If the zip says it is another theme, the dialog
+   tells you so: go on only if that is what you want.
+3. Tick **I trust where this theme came from.** If the theme is live, tick **Make it live on: …** too:
+   visitors get the new version at once, without a **Save**. To look at it first, install the zip under
+   another folder name with **Upload theme**.
+4. Press **Replace theme**, or **Replace live theme**.
+
+**What stays.** The version you had is kept, so that you can go back to it. Only one is kept: an
+older one goes about an hour after it was replaced, at the next theme change. What you changed in the
+Theme editor stays too, and is used in place of the new version's own templates. The dialog lists those
+files. If one of them cannot work with the new version, and a live site needs it, the theme is not
+replaced, and the dialog names the file. Correct it in the Theme editor, or remove your change, and
+replace again.
+
+**A folder you copied to the server yourself** is not changed. It stays in `themes/`, but the site uses
+the new version instead, and the card says so.
+
+## Go back to the previous version
+
+Press the three dots on the card and choose **Restore previous**. It is there once a theme was replaced.
+If the theme is live, tick **Make it live on: …** first, because visitors see the previous version at
+once.
+
+Restoring swaps the two versions, so **Restore previous** again takes you back to the newer one. What you
+changed in the Theme editor stays, as with a replacement. If the version before was a folder you copied
+to the server yourself, the site uses that folder again, and you can change its files.
+
+## Delete a theme
+
+**Deleting is for good.** It takes every version of the theme, the previous one too, and the folder with
+that name in `themes/`, if you copied one there. Where that folder is a link, only the link goes, never
+what it leads to.
+
+1. Press the three dots on the card and choose **Delete…**.
+2. Press **Download it first…** if you may want the theme again.
+3. Read what else happens, and press **Delete theme**.
+
+A theme in use cannot be deleted, and the dialog says what uses it: a site that chose it or shows it,
+the `RENDER_THEME` setting on the server, or another theme with a link into its folder. Change that
+first. The default theme cannot be replaced or deleted.
+
+What you changed in the Theme editor for the theme is switched off, and its history stays. A
+[workspace](../concepts/08-workspaces.md) that is suspended does not keep a theme from being deleted: the
+dialog names it, and once it is active again it shows the `RENDER_THEME` theme, or the default one.
+
+Some files may stay on the server for a while, because a page is still reading them, for example, or the
+site may not remove them. The dialog says so, and a later change of a theme tries again.
+
+If your project's code has the theme's folder, the next deploy brings the theme back. Remove it there too.
 
 ## Set the accent and neutral colours
 

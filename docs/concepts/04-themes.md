@@ -32,9 +32,31 @@ that is not there, fails to load, cannot be switched to, and is reported by
 in the admin: `title`, `description`, `author`, `tags`, `screenshot` and `colors`. A wrong value
 there is left off the card rather than treated as an error.
 
-A site's own themes live in `themes/` at the root of the project, one folder each. The default
-theme lives inside the pack; you never edit it, and you never need to copy all of it — see
+A site's own themes live in `themes/` at the root of the project. They get there in three ways:
+
+- **You copy a folder there**, with your deploy for example. It is `themes/{name}/`, and you change its
+  files whenever you like.
+- **You duplicate a theme**, in the Theme editor or in a terminal. The copy is a `themes/{name}/`
+  folder too.
+- **You install a zip**, [on the Appearance page](../guides/01-appearance.md#upload-a-theme) or
+  [in a terminal](../guides/13-make-a-theme.md#install-a-theme-in-a-terminal). The theme is kept in
+  `themes/.installed/`, where you change nothing. You choose it, and edit its templates in the Theme
+  editor, like any other theme.
+
+**One name, one theme.** When you [replace](../guides/01-appearance.md#replace-a-theme-with-a-newer-version)
+a theme that you copied there, the new version is an installed one. The site uses that, and
+your folder `themes/{name}/` stays on the server without being used. What you change in it shows nowhere
+until you go back with **Restore previous**.
+
+**To remove a theme**, of whichever kind, [delete it](../guides/01-appearance.md#delete-a-theme) on the
+Appearance page or with `php glueful render:theme:delete`. If a deploy brings the folder, take it out of
+your project as well, or it comes back.
+
+The default theme lives inside the pack; you never edit it, and you never need to copy all of it — see
 [make your own theme](../guides/13-make-a-theme.md).
+
+A theme can run code in your visitors' browsers, so install one only if you trust where it came from:
+[what a theme can do](../operations/06-security.md#what-a-theme-can-do).
 
 ## Which template renders which page
 
@@ -131,14 +153,20 @@ and the site serves its light tokens to everyone.
 
 ## Choosing the theme
 
-**Site › Appearance** lists every theme as a card — the default first, then each folder under
-`themes/` that loads. Pick one and press **Save**; the next page view uses it.
+**Site › Appearance** lists every theme as a card — the default first, then each of the site's own
+that loads. Pick one and press **Save**; the next page view uses it.
 
 A folder becomes a card only when it holds `templates/` and a `theme.json` whose vocabulary is
-complete and whose stylesheets exist. A folder that fails any of that is not offered, which is
-how a half-finished theme stays off the live site.
+complete and whose `settings` are valid. Its stylesheets must exist and, while the page cache is
+on, hold nothing the build refuses. A folder that fails any of that is not offered, which is how a
+half-finished theme stays off the live site; `php glueful render:theme:check <name>` says what is
+wrong with it.
 
 `RENDER_THEME` in `.env` names the theme to use when nothing has been chosen in the admin. The
 saved choice wins over it, and both fall back to `default`.
+
+A site can be set to a name that has no theme: `RENDER_THEME` may hold any name, and the chosen theme
+may have been removed from the server. A theme that then gets that name is live at once, so installing
+or duplicating one says so first and asks.
 
 Next: [make your own theme](../guides/13-make-a-theme.md), which starts from the default one.

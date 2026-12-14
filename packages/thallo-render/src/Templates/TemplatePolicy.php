@@ -26,7 +26,9 @@ final class TemplatePolicy
      * runs only when a template compiles — without this, a template compiled under an
      * older, looser policy would keep executing after a tightening. BUMP THIS ON EVERY
      * allowlist or enforcement change (tags/filters/functions/tests/node classes/
-     * linter rules); the next render then recompiles — and re-lints — everything.
+     * linter rules), one that only allows more as well: that an edit was refused is
+     * remembered under this number, and the theme's file is compiled in its place. The next
+     * render then recompiles — and re-lints — everything.
      */
     // bumped: form_render joined the function allowlist (form-block spec §4)
     // bumped: runtime_script joined the function allowlist (theme-runtime spec §2.3)
@@ -39,7 +41,7 @@ final class TemplatePolicy
     //         media_image gated behind normalizeWidths()), while range()/RangeBinary are denied
     //         to prevent pre-call unbounded allocation. Every shipped template round-trips through the
     //         editor (exception-free lint gate).
-    // NOT bumped — vocabulary alignment (admin-contributed-templates task 7, gate-audit
+    // not bumped at the time, and would be now — vocabulary alignment (admin-contributed-templates task 7, gate-audit
     //         amendment): the exception-free lint gate's dry run (33 failures) found sanctioned
     //         template vocabulary the v17 policy never listed — editable_text/style_hook (already
     //         wired as filters, just missing from FILTERS), and macro/import (constrained below to
@@ -47,15 +49,13 @@ final class TemplatePolicy
     //         hex_color/numeric_clamp are NEW bounded PHP helpers that replace the two |matches
     //         regex checks blocks/style.twig used directly — MatchesBinary/`matches` stays DENIED
     //         (ReDoS posture); the patterns now live in PHP, bound to one call site each, never in
-    //         template source. This widens v17's own vocabulary to match what already shipped; it
-    //         does not loosen anything previously enforced, so compiled caches keyed on v17 are
-    //         still valid — no recompile is required.
+    //         template source. This widens v17's own vocabulary to match what already shipped.
+    //         What was compiled stayed valid, but a refusal was not remembered then; it is now.
     // bumped: block_script joined the allowlist (modern-blocks spec §1 — closed-catalog per-block asset emission)
-    // NOT bumped — vocabulary widening (animated-text follow-up, 2026-08-02): br_tokens
+    // not bumped at the time, and would be now — vocabulary widening (animated-text follow-up, 2026-08-02): br_tokens
     //         joined FILTERS — a bounded PHP helper (same family as hex_color/numeric_clamp)
     //         that turns the literal author-typed tokens <br>/<br/>/<br /> into real breaks
-    //         AFTER escaping; no regex, no |raw, nothing previously enforced is loosened,
-    //         so caches keyed on v18 stay valid.
+    //         AFTER escaping; no regex, no |raw. The same holds: widening bumps as well.
     // bumped: plan_checkout_url joined the function allowlist (pricing-bridge spec §5.4 —
     //         the pricing_plan block's soft-bound admin-billing deep-link resolver; the
     //         regex re-validation lives in PHP, bound to this one call site, never in
@@ -88,7 +88,8 @@ final class TemplatePolicy
     //         Social links block's Icon section — a part declared `children: true`).
     // bumped: style_element joined the function allowlist (custom style values spec §3.4 — an
     //         element's classes and custom-length variables written together).
-    public const CACHE_VERSION = 33;
+    // bumped: the sort filter takes no argument any more (FILTERS_WITHOUT_ARGUMENT below).
+    public const CACHE_VERSION = 34;
 
     public const TAGS = ['if', 'for', 'set', 'block', 'extends', 'include', 'verbatim', 'macro', 'import'];
 
@@ -99,6 +100,14 @@ final class TemplatePolicy
         'replace', 'reverse', 'round', 'safe_html', 'safe_url', 'slice', 'sort', 'split',
         'striptags', 'title', 'trim', 'upper', 'url_encode',
     ];
+
+    /**
+     * Allowed only as they stand: the argument they can take is a function to call, and what a
+     * template may call is this policy's to say. Arrow functions stay out for the same reason.
+     *
+     * @var list<string>
+     */
+    public const FILTERS_WITHOUT_ARGUMENT = ['sort'];
 
     public const FUNCTIONS = [
         'menu', 'path', 'asset', 'facets', 'blocks', 'media', 'site_logo', 'site_logo_image', 'video_embed', 'icon',

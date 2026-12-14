@@ -17,8 +17,6 @@ const { tenantStore } = vi.hoisted(() => {
   return { tenantStore: store }
 })
 vi.mock('@/stores/tenant', () => ({ useTenantStore: () => tenantStore }))
-const accessStore = { reset: vi.fn(), refresh: vi.fn().mockResolvedValue(undefined) }
-vi.mock('@/stores/tenancyAccess', () => ({ useTenancyAccessStore: () => accessStore }))
 vi.mock('@/queries/tenants', () => ({
   fetchMyTenants: vi.fn().mockResolvedValue([]),
 }))
@@ -41,8 +39,6 @@ describe('TenantSwitcher', () => {
     tenantStore.selectedUuid = null
     tenantStore.select.mockClear()
     tenantStore.setOperatorMode.mockClear()
-    accessStore.reset.mockClear()
-    accessStore.refresh.mockClear()
   })
 
   it('renders multiple tenant choices', async () => {
@@ -71,25 +67,6 @@ describe('TenantSwitcher', () => {
     })
 
     expect(wrapper.find('[data-testid="tenant-switcher"]').exists()).toBe(false)
-    wrapper.unmount()
-  })
-
-  it('opens the actual selector and refreshes access when switching is required', async () => {
-    tenantStore.tenants = [
-      { uuid: 'tenant000001', slug: 'alpha', name: 'Alpha', status: 'active' },
-      { uuid: 'tenant000002', slug: 'beta', name: 'Beta', status: 'active' },
-    ]
-    const wrapper = mount(TenantSwitcher, {
-      global: { stubs },
-    })
-
-    window.dispatchEvent(new CustomEvent('tenant-switch-required'))
-    await wrapper.vm.$nextTick()
-
-    expect(tenantStore.setOperatorMode).toHaveBeenCalledWith(false)
-    expect(accessStore.reset).toHaveBeenCalled()
-    expect(accessStore.refresh).toHaveBeenCalled()
-    expect(wrapper.find('[data-switcher-open="true"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

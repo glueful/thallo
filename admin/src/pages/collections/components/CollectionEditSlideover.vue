@@ -15,6 +15,8 @@ import { useNotify } from '@/composables/useNotify'
 import FieldCard from './FieldCard.vue'
 import DropConfirmModal from './DropConfirmModal.vue'
 import ScopesPanel from '../[name]/components/ScopesPanel.vue'
+import NotLoaded from '@/components/NotLoaded.vue'
+import { useUnsavedForm } from '@/composables/useUnsaved'
 
 const props = defineProps<{ open: boolean; name: string }>()
 const emit = defineEmits<{
@@ -35,7 +37,7 @@ const {
   remove,
 } = useCollectionMutations()
 
-const { data: collection } = useCollection(computed(() => props.name))
+const { data: collection, status } = useCollection(computed(() => props.name))
 
 let seq = 0
 interface FieldRow {
@@ -70,6 +72,15 @@ const access = reactive<{ read: AccessLevel; write: AccessLevel; delete: AccessL
   write: 'scoped',
   delete: 'scoped',
 })
+
+// Only while it is open: closing it is how its edits are dropped.
+const edits = useUnsavedForm(
+  () => props.name,
+  () =>
+    props.open
+      ? [fields.value.map(({ open: _, ...field }) => field), droppedNames.value, access]
+      : null,
+)
 
 function buildFields(col: Collection): FieldRow[] {
   const rows: FieldRow[] = [
@@ -110,6 +121,7 @@ watch(
     access.read = col.accessPolicy.read
     access.write = col.accessPolicy.write
     access.delete = col.accessPolicy.delete
+    edits.kept()
   },
   { immediate: true },
 )
@@ -353,6 +365,7 @@ const menuItems = [
 
     <template #footer>
       <div class="flex w-full items-center justify-end gap-2">
+        <NotLoaded v-if="status === 'error' && !collection" what="This collection" />
         <UButton
           color="neutral"
           variant="ghost"
@@ -360,7 +373,7 @@ const menuItems = [
           :disabled="saving"
           @click="emit('update:open', false)"
         />
-        <UButton label="Save changes" :loading="saving" @click="onSave" />
+        <UButton label="Save changes" :loading="saving" :disabled="!collection" @click="onSave" />
       </div>
     </template>
   </USlideover>

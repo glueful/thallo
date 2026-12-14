@@ -49,7 +49,24 @@ What is proven, in Chromium:
   preset as one thing; a preset too deep for its destination is offered disabled with its reason;
   content arriving consumes the offer, and a later choice commits nothing.
 
-Two of these drive the editor through the page's own test hooks rather than the stage. The stage
+- `theme-upload` — a theme goes out and comes back, with nothing captured: the Appearance page
+  downloads the default theme with a change made in the Theme editor, uploads the zip, installs it
+  under a free name, chooses it, sees it in the preview and saves; the site then shows it. Then the
+  live theme is replaced with a newer zip, which the site shows at once, and put back; it cannot be
+  deleted while it is live, and goes once the default theme is.
+
+- `workspace-switch` — a site with two workspaces, with made-up answers: on each page that saves
+  something of a workspace, another one is selected by hand, with and without edits, and the workspace
+  is lost. Nothing is ever written to the other workspace, edits are asked about or kept on the
+  screen, and the page starts afresh.
+
+`theme-upload` is the one proof with a site behind it. It starts `scripts/theme-upload-proof`, which
+serves this checkout with PHP's own web server on port 4794 (`THEME_PROOF_PORT`) against the test
+database, makes the user who signs in, and takes everything away when the proof ends: the theme in
+`themes/`, the user, the key and the rows. It clears the test database as the integration suite
+does, so never run the two at once. It needs `php` on the path with the `zip` extension.
+
+Two of the others drive the editor through the page's own test hooks rather than the stage. The stage
 here is the page captured at fixture-build time and an apply is answered with no fragments, so it
 never re-renders: a container inserted during a proof has no tiles there to click, and a mode
 switch changes no geometry. What the stage itself does with an offer, and what a mode change does

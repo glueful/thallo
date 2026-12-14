@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Templates;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\SyncsBlockStyleDeclarations;
 use Thallo\Render\Templates\TemplateLinter;
+use Thallo\Render\Templates\TemplateWords;
+use Twig\Node\Node;
 
 final class TemplateLinterTest extends AppTestCase
 {
@@ -46,6 +49,51 @@ final class TemplateLinterTest extends AppTestCase
         self::assertSame([], $this->linter()->lint($source));
     }
 
+    /** @return iterable<string, array{string, list<string>}> a template, and all that is said of it */
+    public static function refusedWords(): iterable
+    {
+        $arrow = 'Arrow functions (x => ...) are not allowed.';
+        $set = 'Operator "=" is not allowed. Use {% set name = value %}.';
+        yield 'raw' => ['{{ a|raw }}', ['Filter "raw" is not allowed.']];
+        yield 'map' => ['{{ a|map(x => x) }}', ['Filter "map" is not allowed.', $arrow]];
+        yield 'two names' => ['{{ a|map((x, y) => x) }}', ['Filter "map" is not allowed.', $arrow]];
+        yield 'matches' => ['{{ a matches "/x/" }}', ['Operator "matches" is not allowed.']];
+        yield 'has some' => ['{{ a has some x => x }}', ['Operator "has some" is not allowed.', $arrow]];
+        yield 'has every' => ['{{ a has every x => x }}', ['Operator "has every" is not allowed.', $arrow]];
+        yield 'range' => ['{{ 1..3 }}', ['Operator ".." is not allowed.']];
+        yield 'spread' => ['{{ [...a] }}', ['Operator "..." is not allowed.']];
+        yield 'assignment' => ['{{ a = 1 }}', [$set]];
+        yield 'assignment to a list' => ['{% do [a, b] = c %}', ['Tag "do" is not allowed.', $set]];
+        yield 'assignment to a mapping' => ['{% do {a} = c %}', ['Tag "do" is not allowed.', $set]];
+        yield 'constant test' => ['{{ a is constant("X") }}', ['Test "constant" is not allowed.']];
+        yield 'enum' => ['{{ enum("X") }}', ['Function "enum" is not allowed.']];
+        yield 'enum_cases' => ['{{ enum_cases("X") }}', ['Function "enum_cases" is not allowed.']];
+        yield 'flush' => ['{% flush %}', ['Tag "flush" is not allowed.']];
+        yield 'embed' => ['{% embed "a.twig" %}{% endembed %}', ['Tag "embed" is not allowed.']];
+        yield 'with' => ['{% with {a: 1} %}x{% endwith %}', ['Tag "with" is not allowed.']];
+        yield 'autoescape' => [
+            '{% autoescape false %}{{ a }}{% endautoescape %}',
+            ['Tag "autoescape" is not allowed.'],
+        ];
+        yield 'deprecated' => ['{% deprecated "x" %}', ['Tag "deprecated" is not allowed.']];
+        yield 'types' => ['{% types {a: "string"} %}', ['Tag "types" is not allowed.']];
+    }
+
+    /** @param list<string> $words */
+    #[DataProvider('refusedWords')]
+    public function testWhatIsRefusedIsNamedAsItsAuthorWroteIt(string $source, array $words): void
+    {
+        self::assertSame($words, array_column($this->linter()->lint($source), 'message'));
+    }
+
+    /** What a later Twig may have. */
+    public function testAConstructNobodyHasNamedIsSaidPlainly(): void
+    {
+        $said = TemplateWords::refusing(new class extends Node {
+        });
+        self::assertSame('Something on this line is not allowed in a template.', $said);
+    }
+
     public function testDeniedConstructsEachViolateWithLineNumbers(): void
     {
         // [source, expected message fragment]
@@ -78,6 +126,24 @@ final class TemplateLinterTest extends AppTestCase
                 "message for: {$source}",
             );
         }
+    }
+
+    /** Twig's optional argument of `sort` is a function to call, and a template here names none. */
+    public function testSortTakesNoArgument(): void
+    {
+        $refused = [['line' => 2, 'message' => 'Filter "sort" takes no argument here.']];
+        foreach (["'strcmp'", "arrow: 'strcmp'", "arrow='strcmp'", 'by', 'null', "by ? 'strcmp' : null"] as $argument) {
+            self::assertSame($refused, $this->linter()->lint("<p>\n{{ names|sort({$argument})|join }}"), $argument);
+            self::assertSame(
+                $refused,
+                $this->linter()->lint("<p>\n{% for n in names|sort({$argument}) %}{{ n }}{% endfor %}"),
+                $argument,
+            );
+        }
+        $messages = array_column($this->linter()->lint('{{ names|sort((a, b) => a <=> b)|join }}'), 'message');
+        self::assertContains('Filter "sort" takes no argument here.', $messages);
+
+        self::assertSame([], $this->linter()->lint('{{ names|sort|join }}{{ names|sort()|join }}'));
     }
 
     public function testNewlyAllowlistedFunctionsLintClean(): void

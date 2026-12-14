@@ -41,6 +41,8 @@ final class ThemeAppearanceSource
         private readonly ?\Closure $paletteFingerprint = null,
         /** The colour mode when the settings cannot answer one: the install's (THALLO_COLOR_MODE_ENABLED). */
         private readonly string $colorModeDefault = ColorModeSetting::SYSTEM,
+        /** The revision the active theme is served under, lazily; null when no record names it. */
+        private readonly ?\Closure $themeRevision = null,
     ) {
     }
 
@@ -201,6 +203,12 @@ final class ThemeAppearanceSource
         $palette = $this->paletteFingerprint !== null ? (string) ($this->paletteFingerprint)() : '';
         if ($palette !== '') {
             $segments[] = 'p' . substr($palette, 0, 8);
+        }
+        // Each change of an installed theme re-keys every cached page, going back to a version that was
+        // served before included; with no record, the fingerprint it always had.
+        $revision = $this->themeRevision !== null ? ($this->themeRevision)() : null;
+        if ($revision !== null) {
+            $segments[] = 'v' . substr($revision, 0, 12);
         }
         return $segments;
     }

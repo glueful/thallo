@@ -80347,6 +80347,7 @@
                         "BearerAuth": []
                     }
                 ],
+                "description": "`manage` says what you may do with the themes, as `GET \/v1\/admin\/render\/themes` does.",
                 "responses": {
                     "200": {
                         "description": "Merged listing with per-path origin (db|theme|package|default)."
@@ -80476,7 +80477,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Source + origin; filesystem sources are the copy-from-disk start."
+                        "description": "Source + origin; filesystem sources are the copy-from-disk start. `violations`, `[{line, message}]`, says why the site does not use a stored override that breaks the template rules, or that it is too large to check; empty otherwise."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -80723,6 +80724,9 @@
                     },
                     "422": {
                         "description": "Invalid path\/source, or policy violations ({line, message} list)."
+                    },
+                    "409": {
+                        "description": "A theme is being changed just now. Nothing was saved; try again."
                     }
                 }
             },
@@ -80851,6 +80855,9 @@
                     },
                     "404": {
                         "description": "No active override at this path."
+                    },
+                    "409": {
+                        "description": "A theme is being changed just now. Nothing was saved; try again."
                     }
                 }
             }
@@ -81264,6 +81271,9 @@
                     },
                     "422": {
                         "description": "The stored version violates the CURRENT policy ({line, message} list)."
+                    },
+                    "409": {
+                        "description": "A theme is being changed just now. Nothing was saved; try again."
                     }
                 }
             }
@@ -81280,6 +81290,7 @@
                         "BearerAuth": []
                     }
                 ],
+                "description": "Each card also says where its theme comes from (`source`: pack, folder or installed), its `revision`, whether it `has_previous`, a version to go back to, and as `hidden_folder` the hand-copied folder of its name that is kept and not used, such as `themes\/aurora\/`, or null. `manage` says what you may do with the themes: whether changing them is `allowed` and whether you may `download` one. Where it is allowed, it also has `writable`, the `reason` why not, `max_bytes` of a zip, and the `command` that installs one from a terminal.",
                 "responses": {
                     "200": {
                         "description": "Selectable themes + the currently active theme."
@@ -81384,7 +81395,7 @@
             },
             "post": {
                 "operationId": "postV1AdminRenderThemes",
-                "summary": "Clone a theme into a new app theme directory (themes\/{name})",
+                "summary": "Make the reviewed copy of a theme",
                 "tags": [
                     "Thallo Templates"
                 ],
@@ -81393,9 +81404,934 @@
                         "BearerAuth": []
                     }
                 ],
+                "description": "Takes the token of a review from `POST \/v1\/admin\/render\/themes\/duplicate\/review`, not a name and a source.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "review": {
+                                        "type": "string"
+                                    },
+                                    "live": {
+                                        "type": "boolean"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
                 "responses": {
                     "200": {
-                        "description": "Created; response carries the new theme and the refreshed theme list."
+                        "description": "`{theme, themes}`: its name, and every theme that can be chosen."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to change themes."
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running."
+                    },
+                    "422": {
+                        "description": "Refused, and nothing was changed; `error.details.reason` says why."
+                    },
+                    "503": {
+                        "description": "The database could not keep other theme changes out. Nothing was changed."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/duplicate\/review": {
+            "post": {
+                "operationId": "postV1AdminRenderThemesDuplicateReview",
+                "summary": "Review copying a theme to a new name",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "from": {
+                                        "type": "string"
+                                    },
+                                    "name": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`{review}`."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to change themes."
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "No such theme, or no theme may have this name."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/install": {
+            "post": {
+                "operationId": "postV1AdminRenderThemesInstall",
+                "summary": "Install the reviewed upload",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Takes the review's token and the two boxes. The same confirmation sent again, because its answer was lost, gets the same answer while the theme is there as it was installed.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "review": {
+                                        "type": "string"
+                                    },
+                                    "trust": {
+                                        "type": "boolean"
+                                    },
+                                    "live": {
+                                        "type": "boolean"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`{theme, themes}`: its name, and every theme that can be chosen."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to change themes."
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running."
+                    },
+                    "422": {
+                        "description": "Refused, and nothing was changed; `error.details.reason` says why."
+                    },
+                    "503": {
+                        "description": "The database could not keep other theme changes out. Nothing was changed."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/uploads": {
+            "post": {
+                "operationId": "postV1AdminRenderThemesUploads",
+                "summary": "Upload a theme and review installing it",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The zip of one theme. Nothing is installed: it waits for an hour, and the answer has its id and a review of installing it, under the name in its theme.json or one near it. With workspaces on, every route that changes themes also asks for `tenancy.access_any`.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart\/form-data": {
+                            "schema": {
+                                "type": "object",
+                                "required": [
+                                    "file"
+                                ],
+                                "properties": {
+                                    "file": {
+                                        "type": "string",
+                                        "format": "binary"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Successful response"
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to change themes."
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "201": {
+                        "description": "`{upload, review}`."
+                    },
+                    "413": {
+                        "description": "The zip is too large; the message has the limit."
+                    },
+                    "422": {
+                        "description": "No zip, several, or one that is not a theme. `error.details` has `{reason, message, list, review}`, as for every refusal here."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/uploads\/{id}": {
+            "delete": {
+                "operationId": "deleteV1AdminRenderThemesUploadsById",
+                "summary": "Throw an upload away",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "[0-9a-f]{32}"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "It is not there any more, or never was."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to change themes."
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/uploads\/{id}\/review": {
+            "post": {
+                "operationId": "postV1AdminRenderThemesUploadsByIdReview",
+                "summary": "Review installing an upload under a name",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "[0-9a-f]{32}"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "A new review each time, with a token of its own.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`{review}`."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to change themes."
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The upload is no longer there, or is another user's."
+                    },
+                    "422": {
+                        "description": "No theme may have this name."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/{name}": {
+            "delete": {
+                "operationId": "deleteV1AdminRenderThemesByName",
+                "summary": "Delete a theme for good",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "[A-Za-z0-9][A-Za-z0-9_-]*"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The body is `{review}`, the review's token. The theme goes with every version of it and its hand-copied folder. Its changes in the Theme editor are switched off, and their history stays.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "review": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`{theme, themes, left_behind}`: its name, every theme that can be chosen, and where some of its files are on the server still, a sentence that says why; otherwise null."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to change themes."
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running."
+                    },
+                    "422": {
+                        "description": "Refused, and nothing was changed; `error.details.reason` says why. `invalid`: the review is of another theme, or of something else, and can still be used for that."
+                    },
+                    "503": {
+                        "description": "The database could not keep other theme changes out. Nothing was changed."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/{name}\/delete\/review": {
+            "post": {
+                "operationId": "postV1AdminRenderThemesByNameDeleteReview",
+                "summary": "Review deleting a theme",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "[A-Za-z0-9][A-Za-z0-9_-]*"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "`review.in_use` says what keeps it from being deleted, and `review.notices` what goes with it.",
+                "responses": {
+                    "200": {
+                        "description": "`{review}`."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to change themes."
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "No such theme, or one that cannot be deleted."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/{name}\/download": {
+            "get": {
+                "operationId": "getV1AdminRenderThemesByNameDownload",
+                "summary": "Download a theme as a zip",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "[A-Za-z0-9][A-Za-z0-9_-]*"
+                        }
+                    },
+                    {
+                        "name": "overrides",
+                        "in": "query",
+                        "required": false,
+                        "description": "With this workspace's changes in the Theme editor.",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The zip.",
+                        "content": {
+                            "application\/zip": {
+                                "schema": {
+                                    "type": "string",
+                                    "format": "binary"
+                                }
+                            }
+                        }
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -81493,8 +82429,623 @@
                             }
                         }
                     },
+                    "404": {
+                        "description": "No such theme."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/{name}\/download\/check": {
+            "get": {
+                "operationId": "getV1AdminRenderThemesByNameDownloadCheck",
+                "summary": "What a download of a theme leaves out, and why another site would refuse it",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "[A-Za-z0-9][A-Za-z0-9_-]*"
+                        }
+                    },
+                    {
+                        "name": "overrides",
+                        "in": "query",
+                        "required": false,
+                        "description": "With this workspace's changes in the Theme editor.",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "`{left_out, problems, more}`; `more` has how many rows of each are not in it."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "No such theme."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/{name}\/replace": {
+            "post": {
+                "operationId": "postV1AdminRenderThemesByNameReplace",
+                "summary": "Put the reviewed upload in the place of the theme",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "[A-Za-z0-9][A-Za-z0-9_-]*"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Takes the review's token and the two boxes; `live` is needed where visitors see it at once. The version served until now can be gone back to. The same confirmation sent again, because its answer was lost, gets the same answer while the theme is as it was made.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "review": {
+                                        "type": "string"
+                                    },
+                                    "trust": {
+                                        "type": "boolean"
+                                    },
+                                    "live": {
+                                        "type": "boolean"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`{theme, themes}`: its name, and every theme that can be chosen."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to change themes."
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running."
+                    },
                     "422": {
-                        "description": "Invalid name\/source, name taken, or the themes directory is not writable."
+                        "description": "Refused, and nothing was changed; `error.details.reason` says why. `invalid`: the review is of another theme, or of something else, and can still be used for that."
+                    },
+                    "503": {
+                        "description": "The database could not keep other theme changes out. Nothing was changed."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/{name}\/replace\/review": {
+            "post": {
+                "operationId": "postV1AdminRenderThemesByNameReplaceReview",
+                "summary": "Review putting an upload in the place of a theme",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "[A-Za-z0-9][A-Za-z0-9_-]*"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The upload is one of `POST \/v1\/admin\/render\/themes\/uploads`. `review.goes_live_on` has the workspaces whose visitors get it at once.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "upload": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`{review}`."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to change themes."
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "The upload is no longer there, or is another user's."
+                    },
+                    "422": {
+                        "description": "No such theme, or one that cannot be replaced."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/{name}\/restore": {
+            "post": {
+                "operationId": "postV1AdminRenderThemesByNameRestore",
+                "summary": "Go back to the previous version of a theme",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "[A-Za-z0-9][A-Za-z0-9_-]*"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The version served until now is then the previous one, so doing it again undoes it. A confirmation sent twice goes back once.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "review": {
+                                        "type": "string"
+                                    },
+                                    "live": {
+                                        "type": "boolean"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`{theme, themes}`: its name, and every theme that can be chosen."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to change themes."
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running."
+                    },
+                    "422": {
+                        "description": "Refused, and nothing was changed; `error.details.reason` says why. `invalid`: the review is of another theme, or of something else, and can still be used for that."
+                    },
+                    "503": {
+                        "description": "The database could not keep other theme changes out. Nothing was changed."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/{name}\/restore\/review": {
+            "post": {
+                "operationId": "postV1AdminRenderThemesByNameRestoreReview",
+                "summary": "Review going back to the previous version of a theme",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "[A-Za-z0-9][A-Za-z0-9_-]*"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "`{review}`."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to change themes."
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "No such theme, or it has no previous version."
                     }
                 }
             }
@@ -83568,6 +85119,9 @@
                     },
                     "422": {
                         "description": "Invalid value (non-positive page size, max < default, \u2026)."
+                    },
+                    "409": {
+                        "description": "A theme is being changed just now. Nothing was saved; try again."
                     }
                 }
             }

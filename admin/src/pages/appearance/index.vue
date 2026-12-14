@@ -3,7 +3,7 @@
 // site icon (appearance tabs spec). These are general settings and share that endpoint with
 // Settings › General, which owns how the site behaves; each page edits and saves only its own keys
 // (useSettingsForm), and one Save saves every tab.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQueryCache } from '@pinia/colada'
 import { useGeneralSettings, useGeneralSettingsMutations } from '@/queries/generalSettings'
@@ -13,12 +13,19 @@ import FaviconPreview from './components/FaviconPreview.vue'
 import AppearancePreview from './components/AppearancePreview.vue'
 import { blobDisplayUrl } from '@/queries/media'
 import { fetchRenderThemes, type ThemeCard } from '@/queries/templates'
+import type { ThemeManagement } from '@/queries/themes'
 import ThemeGallery from './components/ThemeGallery.vue'
+import ThemeUploadDialog from './components/ThemeUploadDialog.vue'
+import ThemeDownloadDialog from './components/ThemeDownloadDialog.vue'
+import ThemeActionDialog from './components/ThemeActionDialog.vue'
+import CopyButton from '@/components/CopyButton.vue'
 import BrandColorField from './components/BrandColorField.vue'
 import TypefacesCard from './components/TypefacesCard.vue'
 import FontFamilyPicker from './components/FontFamilyPicker.vue'
 import { useNotify } from '@/composables/useNotify'
 import { useAppearanceChanges } from '@/composables/useAppearanceChanges'
+import { useThemeOutcome } from '@/composables/useThemeOutcome'
+import { focusGallery } from './focusBack'
 import { useStyleSchema } from '@/queries/styleSchema'
 import { qk } from '@/queries/keys'
 import {
@@ -52,6 +59,8 @@ import {
   tabsHolding,
   type AppearanceTab,
 } from './appearanceTabs'
+import NotLoaded from '@/components/NotLoaded.vue'
+import { useUnsaved } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
@@ -80,6 +89,7 @@ const { form, dirty, payload, saved, adopt } = useSettingsForm(
   },
   { manual: ['theme_brand_colors'] },
 )
+useUnsaved('Appearance', () => dirty.value)
 /** Read, never written here: the favicon preview's tab title, and what a preview opens through. */
 const siteName = computed(() => data.value?.site_name ?? '')
 
@@ -209,6 +219,8 @@ function onBrandCleared(id: number, written: string | null): void {
 const brandLimit = computed(() => styleSchema.value?.palette?.limit ?? 3)
 /** The message a refused list came back with, shown under the rows until the next save. */
 const brandError = ref<string | null>(null)
+/** Why the chosen theme was refused; it can name many files, so it stays until the next save. */
+const themeError = ref<string | null>(null)
 
 // The family the form had before Custom: Custom's first values come from it, and Reset returns to it.
 const lastFamily = ref(form.theme_neutral === 'custom' ? '' : form.theme_neutral)
@@ -387,17 +399,127 @@ const pendingLook = computed(() => ({
 // it is pending the tab stays, so a page opened on Theme never jumps there from Colours.
 const themeCards = ref<ThemeCard[]>([])
 const themesLoaded = ref(false)
+/** What this user may do with the themes; null where the server says nothing of it. */
+const manage = ref<ThemeManagement | null>(null)
+const mayUpload = computed(() => manage.value?.allowed === true)
+/** An answer from before `download` was there: whoever may change themes may do this too. */
+const mayDownload = computed(() => manage.value?.download ?? mayUpload.value)
+async function loadThemes(): Promise<ThemeCard[]> {
+  const answer = await fetchRenderThemes()
+  // A body without the list must not be assigned — the template reads its length.
+  const cards: unknown = answer.cards
+  themeCards.value = Array.isArray(cards) ? (cards as ThemeCard[]) : []
+  manage.value = answer.manage ?? null
+  // A theme that was chosen here and is gone cannot be saved: the choice goes back to the live one.
+  const isThere = (name?: string) => themeCards.value.some((card) => card.name === name)
+  if (!isThere(form.theme) && isThere(data.value?.theme)) form.theme = data.value!.theme!
+  return themeCards.value
+}
 onMounted(async () => {
   try {
-    // A body without the list must not be assigned — the template reads its length.
-    const cards: unknown = (await fetchRenderThemes()).cards
-    themeCards.value = Array.isArray(cards) ? (cards as ThemeCard[]) : []
+    await loadThemes()
   } catch {
     themeCards.value = []
   } finally {
     themesLoaded.value = true
   }
 })
+
+// ── Changing and downloading themes ───────────────────────────────────────────────────────────
+const uploading = ref(false)
+const isWritable = computed(() => manage.value?.writable !== false)
+function openUpload(): void {
+  uploading.value = true
+}
+/** Counts what the preview cannot know of: the theme it shows has other files now. */
+const changedFiles = ref(0)
+/**
+ * Reads again what hangs on the themes. What is being edited here stays, and so does what is shown when it
+ * cannot be read.
+ *
+ * @param isLive whether visitors got another theme, or another version, by it
+ * @param name of the theme that was changed
+ */
+function themesChanged(isLive: boolean, name: string): void {
+  if (isLive || name === form.theme) changedFiles.value++
+  themeOutcome.changed(isLive)
+}
+async function onInstalled(theme: { name: string; title: string; live: boolean }): Promise<void> {
+  // The list that is shown stays when it cannot be read again.
+  const isListed = await loadThemes().then(
+    (cards) => cards.some((card) => card.name === theme.name),
+    () => false,
+  )
+  themesChanged(theme.live, theme.name)
+  success(
+    theme.live ? `${theme.title} is installed and live` : `${theme.title} is installed`,
+    !isListed
+      ? 'Reload this page to see it in the list.'
+      : theme.live
+        ? 'Visitors see it on the next page view.'
+        : 'Choose it to see it in the preview. Save makes it live.',
+  )
+}
+
+type ThemeAction = 'replace' | 'restore' | 'delete'
+/** The theme that is changed, and by what; it stays until the next one, for a dialog that is closing. */
+const changing = shallowRef<{
+  action: ThemeAction
+  card: ThemeCard
+  from: HTMLElement | null
+} | null>(null)
+const isChanging = ref(false)
+/** As the list has it now: a dialog can be open before the list was read again after the last change. */
+const changingCard = computed(() => {
+  const card = changing.value?.card
+  return themeCards.value.find((one) => one.name === card?.name) ?? card
+})
+function openChange(action: ThemeAction, card: ThemeCard, from: HTMLElement | null): void {
+  changing.value = { action, card, from }
+  isChanging.value = true
+}
+/** For a dialog that cannot tell whether a change was made: then it was, as far as this page goes. */
+async function readThemesAgain(): Promise<ThemeCard[]> {
+  // The others are told whether or not the list can be read here.
+  return loadThemes().finally(() => themesChanged(true, ''))
+}
+/** @param left why some files of a deleted theme are on the server still: its dialog says so */
+async function onChanged({ live, left = null }: { live: boolean; left?: string | null }) {
+  const { action, card, from } = changing.value!
+  const isRead = await loadThemes().then(
+    () => true,
+    () => false,
+  )
+  if (!isRead && action === 'delete') {
+    themeCards.value = themeCards.value.filter((one) => one.name !== card.name)
+  }
+  // Its menu may have had the focus already.
+  if (action === 'delete' && from !== null) void focusGallery()
+  themesChanged(live, card.name)
+  if (left !== null) return
+  success(
+    {
+      replace: `${card.title} was replaced`,
+      restore: `The previous version of ${card.title} is back`,
+      delete: `${card.title} is deleted`,
+    }[action],
+    action === 'delete'
+      ? undefined
+      : !isRead
+        ? 'Reload this page to see it in the list.'
+        : live
+          ? 'Visitors see it on the next page view.'
+          : undefined,
+  )
+}
+const downloading = ref(false)
+const downloadOf = ref<ThemeCard | null>(null)
+const downloadFrom = shallowRef<HTMLElement | null>(null)
+function openDownload(card: ThemeCard, from: HTMLElement | null): void {
+  downloadOf.value = card
+  downloadFrom.value = from
+  downloading.value = true
+}
 
 // ── The tabs (appearance tabs spec §2–§3) ─────────────────────────────────────────────────────
 // The open tab is the URL's ?tab= — the default leaves it out — so a refresh, a shared link, and
@@ -485,10 +607,15 @@ const faviconField = { name: 'site_favicon', label: '', type: 'asset' } as const
 
 // A saved appearance changes every stage's head: the admin's other tabs reload theirs.
 const appearanceChanges = useAppearanceChanges()
+const themeOutcome = useThemeOutcome(appearanceChanges)
+appearanceChanges.onChange((change) => {
+  if (change.kind === 'themes') loadThemes().catch(() => undefined)
+})
 
 async function onSave() {
   errorTabs.value = new Set()
   brandError.value = null
+  themeError.value = null
   const sent = payload() // the form as it was when Save was pressed
   const brands = submission(brandRows.value, storedBrands.value)
   try {
@@ -512,10 +639,10 @@ async function onSave() {
     appearanceChanges.notify('appearance')
     success('Appearance saved', 'Changes apply on the next page view.')
   } catch (e) {
-    brandError.value =
-      (e as { fieldErrors?: Record<string, string> }).fieldErrors?.theme_brand_colors ?? null
-    // A refused save opens the first tab, in tab order, holding a field it names (spec §3).
     const fields = (e as { fieldErrors?: Record<string, string> }).fieldErrors ?? {}
+    brandError.value = fields.theme_brand_colors ?? null
+    themeError.value = fields.theme ?? null
+    // A refused save opens the first tab, in tab order, holding a field it names (spec §3).
     const holding = tabsHolding(Object.keys(fields))
     errorTabs.value = holding
     const first = tabs.value.find((t) => holding.has(t))
@@ -530,10 +657,12 @@ async function onSave() {
     <template #header>
       <UDashboardNavbar title="Appearance">
         <template #right>
+          <NotLoaded v-if="status === 'error' && !data" />
           <UChip :show="dirty" color="warning" size="sm">
             <UButton
               icon="i-lucide-save"
               :loading="save.isLoading.value"
+              :disabled="!data"
               data-test="appearance-save"
               @click="onSave"
             >
@@ -596,18 +725,94 @@ async function onSave() {
                   <USkeleton v-if="!themesLoaded" class="h-40" />
                   <UCard v-else-if="themeCards.length > 0" data-test="theme-card">
                     <template #header>
-                      <p class="text-sm text-muted">
-                        Choose one to see it in the preview; Save makes it live on the next page
-                        view. To make your own, duplicate a theme in the
-                        <RouterLink to="/templates" class="text-primary hover:underline"
-                          >Theme editor</RouterLink
-                        >.
-                      </p>
+                      <div class="space-y-3">
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                          <p class="min-w-0 flex-1 basis-60 text-sm text-muted">
+                            Choose one to see it in the preview; Save makes it live on the next page
+                            view. To make your own, duplicate a theme in the
+                            <RouterLink to="/templates" class="text-primary hover:underline"
+                              >Theme editor</RouterLink
+                            >.
+                          </p>
+                          <UButton
+                            v-if="mayUpload"
+                            icon="i-lucide-upload"
+                            color="neutral"
+                            variant="outline"
+                            label="Upload theme"
+                            :disabled="!isWritable"
+                            :aria-describedby="isWritable ? undefined : 'theme-upload-why-not'"
+                            data-test="theme-upload"
+                            @click="openUpload"
+                          />
+                        </div>
+                        <div
+                          v-if="manage && mayUpload && !isWritable"
+                          id="theme-upload-why-not"
+                          class="space-y-1 text-sm text-muted"
+                          data-test="theme-upload-why-not"
+                        >
+                          <p class="wrap-anywhere">{{ manage.reason }}</p>
+                          <p v-if="manage.command" class="flex flex-wrap items-center gap-1">
+                            <span>You can install a theme from a terminal:</span>
+                            <code
+                              class="rounded bg-elevated px-1.5 py-0.5 text-xs wrap-anywhere text-default"
+                              >{{ manage.command }}</code
+                            >
+                            <CopyButton :value="manage.command" label="Copy the command" />
+                          </p>
+                        </div>
+                      </div>
                     </template>
                     <ThemeGallery
                       v-model="form.theme"
                       :cards="themeCards"
                       :live="data?.theme ?? ''"
+                      :manageable="mayDownload"
+                      :changeable="mayUpload"
+                      :writable="isWritable"
+                      @download="openDownload"
+                      @change="openChange"
+                    />
+                    <p
+                      v-if="themeError"
+                      role="alert"
+                      tabindex="0"
+                      class="mt-3 max-h-60 overflow-y-auto text-sm text-error wrap-anywhere"
+                      data-test="theme-error"
+                    >
+                      {{ themeError }}
+                    </p>
+                    <ThemeUploadDialog
+                      v-if="manage && mayUpload"
+                      v-model:open="uploading"
+                      :manage="manage"
+                      :reload="readThemesAgain"
+                      @installed="onInstalled"
+                    />
+                    <ThemeUploadDialog
+                      v-if="manage && changing?.action === 'replace' && changingCard"
+                      v-model:open="isChanging"
+                      :manage="manage"
+                      :reload="readThemesAgain"
+                      :replaces="changingCard"
+                      :from="changing.from"
+                      @replaced="onChanged"
+                    />
+                    <ThemeActionDialog
+                      v-else-if="changing && changing.action !== 'replace' && changingCard"
+                      v-model:open="isChanging"
+                      :action="changing.action"
+                      :card="changingCard"
+                      :from="changing.from"
+                      :reload="readThemesAgain"
+                      @done="onChanged"
+                    />
+                    <ThemeDownloadDialog
+                      v-if="downloadOf"
+                      v-model:open="downloading"
+                      :card="downloadOf"
+                      :from="downloadFrom"
                     />
                   </UCard>
                 </div>
@@ -861,6 +1066,7 @@ async function onSave() {
           </div>
           <div class="order-1 xl:sticky xl:top-0 xl:order-2 xl:self-start">
             <AppearancePreview
+              :key="changedFiles"
               :entry="data?.homepage_entry ?? ''"
               :locale="data?.default_locale ?? 'en'"
               :look="pendingLook"

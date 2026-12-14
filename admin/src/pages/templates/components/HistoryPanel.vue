@@ -38,7 +38,6 @@ async function view(uuid: string) {
 async function restore(uuid: string) {
   try {
     await restoreVersion(props.path, uuid, props.theme)
-    notify.success('Version restored — live now')
     open.value = false
     emit('restored')
   } catch (err) {

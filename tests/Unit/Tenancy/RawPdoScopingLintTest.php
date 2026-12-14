@@ -73,6 +73,9 @@ final class RawPdoScopingLintTest extends TestCase
         'packages/thallo-analytics/src/Query/AnalyticsQuery.php',
         'core/src/Content/Repositories/VersionRepository.php',
         'packages/thallo-render/src/Templates/TemplateRepository.php',
+        // Who uses a theme: reads of settings, render_templates and tenants across every workspace, each
+        // row taken with its tenant_uuid. Nothing is written.
+        'packages/thallo-render/src/Themes/ThemeUsage.php',
         'packages/thallo-collections/src/Data/RowRepository.php',
         'packages/thallo-tenancy/src/Retrofit/SchemaIntrospector.php',
         'packages/thallo-tenancy/src/Retrofit/UniquenessPreflight.php',
@@ -129,6 +132,8 @@ final class RawPdoScopingLintTest extends TestCase
      * no per-row tenant predicate by design). MUST gate every raw mutation behind assertWritable().
      */
     private const SYSTEM_WRITERS = [
+        // Switches off the edits of a deleted theme, whose files every workspace shared.
+        'packages/thallo-render/src/Themes/OverrideSwitch.php',
         'core/src/Content/Repositories/ScheduleRepository.php',
         'core/src/Content/Retention/VersionPruner.php',
     ];
@@ -201,6 +206,7 @@ final class RawPdoScopingLintTest extends TestCase
 
     /** @var array<string,int> file => one runWritable wrapper per mutation boundary */
     private const RUNWRITABLE_SITES = [
+        'packages/thallo-render/src/Themes/OverrideSwitch.php' => 1,
         'packages/thallo-seo/src/Meta/SeoMetaRepository.php' => 1,
         'packages/thallo-navigation/src/MenuRepository.php' => 3,
         'packages/thallo-analytics/src/Facts/AnalyticsRecorder.php' => 2,
