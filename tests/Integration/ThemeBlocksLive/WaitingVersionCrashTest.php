@@ -116,6 +116,56 @@ final class WaitingVersionCrashTest extends AppTestCase
         $this->connection()->transaction(fn () => $this->waiting->confirm($note->id, $note->theme, $note->version));
     }
 
+    public static function laterRecords(): iterable
+    {
+        foreach (['replace', 'restore', 'deleted', 'gone', 'first install', 'already settled'] as $case) {
+            yield $case => [$case];
+        }
+    }
+
+    #[DataProvider('laterRecords')]
+    public function testALaterRecordWinsOverAConfirmedNote(string $case): void
+    {
+        $first = $this->installed();
+        $name = $first->name;
+        $old = $this->replaced($first, []);
+        $next = $case === 'restore' ? $old->restored() : $old->replacedBy($this->version($name));
+        if ($case === 'first install') {
+            $this->records->remove($name);
+            $next = ThemeRecord::installed($name, $next->current);
+        }
+        $note = WaitingVersion::fromRecord($next, $case !== 'restore');
+        $this->records->note($note);
+        $this->confirm($note);
+
+        // An older release can change the record without seeing the note.
+        $later = match ($case) {
+            'deleted' => $old->markDeleted(),
+            'gone' => null,
+            'already settled' => $next->replacedBy($this->version($name)),
+            default => $old->replacedBy($this->version($name)),
+        };
+        if ($later === null) {
+            $this->records->remove($name);
+        } else {
+            $this->records->write($later);
+        }
+        $file = $this->themesDir() . "/.installed/{$name}.json";
+        $inode = $later === null ? null : fileinode($file);
+        $this->themes->forget();
+        self::assertSame($later?->current, $this->themes->resolve($name)?->version);
+        $revision = $this->themes->resolveRevision($name, $next->revision);
+        self::assertSame($case === 'already settled' ? $next->current : null, $revision?->version);
+        self::assertTrue($this->lock->exclusive(static fn () => true));
+        self::assertNull($this->records->waiting($name));
+        self::assertFalse($this->waiting->isConfirmed($note->id));
+        self::assertEquals($later, $this->records->read($name));
+        if ($later !== null) {
+            clearstatcache(true, $file);
+            self::assertSame($inode, fileinode($file), 'Even an identical write would replace the file.');
+        }
+    }
+
     public function testSettlingTwiceAtOnceIsOne(): void
     {
         $first = $this->installed();
@@ -201,7 +251,7 @@ final class WaitingVersionCrashTest extends AppTestCase
         $first = $this->installed();
         $next = $first->replacedBy($this->version($first->name));
         $note = WaitingVersion::fromRecord($next, true);
-        $this->records->note($note);
+        $note = $this->records->note($note);
         if ($committed) {
             $this->confirm($note);
         }
@@ -237,7 +287,7 @@ final class WaitingVersionCrashTest extends AppTestCase
         $next = $first->replacedBy($this->version($first->name));
         $note = WaitingVersion::fromRecord($next, true);
         $this->lock->exclusive(function () use ($note): void {
-            $this->records->note($note);
+            $note = $this->records->note($note);
             $this->connection()->transaction(function () use ($note): void {
                 $this->waiting->confirm($note->id, $note->theme, $note->version);
                 try {

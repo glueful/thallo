@@ -17,6 +17,7 @@ final readonly class WaitingVersion
         // Keep the reviewed fallback, including a hand-copied folder's first revision.
         public ?string $previous = null,
         public ?string $folderRevision = null,
+        public ?string $baseRevision = null,
     ) {
         if (
             !ThemeRecord::isName($theme)
@@ -24,10 +25,17 @@ final readonly class WaitingVersion
             || !ThemeRecord::isId($revision) || ctype_digit($revision)
             || preg_match('/\A[0-9a-f]{32}\z/', $id) !== 1
             || ($previous !== null && $previous !== ThemeRecord::FOLDER && !ThemeRecord::isId($previous))
+            || ($baseRevision !== null && !ThemeRecord::isId($baseRevision))
             || ($folderRevision !== null && !ThemeRecord::isId($folderRevision))
         ) {
             throw new \InvalidArgumentException('Invalid waiting theme version.');
         }
+    }
+
+    /** Only the record on disk counts. A hand-copied folder may have a synthetic revision. */
+    public function basedOn(?ThemeRecord $record): self
+    {
+        return new self(...[...(array) $this, 'baseRevision' => $record?->revision]);
     }
 
     public static function fromRecord(ThemeRecord $next, bool $isCopied): self

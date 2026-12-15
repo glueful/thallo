@@ -63,12 +63,14 @@ final class ThemeRecords
         $this->put($r->name, $r->toArray());
     }
 
-    public function note(WaitingVersion $waiting): void
+    public function note(WaitingVersion $waiting): WaitingVersion
     {
         if ($this->waiting($waiting->theme) !== null) {
             throw new \LogicException('Settle the previous change of this theme first.');
         }
+        $waiting = $waiting->basedOn($this->read($waiting->theme));
         $this->put($waiting->theme . '.waiting', (array) $waiting);
+        return $waiting;
     }
 
     public function waiting(string $name): ?WaitingVersion

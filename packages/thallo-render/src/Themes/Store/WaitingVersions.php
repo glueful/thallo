@@ -87,7 +87,10 @@ final class WaitingVersions implements ThemeVersionConfirmation
             $record = $this->records->read($name);
             $this->lock->assertHeld();
             if ($confirmed) {
-                $this->records->write(ThemeRecord::withWaiting($record, $note));
+                $next = ThemeRecord::withWaiting($record, $note);
+                if ($next !== null && $next !== $record) {
+                    $this->records->write($next);
+                }
                 $this->records->removeNote($name);
                 $this->db->table('theme_confirmations')->where('uuid', '=', $note->id)->delete();
             } else {

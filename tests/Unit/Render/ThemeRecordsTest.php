@@ -65,7 +65,8 @@ final class ThemeRecordsTest extends TestCase
         }
         $before = $legacy->read('aurora');
         $note = WaitingVersion::fromRecord($new, $what !== 'restore');
-        $records->note($note);
+        $note = $records->note($note);
+        self::assertSame($old?->revision, $note->baseRevision);
         self::assertEquals($before, $legacy->read('aurora'));
         self::assertSame($old === null ? [] : ['aurora'], $legacy->names());
         self::assertSame(['aurora'], $records->waitingNames());

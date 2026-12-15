@@ -26,8 +26,7 @@ final class ThemePlacement
     {
         $this->lock->assertHeld();
         $note = WaitingVersion::fromRecord($next, $isCopied);
-        (new ThemeRecords($this->themesDir))->note($note);
-        return $note;
+        return (new ThemeRecords($this->themesDir))->note($note);
     }
 
     /**

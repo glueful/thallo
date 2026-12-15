@@ -82,12 +82,13 @@ final class ThemeRecord
     }
 
     /** Also used if the process stopped between writing the new record and removing its note. */
-    public static function withWaiting(?self $record, WaitingVersion $waiting): self
+    public static function withWaiting(?self $record, WaitingVersion $waiting): ?self
     {
         if ($record !== null && $record->name !== $waiting->theme) {
             throw new \LogicException('The waiting version belongs to another theme.');
         }
-        if (($record?->revisions[$waiting->revision] ?? null) === $waiting->version) {
+        // A previous release may have changed or deleted the record without knowing about the note.
+        if ($record?->revision !== $waiting->baseRevision || isset($record->revisions[$waiting->revision])) {
             return $record;
         }
         if ($record === null && $waiting->previous === self::FOLDER && $waiting->folderRevision !== null) {
