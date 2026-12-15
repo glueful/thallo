@@ -9,6 +9,7 @@ interface BlockRegistry
     /**
      * Read only. Pass restore for an older version, restoreDeclined for a deliberate re-selection.
      * Keep the entire result for write(), including its comparison mark.
+     * The published-page counts in lacking are advisory. The writer does not refresh or compare them.
      * @return array{plans:list<BlockPlan>,conflicts:list<BlockConflict>,lacking:array<string,int>,
      *     mark:string,restoreDeclined:bool,restore:bool}
      */

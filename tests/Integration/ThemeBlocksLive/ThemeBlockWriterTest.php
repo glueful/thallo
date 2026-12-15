@@ -124,6 +124,32 @@ final class ThemeBlockWriterTest extends AppTestCase
         }
     }
 
+    public function testPublishingWhileAPlanIsOpenDoesNotBlockTheWriteOrRescanPublishedPages(): void
+    {
+        $this->replaceWorld();
+        $required = self::parts([self::TITLE + ['required' => true], self::EXTRA]);
+        $this->apply('alpha', $required);
+        $this->apply('beta', self::parts([self::EXTRA]));
+        $review = $this->registry->plan('alpha', $required, false);
+        self::assertSame(['tile' => 0], $review['lacking']);
+
+        $entry = $this->draft([['id' => 'tile00000001', 'type' => 'tile', 'data' => ['extra' => 'Published']]]);
+        $this->publisher()->publish($entry, 'en', self::USER);
+        self::assertSame(['tile' => 1], $this->registry->plan('alpha', $required, false)['lacking']);
+
+        $pdo = $this->connection()->getPDO();
+        CountingPdoStatement::$sql = [];
+        $pdo->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [CountingPdoStatement::class]);
+        try {
+            $this->connection()->transaction(fn () => $this->registry->write('alpha', $required, $review));
+            self::assertSame([], preg_grep('/entry_publications|entry_versions/i', CountingPdoStatement::$sql));
+        } finally {
+            $pdo->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [\PDOStatement::class]);
+            CountingPdoStatement::$sql = null;
+        }
+        self::assertTrue($this->types->findBySlug('tile')['schema'][0]['required']);
+    }
+
     public function testTwoThemesOnOneBlockAndEitherDeleted(): void
     {
         $a = self::parts([self::TITLE + ['required' => true, 'default' => 'A']]);
