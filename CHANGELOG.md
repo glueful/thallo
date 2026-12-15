@@ -13,6 +13,8 @@ as the next release, never a mutated tag.
   on the site and in the delivery API. Changing the default updates published pages without
   rewriting their content. A value an author entered always wins. Icon and colour pickers show
   the default too. Opening text on the canvas and leaving it unchanged keeps the default in use.
+  Dates are fixed when you save the default. Older block definitions with unsupported defaults
+  keep working and ignore those values.
 
 ### Changed
 - **A theme that would hide content asks first.** If the theme you choose does not show a block that your

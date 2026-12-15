@@ -51,6 +51,9 @@ final class FieldDefaultTest extends TestCase
         foreach ($defaults as $type => $value) {
             $field = new FieldDefinitionData('example', $type, required: true, default: $value);
             $schema = ContentTypeSchema::fromArray([$field->toArray()], true);
+            if ($type === 'datetime') {
+                $value = '2026-12-14T00:00:00Z';
+            }
             self::assertSame($value, $schema->field('example')->default);
             self::assertSame($value, $schema->toArray()[0]['default']);
         }

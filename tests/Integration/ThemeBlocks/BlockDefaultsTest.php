@@ -13,6 +13,8 @@ use Thallo\Commerce\Shop\ShopPageCache;
 use Thallo\Core\Content\Blocks\BlockFactory;
 use Thallo\Core\Content\Blocks\BlockTypeRepository;
 use Thallo\Core\Content\Http\DeliveryEtag;
+use Thallo\Core\Content\Schema\SchemaParseException;
+use Thallo\Core\Content\Validation\FieldValidator;
 use Thallo\Core\Content\Repositories\RouteRepository;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\CountingPdoStatement;
@@ -164,6 +166,76 @@ final class BlockDefaultsTest extends AppTestCase
         $shown = json_decode($api->getContent(), true)['data']['fields']['body'][0]['data']['content'][0]['data'];
         self::assertSame('Default heading', $shown['text']);
         self::assertSame('h3', $shown['level']);
+    }
+
+    public function testOldIgnoredDefaultsCannotBreakPagesOrChangeTheFactory(): void
+    {
+        $this->publishHeading(['text' => 'Still here']);
+        $schema = [
+            ['name' => 'size', 'type' => 'enum', 'enum' => ['small', 'big'], 'default' => 'big'],
+            ['name' => 'count', 'type' => 'number', 'required' => true, 'default' => 'oops'],
+        ];
+        $this->connection()->table('block_types')->where('slug', '=', 'tab')->update([
+            'schema' => json_encode($schema),
+        ]);
+        $types = $this->container()->get(BlockTypeRepository::class);
+        foreach ([self::PAGE, self::API] as $url) {
+            $types->resetSchemaMemo();
+            $answer = $this->handle(Request::create($url));
+            self::assertSame(200, $answer->getStatusCode());
+            self::assertStringContainsString('Still here', $answer->getContent());
+        }
+        $defaults = $this->container()->get(BlockDefaults::class);
+        self::assertSame([], $defaults->fill('tab', []));
+        self::assertSame('', $defaults->fingerprint(['tab']));
+        $block = $this->container()->get(BlockFactory::class)->make('tab')['block'];
+        self::assertSame(['size' => 'small'], $block['data']);
+        $this->expectException(SchemaParseException::class);
+        $types->create(['slug' => 'bad_default', 'label' => 'Example', 'schema' => $schema]);
+    }
+
+    public function testAnUnrelatedSchemaErrorNeverLeavesAPartialMemo(): void
+    {
+        $this->connection()->table('block_types')->where('slug', '=', 'tab')->update([
+            'schema' => json_encode([['name' => 'oops', 'type' => 'unknown']]),
+        ]);
+        $types = $this->container()->get(BlockTypeRepository::class);
+        $types->resetSchemaMemo();
+        for ($i = 0; $i < 2; $i++) {
+            try {
+                $types->schemasBySlug();
+                self::fail('Incomplete schema map returned');
+            } catch (SchemaParseException $e) {
+                self::assertStringContainsString('invalid type', $e->getMessage());
+            }
+        }
+    }
+
+    public function testDateDefaultIsStoredOnceInTheSameFormAsAnAuthoredDate(): void
+    {
+        $types = $this->container()->get(BlockTypeRepository::class);
+        $field = ['name' => 'when', 'type' => 'datetime', 'required' => true, 'default' => 'tomorrow'];
+        $uuid = $types->create(['slug' => 'dated', 'label' => 'Date', 'schema' => [$field]]);
+        $entry = $this->draft([
+            ['id' => 'date00000001', 'type' => 'dated', 'data' => []],
+            ['id' => 'date00000002', 'type' => 'dated', 'data' => ['when' => 'tomorrow']],
+        ]);
+        (new RouteRepository($this->connection()))->assign($entry, $this->replaceType, 'en', 'defaults');
+        $this->publisher()->publish($entry, 'en', self::USER);
+        $answer = $this->handle(Request::create(self::API));
+        $body = json_decode($answer->getContent(), true)['data']['fields']['body'];
+        self::assertSame($body[1]['data']['when'], $body[0]['data']['when']);
+        $raw = fn () => json_decode(
+            $this->connection()->table('block_types')->where('uuid', '=', $uuid)->first()['schema'],
+            true
+        )[0]['default'];
+        self::assertSame(FieldValidator::normalizeDatetime('tomorrow'), $raw());
+        $field['default'] = '2026-02-01T05:00:00+02:00';
+        $types->updateSchema($uuid, [$field], 'Date', null, null);
+        self::assertSame('2026-02-01T03:00:00Z', $raw());
+        $field['default'] = '2026-02-01T05:00:00-03:00';
+        $types->applyMigratedSchema($uuid, [$field]);
+        self::assertSame('2026-02-01T08:00:00Z', $raw());
     }
 
     public function testANewBlockLeavesAChoiceWithADefaultEmpty(): void
