@@ -98,10 +98,34 @@ final class ThemePartsReaderTest extends TestCase
         self::assertNotSame($again->digest, $this->read(['pages/our-shop.json' => self::PAGE])->digest);
     }
 
+    private static function datedBlock(string $default): array
+    {
+        return ['fields' => [[
+            'name' => 'when', 'type' => 'datetime', 'required' => true, 'default' => $default,
+        ]]] + self::BLOCK;
+    }
+
+    public function testEquivalentDateDefaultsGiveTheSameDefinition(): void
+    {
+        $path = 'blocks/tile.json';
+        $utc = '2026-02-01T03:00:00Z';
+        $offset = $this->read([$path => self::datedBlock('2026-02-01T05:00:00+02:00')]);
+        $same = $this->read([$path => self::datedBlock($utc)]);
+        self::assertSame([], $offset->problems);
+        self::assertSame([], $same->problems);
+        self::assertSame($same->blocks['tile']->toArray(), $offset->blocks['tile']->toArray());
+        self::assertSame($utc, $offset->blocks['tile']->fields[0]['default']);
+    }
+
     public static function bad(): iterable
     {
         $b = 'blocks/bad.json';
         $p = 'pages/bad.json';
+        foreach (['tomorrow', '03:00', '2026-02-01 +1 day', '2026-02-30'] as $date) {
+            yield "non-absolute date {$date}" => [
+                [$b => self::datedBlock($date)], $b, 'fields.0.default must be an absolute date',
+            ];
+        }
         yield 'invalid JSON' => [[$b => '{'], $b, 'JSON'];
         yield 'scalar' => [[$p => 'null'], $p, 'object'];
         yield 'unknown key' => [[$p => self::PAGE + ['requires' => []]], $p, 'requires'];

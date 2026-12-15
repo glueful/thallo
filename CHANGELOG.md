@@ -10,7 +10,8 @@ as the next release, never a mutated tag.
 ### Added
 - **Theme archives can carry block definitions and starter pages.** Upload and download keep
   one JSON file per block in `blocks/` and per page in `pages/`. The default limits are
-  100 block files, 50 page files and 256 KiB per file.
+  100 block files, 50 page files and 256 KiB per file. Use absolute dates for block field
+  defaults in theme files. Thallo converts them to UTC.
 - **Required block fields can have a default.** In Settings → Block types, set a default for a
   required text, number, date and time, yes or no, or choice field. An empty field uses that value
   on the site and in the delivery API. Changing the default updates published pages without

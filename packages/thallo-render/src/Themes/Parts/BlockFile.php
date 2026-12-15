@@ -33,6 +33,16 @@ final class BlockFile extends PartFile
                 throw new InvalidArgumentException("fields.{$i} must be an object.");
             }
             self::keys($field, self::FIELD_KEYS);
+            // A file's default must not depend on the day the theme is installed.
+            if (($field->type ?? null) === 'datetime' && isset($field->default)) {
+                $date = is_string($field->default) ? date_parse($field->default) : null;
+                if (
+                    $date === null || $date['error_count'] || $date['warning_count'] || isset($date['relative'])
+                    || $date['year'] === false || $date['month'] === false || $date['day'] === false
+                ) {
+                    throw new InvalidArgumentException("fields.{$i}.default must be an absolute date.");
+                }
+            }
             if (
                 isset($field->pattern)
                 && (!is_string($field->pattern) || strlen($field->pattern) > TemplateLimits::MAX_NAME)
@@ -57,7 +67,7 @@ final class BlockFile extends PartFile
             }
             $fields[] = self::arrays($field);
         }
-        $registry->assertFields($fields);
+        $fields = $registry->assertFields($fields);
         $capabilities = isset($file->style_capabilities)
             ? self::strings($file->style_capabilities, 'style_capabilities') : null;
         $targets = isset($file->style_targets) ? self::object($file->style_targets, 'style_targets') : null;
