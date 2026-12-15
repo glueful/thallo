@@ -9,8 +9,6 @@ use Thallo\Contracts\ThemeBlocks\BlockDefinition;
 use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
 use Thallo\Contracts\ThemeBlocks\ThemePartsStatus;
 use Thallo\Render\ThemeConfigError;
-use Thallo\Render\Themes\Store\ThemeRecord;
-use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\ThemeResolver;
 
 /**
@@ -22,7 +20,6 @@ use Thallo\Render\Themes\Store\ThemeResolver;
 final class ThemeGallery
 {
     private readonly ThemeResolver $themes;
-    private readonly ThemeRecords $records;
 
     public function __construct(
         string $appThemesDir,
@@ -33,7 +30,6 @@ final class ThemeGallery
         private readonly ?ThemePartsReader $parts = null,
     ) {
         $this->themes = $themes ?? new ThemeResolver($appThemesDir, $packThemesDir);
-        $this->records = new ThemeRecords($appThemesDir);
     }
 
     /** @return list<ThemeCard> */
@@ -66,10 +62,9 @@ final class ThemeGallery
     {
         try {
             $theme = $this->themes->resolve($name);
-            $record = $theme?->source === 'pack' ? null : $this->records->read($name);
-            $hasPrevious = $record?->previous !== null && $this->themes->previous($name) !== null;
+            $hasPrevious = $theme?->revision !== null && $this->themes->previous($name) !== null;
         } catch (ThemeConfigError) {
-            $theme = $record = null; // it went since the card was made
+            $theme = null; // it went since the card was made
             $hasPrevious = false;
         }
         $warning = $theme === null ? null : $this->status?->partsWarning(
@@ -82,7 +77,7 @@ final class ThemeGallery
             'source' => $theme?->source,
             'revision' => $theme?->revision,
             'has_previous' => $hasPrevious,
-            'hidden_folder' => $record !== null && $record->current !== ThemeRecord::FOLDER
+            'hidden_folder' => $theme?->source === 'installed'
                 && $this->themes->hasFolder($name) ? "themes/{$name}/" : null,
         ];
     }

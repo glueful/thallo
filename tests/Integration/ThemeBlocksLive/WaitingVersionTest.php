@@ -26,6 +26,7 @@ use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\Store\WaitingVersion;
 use Thallo\Render\Themes\Store\WaitingVersions;
+use Thallo\Render\Themes\ThemeGallery;
 
 final class WaitingVersionTest extends AppTestCase
 {
@@ -203,6 +204,25 @@ final class WaitingVersionTest extends AppTestCase
             self::assertNull($records->waiting($note->theme));
             self::assertFalse($waiting->isConfirmed($note->id));
         });
+    }
+
+    public function testGalleryShowsRestoreAfterTheFirstReplaceCommitsBeforeSettlement(): void
+    {
+        $first = $this->installed();
+        $next = $first->replacedBy($this->version($first->name));
+        $records = new ThemeRecords($this->themesDir());
+        $note = $records->note(WaitingVersion::fromRecord($next, true));
+        $gallery = $this->container()->get(ThemeGallery::class);
+        $before = $gallery->about($first->name);
+        self::assertSame([$first->revision, false], [$before['revision'], $before['has_previous']]);
+
+        $waiting = $this->container()->get(WaitingVersions::class);
+        $this->connection()->transaction(fn () => $waiting->confirm($note->id, $note->theme, $note->version));
+        self::assertSame($before, $gallery->about($first->name));
+        $this->nextRequest();
+        $after = $gallery->about($first->name);
+        self::assertSame([$next->revision, true], [$after['revision'], $after['has_previous']]);
+        self::assertEquals($first, $records->read($first->name));
     }
 
     private function warnings(): string
