@@ -7,6 +7,8 @@ namespace Thallo\Core\Tests\Integration\ThemeBlocksLive;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Thallo\Contracts\ThemeBlocks\BlockDefaults;
 use Thallo\Core\Content\Blocks\BlockTypeRepository;
+use Thallo\Core\Http\Controllers\GeneralSettingsController;
+use Thallo\Core\Http\DTOs\UpdateGeneralSettingsData;
 use Thallo\Core\Tests\Integration\ThemeReplacement\ReplacedThemes;
 use Thallo\Core\Tests\Support\RetrofittedTenantTestCase;
 use Thallo\Render\Themes\ThemeChangeRefused;
@@ -55,6 +57,26 @@ final class GoingLiveWorkspaceTest extends RetrofittedTenantTestCase
             });
         }
         return $state;
+    }
+
+    public function testSettingsConflictIdentifiesThisWorkspaceWithoutItsId(): void
+    {
+        $theme = $this->installed(GoingLiveTest::FILES)->name;
+        $answer = $this->runAsTenant(self::$tenantBUuid, function () use ($theme) {
+            $this->container()->get(BlockTypeRepository::class)->create([
+                'slug' => 'shop_tile',
+                'label' => 'Mine',
+                'schema' => [['name' => 'price', 'type' => 'string']],
+            ]);
+            return $this->container()->get(GeneralSettingsController::class)
+                ->update(new UpdateGeneralSettingsData(theme: $theme));
+        });
+
+        self::assertSame(409, $answer->getStatusCode());
+        $body = json_decode((string) $answer->getContent(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertStringContainsString('This workspace — shop_tile.price', $body['message']);
+        self::assertStringNotContainsString(self::$tenantBUuid, $body['message']);
+        self::assertSame('This workspace', $body['error']['details']['conflicts'][0]['workspace']);
     }
 
     public static function actions(): iterable
