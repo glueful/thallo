@@ -548,6 +548,9 @@ final class ThemeArchiveReaderTest extends TestCase
                 self::fail('Expected a limit on ' . $folder);
             } catch (ThemeArchiveRefused $e) {
                 self::assertStringContainsString(end($files)['name'], $e->getMessage());
+                if ($folder === 'large') {
+                    self::assertStringContainsString('256 KiB', $e->getMessage());
+                }
                 self::assertSame([], $this->written());
             }
         }

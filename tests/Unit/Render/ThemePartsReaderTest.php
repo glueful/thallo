@@ -135,7 +135,7 @@ final class ThemePartsReaderTest extends TestCase
         yield 'empty label' => [[$b => ['label' => '  '] + self::BLOCK], $b, 'label'];
         yield 'bad slug' => [['blocks/2bad.json' => self::BLOCK], 'blocks/2bad.json', 'name'];
         yield 'bad name' => [['pages/A.json' => self::PAGE], 'pages/A.json', 'name'];
-        yield 'size' => [[$b => str_pad(json_encode(self::BLOCK), 262145)], $b, '256'];
+        yield 'size' => [[$b => str_pad(json_encode(self::BLOCK), 262145)], $b, '256 KiB'];
         foreach (['blocks' => 100, 'pages' => 50] as $folder => $max) {
             $files = [];
             for ($i = 0; $i <= $max; $i++) {

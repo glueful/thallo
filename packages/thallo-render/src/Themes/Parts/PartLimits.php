@@ -23,6 +23,6 @@ final readonly class PartLimits
 
     public function tooLarge(): string
     {
-        return 'is too large. The limit is ' . ($this->bytes / 1024) . ' KB.';
+        return 'is too large. The limit is ' . ($this->bytes / 1024) . ' KiB.';
     }
 }
