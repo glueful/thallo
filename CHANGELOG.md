@@ -8,6 +8,8 @@ as the next release, never a mutated tag.
 ## [Unreleased]
 
 ### Added
+- **Theme blocks keep their definitions** if an extension later uses the same names.
+  The doctor lists the clashes so you can resolve them.
 - **See the blocks and starter pages a theme brings** before you install it. The upload review
   names them and points out problems by file. A problem in these files keeps a zip from being
   installed. A theme you copied to the server stays live without the blocks and starter pages.

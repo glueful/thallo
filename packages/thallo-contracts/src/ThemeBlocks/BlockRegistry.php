@@ -7,6 +7,20 @@ namespace Thallo\Contracts\ThemeBlocks;
 interface BlockRegistry
 {
     /**
+     * Read only. Pass restore for an older version, restoreDeclined for a deliberate re-selection.
+     * Keep the entire result for write(), including its comparison mark.
+     * @return array{plans:list<BlockPlan>,conflicts:list<BlockConflict>,lacking:array<string,int>,
+     *     mark:string,restoreDeclined:bool,restore:bool}
+     */
+    public function plan(string $theme, ThemeParts $parts, bool $restoreDeclined, bool $restore = false): array;
+
+    /** In the caller's transaction. @throws BlocksChangedMeanwhile */
+    public function write(string $theme, ThemeParts $parts, array $plan): void;
+
+    /** Includes blocks the owner deleted. */
+    public function knows(string $theme): bool;
+
+    /**
      * @param list<array<string,mixed>> $fields
      * @return list<array<string,mixed>> Fields with the defaults the site would store.
      * @throws \InvalidArgumentException

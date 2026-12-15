@@ -41,6 +41,10 @@ transaction. The lock on theme changes is taken before the transaction starts.
 3. `style_classes` rows (StyleClassReferenceGuard; StyleClassRepository::bump()).
 4. Document rows: `entry_drafts` / `entry_versions` / `entry_publications` / `regions` / `layouts` /
    `saved_sections` conditional updates.
+   Theme block writes take the live content lock before locking the affected rows in
+   `block_types`, `theme_blocks` and `theme_block_shapes`, in that order and ordered by slug and id.
+   The writer reads the definitions and ownership again before it changes anything. Deleting a
+   block type takes the same row locks and records the owner's decision in the same transaction.
 5. `style_generations` row (SiteStyleGeneration::incrementWithin).
 
 `PaletteFence` refuses to take (1) inside a transaction that has not already taken it
