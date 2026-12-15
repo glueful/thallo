@@ -70,6 +70,16 @@ final class ThemeDownloadTest extends AppTestCase
         }
     }
 
+    public function testDownloadReportsTheSameBadStarterPageAsUpload(): void
+    {
+        $files = ['pages/bad.json' => '{"format":1,"label":"Broken","blocks":[{"type":"missing"}]}'];
+        $review = $this->services()->reviews()->install($this->upload($files), self::ADA, $this->free());
+        self::assertFalse($review->installable());
+        $written = $this->write($this->theme($files));
+        self::assertSame(['pages/bad.json'], array_column($written['problems'], 'file'));
+        self::assertSame($review->toArray()['check']['problems'][0]['message'], $written['problems'][0]->message);
+    }
+
     public function testThemeFilesRoundTripThroughTheInstalledReaders(): void
     {
         $files = [

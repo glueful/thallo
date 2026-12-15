@@ -72,6 +72,9 @@ final class ThemeCheckCommand extends BaseCommand
 
         $result = ($this->check)()->check($theme->dir, $theme->version === null ? null : $name);
         $isUsed = $result->stops === [] ? ' It keeps its card on the Appearance page.' : '';
+        if ($result->partsOmitted && $result->stops === []) {
+            $isUsed .= ' A live theme stays live without these blocks and starter pages.';
+        }
         return $this->report($result, $name, $isUsed);
     }
 

@@ -207,6 +207,17 @@ const others = computed(() => [
       />
     </div>
 
+    <ThemeFindings
+      v-if="check.parts?.blocks.length"
+      title="Blocks this theme adds"
+      :rows="texts(check.parts.blocks.map((block) => block.label))"
+    />
+    <ThemeFindings
+      v-if="check.parts?.pages.length"
+      title="Starter pages"
+      :rows="texts(check.parts.pages.map((page) => page.label))"
+    />
+
     <!-- The folder's name, or what becomes of the theme. Neither helps one that has problems of its own. -->
     <slot v-if="!hasProblems(review)" />
 

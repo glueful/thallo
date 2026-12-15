@@ -168,6 +168,7 @@ final class ThemeChangeServices
             $this->container->get(TemplateGraph::class),
             [],
             $this->default,
+            parts: $this->container->get(ThemeCheck::class)->parts,
         );
     }
 

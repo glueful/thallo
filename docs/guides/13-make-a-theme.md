@@ -330,7 +330,23 @@ its name does not matter. With anything beside that folder, the zip is refused. 
 |---|---|
 | The top | `theme.json`, which must be there and may have 1 MB at most. The screenshot, as `.png`, `.jpg`, `.jpeg` or `.webp`. Documentation: `.md` and `.txt` files, and files named `LICENSE`, `LICENCE`, `COPYING`, `NOTICE` or `OFL`. |
 | `templates/` | `.twig` files and nothing else. |
+| `blocks/` | One JSON file per block, up to 100 files by default. |
+| `pages/` | One JSON file per starter page, up to 50 files by default. |
 | `assets/` | `.css`, `.js`, `.mjs`, `.json`, `.map`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf`, and the same documentation. |
+
+The upload review and `php glueful render:theme:check` list the blocks and starter pages by name.
+Each JSON file can be up to 256 KiB by default. Pair a definition such as `blocks/shop_tile.json`
+with `templates/blocks/shop_tile.twig`. Give your block a prefix. Names that belong to Thallo or
+an installed pack are taken, even when the pack is off. You can still supply a template alone.
+If the block is missing on another site, someone there will have to create it.
+
+A starter page can list packs it needs in `needs`, for example `["thallo.commerce"]`. When a pack
+is missing, the review says which page it could only partly check. Include any picture a page
+names in `assets/`. The review also lists raw HTML and shortcode blocks.
+
+Fix any problems the check reports before installing a zip. If you copied the theme onto a live
+site, an error in a block or starter page file leaves those additions out. The theme keeps serving
+existing pages. Look for the warning on its Appearance card or run `php glueful thallo:doctor`.
 
 A theme may have CSS only: without a `templates/` folder every page uses the default theme's templates.
 Its `theme.json` still needs its [required keys](#what-themejson-declares).

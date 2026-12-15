@@ -89,6 +89,25 @@ afterEach(() => {
 })
 
 describe('sending a theme', () => {
+  it('lists the blocks and starter pages the theme brings by label', async () => {
+    themeServer()
+    await reviewing(
+      review({
+        check: {
+          ...review().check,
+          parts: {
+            blocks: [{ slug: 'shop_tile', label: 'Shop tile' }],
+            pages: [{ name: 'home', label: 'Store homepage' }],
+          },
+        },
+      }),
+    )
+    expect(said()).toContain('Blocks this theme adds')
+    expect(said()).toContain('Shop tile')
+    expect(said()).toContain('Starter pages')
+    expect(said()).toContain('Store homepage')
+  })
+
   it('does not send a zip over the limit, and says both sizes', async () => {
     themeServer()
     await open()

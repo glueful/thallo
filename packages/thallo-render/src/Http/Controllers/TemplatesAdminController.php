@@ -306,7 +306,7 @@ final class TemplatesAdminController
                 return Response::error($cssError, 422);
             }
         } else {
-            $violations = $this->violations($source, $path);
+            [$violations, $warnings] = $this->assess($theme, $source, $path);
             if ($violations !== []) {
                 return new Response([
                     'success' => false,
@@ -323,7 +323,7 @@ final class TemplatesAdminController
             'version_uuid' => $ids['version_uuid'],
             // Advisory, never a refusal (custom style values spec §3.6): the elements that will not
             // carry custom lengths until they move to style_element().
-            'warnings' => $this->isCustomCss($path) ? [] : $this->linter->customValueWarnings($source, $path),
+            'warnings' => $warnings ?? [],
         ], 'Template saved.');
     }
 
@@ -446,7 +446,7 @@ final class TemplatesAdminController
                 return Response::error($cssError, 422);
             }
         } else {
-            $violations = $this->violations($version['source'], $path);
+            [$violations, $warnings] = $this->assess($theme, $version['source'], $path);
             if ($violations !== []) {
                 return new Response([
                     'success' => false,
@@ -461,6 +461,7 @@ final class TemplatesAdminController
             'path' => $path,
             'theme' => $theme,
             'version_uuid' => $ids['version_uuid'],
+            'warnings' => $warnings ?? [],
         ], 'Version restored.');
     }
 
@@ -484,11 +485,27 @@ final class TemplatesAdminController
     /**
      * The limits come first: a template over one of them could end PHP in the linter.
      *
-     * @return list<array{line:int,message:string}>
+     * @return array{list<array{line:int,message:string}>,list<string>}
      */
-    private function violations(string $source, string $path): array
+    private function assess(string $theme, string $source, string $path): array
     {
-        return TemplateLimits::problems($source) ?: $this->linter->lint($source, $path);
+        $limits = TemplateLimits::problems($source);
+        if ($limits !== []) {
+            return [$limits, []];
+        }
+        $as = $this->gallery->definition($theme, $path);
+        $violations = $this->linter->lint($source, $path, $as);
+        if ($violations !== []) {
+            return [$violations, []];
+        }
+        $warnings = $this->linter->customValueWarnings($source, $path);
+        if ($as !== null) {
+            // The file passed. Only the stored type's extra obligations can differ.
+            foreach ($this->linter->lint($source, $path) as $extra) {
+                $warnings[] = 'Kept on this site but no longer required by this theme. ' . $extra['message'];
+            }
+        }
+        return [[], $warnings];
     }
 
     /**

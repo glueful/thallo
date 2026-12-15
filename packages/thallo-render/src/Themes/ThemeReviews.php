@@ -62,7 +62,7 @@ final class ThemeReviews
     ) {
         $this->themesDir = rtrim($themesDir, '/');
         $this->store = new ThemeReviewStore($incoming);
-        $this->facts = new ThemeReviewFacts($this->themesDir, $uploads, $themes, $usage, $hidden);
+        $this->facts = new ThemeReviewFacts($this->themesDir, $uploads, $themes, $usage, $hidden, $check->parts);
     }
 
     /**
@@ -346,6 +346,9 @@ final class ThemeReviews
         }
         $refused = array_filter($conflicts, static fn (OverrideConflict $conflict): bool => $conflict->refuses);
         $card = ThemeCard::fromDir($source ?? $name, $dir);
+        if ($check->pageNeeds !== []) {
+            $facts['binding']['page_needs'] = $check->pageNeeds;
+        }
 
         return $this->keep($created, $facts, $upload, $source, $effects, $card, $dir, [
             'taken' => $taken,

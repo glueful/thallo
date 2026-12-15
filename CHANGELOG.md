@@ -8,6 +8,10 @@ as the next release, never a mutated tag.
 ## [Unreleased]
 
 ### Added
+- **See the blocks and starter pages a theme brings** before you install it. The upload review
+  names them and points out problems by file. A problem in these files keeps a zip from being
+  installed. A theme you copied to the server stays live without the blocks and starter pages.
+  Its card and the doctor tell you when that happens.
 - **Theme archives can carry block definitions and starter pages.** Upload and download keep
   one JSON file per block in `blocks/` and per page in `pages/`. The default limits are
   100 block files, 50 page files and 256 KiB per file. Use absolute dates for block field

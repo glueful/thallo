@@ -78,6 +78,9 @@ use Thallo\Render\Http\Controllers\ThemesAdminController;
 use Thallo\Render\Http\ThemeRefusals;
 use Thallo\Render\Http\ThemeUploadRequest;
 use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
+use Thallo\Contracts\ThemeBlocks\BlockRegistry;
+use Thallo\Contracts\ThemeBlocks\ThemePartsStatus;
+use Thallo\Render\Themes\Check\ThemePartsCheck;
 use Thallo\Render\Themes\Parts\PartLimits;
 use Thallo\Render\Themes\Parts\ThemePartsReaderFromFiles;
 use Thallo\Render\Themes\Archive\ThemeArchiveReader;
@@ -429,6 +432,10 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeCheck'],
             ],
+            ThemePartsStatus::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemePartsStatus'],
+            ],
             ThemeCheckCommand::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeCheckCommand'],
@@ -647,6 +654,11 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         }
     }
 
+    public static function makeThemePartsStatus(ContainerInterface $container): ThemePartsStatus
+    {
+        return $container->get(ThemeCheck::class);
+    }
+
     public static function makeThemeCheck(ContainerInterface $container): ThemeCheck
     {
         return new ThemeCheck(
@@ -660,6 +672,12 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             dirname(__DIR__) . '/themes/default',
             (bool) config($container->get(ApplicationContext::class), 'render.cache_enabled', true),
             $container->get(RenderContributionRegistry::class)->switchedOffTemplatePaths(),
+            new ThemePartsCheck(
+                $container->get(ThemePartsReader::class),
+                $container->get(BlockRegistry::class),
+                $container->has(CapabilityRegistry::class) ? $container->get(CapabilityRegistry::class) : null,
+                (array) config($container->get(ApplicationContext::class), 'filesystem.uploader.allowed_mime_types'),
+            ),
         );
     }
 
@@ -900,6 +918,8 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             dirname(__DIR__) . '/themes',
             $container->get(PreviewThemeValidator::class),
             $container->get(ThemeResolver::class),
+            $container->get(ThemePartsStatus::class),
+            $container->get(ThemePartsReader::class),
         );
     }
 

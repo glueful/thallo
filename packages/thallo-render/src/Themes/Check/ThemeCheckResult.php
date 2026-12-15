@@ -7,6 +7,8 @@ namespace Thallo\Render\Themes\Check;
 /** What {@see ThemeCheck} found. Every path is relative to the theme's folder. */
 final class ThemeCheckResult
 {
+    public const LEFT_OUT = 'Blocks and starter pages were left out. Check the theme files to see what needs fixing.';
+
     /**
      * @param list<ThemeProblem> $problems what refuses the theme
      * @param list<ThemeProblem> $notices what its owner should know
@@ -21,6 +23,7 @@ final class ThemeCheckResult
      * @param list<ThemeProblem> $unread stylesheets that could not be read, which come after those in
      *        $problems: the check is not complete, and the site uses the theme without them
      * @param bool $tookTooLong it ran out of time, so most of the theme was not looked at
+     * @param array{blocks:list<array{slug:string,label:string}>,pages:list<array{name:string,label:string}>} $parts
      */
     public function __construct(
         public readonly array $problems,
@@ -33,6 +36,10 @@ final class ThemeCheckResult
         public readonly array $warnings = [],
         public readonly array $unread = [],
         public readonly bool $tookTooLong = false,
+        public readonly array $parts = ['blocks' => [], 'pages' => []],
+        public readonly bool $partsOmitted = false,
+        /** @var array<string,bool> Pack switches that affected page validation. Private to the review. */
+        public readonly array $pageNeeds = [],
     ) {
     }
 
@@ -85,6 +92,7 @@ final class ThemeCheckResult
             'scripts' => $this->scripts,
             'disk_only' => $this->diskOnly,
             'counts' => $this->counts,
+            'parts' => $this->parts,
             'stops' => $rows($this->stops),
             'stops_with_page_cache' => $rows($this->stopsWithPageCache),
             'warnings' => $rows($this->warnings),

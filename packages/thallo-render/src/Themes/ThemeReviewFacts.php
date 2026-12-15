@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes;
 
 use Thallo\Render\ThemeConfigError;
+use Thallo\Render\Themes\Check\ThemePartsCheck;
 use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeFiles;
 use Thallo\Render\Themes\Store\ThemeLinks;
@@ -25,6 +26,7 @@ final class ThemeReviewFacts
         private readonly ThemeResolver $themes,
         private readonly ThemeUsage $usage,
         private readonly ?HiddenContent $hidden = null,
+        private readonly ?ThemePartsCheck $parts = null,
     ) {
     }
 
@@ -112,6 +114,13 @@ final class ThemeReviewFacts
             $review->source,
         );
         $was = $review->binding();
+        // A page reviewed without a pack may fail validation now that the pack is available.
+        foreach ($was['page_needs'] ?? [] as $id => $enabled) {
+            if ($this->parts?->enabled((string) $id) !== $enabled) {
+                return "The availability of {$id} changed. Review the starter pages again.";
+            }
+        }
+        unset($was['page_needs']);
         $is = self::asStored($facts['binding']);
         return $was === $is ? null : $this->difference($review, $was, $is, $facts['uses']);
     }

@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes;
 
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\ThemeBlocks\BlockDefinition;
+use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
+use Thallo\Contracts\ThemeBlocks\ThemePartsStatus;
 use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeRecords;
@@ -26,6 +29,8 @@ final class ThemeGallery
         string $packThemesDir,
         private readonly PreviewThemeValidator $validator,
         ?ThemeResolver $themes = null,
+        private readonly ?ThemePartsStatus $status = null,
+        private readonly ?ThemePartsReader $parts = null,
     ) {
         $this->themes = $themes ?? new ThemeResolver($appThemesDir, $packThemesDir);
         $this->records = new ThemeRecords($appThemesDir);
@@ -66,13 +71,24 @@ final class ThemeGallery
             $theme = $record = null; // it went since the card was made
             $hasPrevious = false;
         }
+        $warning = $theme === null ? null : $this->status?->partsWarning($theme->dir, $name);
         return [
+            ...($warning === null ? [] : ['parts_warning' => $warning]),
             'source' => $theme?->source,
             'revision' => $theme?->revision,
             'has_previous' => $hasPrevious,
             'hidden_folder' => $record !== null && $record->current !== ThemeRecord::FOLDER
                 && $this->themes->hasFolder($name) ? "themes/{$name}/" : null,
         ];
+    }
+
+    public function definition(string $name, string $path): ?BlockDefinition
+    {
+        if (!preg_match('~^blocks/([a-z][a-z0-9_-]*)\.twig$~D', $path, $match)) {
+            return null;
+        }
+        $dir = $this->themes->resolve($name)?->dir;
+        return $dir === null ? null : ($this->parts?->read($dir)->blocks[$match[1]] ?? null);
     }
 
     /**

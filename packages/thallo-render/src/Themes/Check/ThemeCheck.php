@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes\Check;
 
+use Thallo\Contracts\ThemeBlocks\BlockDefinition;
+use Thallo\Contracts\ThemeBlocks\ThemePartsStatus;
 use Thallo\Render\Templates\TemplateLimits;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplatePolicy;
@@ -15,7 +17,7 @@ use Thallo\Render\Templates\TemplatePolicy;
  *
  * Nothing the theme validator is built from may need this one (RenderServiceProvider).
  */
-final class ThemeCheck
+final class ThemeCheck implements ThemePartsStatus
 {
     private const TEMPLATES = 'templates/';
     private const FONTS = ['woff2', 'woff', 'ttf', 'otf'];
@@ -34,6 +36,7 @@ final class ThemeCheck
         private readonly string $defaultThemeDir,
         private readonly bool $pageCache = true,
         private readonly array $switchedOff = [],
+        public readonly ?ThemePartsCheck $parts = null,
     ) {
     }
 
@@ -65,6 +68,15 @@ final class ThemeCheck
         ];
     }
 
+    public function partsWarning(string $dir, string $name): ?string
+    {
+        if (!file_exists($dir . '/blocks') && !file_exists($dir . '/pages')) {
+            return null;
+        }
+        $result = $this->check($dir, $name);
+        return $result->partsOmitted ? ThemeCheckResult::LEFT_OUT : null;
+    }
+
     /** @throws CheckTookTooLong */
     private function whole(string $dir, ?string $name, ?CheckTime $time): ThemeCheckResult
     {
@@ -82,7 +94,12 @@ final class ThemeCheck
             }
         }
         // By place and message: the linter and the graph both report a target that is not constant.
-        $found = [];
+        [$parts, $found, $pageScripts, $needs] = $this->parts?->inspect($dir, $templates, $time) ?? [null, [], [], []];
+        $omit = array_filter($found, static fn (ThemeProblem $p): bool => $p->refuses) !== [];
+        $definitions = [];
+        foreach ($parts->blocks ?? [] as $slug => $block) {
+            $definitions["templates/blocks/{$slug}.twig"] = $block;
+        }
         $bytes = array_sum(array_map(static fn (string $file): int => (int) filesize($dir . '/' . $file), $templates));
         $tooMuch = TemplateLimits::ofTheme($bytes);
         if ($tooMuch !== null) {
@@ -99,8 +116,9 @@ final class ThemeCheck
             if ($tooMuch !== null) {
                 continue;
             }
-            $violations = is_readable($dir . '/' . $file)
-                ? $this->violations((string) file_get_contents($dir . '/' . $file), $template)
+            $path = $dir . '/' . $file;
+            $violations = is_readable($path)
+                ? $this->violations((string) file_get_contents($path), $template, $definitions[$file] ?? null)
                 : [['line' => 1, 'message' => 'cannot be read.']];
             foreach ($violations as ['line' => $line, 'message' => $message]) {
                 $found["{$file}:{$line}:{$message}"] = new ThemeProblem($file, $line, $message);
@@ -108,6 +126,23 @@ final class ThemeCheck
         }
         foreach ($tooMuch === null ? $this->dependencies($dir, $time) : [] as $problem) {
             $found["{$problem->file}:{$problem->line}:{$problem->message}"] ??= $problem;
+        }
+        foreach ($found as $problem) {
+            if ($problem->refuses && isset($definitions[$problem->file])) {
+                $omit = true;
+            }
+        }
+        $omit = $omit || ($tooMuch !== null && $definitions !== []);
+        $labels = ['blocks' => [], 'pages' => []];
+        if ($omit) {
+            $found[] = new ThemeProblem('theme', 1, ThemeCheckResult::LEFT_OUT, false);
+        } else {
+            foreach ($definitions as $block) {
+                $labels['blocks'][] = ['slug' => $block->slug, 'label' => $block->label];
+            }
+            foreach ($parts->pages ?? [] as $page) {
+                $labels['pages'][] = ['name' => $page->name, 'label' => $page->label];
+            }
         }
         $found = [...array_values($found), ...$links];
         usort($found, static fn (ThemeProblem $a, ThemeProblem $b): int
@@ -128,7 +163,7 @@ final class ThemeCheck
                 ...array_values(array_filter($found, static fn (ThemeProblem $p): bool => $p->refuses)),
             ],
             array_values(array_filter($found, static fn (ThemeProblem $p): bool => !$p->refuses)),
-            $scripts,
+            [...$scripts, ...$pageScripts],
             $diskOnly,
             [
                 'templates' => count($templates),
@@ -139,6 +174,9 @@ final class ThemeCheck
             array_slice($load, $always),
             self::styleWarnings($dir),
             $unread,
+            parts: $labels,
+            partsOmitted: $omit,
+            pageNeeds: $needs,
         );
     }
 
@@ -151,9 +189,9 @@ final class ThemeCheck
     }
 
     /** @return list<array{line:int,message:string}> */
-    private function violations(string $source, string $name): array
+    private function violations(string $source, string $name, ?BlockDefinition $as): array
     {
-        return TemplateLimits::problems($source) ?: $this->linter->lint($source, $name);
+        return TemplateLimits::problems($source) ?: $this->linter->lint($source, $name, $as);
     }
 
     /** @return list<ThemeProblem> in the stylesheets the site delivers as the theme's own */

@@ -118,10 +118,19 @@ final class ThemeReviewPrinter
             self::count($counts['stylesheets'], 'stylesheet'),
             self::count($counts['fonts'], 'font'),
         ]));
+        $this->section('Blocks this theme adds', array_column($check['parts']['blocks'] ?? [], 'label'));
+        $this->section('Starter pages', array_column($check['parts']['pages'] ?? [], 'label'));
         $place = static fn (array $p): string => "{$p['file']}:{$p['line']} {$p['message']}";
         $more = $check['more'] ?? [];
         // The rest of the problems: these three come first among them.
         $others = count($check['stops']) + count($check['stops_with_page_cache']) + count($check['unread']);
+        $rules = 'Template rules';
+        foreach ($check['problems'] as $problem) {
+            if (preg_match('~^(blocks|pages)/~', $problem['file'])) {
+                $rules = 'Template, block and page rules';
+                break;
+            }
+        }
         foreach (
             [
                 ['Stops the site using this theme:', 'stops', $check['stops']],
@@ -139,8 +148,8 @@ final class ThemeReviewPrinter
                 ],
                 [
                     $isZip
-                        ? 'Template rules (a theme that breaks one cannot be installed):'
-                        : 'Template rules (these do not take a copied theme off the site):',
+                        ? $rules . ' (a theme that breaks one cannot be installed):'
+                        : $rules . ' (these do not take a copied theme off the site):',
                     'problems',
                     array_slice($check['problems'], $others),
                 ],

@@ -62,6 +62,10 @@ export interface ThemeReview {
     scripts: { file: string; line: number; what: string }[]
     disk_only: string[]
     counts: { templates: number; stylesheets: number; fonts: number }
+    parts?: {
+      blocks: { slug: string; label: string }[]
+      pages: { name: string; label: string }[]
+    }
     stops: ThemeProblem[]
     stops_with_page_cache: ThemeProblem[]
     warnings: ThemeProblem[]

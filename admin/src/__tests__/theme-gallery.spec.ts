@@ -37,6 +37,12 @@ const theme = (w: ReturnType<typeof mountGallery>, name: string) =>
   w.find(`[data-test="theme-option-${name}"]`)
 
 describe('ThemeGallery', () => {
+  it('keeps a theme visible when its extra files are left out', () => {
+    const warning = 'Blocks and starter pages were left out.'
+    const w = mountGallery('default', 'default', [card('default', { parts_warning: warning })])
+    expect(w.text()).toContain(warning)
+  })
+
   it('shows each theme as a card: its screenshot, title, version, author and description', () => {
     const w = mountGallery()
     const def = theme(w, 'default')
