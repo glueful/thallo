@@ -198,7 +198,7 @@ final class ContentLossTest extends AppTestCase
             $this->container()->get(BlockPlaceSearch::class),
             $this->container()->get(SearchRepository::class),
             $this->container()->get(LossWorkspaces::class),
-            memory_get_usage(),
+            1, // Below any allocation, even if the search frees cached rows.
         );
 
         $answer = $this->save(['theme' => $this->hides], $this->settingsApi(['contentLoss' => $small]));
