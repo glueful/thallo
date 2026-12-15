@@ -270,6 +270,25 @@ final class BlockUpdateRulesTest extends TestCase
         self::assertInstanceOf(BlockConflict::class, BlockUpdateRules::apply($first->shape, $styled, null, 'b', []));
     }
 
+    public function testASiteMadeBlockGetsNewInnerBlockChoicesWithoutUndoingLocalEdits(): void
+    {
+        $before = self::block([self::ITEMS + ['block_types' => ['heading', 'image']]]);
+        $wanted = self::block([self::ITEMS + ['block_types' => ['heading', 'image', 'button']]]);
+        $local = self::ITEMS + ['block_types' => ['heading', 'video'], 'label' => 'Mine'];
+        $now = new BlockShape(self::block([$local]), null);
+        $update = self::plan($now, $wanted, $before);
+        $expected = $local;
+        $expected['block_types'][] = 'button';
+        self::assertSame([$expected], $update->stored->fields);
+        self::assertSame('alpha', $update->shape->setBy['field.items.block_types.button']);
+        self::assertNull($update->shape->byThemes);
+        self::assertFalse(self::plan($update->shape, $wanted, $wanted)->changes);
+
+        // An empty list already allows every inner block.
+        $all = new BlockShape(self::block([self::ITEMS]), null);
+        self::assertFalse(self::plan($all, $wanted, $before)->changes);
+    }
+
     public function testOwnerChangesToOneOptionDoNotFreezeTheWholeList(): void
     {
         $before = self::MODE + ['enum_labels' => ['a' => 'A', 'b' => 'B']];
