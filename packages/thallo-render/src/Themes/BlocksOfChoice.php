@@ -9,8 +9,10 @@ use Thallo\Contracts\ThemeBlocks\ThemeBlocksOfChoice;
 use Thallo\Contracts\ThemeBlocks\ThemeChoicePlan;
 use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
 use Thallo\Contracts\Themes\ThemeChangeBlocked;
+use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Check\CheckTime;
 use Thallo\Render\Themes\Check\ThemeCheck;
+use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeResolver;
 
 final readonly class BlocksOfChoice implements ThemeBlocksOfChoice
@@ -23,16 +25,26 @@ final readonly class BlocksOfChoice implements ThemeBlocksOfChoice
     ) {
     }
 
+    private function folder(string $theme): ?ResolvedTheme
+    {
+        try {
+            return $this->themes->resolve($theme);
+        } catch (ThemeConfigError) {
+            // A broken record supplies no files. Stored blocks still require the lock.
+            return null;
+        }
+    }
+
     public function concerns(string $theme): bool
     {
-        $folder = $this->themes->resolve($theme);
+        $folder = $this->folder($theme);
         return ($folder !== null && $this->reader->read($folder->dir)->blocks !== [])
             || $this->blocks->knows($theme);
     }
 
     public function plan(string $theme, bool $restoreDeclined = true): ThemeChoicePlan
     {
-        $folder = $this->themes->resolve($theme);
+        $folder = $this->folder($theme);
         if ($folder === null || !is_dir($folder->dir . '/blocks')) {
             return new ThemeChoicePlan($theme);
         }

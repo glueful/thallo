@@ -86,6 +86,8 @@ as the next release, never a mutated tag.
   block it removes, and it does not clean them. It now changes nothing there, and says what still uses it.
 
 ### Fixed
+- Appearance can save a theme choice even when the previous or fallback theme has a damaged
+  record. A theme with saved blocks still requires the theme change lock.
 - **A brand colour changed while Appearance is saving stays unsaved.** If you changed a brand colour again
   before a slow save had finished, the page took the new colour for saved, and leaving the page lost it. It
   now says that there is something left to save.

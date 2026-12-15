@@ -75,13 +75,67 @@ final class GoingLiveTest extends AppTestCase
         }
     }
 
-    #[DataProvider('lockCases')]
-    public function testWithoutTheLockOnlyOrdinaryThemesCanBeSaved(string $way): void
+    private function unavailableLock(): ThemeChangeLock
     {
         $lock = $this->createStub(ThemeChangeLock::class);
         foreach (['exclusive', 'shared'] as $method) {
             $lock->method($method)->willThrowException(new ThemeChangeLockUnavailable());
         }
+        return $lock;
+    }
+
+    private function damageRecord(string $name): void
+    {
+        self::assertNotFalse(file_put_contents("{$this->themesDir()}/.installed/{$name}.json", '{broken'));
+        $this->nextRequest();
+    }
+
+    public function testLeavingADamagedThemeWithoutTheLock(): void
+    {
+        $broken = $this->installed()->name;
+        $plain = $this->installed()->name;
+        $this->choose($broken);
+        $this->damageRecord($broken);
+
+        $answer = $this->save(['theme' => $plain], $this->settingsApi(['themeLock' => $this->unavailableLock()]));
+        self::assertSame(200, $answer->getStatusCode());
+        self::assertSame($plain, $this->stored()['theme']);
+    }
+
+    public function testLeavingADamagedThemeWithBlockRecordsStillNeedsTheLock(): void
+    {
+        $broken = $this->installed(self::FILES)->name;
+        $plain = $this->installed()->name;
+        self::assertSame(200, $this->save(['theme' => $broken])->getStatusCode());
+        self::assertTrue($this->container()->get(BlockRegistry::class)->knows($broken));
+        $this->damageRecord($broken);
+        $before = $this->stored();
+
+        $answer = $this->save(
+            ['theme' => $plain, 'site_name' => 'Other'],
+            $this->settingsApi(['themeLock' => $this->unavailableLock()]),
+        );
+        self::assertSame(409, $answer->getStatusCode());
+        self::assertStringNotContainsString($this->themesDir(), (string) $answer->getContent());
+        self::assertSame($before, $this->stored());
+    }
+
+    public function testClearingTheChoiceWithADamagedRenderTheme(): void
+    {
+        $broken = $this->installed()->name;
+        $this->choose($this->installed()->name);
+        $this->damageRecord($broken);
+        $container = self::bootAppWithConfigOverride('render', ['theme' => $broken])->getContainer();
+
+        $answer = $this->save(['theme' => ''], $container->get(GeneralSettingsController::class));
+        self::assertSame(200, $answer->getStatusCode());
+        self::assertArrayNotHasKey('theme', $this->stored());
+    }
+
+    #[DataProvider('lockCases')]
+    public function testWithoutTheLockOnlyOrdinaryThemesCanBeSaved(string $way): void
+    {
+        $lock = $this->unavailableLock();
         $name = $this->installed(self::FILES)->name;
         $plain = $this->installed()->name;
         if ($way === 'leave') {
