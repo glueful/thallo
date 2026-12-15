@@ -208,6 +208,30 @@ final class BlockUpdateRulesTest extends TestCase
         self::assertSame('alpha', $next->shape->setBy['field.title.type']);
     }
 
+    public function testARestoreTakesNothingAway(): void
+    {
+        $v1 = self::block([self::MODE, self::COUNT + ['max' => 5], self::TITLE], ['label' => 'First']);
+        $more = ['enum' => ['a', 'b', 'c']] + self::MODE;
+        $raised = self::COUNT + ['max' => 10];
+        $sub = ['name' => 'sub', 'type' => 'string'];
+        $v2 = self::block([$more, $raised, self::TITLE + ['label' => 'Heading'], $sub], ['label' => 'Second']);
+        $update = self::plan(BlockShape::introduced($v1, 'alpha'), $v2, $v1);
+
+        // The site migrated title away after the update.
+        $live = self::block([$more, $raised, $sub], ['label' => 'Second']);
+        $now = new BlockShape($live, $update->shape->byThemes, $update->shape->setBy);
+        $replace = BlockUpdateRules::apply($now, $v1, $v2, 'alpha', ['title']);
+        self::assertInstanceOf(BlockConflict::class, $replace);
+        self::assertSame('mode', $replace->field);
+
+        $restore = BlockUpdateRules::apply($now, $v1, lastApplied: $v1, theme: 'alpha', migratedAway: ['title']);
+        self::assertInstanceOf(BlockPlan::class, $restore, $restore->why ?? '');
+        self::assertSame('First', $restore->stored->label);
+        self::assertSame($live->toArray()['fields'], $restore->stored->toArray()['fields']);
+        self::assertStringContainsString('sub', implode(' ', $restore->notices));
+        self::assertStringContainsString('title', implode(' ', $restore->notices));
+    }
+
     public function testItIsStable(): void
     {
         $a = self::block([self::TITLE]);
