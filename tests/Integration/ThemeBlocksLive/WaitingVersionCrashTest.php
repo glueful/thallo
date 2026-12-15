@@ -239,6 +239,45 @@ final class WaitingVersionCrashTest extends AppTestCase
         self::assertSame($expected, $this->records->read($first->name)->current);
     }
 
+    #[DataProvider('outcomes')]
+    public function testAnInsertStillInFlightCannotBeMistakenForARollback(bool $commits): void
+    {
+        $first = $this->installed();
+        $next = $first->replacedBy($this->version($first->name));
+        $note = $this->records->note(WaitingVersion::fromRecord($next, true));
+        $late = $this->connection()->newPdo();
+        $late->beginTransaction();
+        try {
+            $late->prepare(
+                'INSERT INTO theme_confirmations (uuid, theme, version, confirmed_at) VALUES (?, ?, ?, now())',
+            )->execute([$note->id, $note->theme, $note->version]);
+            // Visitors read the last committed version while the writer's fate is unknown.
+            self::assertSame($first->current, $this->themes->resolve($note->theme)?->version);
+            try {
+                $this->lock->exclusive(static fn () => self::fail('Settlement discarded a pending change.'));
+                self::fail('The change must wait.');
+            } catch (ThemeChangeRefused $e) {
+                self::assertStringContainsString('The database cannot say yet', $e->getMessage());
+            }
+            self::assertEquals($note, $this->records->waiting($note->theme));
+            self::assertEquals($first, $this->records->read($note->theme));
+            self::assertDirectoryExists($this->versionDir($next));
+            if ($commits) {
+                $late->commit();
+            }
+        } finally {
+            if ($late->inTransaction()) {
+                $late->rollBack();
+            }
+        }
+        self::assertSame($commits, $this->waiting->isConfirmed($note->id));
+        $this->lock->exclusive(static fn () => null);
+        self::assertSame($commits, is_dir($this->versionDir($next)));
+        self::assertSame(($commits ? $next : $first)->revision, $this->records->read($note->theme)->revision);
+        self::assertNull($this->records->waiting($note->theme));
+        self::assertFalse($this->waiting->isConfirmed($note->id));
+    }
+
     public static function callers(): iterable
     {
         yield ['next change', true];

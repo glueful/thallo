@@ -54,6 +54,33 @@ final class WaitingVersions implements ThemeVersionConfirmation
         }
     }
 
+    /**
+     * A reader can miss an uncommitted row. Before discarding files, let the unique index
+     * wait for any insert still in flight. This probe never commits a row of its own.
+     */
+    private function decision(WaitingVersion $note): ?bool
+    {
+        try {
+            $pdo = $this->open === null ? $this->db->newPdo() : ($this->open)();
+            $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+            $pdo->setAttribute(\PDO::ATTR_EMULATE_PREPARES, true);
+            $pdo->beginTransaction();
+            try {
+                $pdo->exec("SET LOCAL lock_timeout = '500ms'");
+                $probe = $pdo->prepare(
+                    'INSERT INTO theme_confirmations (uuid, theme, version, confirmed_at) VALUES (?, ?, ?, now())'
+                    . ' ON CONFLICT (uuid) DO NOTHING',
+                );
+                $probe->execute([$note->id, $note->theme, $note->version]);
+                return $probe->rowCount() === 0;
+            } finally {
+                $pdo->rollBack();
+            }
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
     /** @return list<string> */
     public function settle(): array
     {
@@ -71,7 +98,7 @@ final class WaitingVersions implements ThemeVersionConfirmation
             if ($note === null) {
                 continue;
             }
-            $confirmed = $this->isConfirmed($note->id);
+            $confirmed = $this->decision($note);
             if ($confirmed === null) {
                 throw new ThemeChangeRefused(
                     ThemeChangeRefused::CHANGED,

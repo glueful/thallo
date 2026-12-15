@@ -13,6 +13,7 @@ as the next release, never a mutated tag.
   still waiting after five minutes. If a previous change cannot be checked, Appearance
   explains why it could not save and leaves all settings unchanged. If you switch back to
   an older release and change a theme, an earlier pending change cannot undo your choice.
+  A change still being saved keeps its files even if the process that started it stops.
 - **Theme blocks keep their definitions** if an extension later uses the same names.
   The doctor lists the clashes so you can resolve them. During an upgrade it still reports
   published blocks the theme cannot show, even before the new tables are ready.
