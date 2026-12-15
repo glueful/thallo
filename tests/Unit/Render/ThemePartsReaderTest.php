@@ -193,6 +193,27 @@ final class ThemePartsReaderTest extends TestCase
         self::assertArrayNotHasKey('bad', $parts->pages + $parts->blocks);
     }
 
+    public static function displayText(): iterable
+    {
+        foreach (['label', 'description', 'category', 'icon'] as $key) {
+            yield $key => [[$key => 'PayPalButton'] + self::BLOCK];
+        }
+        foreach (['label', 'help', 'group', 'enum_labels'] as $key) {
+            yield "field {$key}" => [['fields' => [[
+                'name' => 'option', 'type' => 'enum', 'enum' => ['pay'],
+                $key => $key === 'enum_labels' ? ['pay' => 'PayPalButton'] : 'PayPalButton',
+            ]]] + self::BLOCK];
+        }
+    }
+
+    #[DataProvider('displayText')]
+    public function testDisplayTextIsNeverASiteId(array $block): void
+    {
+        $parts = $this->read(['blocks/tile.json' => $block]);
+        self::assertSame([], $parts->problems);
+        self::assertArrayHasKey('tile', $parts->blocks);
+    }
+
     public static function ids(): iterable
     {
         $fields = [
@@ -238,6 +259,9 @@ final class ThemePartsReaderTest extends TestCase
         yield 'settings' => [['blocks/tile.json' => ['fields' => [[
             'name' => 'code', 'type' => 'json', 'settings' => ['more' => ['source' => self::ID]],
         ]]] + self::BLOCK], 'fields.0.settings.more.source'];
+        yield 'label inside settings' => [['blocks/tile.json' => ['fields' => [[
+            'name' => 'code', 'type' => 'json', 'settings' => ['label' => self::ID],
+        ]]] + self::BLOCK], 'fields.0.settings.label'];
     }
 
     #[DataProvider('ids')]

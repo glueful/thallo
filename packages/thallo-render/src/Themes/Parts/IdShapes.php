@@ -40,9 +40,14 @@ final class IdShapes
         return $paths;
     }
 
-    /** Look through the whole declaration without treating its own category as a product choice. */
+    /** Skip display text only in the declaration. The same keys in settings can hold site data. */
     public static function inDefinition(array $file): array
     {
+        unset($file['label'], $file['description'], $file['category'], $file['icon']);
+        foreach ($file['fields'] ?? [] as $i => $field) {
+            unset($field['label'], $field['help'], $field['group'], $field['enum_labels']);
+            $file['fields'][$i] = $field;
+        }
         $paths = [];
         foreach ($file as $key => $value) {
             if ($key !== 'starter_content') {
