@@ -352,6 +352,23 @@ final class ThemePartsCheckTest extends AppTestCase
         self::assertFalse($review['installable']);
     }
 
+    public function testAPageDefersOnlyTheUnknownBlocksThatNeedAPack(): void
+    {
+        $files = [
+            self::DEF => self::definition([['name' => 'tiles', 'type' => 'blocks']]),
+            self::VIEW => "<div{{ slot_attrs('tiles') }}>{{ blocks(data.tiles) }}</div>",
+        ];
+        $tree = [self::item('shop_tile', ['tiles' => [self::item('extra_tile')]])];
+        $files[self::PAGE] = self::page($tree, ['needs' => ['thallo.uninstalled']]);
+        $files['pages/other.json'] = self::page($tree);
+        $check = $this->review($files)['check'];
+        self::assertSame([self::PAGE], array_column(array_filter(
+            $check['notices'],
+            static fn (array $p): bool => str_contains($p['message'], 'thallo.uninstalled'),
+        ), 'file'));
+        self::assertSame(['pages/other.json'], array_column($check['problems'], 'file'));
+    }
+
     public function testSwitchedOffPacksReserveNamesAndAChangeRequiresAnotherReview(): void
     {
         $off = self::bootAppWithConfigOverride('thallo', ['capabilities' => ['thallo.commerce' => false]]);
