@@ -78,6 +78,8 @@ use Thallo\Render\Http\Controllers\ThemeScreenshotController;
 use Thallo\Render\Http\Controllers\ThemesAdminController;
 use Thallo\Render\Http\ThemeRefusals;
 use Thallo\Render\Http\ThemeUploadRequest;
+use Thallo\Contracts\ThemeBlocks\ThemeBlocksOfChoice;
+use Thallo\Render\Themes\BlocksOfChoice;
 use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
 use Thallo\Contracts\ThemeBlocks\BlockRegistry;
 use Thallo\Contracts\ThemeBlocks\ThemePartsStatus;
@@ -101,6 +103,7 @@ use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\Store\WaitingVersions;
 use Thallo\Render\Themes\TemplateBlockLoss;
 use Thallo\Render\Themes\ThemeChanges;
+use Thallo\Render\Themes\ThemeGoingLive;
 use Thallo\Render\Themes\ThemeConfirmations;
 use Thallo\Render\Themes\ThemeGallery;
 use Thallo\Render\Themes\ThemeLock;
@@ -336,6 +339,11 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'shared' => true,
                 'factory' => [self::class, 'makePartLimits'],
             ],
+            ThemeBlocksOfChoice::class => [
+                'class' => BlocksOfChoice::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
             ThemePartsReader::class => [
                 'class' => ThemePartsReaderFromFiles::class,
                 'shared' => true,
@@ -357,6 +365,10 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'class' => ThemeUploads::class,
                 'shared' => true,
                 'autowire' => true,
+            ],
+            ThemeGoingLive::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeGoingLive'],
             ],
             ThemeReviews::class => [
                 'shared' => true,
@@ -568,6 +580,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 ? $container->get(\Thallo\Contracts\Authorization\PermissionRequirementAuthority::class)
                 : null,
             $container->has(ThemeChangeAuthority::class) ? $container->get(ThemeChangeAuthority::class) : null,
+            $container->get(ThemeBlocksOfChoice::class),
         );
     }
 
@@ -813,6 +826,18 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         );
     }
 
+    public static function makeThemeGoingLive(ContainerInterface $container): ThemeGoingLive
+    {
+        return new ThemeGoingLive(
+            $container->get(ThemePartsReader::class),
+            $container->get(BlockRegistry::class),
+            $container->get(LiveContentLock::class),
+            $container->get(ThemeChangeLock::class),
+            $container->get(WaitingVersions::class),
+            $container->has(TenantContextRunner::class) ? $container->get(TenantContextRunner::class) : null,
+        );
+    }
+
     public static function makeThemeReviews(ContainerInterface $container): ThemeReviews
     {
         return new ThemeReviews(
@@ -824,6 +849,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ThemeCheck::class),
             self::makeOverrideCheck($container),
             hidden: self::makeHiddenContent($container),
+            goingLive: $container->get(ThemeGoingLive::class),
         );
     }
 

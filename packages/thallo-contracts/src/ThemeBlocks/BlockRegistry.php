@@ -11,7 +11,7 @@ interface BlockRegistry
      * Keep the entire result for write(), including its comparison mark.
      * The published-page counts in lacking are advisory. The writer does not refresh or compare them.
      * @return array{plans:list<BlockPlan>,conflicts:list<BlockConflict>,lacking:array<string,int>,
-     *     mark:string,restoreDeclined:bool,restore:bool}
+     *     mark:string,needsWrite:bool,restoreDeclined:bool,restore:bool}
      */
     public function plan(string $theme, ThemeParts $parts, bool $restoreDeclined, bool $restore = false): array;
 

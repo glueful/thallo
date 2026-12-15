@@ -11,6 +11,7 @@ use Thallo\Contracts\Authorization\PermissionRequirementAuthority;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Contracts\Themes\ThemeChangeAuthority;
 use Thallo\Contracts\Themes\ThemeChangeBusy;
+use Thallo\Contracts\ThemeBlocks\ThemeBlocksOfChoice;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Render\Http\TemplateSaveBody;
@@ -53,6 +54,7 @@ final class TemplatesAdminController
         private readonly ?ThemeChangeLock $themeLock = null,
         private readonly ?PermissionRequirementAuthority $permissions = null,
         private readonly ?ThemeChangeAuthority $themeAuthority = null,
+        private readonly ?ThemeBlocksOfChoice $themeBlocks = null,
     ) {
     }
 
@@ -266,7 +268,7 @@ final class TemplatesAdminController
     #[ApiResponse(409, description: 'A theme is being changed just now. Nothing was saved; try again.')]
     public function save(Request $request, string $path): Response
     {
-        return $this->whileNoThemeChanges(fn (): Response => $this->saveNow($request, $path));
+        return $this->whileNoThemeChanges($request, fn (): Response => $this->saveNow($request, $path));
     }
 
     private function saveNow(Request $request, string $path): Response
@@ -339,7 +341,7 @@ final class TemplatesAdminController
     #[ApiResponse(409, description: 'A theme is being changed just now. Nothing was saved; try again.')]
     public function delete(Request $request, string $path): Response
     {
-        return $this->whileNoThemeChanges(fn (): Response => $this->deleteNow($request, $path));
+        return $this->whileNoThemeChanges($request, fn (): Response => $this->deleteNow($request, $path));
     }
 
     private function deleteNow(Request $request, string $path): Response
@@ -409,7 +411,7 @@ final class TemplatesAdminController
     #[ApiResponse(409, description: 'A theme is being changed just now. Nothing was saved; try again.')]
     public function restore(Request $request, string $path, string $uuid): Response
     {
-        return $this->whileNoThemeChanges(fn (): Response => $this->restoreNow($request, $path, $uuid));
+        return $this->whileNoThemeChanges($request, fn (): Response => $this->restoreNow($request, $path, $uuid));
     }
 
     /** Why no edit of the theme can be stored, for the owner; null: one can. */
@@ -516,7 +518,7 @@ final class TemplatesAdminController
      *
      * @param \Closure(): Response $write
      */
-    private function whileNoThemeChanges(\Closure $write): Response
+    private function whileNoThemeChanges(Request $request, \Closure $write): Response
     {
         if ($this->themeLock === null) {
             return $write();
@@ -526,6 +528,10 @@ final class TemplatesAdminController
         } catch (ThemeChangeBusy $e) {
             return Response::error($e->getMessage(), 409);
         } catch (ThemeChangeLockUnavailable) {
+            $theme = $this->theme($request);
+            if ($theme !== null && $this->themeBlocks?->concerns($theme)) {
+                return Response::error(ThemeBlocksOfChoice::UNSAFE, 409);
+            }
             return $write();
         }
     }

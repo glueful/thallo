@@ -43,6 +43,23 @@ final class HiddenContent
     ) {
     }
 
+    /** For a waiting version, the check belongs in the transaction that writes the blocks. */
+    public function assertConfirmed(ThemeReview $review, ConfirmedLoss $confirmed): void
+    {
+        $binding = $review->binding();
+        try {
+            $this->searches->assertConfirmed(
+                $confirmed->search,
+                $confirmed->byOwner,
+                $review->userUuid,
+                self::about($binding),
+                $binding['loses']['visitors'],
+            );
+        } catch (ContentWouldDisappear $refusal) {
+            throw new ContentToLookFor(fn (): ContentLoss => $this->searches->keep($refusal));
+        }
+    }
+
     /**
      * The blocks that each workspace draws now and would not after the change, by their templates alone.
      *
@@ -144,17 +161,10 @@ final class HiddenContent
         \Closure $change,
     ): ?string {
         $wasLost = $isMade = false;
-        $binding = $review->binding();
         try {
             $this->live->changeFilesWhileNobodyWrites(
-                function () use ($review, $binding, $confirmed, $mayWrite): void {
-                    $this->searches->assertConfirmed(
-                        $confirmed->search,
-                        $confirmed->byOwner,
-                        $review->userUuid,
-                        self::about($binding),
-                        $binding['loses']['visitors'],
-                    );
+                function () use ($review, $confirmed, $mayWrite): void {
+                    $this->assertConfirmed($review, $confirmed);
                     $mayWrite();
                 },
                 static function () use ($change, &$isMade): void {
@@ -165,8 +175,6 @@ final class HiddenContent
                     $wasLost = true;
                 },
             );
-        } catch (ContentWouldDisappear $refusal) {
-            throw new ContentToLookFor(fn (): ContentLoss => $this->searches->keep($refusal));
         } catch (\Throwable $e) {
             if (!$isMade) {
                 throw $e;

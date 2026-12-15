@@ -29,6 +29,12 @@ transaction. The lock on theme changes is taken before the transaction starts.
    (`LiveWrite::under()`). Taking it again costs a statement and changes nothing. Asking for it
    exclusively in a transaction that holds it shared is refused (`LogicException`). A rollback to a
    savepoint lets go of what was taken after it, so nobody remembers having it: the database is asked.
+   When a choice brings blocks, the settings transaction writes the workspace's blocks before
+   saving the choice. For a version that changes blocks, ThemeGoingLive notes the waiting files
+   once before taking the live content lock. The transaction checks the loss again, writes each
+   active workspace's blocks under the row locks below, checks the exclusive theme lock and
+   confirms the version immediately. Settlement runs outside the transaction while the theme
+   lock is still held. A retry repeats only the database work.
    A change that is a file holds it in a transaction of its own that writes nothing and is never repeated
    (`changeFilesWhileNobodyWrites()`), and in which the connection may stand idle for two minutes at most. No
    other `Connection` of the process may have a transaction open then: where this one is lost, the framework

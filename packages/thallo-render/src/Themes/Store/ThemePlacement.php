@@ -64,9 +64,12 @@ final class ThemePlacement
             };
             $notice = $commit(
                 static fn () => $records->write($new),
-                function () use ($new, &$noted): WaitingVersion {
+                function () use ($new, &$noted, &$lease): WaitingVersion {
                     $change = $this->note($new, true);
                     $noted = true;
+                    // The note now protects the copy. Settlement after a rollback needs it alone.
+                    $lease?->release();
+                    $lease = null;
                     return $change;
                 },
             );

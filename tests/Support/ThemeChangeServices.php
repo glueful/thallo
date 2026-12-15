@@ -23,6 +23,10 @@ use Thallo\Render\Themes\BlockTemplates;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
+use Thallo\Contracts\ThemeBlocks\BlockRegistry;
+use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
+use Thallo\Render\Themes\Store\WaitingVersions;
+use Thallo\Render\Themes\ThemeGoingLive;
 use Thallo\Render\Themes\HiddenContent;
 use Thallo\Render\Themes\OverrideCheck;
 use Thallo\Render\Themes\OverrideSwitch;
@@ -56,8 +60,11 @@ final class ThemeChangeServices
     }
 
     /** @param ?\Closure(): mixed $during what happens once the edits are checked */
-    public function reviews(?\Closure $during = null, ?HiddenContent $hidden = null): ThemeReviews
-    {
+    public function reviews(
+        ?\Closure $during = null,
+        ?HiddenContent $hidden = null,
+        ?ThemeGoingLive $goingLive = null,
+    ): ThemeReviews {
         return new ThemeReviews(
             $this->themesDir,
             $this->container->get(ThemeIncoming::class),
@@ -68,6 +75,7 @@ final class ThemeChangeServices
             $this->overrides($during),
             $this->seconds,
             $hidden ?? $this->hidden(),
+            $goingLive ?? $this->container->get(ThemeGoingLive::class),
         );
     }
 
@@ -102,6 +110,8 @@ final class ThemeChangeServices
         ?LoggerInterface $logger = null,
         ?\Closure $during = null,
         ?HiddenContent $hidden = null,
+        ?WaitingVersions $waiting = null,
+        ?LiveContentLock $live = null,
     ): ThemeChanges {
         $lock ??= $this->container->get(ThemeChangeLock::class);
         $incoming = $this->container->get(ThemeIncoming::class);
@@ -109,7 +119,16 @@ final class ThemeChangeServices
             $this->themesDir,
             $incoming,
             $this->container->get(ThemeUploads::class),
-            $this->reviews(hidden: $hidden),
+            $this->reviews(hidden: $hidden, goingLive: new ThemeGoingLive(
+                $this->container->get(ThemePartsReader::class),
+                $this->container->get(BlockRegistry::class),
+                $live ?? $this->container->get(LiveContentLock::class),
+                $lock,
+                $waiting ?? new WaitingVersions($this->themesDir, $this->container->get(Connection::class), $lock),
+                $this->container->has(TenantContextRunner::class)
+                    ? $this->container->get(TenantContextRunner::class)
+                    : null,
+            )),
             $this->container->get(ThemeResolver::class),
             $this->usage(),
             $this->check(),

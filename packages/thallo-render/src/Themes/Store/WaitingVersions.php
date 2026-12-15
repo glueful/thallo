@@ -82,7 +82,7 @@ final class WaitingVersions implements ThemeVersionConfirmation
     }
 
     /** @return list<string> */
-    public function settle(): array
+    public function settle(?string $watch = null, ?bool &$outcome = null): array
     {
         $names = $this->records->waitingNames();
         if ($names === []) {
@@ -104,6 +104,9 @@ final class WaitingVersions implements ThemeVersionConfirmation
                     ThemeChangeRefused::CHANGED,
                     'The database cannot say yet whether the last change of this theme was made. Try again.',
                 );
+            }
+            if ($note->id === $watch) {
+                $outcome = $confirmed;
             }
             $changes[] = [$note, $confirmed];
         }

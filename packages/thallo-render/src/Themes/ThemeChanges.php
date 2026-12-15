@@ -7,6 +7,7 @@ namespace Thallo\Render\Themes;
 use Glueful\Events\EventService;
 use Psr\Log\LoggerInterface;
 use Thallo\Contracts\Settings\ThemeChanged;
+use Thallo\Contracts\ThemeBlocks\ThemeChoicePlan;
 use Thallo\Contracts\Themes\ContentLoss;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
@@ -35,7 +36,8 @@ use Thallo\Render\Themes\Store\ThemeRights;
  *
  * The files are copied before the lock on theme changes is taken. Everything that the change depends on is
  * then read under it: the review's facts, the copy against the files that were reviewed, who uses the
- * name, and the checks. One rename is the change itself: of the folder for a copy, and of the theme's record
+ * name, and the checks. Where blocks change, the database commit makes the waiting version live.
+ * Otherwise one rename is the change itself: of the folder for a copy, and of the theme's record
  * for all else. Restore copies nothing, its record only names the previous version again. Delete's record says
  * that the theme is deleted, and what goes after it is {@see ThemeCleanup::finishDeleting()}'s. Until then the
  * site is as it was, whatever goes wrong, and from then on the change stands, whatever goes wrong after it.
@@ -310,14 +312,28 @@ final class ThemeChanges
      * @param \Closure(): mixed $change
      * @return ?string what its owner should know of it
      */
-    private function commit(ThemeReview $review, ?ConfirmedLoss $confirmed, \Closure $change): ?string
-    {
+    private function commit(
+        ThemeReview $review,
+        ?ConfirmedLoss $confirmed,
+        \Closure $change,
+        ?ThemeGoingLivePlan $blocks = null,
+        ?\Closure $note = null,
+    ): ?string {
         $isAsReviewed = function () use ($review): void {
             if (!$this->reviews->losesTheSame($review)) {
                 throw $this->changed($review, 'The blocks that visitors would no longer see are not the ones they were '
                     . 'when you opened this review.');
             }
         };
+        if ($blocks?->needsDatabase()) {
+            $check = function () use ($review, $confirmed, $isAsReviewed): void {
+                if ($confirmed !== null) {
+                    $this->reviews->hidden->assertConfirmed($review, $confirmed);
+                }
+                $isAsReviewed();
+            };
+            return $this->reviews->goingLive->commit($blocks, $review, $confirmed, $note, $check, $this->step(...));
+        }
         if ($confirmed === null) {
             $isAsReviewed();
             $this->lock->assertHeld();
@@ -330,6 +346,24 @@ final class ThemeChanges
             $this->lock->assertHeld();
         };
         return $this->reviews->hidden?->change($review, $confirmed, $mayWrite, $change);
+    }
+
+    /** @param list<WorkspaceEffect> $effects */
+    private function blocksOf(ThemeReview $review, string $dir, array $effects): ThemeGoingLivePlan
+    {
+        $plan = $this->reviews->goingLive?->plan($review->destination, $dir, $effects, $review->action)
+            ?? new ThemeGoingLivePlan();
+        if ($plan->liveDuplicate) {
+            throw $this->refused($review, ThemeChangeRefused::LIVE, ThemeGoingLive::DUPLICATE);
+        }
+        if ($plan->conflicts !== []) {
+            $list = array_map(ThemeChoicePlan::explain(...), $plan->conflicts);
+            throw $this->refused($review, ThemeChangeRefused::CONFLICT, implode(' ', $list), $list);
+        }
+        if (($review->binding()['block_marks'] ?? []) !== $plan->marks()) {
+            throw $this->changed($review, 'The blocks changed since you opened this review.');
+        }
+        return $plan;
     }
 
     /** @param \Closure(): ?string $from */
@@ -347,12 +381,13 @@ final class ThemeChanges
         $problems = $this->check->check($copy->dir, $review->destination, $time)->problems;
         $this->refuseProblems($review, $copy->dir, $problems);
         $this->refuseConflicts($review, $copy->dir, $effects, $time);
+        $blocks = $this->blocksOf($review, $copy->dir, $effects);
         $this->refuseUnlessInstallable($review);
         // It is this copy that was checked.
         $this->refuseUnlessTrue($review, $copy, $from);
         $confirmed = $this->reviews->hidden?->confirmed($review, $hideBlocks, $found);
         $this->step('checked');
-        $theme = $this->putInstalled($review, $copy, $confirmed);
+        $theme = $this->putInstalled($review, $copy, $confirmed, $blocks);
         $this->step('recorded');
         $this->finish($review, $theme, $effects);
         return $theme;
@@ -378,12 +413,28 @@ final class ThemeChanges
             ? array_merge(...array_values($this->check->stops($previous->dir, $name)))
             : $this->check->check($previous->dir, $name, $time)->problems);
         $this->refuseConflicts($review, $previous->dir, $effects, $time);
+        // A hand-copied version can come back without the parts the review left out.
+        $omitted = false;
+        if ($previous->source === 'folder' && is_dir($previous->dir . '/blocks')) {
+            $checked = $this->check->check($previous->dir, $name, $time);
+            if ($checked->tookTooLong) {
+                throw $this->changed($review, 'Could not check the theme blocks in time.');
+            }
+            $omitted = $checked->partsOmitted;
+        }
+        $blocks = $this->blocksOf($review, $previous->dir, $omitted ? [] : $effects);
         $this->refuseUnlessInstallable($review);
         $confirmed = $this->reviews->hidden?->confirmed($review, $hideBlocks, $found);
         $this->step('checked');
         $record = $this->recordAsReviewed($review)->restored();
         try {
-            $notice = $this->commit($review, $confirmed, fn () => (new ThemeRecords($this->themesDir))->write($record));
+            $notice = $this->commit(
+                $review,
+                $confirmed,
+                fn () => (new ThemeRecords($this->themesDir))->write($record),
+                $blocks,
+                fn () => $this->placement->note($record, false),
+            );
         } catch (\RuntimeException $e) {
             throw $this->orUnwritable($review, $e);
         }
@@ -505,6 +556,7 @@ final class ThemeChanges
         $this->clearAway();
         $effects = $this->compare($review, $copy, $from, $live);
         $this->checkSource($review, $copy, $from, $effects);
+        $this->blocksOf($review, $copy->dir, $effects);
         $this->refuseUnlessInstallable($review);
         $confirmed = $this->reviews->hidden?->confirmed($review, $hideBlocks, $found);
         $this->step('checked');
@@ -898,8 +950,12 @@ final class ThemeChanges
         );
     }
 
-    private function putInstalled(ThemeReview $review, ThemeCopy $copy, ?ConfirmedLoss $confirmed): ResolvedTheme
-    {
+    private function putInstalled(
+        ThemeReview $review,
+        ThemeCopy $copy,
+        ?ConfirmedLoss $confirmed,
+        ThemeGoingLivePlan $blocks,
+    ): ResolvedTheme {
         $name = $review->destination;
         $record = fn (string $version): ThemeRecord => $review->action === 'install'
             ? ThemeRecord::installed($name, $version)
@@ -909,7 +965,8 @@ final class ThemeChanges
                 $copy,
                 $name,
                 $record,
-                fn (\Closure $write): ?string => $this->commit($review, $confirmed, $write),
+                fn (\Closure $write, \Closure $note): ?string =>
+                    $this->commit($review, $confirmed, $write, $blocks, $note),
             );
         } catch (\Throwable $e) {
             throw $this->orUnwritable($review, $e);

@@ -120,7 +120,8 @@ final class ThemeReviewFacts
                 return "The availability of {$id} changed. Review the starter pages again.";
             }
         }
-        unset($was['page_needs']);
+        // The block marks are compared against the checked copy in ThemeChanges, before placing it.
+        unset($was['page_needs'], $was['block_marks']);
         $is = self::asStored($facts['binding']);
         return $was === $is ? null : $this->difference($review, $was, $is, $facts['uses']);
     }

@@ -8,6 +8,10 @@ as the next release, never a mutated tag.
 ## [Unreleased]
 
 ### Added
+- **Themes bring their blocks when they go live.** Choosing a theme saves its blocks with
+  your choice. Installing, replacing or restoring a live theme updates all active workspaces
+  that use it in one step. A conflict in any workspace stops the change for all of them.
+  The review names conflicting blocks and any inactive workspaces that will be skipped.
 - **Theme changes can wait for their blocks.** Visitors keep seeing the old theme until the
   database confirms the change. The doctor reports a missing confirmed version or a change
   still waiting after five minutes. If a previous change cannot be checked, Appearance

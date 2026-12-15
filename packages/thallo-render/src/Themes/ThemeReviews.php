@@ -59,6 +59,7 @@ final class ThemeReviews
         private readonly OverrideCheck $overrides,
         private readonly float $seconds = 20.0,
         public readonly ?HiddenContent $hidden = null,
+        public readonly ?ThemeGoingLive $goingLive = null,
     ) {
         $this->themesDir = rtrim($themesDir, '/');
         $this->store = new ThemeReviewStore($incoming);
@@ -345,6 +346,13 @@ final class ThemeReviews
             $stops = $check->problems;
         }
         $refused = array_filter($conflicts, static fn (OverrideConflict $conflict): bool => $conflict->refuses);
+        $blocks = $stops === [] && !$check->partsOmitted
+            ? $this->goingLive?->plan($name, $dir, $effects, $action)
+            : null;
+        $blocks ??= new ThemeGoingLivePlan();
+        if ($blocks->choices !== []) {
+            $facts['binding']['block_marks'] = $blocks->marks();
+        }
         $card = ThemeCard::fromDir($source ?? $name, $dir);
         if ($check->pageNeeds !== []) {
             $facts['binding']['page_needs'] = $check->pageNeeds;
@@ -352,11 +360,15 @@ final class ThemeReviews
 
         return $this->keep($created, $facts, $upload, $source, $effects, $card, $dir, [
             'taken' => $taken,
-            'installable' => $taken === null && $stops === [] && $refused === [],
+            'installable' => $taken === null && $stops === [] && $refused === []
+                && $blocks->conflicts === [] && !$blocks->liveDuplicate,
+            ...($blocks->conflicts === [] ? [] : ['block_conflicts' => $blocks->conflicts]),
+            ...($blocks->lacking === [] ? [] : ['lacking' => $blocks->lacking]),
             'check' => self::shortened($check->toArray()),
             'left_out' => $upload === null ? [] : $this->uploads->leftOut($upload, $userUuid),
             'notices' => array_values(array_filter([
                 $this->facts->noticeOfCurrent($name, $binding),
+                ...$blocks->messages(),
                 ...array_map(
                     static fn (string $folder): string => "\"{$folder}\" is a link to a folder. The copy gets that "
                         . 'folder with nothing in it.',
