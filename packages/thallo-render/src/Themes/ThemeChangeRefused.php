@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace Thallo\Render\Themes;
 
 use Thallo\Contracts\Themes\ContentLoss;
+use Thallo\Contracts\Themes\ThemeChangeBlocked;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeRights;
 
 /** A change to the themes was not made, and everything is as it was. The message is for the owner. */
-final class ThemeChangeRefused extends \RuntimeException
+final class ThemeChangeRefused extends ThemeChangeBlocked
 {
     /** It is not as reviewed any more, or the review is no longer valid: look again. */
     public const CHANGED = 'changed';

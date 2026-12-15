@@ -13,6 +13,8 @@ use Thallo\Contracts\ThemeBlocks\ThemeParts;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeVersionConfirmation;
 use Thallo\Core\Content\Repositories\RouteRepository;
+use Thallo\Core\Http\Controllers\GeneralSettingsController;
+use Thallo\Core\Http\DTOs\UpdateGeneralSettingsData;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Setup\Doctor\Doctor;
 use Thallo\Core\Tests\Integration\ThemeBlocks\LostBlocks;
@@ -47,6 +49,48 @@ final class WaitingVersionTest extends AppTestCase
     }
 
     private array $warm = [];
+
+    public static function unavailable(): iterable
+    {
+        yield 'database unavailable' => [
+            false,
+            'The database cannot say yet whether the last change of this theme was made. Try again.',
+        ];
+        yield 'broken note' => [
+            true,
+            'The last theme change cannot be read. Run thallo:doctor to check the theme files.',
+        ];
+    }
+
+    #[DataProvider('unavailable')]
+    public function testSavingAThemeWaitsForAnotherThemesUnresolvedChange(bool $broken, string $message): void
+    {
+        $old = $this->installed();
+        $other = $this->installed();
+        $records = new ThemeRecords($this->themesDir());
+        $records->note(WaitingVersion::fromRecord($old->replacedBy($this->version($old->name)), true));
+        $settings = $this->container()->get(SettingsStore::class);
+        $before = $settings->all();
+        $pdo = $this->connection()->newPdo();
+        if ($broken) {
+            file_put_contents("{$this->themesDir()}/.installed/{$old->name}.waiting.json", '{broken');
+        } else {
+            $pdo->exec('ALTER TABLE theme_confirmations RENAME TO theme_confirmations_away');
+        }
+        try {
+            $answer = $this->container()->get(GeneralSettingsController::class)
+                ->update(new UpdateGeneralSettingsData(theme: $other->name, site_name: 'Must not be saved'));
+        } finally {
+            if (!$broken) {
+                $pdo->exec('ALTER TABLE theme_confirmations_away RENAME TO theme_confirmations');
+            }
+        }
+        self::assertSame(409, $answer->getStatusCode());
+        self::assertSame($message, json_decode((string) $answer->getContent(), true)['message']);
+        $settings->clearCache();
+        self::assertEquals($before, $settings->all());
+        self::assertFileExists("{$this->themesDir()}/.installed/{$old->name}.waiting.json");
+    }
 
     public static function requests(): iterable
     {

@@ -18,6 +18,7 @@ interface ThemeChangeLock
      * @template T
      * @param callable():T $work
      * @return T
+     * @throws ThemeChangeBlocked a previous change could not be settled and the work has not run
      * @throws ThemeChangeBusy when others hold it for too long; the work has not run
      * @throws ThemeChangeLockUnavailable when the database cannot give it; the work has not run
      * @throws \LogicException inside a transaction, or inside shared() work
