@@ -9,7 +9,8 @@ as the next release, never a mutated tag.
 
 ### Added
 - **Theme blocks keep their definitions** if an extension later uses the same names.
-  The doctor lists the clashes so you can resolve them.
+  The doctor lists the clashes so you can resolve them. During an upgrade it still reports
+  published blocks the theme cannot show, even before the new tables are ready.
 - **See the blocks and starter pages a theme brings** before you install it. The upload review
   names them and points out problems by file. A problem in these files keeps a zip from being
   installed. A theme you copied to the server stays live without the blocks and starter pages.

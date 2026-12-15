@@ -214,6 +214,23 @@ final class UndrawnBlockTest extends AppTestCase
         self::assertSame('card00000002', $stored['body'][0]['data']['inner'][0]['data']['inner'][0]['id']);
     }
 
+    public function testDoctorStillReportsPublishedBlocksBeforeTheOwnershipMigration(): void
+    {
+        $this->publishedPage([self::card()]);
+        $this->connection()->transaction(function (): void {
+            $pdo = $this->connection()->getPDO();
+            $pdo->exec('ALTER TABLE theme_blocks RENAME TO pending_theme_blocks');
+            $check = $this->doctor();
+            $pdo->exec('ALTER TABLE pending_theme_blocks RENAME TO theme_blocks');
+
+            self::assertSame(Check::WARN, $check->status);
+            self::assertStringContainsString(
+                'Published blocks the theme cannot show: 1 place (Card).',
+                $check->message,
+            );
+        });
+    }
+
     public function testDoctorCountsThem(): void
     {
         self::assertSame(Check::OK, $this->doctor()->status);
