@@ -6,8 +6,11 @@ namespace Thallo\Contracts\ThemeBlocks;
 
 interface BlockDefaults
 {
-    /** Apply defaults only to the copy being served. */
-    public function fill(string $type, array $data): array;
+    /**
+     * Fill the copy being served, including children a parent template reads directly.
+     * @param null|callable(string):void $onUse Receives each type that supplied a value.
+     */
+    public function fill(string $type, array $data, int $depth = 1, ?callable $onUse = null): array;
 
     /** @param list<string> $types */
     public function fingerprint(array $types): string;

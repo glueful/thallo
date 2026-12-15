@@ -15,6 +15,7 @@ use Thallo\Core\Content\Blocks\BlockTypeRepository;
 use Thallo\Core\Content\Http\DeliveryEtag;
 use Thallo\Core\Content\Schema\SchemaParseException;
 use Thallo\Core\Content\Validation\FieldValidator;
+use Thallo\Core\Content\Repositories\ContentTypeRepository;
 use Thallo\Core\Content\Repositories\RouteRepository;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\CountingPdoStatement;
@@ -236,6 +237,133 @@ final class BlockDefaultsTest extends AppTestCase
         $field['default'] = '2026-02-01T05:00:00-03:00';
         $types->applyMigratedSchema($uuid, [$field]);
         self::assertSame('2026-02-01T08:00:00Z', $raw());
+    }
+
+    private function tabDefault(string $label): void
+    {
+        $types = $this->container()->get(BlockTypeRepository::class);
+        $tab = $types->findBySlug('tab');
+        $schema = $tab['schema'];
+        foreach ($schema as $i => $field) {
+            if ($field['name'] === 'label') {
+                $schema[$i]['required'] = true;
+                $schema[$i]['default'] = $label;
+            }
+        }
+        $types->updateSchema($tab['uuid'], $schema, $tab['label'], $tab['icon'], $tab['description'], $tab['category']);
+    }
+
+    private function publishFields(string $type, string $slug, array $fields): string
+    {
+        $entry = $this->repo()->createEntry($type, 'en', 1, self::USER);
+        $this->repo()->saveDraft($entry, 'en', $fields, 1, 0, self::USER);
+        (new RouteRepository($this->connection()))->assign($entry, $type, 'en', $slug);
+        $this->publisher()->publish($entry, 'en', self::USER);
+        return $entry;
+    }
+
+    private function publishArchive(): void
+    {
+        $this->change('Category heading');
+        $this->tabDefault('Member tab');
+        $types = $this->container()->get(ContentTypeRepository::class);
+        $category = $types->create(['slug' => 'rcat', 'name' => 'Category', 'public_delivery' => true, 'schema' => [
+            ['name' => 'slug', 'type' => 'string'], ['name' => 'intro', 'type' => 'blocks'],
+        ]]);
+        $post = $types->create(['slug' => 'rpost', 'name' => 'Post', 'public_delivery' => true, 'schema' => [
+            ['name' => 'title', 'type' => 'string'], ['name' => 'body', 'type' => 'blocks'],
+            [
+                'name' => 'category', 'type' => 'reference', 'reference_type' => 'rcat',
+                'reference_slug_field' => 'slug', 'multiple' => true, 'filterable' => true,
+            ],
+        ]]);
+        $this->container()->get(BlockTypeRepository::class)->create([
+            'slug' => 'related', 'label' => 'Related', 'schema' => [
+                ['name' => 'post', 'type' => 'reference', 'reference_type' => 'rpost'],
+            ],
+        ]);
+        $term = $this->publishFields($category, 'news', ['slug' => 'news', 'intro' => [
+            ['id' => 'catblock0001', 'type' => 'heading', 'data' => []],
+        ]]);
+        $member = $this->publishFields($post, 'first', ['title' => 'First', 'category' => [$term], 'body' => [
+            ['id' => 'tab000000001', 'type' => 'tab', 'data' => ['content' => []]],
+        ]]);
+        $this->publishFields($post, 'second', ['title' => 'Second', 'body' => [
+            ['id' => 'related00001', 'type' => 'related', 'data' => ['post' => $member]],
+        ]]);
+    }
+
+    public function testReferencesUseTheTargetSchemaAtBothDepthsAndTrackItsDefaults(): void
+    {
+        $this->publishArchive();
+        $tags = [];
+        foreach (['first', 'second'] as $slug) {
+            $url = '/v1/content/rpost/' . $slug;
+            $answer = $this->handle(Request::create($url));
+            self::assertSame(200, $answer->getStatusCode(), $answer->getContent());
+            $fields = json_decode($answer->getContent(), true)['data']['fields'];
+            if ($slug === 'second') {
+                $fields = $fields['body'][0]['data']['post']['fields'];
+            }
+            $category = $fields['category'][0];
+            self::assertArrayNotHasKey('_schema', $category);
+            self::assertSame('Category heading', $category['fields']['intro'][0]['data']['text'] ?? null);
+            $tags[$url] = $answer->headers->get('ETag');
+            self::assertNotNull($tags[$url]);
+        }
+        $this->change('Changed heading');
+        foreach ($tags as $url => $tag) {
+            $answer = $this->handle(Request::create($url, server: ['HTTP_IF_NONE_MATCH' => $tag]));
+            self::assertSame(200, $answer->getStatusCode());
+            self::assertNotSame($tag, $answer->headers->get('ETag'));
+            self::assertStringContainsString('Changed heading', $answer->getContent());
+        }
+    }
+
+    public function testArchiveEtagTracksBothTheTermAndItsMembers(): void
+    {
+        $this->publishArchive();
+        $url = '/v1/content/rpost/archive/category/news?fields=title,body';
+        $answer = $this->handle(Request::create($url));
+        self::assertSame(200, $answer->getStatusCode(), $answer->getContent());
+        self::assertStringContainsString('Category heading', $answer->getContent());
+        self::assertStringContainsString('Member tab', $answer->getContent());
+        foreach (['change' => 'New heading', 'tabDefault' => 'New tab'] as $method => $value) {
+            $this->$method($value);
+            $tag = $answer->headers->get('ETag');
+            $answer = $this->handle(Request::create($url, server: ['HTTP_IF_NONE_MATCH' => $tag]));
+            self::assertSame(200, $answer->getStatusCode());
+            self::assertStringContainsString($value, $answer->getContent());
+            self::assertNotSame($tag, $answer->headers->get('ETag'));
+        }
+    }
+
+    public function testATemplateCanReadItsChildsDefaultInBothThePageAndFooter(): void
+    {
+        $this->tabDefault('Tab label');
+        $tabs = ['id' => 'tabs00000001', 'type' => 'tabs', 'settings' => [], 'data' => ['items' => [
+            ['id' => 'tab000000001', 'type' => 'tab', 'data' => ['content' => []], 'settings' => []],
+        ]]];
+        $this->region('footer', [$tabs]);
+        $this->publishFields($this->replaceType, 'defaults', ['title' => 'Tabs', 'body' => [$tabs]]);
+        $html = $this->handle(Request::create(self::PAGE))->getContent();
+        preg_match_all('#<label[^>]*tabs__label[^>]*>(.*?)</label>#s', $html, $labels);
+        self::assertSame(['Tab label', 'Tab label'], $labels[1]);
+    }
+
+    public function testChildDefaultsStopAtTheDepthLimitAndSkipUndeclaredSlots(): void
+    {
+        $this->change('Heading');
+        $defaults = $this->container()->get(BlockDefaults::class);
+        $heading = ['type' => 'heading', 'data' => []];
+        $data = ['content' => [$heading], 'other' => [$heading]];
+        $filled = $defaults->fill('container', $data);
+        self::assertSame('Heading', $filled['content'][0]['data']['text'] ?? null);
+        self::assertSame([$heading], $filled['other']);
+        for ($i = 1; $i < \Thallo\Core\Content\Blocks\BlockDepth::MAX; $i++) {
+            $data = ['content' => [['type' => 'container', 'data' => $data]]];
+        }
+        self::assertSame($data, $defaults->fill('container', $data));
     }
 
     public function testANewBlockLeavesAChoiceWithADefaultEmpty(): void

@@ -14,7 +14,9 @@ as the next release, never a mutated tag.
   rewriting their content. A value an author entered always wins. Icon and colour pickers show
   the default too. Opening text on the canvas and leaving it unchanged keeps the default in use.
   Dates are fixed when you save the default. Older block definitions with unsupported defaults
-  keep working and ignore those values.
+  keep working and ignore those values. Defaults also apply to blocks inside other blocks and
+  to entries included by reference. The delivery API refreshes archives when either the term
+  or a listed entry uses a changed default.
 
 ### Changed
 - **A theme that would hide content asks first.** If the theme you choose does not show a block that your
