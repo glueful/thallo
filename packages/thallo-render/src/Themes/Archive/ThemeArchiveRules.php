@@ -6,6 +6,8 @@ namespace Thallo\Render\Themes\Archive;
 
 use Thallo\Render\Http\Controllers\RenderController;
 use Thallo\Render\Templates\TemplatePolicy;
+use Thallo\Render\Templates\TemplateRepository;
+use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\ThemeCard;
 
 /**
@@ -131,6 +133,16 @@ final class ThemeArchiveRules
 
     private static function badPlace(string $path): ?string
     {
+        if (str_starts_with($path, 'blocks/')) {
+            return preg_match('~\Ablocks/[a-z][a-z0-9_-]{0,63}\.json\z~', $path) === 1
+                ? null : 'needs a block name followed by .json directly in blocks/.';
+        }
+        if (str_starts_with($path, 'pages/')) {
+            $name = substr($path, 6, -5);
+            return str_ends_with($path, '.json') && ThemeRecord::isName($name)
+                && strlen($name) <= TemplateRepository::LONGEST_THEME
+                ? null : 'needs a page name followed by .json directly in pages/.';
+        }
         if (str_starts_with($path, 'templates/')) {
             return str_ends_with($path, '.twig')
                 ? null
@@ -150,7 +162,7 @@ final class ThemeArchiveRules
         $atTop = $path === 'theme.json' || $document || isset(ThemeCard::SCREENSHOT_TYPES[$extension]);
         return $atTop && !str_contains($path, '/')
             ? null
-            : 'is not part of a theme. A theme is a theme.json, a templates folder, an assets folder, a '
+            : 'is not part of a theme. A theme is a theme.json, templates, assets, blocks, pages, a '
                 . 'screenshot and its documentation.';
     }
 }

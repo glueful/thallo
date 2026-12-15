@@ -1,0 +1,292 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Core\Tests\Unit\Render;
+
+use Glueful\Database\Connection;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Thallo\Contracts\Style\StyleTargets;
+use Thallo\Contracts\ThemeBlocks\ThemeParts;
+use Thallo\Core\Content\Blocks\BlockTypeRepository;
+use Thallo\Core\Content\Blocks\Theme\EngineBlockRegistry;
+use Thallo\Render\Themes\Parts\IdShapes;
+use Thallo\Render\Themes\Parts\ThemePartsReaderFromFiles;
+use Thallo\Render\Themes\Store\ThemeFiles;
+
+final class ThemePartsReaderTest extends TestCase
+{
+    private const BLOCK = ['format' => 1, 'label' => 'Tile', 'fields' => []];
+    private const PAGE = ['format' => 1, 'label' => 'Home', 'blocks' => []];
+    private const ITEM = ['type' => 'tile', 'data' => [], 'settings' => []];
+    private const ID = 'xY7kL3_9-zQ1';
+
+    private string $dir;
+    private ThemePartsReaderFromFiles $reader;
+
+    protected function setUp(): void
+    {
+        $this->dir = sys_get_temp_dir() . '/thallo-parts-' . bin2hex(random_bytes(6));
+        mkdir($this->dir . '/blocks', 0700, true);
+        mkdir($this->dir . '/pages', 0700);
+        $this->reader = new ThemePartsReaderFromFiles(
+            new EngineBlockRegistry(new BlockTypeRepository($this->createStub(Connection::class)))
+        );
+    }
+
+    protected function tearDown(): void
+    {
+        ThemeFiles::remove($this->dir);
+    }
+
+    private function read(array $files): ThemeParts
+    {
+        foreach ($files as $path => $file) {
+            $text = is_string($file) ? $file : json_encode($file, JSON_THROW_ON_ERROR);
+            file_put_contents($this->dir . '/' . $path, $text);
+        }
+        return $this->reader->read($this->dir);
+    }
+
+    public function testGoodFilesReadAsTheyAre(): void
+    {
+        $tile = [
+            'format' => 1, 'label' => 'Tile', 'icon' => 'star', 'category' => 'Shop', 'description' => 'A tile',
+            'fields' => [
+                ['name' => 'title', 'type' => 'string', 'required' => true, 'default' => 'Title'],
+                ['name' => 'link', 'type' => 'string'], ['name' => 'art', 'type' => 'asset'],
+            ],
+            'flags' => ['renders_children_inline' => true],
+            'style_capabilities' => ['spacing'], 'style_targets' => StyleTargets::root('box', ['spacing']),
+            'starter_content' => ['title' => 'First'],
+        ];
+        $page = [
+            'format' => 1, 'label' => 'Shop', 'description' => 'A shop', 'category' => 'Pages',
+            'preview' => 'img/shop.jpg', 'needs' => ['thallo.commerce'],
+            'placeholders' => [['at' => [0, 'data', 'link'], 'kind' => 'link', 'label' => 'Where to buy']],
+            'blocks' => [['type' => 'tile', 'settings' => [], 'data' => [
+                'link' => '#', 'art' => ['theme_asset' => 'img/shop.jpg', 'alt' => 'Shop'],
+            ]]],
+        ];
+        $parts = $this->read(['pages/our-shop.json' => $page, 'blocks/tile.json' => $tile]);
+        self::assertSame([], $parts->problems);
+        $block = $parts->blocks['tile'];
+        self::assertSame('tile', $block->slug);
+        self::assertSame('Tile', $block->label);
+        self::assertSame('star', $block->icon);
+        self::assertSame('Shop', $block->category);
+        self::assertSame('A tile', $block->description);
+        self::assertEquals($tile['fields'], $block->fields);
+        self::assertSame($tile['flags'], $block->flags);
+        self::assertSame($tile['starter_content'], $block->starterContent);
+        self::assertSame(['spacing'], $block->styleCapabilities);
+        self::assertEquals($tile['style_targets'], $block->styleTargets);
+        $starter = $parts->pages['our-shop'];
+        self::assertSame('our-shop', $starter->name);
+        unset($page['format']);
+        foreach ($page as $key => $value) {
+            self::assertSame($value, $starter->$key);
+        }
+        self::assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $parts->digest);
+        self::assertSame($parts->digest, $this->read([])->digest);
+        $tile['fields'][0] = array_reverse($tile['fields'][0], true);
+        $tile['style_targets']['map'] = array_reverse($tile['style_targets']['map'], true);
+        $again = $this->read(['blocks/tile.json' => array_reverse($tile, true)]);
+        self::assertSame($block->toArray(), $again->blocks['tile']->toArray());
+        self::assertNotSame($parts->digest, $again->digest);
+        self::assertNotSame($again->digest, $this->read(['pages/our-shop.json' => self::PAGE])->digest);
+    }
+
+    public static function bad(): iterable
+    {
+        $b = 'blocks/bad.json';
+        $p = 'pages/bad.json';
+        yield 'invalid JSON' => [[$b => '{'], $b, 'JSON'];
+        yield 'scalar' => [[$p => 'null'], $p, 'object'];
+        yield 'unknown key' => [[$p => self::PAGE + ['requires' => []]], $p, 'requires'];
+        yield 'slug' => [[$b => self::BLOCK + ['slug' => 'other']], $b, 'slug'];
+        yield 'new format' => [[$b => ['format' => 2] + self::BLOCK], $b, 'newer Thallo'];
+        yield 'no format' => [[$p => ['blocks' => []]], $p, 'format'];
+        yield 'empty label' => [[$b => ['label' => '  '] + self::BLOCK], $b, 'label'];
+        yield 'bad slug' => [['blocks/2bad.json' => self::BLOCK], 'blocks/2bad.json', 'name'];
+        yield 'bad name' => [['pages/A.json' => self::PAGE], 'pages/A.json', 'name'];
+        yield 'size' => [[$b => str_pad(json_encode(self::BLOCK), 262145)], $b, '256'];
+        foreach (['blocks' => 100, 'pages' => 50] as $folder => $max) {
+            $files = [];
+            for ($i = 0; $i <= $max; $i++) {
+                $file = sprintf('%s/item%03d.json', $folder, $i);
+                $files[$file] = $folder === 'blocks' ? self::BLOCK : self::PAGE;
+            }
+            yield $folder => [$files, $file, (string) $max];
+        }
+        $blocks = array_fill(0, 500, self::ITEM);
+        $blocks[0]['data']['items'] = [self::ITEM];
+        yield 'total' => [[$p => ['blocks' => $blocks] + self::PAGE], $p, '500'];
+        $child = self::ITEM;
+        for ($i = 0; $i < 5; $i++) {
+            $child['data']['items'] = [$child];
+        }
+        yield 'depth' => [[$p => ['blocks' => [$child]] + self::PAGE], $p, 'deep'];
+        yield 'block id' => [[$p => ['blocks' => [['id' => 'a'] + self::ITEM]] + self::PAGE], $p, 'id'];
+        yield 'bad block' => [[$p => ['blocks' => [false]] + self::PAGE], $p, 'block'];
+        yield 'bad list' => [[$p => ['blocks' => ['x' => self::ITEM]] + self::PAGE], $p, 'blocks'];
+        foreach (['targets', 'map', 'parts'] as $key) {
+            yield "scalar {$key}" => [[$b => self::BLOCK + [
+                'style_targets' => [$key => 'bad'],
+            ]], $b, "style_targets.{$key}"];
+        }
+        yield 'bad nested target' => [[$b => self::BLOCK + [
+            'style_targets' => ['targets' => ['root' => ['kind' => []]]],
+        ]], $b, 'kind'];
+        yield 'bad field label' => [[$b => ['fields' => [[
+            'name' => 'a', 'type' => 'string', 'label' => ['x'],
+        ]]] + self::BLOCK], $b, 'label'];
+        yield 'unknown style key' => [[$b => self::BLOCK + ['style_targets' => ['typo' => []]]], $b, 'typo'];
+        yield 'flag' => [[$b => self::BLOCK + ['flags' => ['layout_only' => true]]], $b, 'layout_only'];
+        yield 'styles' => [[$b => self::BLOCK + ['style_capabilities' => ['imaginary']]], $b, 'imaginary'];
+        yield 'duplicate field' => [[$b => ['fields' => array_fill(0, 2, [
+            'type' => 'string', 'name' => 'a',
+        ])] + self::BLOCK], $b, 'duplicate'];
+        yield 'invalid default' => [[$b => ['fields' => [[
+            'type' => 'number', 'name' => 'n', 'required' => true, 'min' => 1, 'default' => 0,
+        ]]] + self::BLOCK], $b, 'default'];
+        $at = ['at' => [0, 'data', 'link'], 'kind' => 'link', 'label' => 'Shop'];
+        $page = ['blocks' => [['data' => ['link' => null]] + self::ITEM]] + self::PAGE;
+        yield 'placeholder' => [[$p => $page + ['placeholders' => [['kind' => 'bad'] + $at]]], $p, 'kind'];
+        yield 'absent path' => [[$p => $page + ['placeholders' => [['at' => [1]] + $at]]], $p, 'at'];
+        yield 'unsafe preview' => [[$p => self::PAGE + ['preview' => '../file']], $p, 'preview'];
+    }
+
+    #[DataProvider('bad')]
+    public function testEachFaultNamesItsFileAndLeavesTheRest(array $files, string $file, string $says): void
+    {
+        $good = str_starts_with($file, 'blocks/') ? 'pages/home.json' : 'blocks/tile.json';
+        $parts = $this->read($files + [$good => $good === 'pages/home.json' ? self::PAGE : self::BLOCK]);
+        self::assertSame([$file], array_column($parts->problems, 'file'));
+        self::assertStringContainsStringIgnoringCase($says, $parts->problems[0]['message']);
+        self::assertTrue(isset($parts->pages['home']) || isset($parts->blocks['tile']));
+        self::assertArrayNotHasKey('bad', $parts->pages + $parts->blocks);
+    }
+
+    public static function ids(): iterable
+    {
+        $fields = [
+            ['name' => 'cover', 'type' => 'asset'],
+            ['name' => 'author', 'type' => 'reference', 'reference_type' => 'person'],
+            ['name' => 'options', 'type' => 'json'],
+            ['name' => 'pick', 'type' => 'string', 'options_source' => 'thallo-commerce.categories'],
+        ];
+        $tile = ['fields' => $fields] + self::BLOCK;
+        yield 'local option default' => [['blocks/tile.json' => ['fields' => [[
+            'name' => 'selected', 'type' => 'string', 'options_source' => 'shop.products',
+            'required' => true, 'default' => 'coat',
+        ]]] + self::BLOCK], 'fields.0.default'];
+        yield 'later child definition' => [[
+            'blocks/box.json' => self::BLOCK + ['starter_content' => [
+                'items' => [['type' => 'tile', 'data' => ['author' => 'local']]],
+            ]],
+            'blocks/tile.json' => $tile,
+        ], 'starter_content.items.0.data.author'];
+        yield 'child starter' => [['blocks/tile.json' => self::BLOCK + ['starter_content' => [
+            'content' => [['type' => 'navigation', 'data' => ['menu' => 'top'], 'settings' => []]],
+        ]]], 'starter_content.content.0.data.menu'];
+        $examples = [
+            'cover' => 'local', 'author' => 'other', 'pick' => 'shoes',
+            'options' => ['more' => [self::ID]], 'menu' => 'main', 'product_slug' => 'coat', 'form_id' => 'local',
+        ];
+        foreach ($examples as $field => $value) {
+            $item = ['data' => [$field => $value]] + self::ITEM;
+            yield $field => [[
+                'blocks/tile.json' => $tile, 'pages/home.json' => ['blocks' => [$item]] + self::PAGE,
+            ], 'blocks.0.data.' . $field];
+        }
+        foreach (['classes' => ['local'], 'other' => ['uuid' => '11111111-1234-5678-1234-111111111111']] as $k => $v) {
+            $item = ['settings' => [$k => $v]] + self::ITEM;
+            yield $k => [['pages/home.json' => ['blocks' => [$item]] + self::PAGE], 'blocks.0.settings.' . $k];
+        }
+        yield 'starter' => [
+            ['blocks/tile.json' => $tile + ['starter_content' => ['cover' => 'local']]], 'starter_content.cover',
+        ];
+        yield 'default' => [['blocks/tile.json' => ['fields' => [[
+            'name' => 'code', 'type' => 'string', 'required' => true, 'default' => self::ID,
+        ]]] + self::BLOCK], 'fields.0.default'];
+        yield 'settings' => [['blocks/tile.json' => ['fields' => [[
+            'name' => 'code', 'type' => 'json', 'settings' => ['more' => ['source' => self::ID]],
+        ]]] + self::BLOCK], 'fields.0.settings.more.source'];
+    }
+
+    #[DataProvider('ids')]
+    public function testAnIdOfASiteIsAFault(array $files, string $path): void
+    {
+        $parts = $this->read($files);
+        self::assertCount(1, $parts->problems);
+        self::assertStringStartsWith($path, $parts->problems[0]['message']);
+    }
+
+    public function testAThemeWithoutPartsAndOneAtTheFileLimit(): void
+    {
+        $empty = $this->read([]);
+        self::assertSame([], $empty->problems);
+        self::assertSame([], $empty->blocks);
+        self::assertSame([], $empty->pages);
+        $parts = $this->read([
+            'blocks/tile.json' => str_pad(json_encode(self::BLOCK), 262144),
+            'pages/home.json' => ['blocks' => array_fill(0, 500, self::ITEM)] + self::PAGE,
+        ]);
+        self::assertSame([], $parts->problems);
+        self::assertCount(500, $parts->pages['home']->blocks);
+    }
+
+    public function testPagePlaceholdersMayPointAtEmptyNestedFields(): void
+    {
+        $child = ['data' => ['link' => null]] + self::ITEM;
+        $parent = ['data' => ['content' => [$child]]] + self::ITEM;
+        $parts = $this->read(['pages/home.json' => [
+            'blocks' => [$parent], 'placeholders' => [
+                ['at' => [0, 'data', 'content', 0, 'data', 'link'], 'kind' => 'link', 'label' => 'Shop'],
+            ],
+        ] + self::PAGE]);
+        self::assertSame([], $parts->problems);
+    }
+
+    public function testAnOrdinaryFieldNamedCategoryCanHaveText(): void
+    {
+        $fields = [['name' => 'category', 'type' => 'string']];
+        self::assertSame([], IdShapes::in(['category' => 'A heading'], $fields));
+    }
+
+    public function testTheScanReturnsAllPathsAndLeavesOrdinaryWordsAlone(): void
+    {
+        self::assertSame(['ref', 'stuff.1', 'stuff.2.id'], IdShapes::in([
+            'ref' => 'short', 'stuff' => ['introduction', self::ID, ['id' => self::ID]],
+        ], [['name' => 'ref', 'type' => 'reference']]));
+    }
+
+    public function testHostileFilesEndInTimeAndMemory(): void
+    {
+        $files = [
+            'blocks/deep.json' => str_repeat('[', 10000) . str_repeat(']', 10000),
+            'blocks/pattern.json' => ['fields' => [[
+                'name' => 'x', 'type' => 'string', 'pattern' => '(a+)+', 'required' => true,
+                'default' => str_repeat('a', 5000) . '!',
+            ]]] + self::BLOCK,
+            'blocks/long.json' => ['fields' => [[
+                'name' => 'x', 'type' => 'string', 'pattern' => str_repeat('a', 501),
+            ]]] + self::BLOCK,
+            'pages/large.json' => str_repeat(' ', 5 * 1024 * 1024),
+            'pages/home.json' => self::PAGE,
+        ];
+        memory_reset_peak_usage();
+        $baseline = memory_get_usage();
+        $start = hrtime(true);
+        $parts = $this->read($files);
+        self::assertLessThan(1e9, hrtime(true) - $start);
+        self::assertLessThan(32 * 1024 * 1024, memory_get_peak_usage() - $baseline);
+        self::assertSame(
+            ['blocks/deep.json', 'blocks/long.json', 'blocks/pattern.json', 'pages/large.json'],
+            array_column($parts->problems, 'file')
+        );
+        self::assertArrayHasKey('home', $parts->pages);
+    }
+}

@@ -201,7 +201,8 @@ final class ThemeArchiveWriter
                 $kind = (@lstat("{$root}/{$path}")['mode'] ?? 0) & self::KIND;
                 // A folder that can have none of a theme's files is left out as one: it may have thousands.
                 $isOpened = $kind === self::FOLDER && (ThemeArchiveRules::refusal("{$path}/a.js") === null
-                    || ThemeArchiveRules::refusal("{$path}/a.twig") === null);
+                    || ThemeArchiveRules::refusal("{$path}/a.twig") === null
+                    || ThemeArchiveRules::refusal("{$path}/a.json") === null);
                 $why = match ($kind) {
                     0 => 'cannot be read.',
                     self::LINK => 'is a link. A zip of a theme may not hold one: put what it leads to in its place.',

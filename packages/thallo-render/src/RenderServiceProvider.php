@@ -77,6 +77,9 @@ use Thallo\Render\Http\Controllers\ThemeScreenshotController;
 use Thallo\Render\Http\Controllers\ThemesAdminController;
 use Thallo\Render\Http\ThemeRefusals;
 use Thallo\Render\Http\ThemeUploadRequest;
+use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
+use Thallo\Render\Themes\Parts\PartLimits;
+use Thallo\Render\Themes\Parts\ThemePartsReaderFromFiles;
 use Thallo\Render\Themes\Archive\ThemeArchiveReader;
 use Thallo\Render\Themes\Archive\ThemeArchiveWriter;
 use Thallo\Render\Themes\BlockTemplates;
@@ -314,6 +317,15 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             UndrawnBlocks::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeUndrawnBlocks'],
+            ],
+            PartLimits::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makePartLimits'],
+            ],
+            ThemePartsReader::class => [
+                'class' => ThemePartsReaderFromFiles::class,
+                'shared' => true,
+                'autowire' => true,
             ],
             ThemeArchiveReader::class => [
                 'shared' => true,
@@ -738,6 +750,11 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         };
     }
 
+    public static function makePartLimits(ContainerInterface $container): PartLimits
+    {
+        return new PartLimits((array) config($container->get(ApplicationContext::class), 'render.themes', []));
+    }
+
     public static function makeThemeArchiveReader(ContainerInterface $container): ThemeArchiveReader
     {
         $context = $container->get(ApplicationContext::class);
@@ -745,6 +762,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             (int) config($context, 'render.themes.max_zip_bytes', 20971520),
             (int) config($context, 'render.themes.max_unpacked_bytes', 52428800),
             (int) config($context, 'render.themes.max_files', 2000),
+            $container->get(PartLimits::class),
         );
     }
 
