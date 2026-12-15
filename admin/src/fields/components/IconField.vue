@@ -44,7 +44,9 @@ function onClear(): void {
         <UIcon v-else-if="!brand" :name="`i-lucide-${display}`" class="size-5 shrink-0" />
         <code class="truncate text-sm text-muted" data-test="icon-field-name">{{ display }}</code>
       </template>
-      <span v-else class="text-sm text-muted">No icon</span>
+      <span v-else class="text-sm text-muted">
+        {{ field.default !== undefined ? 'Default: ' + field.default : 'No icon' }}
+      </span>
       <span class="grow" />
       <UButton
         size="xs"

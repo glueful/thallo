@@ -88,6 +88,7 @@ function host(): StageHost {
 function mountEditor(tree: { has: boolean }) {
   let editor!: StageEditor
   const fieldEditor = ref({
+    blockById: () => ({ data: {} }),
     blockTypeOfBlock: (id: string) => (tree.has && id === 'blockaaa0001' ? 'card' : null),
   } as unknown as FieldEditorExposed)
   mount(
@@ -127,6 +128,17 @@ describe('an edit asked for before the document is ready', () => {
     await new Promise((resolve) => setTimeout(resolve, 250))
     expect(grant).toHaveBeenCalledTimes(1)
     expect(grant).toHaveBeenCalledWith('blockaaa0001', 'title', 'string')
+    delete (bridge as Record<string, unknown>).editGrant
+  })
+
+  it('identifies an inherited field when granting a plain text session', async () => {
+    const grant = vi.fn()
+    ;(bridge as Record<string, unknown>).editGrant = grant
+    blockTypes.value[0]!.schema[0]!.default = 'Hello'
+    mountEditor({ has: true })
+    await flushPromises()
+    callbacks.onEditRequest!('blockaaa0001' as never, 'title' as never)
+    expect(grant).toHaveBeenCalledWith('blockaaa0001', 'title', 'string', true)
     delete (bridge as Record<string, unknown>).editGrant
   })
 

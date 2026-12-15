@@ -552,8 +552,8 @@ export function useCanvasBridge(iframeRef: Ref<HTMLIFrameElement | null>) {
     restoreScroll(y: number): void {
       post({ type: 'thallo:restore-scroll', y })
     },
-    editGrant(id: string, field: string, kind: EditKind): void {
-      post({ type: 'thallo:edit-grant', id, field, kind })
+    editGrant(id: string, field: string, kind: EditKind, inherited = false): void {
+      post({ type: 'thallo:edit-grant', id, field, kind, ...(inherited ? { inherited } : {}) })
     },
     /**
      * Flush any in-stage editing session before Apply (spec §4): resolves on

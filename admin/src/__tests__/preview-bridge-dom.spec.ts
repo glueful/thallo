@@ -571,6 +571,57 @@ describe('edit-in-place session', () => {
     expect(lastPost('thallo:edit-request')).toBeUndefined()
   })
 
+  for (const end of ['Escape', 'blur', 'window blur']) {
+    it.each(['unchanged', 'changed', 'reverted'])('%s plain text on ' + end, (action) => {
+      const id = 'def000000001'
+      const w = stringWrapper(id)
+      document.body.appendChild(w)
+      const region = w.querySelector<HTMLElement>('.thallo-edit-region')!
+      region.innerText = 'Default heading'
+      sendToBridge({ type: 'thallo:edit-grant', id, field: 'heading', kind: 'string' })
+      if (action !== 'unchanged') {
+        region.innerText = 'Typed'
+        region.dispatchEvent(new Event('input'))
+      }
+      if (action === 'reverted') {
+        region.innerText = 'Default heading'
+        region.dispatchEvent(new Event('input'))
+      }
+      if (end === 'Escape') region.dispatchEvent(new KeyboardEvent('keydown', { key: end }))
+      else (end === 'blur' ? region : window).dispatchEvent(new Event('blur'))
+      expect(lastPost('thallo:edit-end')).toMatchObject({ id })
+      if (action === 'changed')
+        expect(lastPost('thallo:text-changed')).toMatchObject({ text: 'Typed' })
+      else expect(lastPost('thallo:text-changed')).toBeUndefined()
+    })
+  }
+
+  it('returns to an empty field when typing over a default was already sent', () => {
+    vi.useFakeTimers()
+    try {
+      const id = 'def000000002'
+      const w = stringWrapper(id)
+      document.body.appendChild(w)
+      const region = w.querySelector<HTMLElement>('.thallo-edit-region')!
+      sendToBridge({
+        type: 'thallo:edit-grant',
+        id,
+        field: 'heading',
+        kind: 'string',
+        inherited: true,
+      })
+      region.textContent = 'Typed'
+      region.dispatchEvent(new Event('input'))
+      vi.advanceTimersByTime(410)
+      expect(lastPost('thallo:text-changed')).toMatchObject({ text: 'Typed' })
+      region.textContent = 'Hello'
+      region.dispatchEvent(new Event('blur'))
+      expect(lastPost('thallo:text-changed')).toMatchObject({ text: '' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('string kind: Enter commits-and-exits with the TEXT payload (markup never persists)', () => {
     const w = stringWrapper('es-d-0000001')
     document.body.appendChild(w)
@@ -609,7 +660,7 @@ describe('edit-in-place session', () => {
   })
 
   it('text kind: Enter does NOT exit; commit carries the text payload', () => {
-    const w = stringWrapper('es-e-0000001', 'body_text', 'line')
+    const w = stringWrapper('es-e-0000001', 'body_text', 'original')
     document.body.appendChild(w)
     sendToBridge({
       type: 'thallo:edit-grant',
@@ -621,6 +672,7 @@ describe('edit-in-place session', () => {
     const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
     region.dispatchEvent(enter)
     expect(enter.defaultPrevented).toBe(false)
+    region.textContent = 'line'
     expect(region.getAttribute('contenteditable')).not.toBeNull() // still editing
     region.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     expect(lastPost('thallo:text-changed')).toMatchObject({

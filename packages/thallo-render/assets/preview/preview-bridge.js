@@ -699,6 +699,11 @@
     positionFormatBubble()
   }
 
+  function plainText(region) {
+    var text = region.innerText
+    return typeof text === 'string' ? text : region.textContent || ''
+  }
+
   function commitEditing() {
     if (!editing) return
     if (editing.debounce) clearTimeout(editing.debounce)
@@ -711,8 +716,11 @@
       normalizeRichRegion(clone)
       post('text-changed', { id: editing.id, field: editing.field, html: clone.innerHTML })
     } else {
-      var text = editing.region.innerText
-      if (typeof text !== 'string') text = editing.region.textContent || ''
+      var text = plainText(editing.region)
+      if (text === editing.lastText) return
+      editing.lastText = text
+      // Undo a debounced edit without copying the displayed default into the field.
+      if (editing.inherited && text === editing.initialText) text = ''
       post('text-changed', { id: editing.id, field: editing.field, text: text })
     }
   }
@@ -789,7 +797,7 @@
     }
   }
 
-  function startEditing(id, field, kind) {
+  function startEditing(id, field, kind, inherited) {
     if (editing) return
     var region = regionFor(id, field)
     if (!region) return
@@ -803,6 +811,10 @@
       region.setAttribute('contenteditable', 'true')
     }
     region.classList.add('thallo-canvas-editing')
+    if (kind !== 'rich') {
+      editing.inherited = inherited
+      editing.initialText = editing.lastText = plainText(region)
+    }
     if (kind === 'rich') {
       editing.formatBar = showFormatBar()
       document.addEventListener('selectionchange', positionFormatBubble)
@@ -2146,7 +2158,7 @@
       data.type === 'thallo:edit-grant' && typeof data.id === 'string'
       && typeof data.field === 'string' && typeof data.kind === 'string'
     ) {
-      startEditing(data.id, data.field, data.kind)
+      startEditing(data.id, data.field, data.kind, data.inherited === true)
     }
     if (data.type === 'thallo:edit-flush') {
       if (editing) {

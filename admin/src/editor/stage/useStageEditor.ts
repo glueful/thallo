@@ -1412,7 +1412,10 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
    * both paths use: prose rich field -> 'rich'; schema string -> 'string';
    * schema plain text -> 'text'; everything else -> null (deny).
    */
-  function editableKindOf(id: string, field: string): EditKind | null {
+  function editableFieldOf(
+    id: string,
+    field: string,
+  ): { kind: EditKind; inherited?: boolean } | null {
     const slug = fieldEditorRef.value?.blockTypeOfBlock(id)
     const blockType = slug ? allBlockTypes.value?.find((t) => t.slug === slug) : undefined
     if (!blockType) return null
@@ -1421,11 +1424,15 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
     const type = schemaField.type
     const format = (schemaField as { format?: string }).format
     if (type === 'text' && format === 'rich') {
-      return proseRichFieldName(blockType) === field ? 'rich' : null
+      return proseRichFieldName(blockType) === field ? { kind: 'rich' } : null
     }
-    if (type === 'string') return 'string'
-    if (type === 'text') return 'text'
-    return null
+    if (type !== 'string' && type !== 'text') return null
+    if (schemaField.default === undefined) return { kind: type }
+    const value = fieldEditorRef.value?.blockById(id)?.data[field]
+    return {
+      kind: type,
+      inherited: value == null || value === '' || (Array.isArray(value) && !value.length),
+    }
   }
 
   /** The block whose text is being edited on the stage, or null: one text has one owner at a time. */
@@ -1433,13 +1440,14 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
 
   /** Grants an edit when the field is editable now; false when it is not (or not known yet). */
   function grantEdit(id: string, field: string): boolean {
-    const kind = editableKindOf(id, field)
-    if (kind === null) return false
+    const edit = editableFieldOf(id, field)
+    if (!edit) return false
     // The stage takes over from the panel, and nothing has to be handed across: the panel's editor
     // writes every change as it is made, so there is nothing to flush, and the double-click that asked
     // for this moved the browser's focus into the stage, so the panel no longer holds a caret. The
     // panel goes read-only when the session starts (edit-start) and writable again when it ends.
-    bridge.editGrant(id, field, kind)
+    if (edit.inherited) bridge.editGrant(id, field, edit.kind, true)
+    else bridge.editGrant(id, field, edit.kind)
     return true
   }
 
@@ -1478,8 +1486,8 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
   bridge.onTextChanged((id, field, payload) => {
     // Re-validate (v3 pin, matrix-shaped): edit messages are requests, not
     // authority — the payload key must match the re-derived kind.
-    const kind = editableKindOf(id, field)
-    if (kind === null) return
+    const kind = editableFieldOf(id, field)?.kind
+    if (!kind) return
     if (kind === 'rich' && typeof payload.html === 'string') {
       fieldEditorRef.value?.patchBlockDataById(id, field, payload.html)
     } else if (kind !== 'rich' && typeof payload.text === 'string') {

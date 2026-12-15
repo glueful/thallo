@@ -11,7 +11,8 @@ as the next release, never a mutated tag.
 - **Required block fields can have a default.** In Settings → Block types, set a default for a
   required text, number, date and time, yes or no, or choice field. An empty field uses that value
   on the site and in the delivery API. Changing the default updates published pages without
-  rewriting their content. A value an author entered always wins.
+  rewriting their content. A value an author entered always wins. Icon and colour pickers show
+  the default too. Opening text on the canvas and leaving it unchanged keeps the default in use.
 
 ### Changed
 - **A theme that would hide content asks first.** If the theme you choose does not show a block that your

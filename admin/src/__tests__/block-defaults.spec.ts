@@ -8,6 +8,7 @@ import { enumItems, fromSelected, toSelected, UNSET } from '@/fields/enumOptions
 import { toFieldDef } from '@/fields/normalize'
 import type { ContentTypeField } from '@/queries/contentTypes'
 
+vi.mock('@/queries/icons', () => ({ useIcons: () => ({ data: ref() }) }))
 vi.mock('@/queries/navigation', () => ({ useNavMenus: () => ({ data: ref([]) }) }))
 vi.mock('@/queries/blockTypes', () => ({ useBlockTypes: () => ({ data: ref([]) }) }))
 vi.mock('@/queries/styleSchema', () => ({ useStyleSchema: () => ({ data: ref() }) }))
@@ -86,4 +87,19 @@ it('keeps the two number defaults visible for a paired width and height', () => 
     } as never,
   })
   expect(wrapper.findAll('[placeholder="Default: 40"]')).toHaveLength(2)
+})
+
+it.each(['icon', 'brand-icon', 'color'] as const)('hints at a default in a %s picker', (format) => {
+  const value = format === 'color' ? '#123456' : format === 'icon' ? 'star' : 'brand:github'
+  const wrapper = mount(BlockFields, {
+    props: {
+      block: { id: 'x', type: 'demo', data: {}, settings: {} },
+      type: { slug: 'demo', schema: [{ ...field({ default: value }), format }] },
+    } as never,
+  })
+  if (format === 'color') {
+    expect(wrapper.find('[placeholder="Default: #123456"]').exists()).toBe(true)
+    expect(wrapper.get<HTMLInputElement>('[data-test="color-swatch"]').element.value).toBe(value)
+  } else expect(wrapper.text()).toContain('Default: ' + value)
+  expect(wrapper.emitted('patch')).toBeUndefined()
 })
