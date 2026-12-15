@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes\Check;
 
+use Glueful\Cache\CacheStore;
 use Thallo\Contracts\ThemeBlocks\BlockDefinition;
 use Thallo\Contracts\ThemeBlocks\ThemePartsStatus;
 use Thallo\Render\Templates\TemplateLimits;
@@ -19,6 +20,7 @@ use Thallo\Render\Templates\TemplatePolicy;
  */
 final class ThemeCheck implements ThemePartsStatus
 {
+    private const UNCHECKED = 'Could not check the blocks and starter pages.';
     private const TEMPLATES = 'templates/';
     private const FONTS = ['woff2', 'woff', 'ttf', 'otf'];
 
@@ -37,6 +39,8 @@ final class ThemeCheck implements ThemePartsStatus
         private readonly bool $pageCache = true,
         private readonly array $switchedOff = [],
         public readonly ?ThemePartsCheck $parts = null,
+        private readonly ?CacheStore $cache = null,
+        private readonly float $warningSeconds = 2.0,
     ) {
     }
 
@@ -68,13 +72,66 @@ final class ThemeCheck implements ThemePartsStatus
         ];
     }
 
-    public function partsWarning(string $dir, string $name): ?string
+    public function partsWarning(string $dir, string $name, ?string $revision = null): ?string
     {
-        if (!file_exists($dir . '/blocks') && !file_exists($dir . '/pages')) {
+        if ($this->parts === null || (!file_exists($dir . '/blocks') && !file_exists($dir . '/pages'))) {
             return null;
         }
-        $result = $this->check($dir, $name);
-        return $result->partsOmitted ? ThemeCheckResult::LEFT_OUT : null;
+        $time = new CheckTime($this->warningSeconds);
+        try {
+            $key = $this->cache === null ? null : $this->warningKey($dir, $name, $revision, $time);
+            if ($key !== null) {
+                try {
+                    $hit = $this->cache->get($key);
+                    if (in_array($hit, ['ok', self::UNCHECKED, ThemeCheckResult::LEFT_OUT], true)) {
+                        return $hit === 'ok' ? null : $hit;
+                    }
+                } catch (\Throwable) {
+                    $key = null; // No cache. The same time limit still applies.
+                }
+            }
+            $time->look();
+            $result = $this->check($dir, $name, $time);
+            $warning = match (true) {
+                $result->tookTooLong => self::UNCHECKED,
+                $result->partsOmitted => ThemeCheckResult::LEFT_OUT,
+                default => null,
+            };
+        } catch (\Throwable) {
+            return self::UNCHECKED;
+        }
+        if ($key !== null) {
+            try {
+                // Give an incomplete check another chance soon, without stalling every visit.
+                $this->cache->set($key, $warning ?? 'ok', $result->tookTooLong ? 60 : 86400);
+            } catch (\Throwable) {
+                // The answer is still useful on this request.
+            }
+        }
+        return $warning;
+    }
+
+    /** Only installed revisions are immutable. Copied themes can be edited between visits. */
+    private function warningKey(string $dir, string $name, ?string $revision, CheckTime $time): string
+    {
+        $stamp = [$dir, $name, $revision, $this->parts->cacheInputs()];
+        if ($revision === null) {
+            clearstatcache();
+            $stamp[] = $this->parts->digest($dir, $time);
+            foreach (['templates', 'assets'] as $folder) {
+                [$files, $closed] = self::files($dir, $folder, $time);
+                $stamp[] = $closed;
+                foreach ($files as $file) {
+                    $time->look();
+                    $path = $dir . '/' . $file;
+                    $size = @filesize($path);
+                    $stamp[$file] = $folder === 'templates' && $size <= TemplateLimits::MAX_BYTES
+                        ? @hash_file('xxh128', $path)
+                        : [$size, @filemtime($path), is_readable($path)];
+                }
+            }
+        }
+        return 'theme:parts:v1:' . hash('sha256', serialize($stamp));
     }
 
     /** @throws CheckTookTooLong */
@@ -83,8 +140,8 @@ final class ThemeCheck implements ThemePartsStatus
         if ($time !== null && self::sizeOfStylesheets($dir) > CheckTime::MOST_STYLES) {
             throw new CheckTookTooLong();
         }
-        [$assets, $closedAssets] = self::files($dir, 'assets');
-        [$inTemplates, , $links] = self::files($dir, 'templates');
+        [$assets, $closedAssets] = self::files($dir, 'assets', $time);
+        [$inTemplates, , $links] = self::files($dir, 'templates', $time);
         $files = [...$assets, ...$inTemplates];
         $diskOnly = [];
         $templates = [];
@@ -247,7 +304,7 @@ final class ThemeCheck implements ThemePartsStatus
      *
      * @return array{list<string>, list<string>, list<ThemeProblem>}
      */
-    private static function files(string $dir, string $folder): array
+    private static function files(string $dir, string $folder, ?CheckTime $time = null): array
     {
         $root = $dir . '/' . $folder;
         if (!is_dir($root)) {
@@ -265,6 +322,7 @@ final class ThemeCheck implements ThemePartsStatus
             \RecursiveIteratorIterator::CATCH_GET_CHILD,
         );
         foreach ($entries as $entry) {
+            $time?->look();
             $path = str_replace('\\', '/', substr($entry->getPathname(), strlen($dir) + 1));
             if ($entry->isFile()) {
                 $files[] = $path;

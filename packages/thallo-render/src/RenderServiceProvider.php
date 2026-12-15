@@ -677,7 +677,9 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 $container->get(BlockRegistry::class),
                 $container->has(CapabilityRegistry::class) ? $container->get(CapabilityRegistry::class) : null,
                 (array) config($container->get(ApplicationContext::class), 'filesystem.uploader.allowed_mime_types'),
+                $container->get(PartLimits::class),
             ),
+            self::cacheIfThereIsOne($container),
         );
     }
 

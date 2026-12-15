@@ -57,7 +57,8 @@ final class ThemeGallery
     /**
      * Where a theme with a card comes from, and what its record still has.
      *
-     * @return array{source: ?string, revision: ?string, has_previous: bool, hidden_folder: ?string} `source`:
+     * @return array{source:?string, revision:?string, has_previous:bool, hidden_folder:?string, parts_warning?:string}
+     *         `source`:
      *         `pack`, `folder` or `installed`; `has_previous`: it can go back to another version;
      *         `hidden_folder`: the hand-copied folder of its name that is there and not used, from the site's own
      */
@@ -71,7 +72,11 @@ final class ThemeGallery
             $theme = $record = null; // it went since the card was made
             $hasPrevious = false;
         }
-        $warning = $theme === null ? null : $this->status?->partsWarning($theme->dir, $name);
+        $warning = $theme === null ? null : $this->status?->partsWarning(
+            $theme->dir,
+            $name,
+            $theme->source === 'installed' ? $theme->revision : null,
+        );
         return [
             ...($warning === null ? [] : ['parts_warning' => $warning]),
             'source' => $theme?->source,

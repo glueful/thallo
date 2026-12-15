@@ -4,7 +4,18 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\ThemeBlocks;
 
+use Glueful\Cache\CacheStore;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Container\ContainerInterface;
+use Thallo\Contracts\Capability\CapabilityRegistry;
+use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
+use Thallo\Render\RenderContextExtension;
+use Thallo\Render\Templates\TemplateLinter;
+use Thallo\Render\Themes\Check\CheckTime;
+use Thallo\Render\Themes\Check\TemplateGraph;
+use Thallo\Render\Themes\Check\ThemeLoadCheck;
+use Thallo\Render\Themes\Check\ThemePartsCheck;
+use Thallo\Render\Themes\ThemeGallery;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\Request;
 use Thallo\Contracts\Style\StyleTargets;
@@ -167,6 +178,122 @@ final class ThemePartsCheckTest extends AppTestCase
         self::assertSame(1, $command->execute(['name' => $name]));
         self::assertStringContainsString('left out', $command->getDisplay());
         self::assertStringContainsString('A live theme stays live', $command->getDisplay());
+    }
+
+    /** Fresh services on each visit, sharing only the site's cache and a count of full checks. */
+    private function gallery(
+        int &$checks,
+        float $seconds = 2.0,
+        ?ContainerInterface $from = null,
+        ?CacheStore $cache = null,
+    ): ThemeGallery {
+        $services = $from ?? $this->container();
+        $reader = $this->createStub(ThemePartsReader::class);
+        $reader->method('read')->willReturnCallback(static function (string $dir) use ($services, &$checks) {
+            ++$checks;
+            return $services->get(ThemePartsReader::class)->read($dir);
+        });
+        $check = new ThemeCheck(
+            $services->get(ThemeLoadCheck::class),
+            new TemplateLinter($services->get(RenderContextExtension::class)),
+            $services->get(TemplateGraph::class),
+            [],
+            $this->smallDefault(),
+            true,
+            [],
+            new ThemePartsCheck(
+                $reader,
+                $services->get(BlockRegistry::class),
+                $services->get(CapabilityRegistry::class),
+            ),
+            $cache ?? $this->container()->get(CacheStore::class),
+            $seconds,
+        );
+        return new ThemeGallery(
+            $this->themesDir(),
+            dirname($this->smallDefault()),
+            $services->get(PreviewThemeValidator::class),
+            status: $check,
+        );
+    }
+
+    public function testGalleryChecksOnceUntilAFileChanges(): void
+    {
+        $checks = 0;
+        $good = self::definition();
+        $name = $this->theme([self::DEF => $good, self::VIEW => 'Tile']);
+        $gallery = $this->gallery($checks);
+        self::assertArrayNotHasKey('parts_warning', $gallery->about($name));
+        self::assertArrayNotHasKey('parts_warning', $this->gallery($checks)->about($name));
+        self::assertSame(1, $checks);
+
+        $file = $this->themeDir($name) . '/' . self::DEF;
+        $stamp = filemtime($file);
+        $this->put($name, self::DEF, substr($good, 0, -1) . '?');
+        touch($file, $stamp);
+        self::assertStringContainsString('left out', $gallery->about($name)['parts_warning']);
+        self::assertStringContainsString('left out', $this->gallery($checks)->about($name)['parts_warning']);
+        self::assertSame(2, $checks);
+
+        $this->put($name, self::DEF, $good);
+        $this->put($name, self::VIEW, '{{ text|raw }}');
+        self::assertStringContainsString('left out', $gallery->about($name)['parts_warning']);
+        self::assertSame(3, $checks);
+    }
+
+    public function testGalleryChecksAgainWhenAPageRequirementChanges(): void
+    {
+        $checks = 0;
+        $off = self::bootAppWithConfigOverride('thallo', ['capabilities' => ['thallo.commerce' => false]]);
+        $record = $this->installed([
+            self::PAGE => self::page([
+                self::item('product-grid', ['columns' => 'wrong']),
+            ], ['needs' => ['thallo.commerce']]),
+        ]);
+        $gallery = $this->gallery($checks, from: $off->getContainer());
+        self::assertArrayNotHasKey('parts_warning', $gallery->about($record->name));
+        $gallery->about($record->name);
+        self::assertSame(1, $checks);
+        if (!in_array('thallo.commerce', CapabilityBaseline::off(), true)) {
+            $about = $this->gallery($checks)->about($record->name);
+            self::assertStringContainsString('left out', $about['parts_warning']);
+            self::assertSame(2, $checks);
+        }
+        $before = $checks;
+        $this->replaced($record, [self::PAGE => '{']);
+        $about = $this->gallery($checks, from: $off->getContainer())->about($record->name);
+        self::assertStringContainsString('left out', $about['parts_warning']);
+        self::assertSame($before + 1, $checks);
+    }
+
+    public function testGalleryReportsAnExpiredCheckAndKeepsTheCard(): void
+    {
+        $checks = 0;
+        $name = $this->theme([self::PAGE => self::page([])]);
+        $gallery = $this->gallery($checks, 0.0);
+        $warning = 'Could not check the blocks and starter pages.';
+        self::assertSame($warning, $gallery->about($name)['parts_warning'] ?? null);
+        self::assertNotNull($gallery->card($name));
+        self::assertArrayNotHasKey('parts_warning', $gallery->about($this->theme()));
+
+        // Only a check with a deadline refuses to begin this stylesheet.
+        $large = $this->theme([
+            self::PAGE => self::page([]),
+            'assets/site.css' => str_repeat(' ', CheckTime::MOST_STYLES + 1),
+        ]);
+        self::assertSame($warning, $this->gallery($checks)->about($large)['parts_warning'] ?? null);
+    }
+
+    public function testGalleryChecksEvenWhenItsCacheIsDown(): void
+    {
+        $checks = 0;
+        $cache = $this->createStub(CacheStore::class);
+        $cache->method('get')->willThrowException(new \RuntimeException('unavailable'));
+        $cache->method('set')->willThrowException(new \RuntimeException('unavailable'));
+        $name = $this->theme([self::DEF => '{']);
+        $about = $this->gallery($checks, cache: $cache)->about($name);
+        self::assertStringContainsString('left out', $about['parts_warning']);
+        self::assertSame(1, $checks);
     }
 
     public function testDoctorWarnsAboutOmittedPartsWithoutFailingTheTheme(): void

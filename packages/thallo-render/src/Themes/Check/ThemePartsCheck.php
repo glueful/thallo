@@ -8,7 +8,9 @@ use Thallo\Contracts\Capability\CapabilityRegistry;
 use Thallo\Contracts\ThemeBlocks\BlockRegistry;
 use Thallo\Contracts\ThemeBlocks\ThemeParts;
 use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
+use Thallo\Render\Themes\Archive\ThemeArchiveRules;
 use Thallo\Render\Themes\Parts\PartFile;
+use Thallo\Render\Themes\Parts\PartLimits;
 
 /** Checks that need the rest of the folder, or the site's installed packs. */
 final class ThemePartsCheck
@@ -23,7 +25,47 @@ final class ThemePartsCheck
         private readonly BlockRegistry $registry,
         private readonly ?CapabilityRegistry $capabilities,
         private readonly array $allowedMimes = [],
+        private readonly PartLimits $limits = new PartLimits(),
     ) {
+    }
+
+    /** A pack can supply a block even when the page does not mention it in needs. */
+    public function cacheInputs(): array
+    {
+        return [
+            $this->limits,
+            $this->allowedMimes,
+            array_column($this->capabilities?->all() ?? [], 'id'),
+            array_column($this->capabilities?->enabled() ?? [], 'id'),
+        ];
+    }
+
+    /** Hash the files a hand-copied theme can change in place, without parsing them on a hit. */
+    public function digest(string $dir, CheckTime $time): string
+    {
+        $hash = hash_init('sha256');
+        foreach ($this->limits->files as $folder => $max) {
+            $root = $dir . '/' . $folder;
+            $names = is_dir($root) && !is_link($root) ? @scandir($root) : false;
+            hash_update($hash, serialize([$folder, file_exists($root), is_link($root), $names]));
+            if ($names === false) {
+                continue;
+            }
+            foreach ($names as $name) {
+                $time->look();
+                if (ThemeArchiveRules::passedOver($folder . '/' . $name)) {
+                    continue;
+                }
+                if (--$max < 0) {
+                    break; // An excess file already refuses this folder.
+                }
+                $path = $root . '/' . $name;
+                $bytes = is_file($path) && !is_link($path)
+                    ? @file_get_contents($path, false, null, 0, $this->limits->bytes + 1) : false;
+                hash_update($hash, serialize($bytes));
+            }
+        }
+        return hash_final($hash);
     }
 
     public function enabled(string $id): bool
