@@ -1,0 +1,126 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Render\Themes\Store;
+
+use Glueful\Database\Connection;
+use Thallo\Contracts\Themes\ThemeChangeLock;
+use Thallo\Contracts\Themes\ThemeVersionConfirmation;
+use Thallo\Render\Themes\ThemeChangeRefused;
+
+/** The transaction decides. The next exclusive holder can finish either outcome on disk. */
+final class WaitingVersions implements ThemeVersionConfirmation
+{
+    private readonly ThemeRecords $records;
+
+    /** @param ?\Closure(): \PDO $open */
+    public function __construct(
+        string $themesDir,
+        private readonly Connection $db,
+        private readonly ThemeChangeLock $lock,
+        private readonly ?\Closure $open = null,
+    ) {
+        $this->records = new ThemeRecords($themesDir);
+    }
+
+    public function confirm(string $id, string $theme, string $version): void
+    {
+        if (!$this->db->hasActiveTransaction()) {
+            throw new \LogicException('Confirm the version in the transaction that applies the theme change.');
+        }
+        $this->db->table('theme_confirmations')->insert([
+            'uuid' => $id,
+            'theme' => $theme,
+            'version' => $version,
+            'confirmed_at' => gmdate('Y-m-d H:i:s'),
+        ]);
+    }
+
+    /** A separate connection cannot see our own uncommitted confirmation. */
+    public function isConfirmed(string $id): ?bool
+    {
+        try {
+            $pdo = $this->open === null ? $this->db->newPdo() : ($this->open)();
+            $pdo->setAttribute(\PDO::ATTR_EMULATE_PREPARES, true);
+            $query = $pdo->prepare('SELECT EXISTS (SELECT 1 FROM theme_confirmations WHERE uuid = ?)');
+            if (!$query->execute([$id])) {
+                return null;
+            }
+            $row = $query->fetch(\PDO::FETCH_NUM);
+            return $row[0] ?? null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** @return list<string> */
+    public function settle(): array
+    {
+        $names = $this->records->waitingNames();
+        if ($names === []) {
+            return [];
+        }
+        $this->lock->assertHeld();
+        if ($this->db->hasActiveTransaction()) {
+            throw new \LogicException('Settle waiting versions only outside the change transaction.');
+        }
+        $changes = [];
+        foreach ($names as $name) {
+            $note = $this->records->waiting($name);
+            if ($note === null) {
+                continue;
+            }
+            $confirmed = $this->isConfirmed($note->id);
+            if ($confirmed === null) {
+                throw new ThemeChangeRefused(
+                    ThemeChangeRefused::CHANGED,
+                    'The database cannot say yet whether the last change of this theme was made. Try again.',
+                );
+            }
+            $changes[] = [$note, $confirmed];
+        }
+
+        $settled = [];
+        foreach ($changes as [$note, $confirmed]) {
+            $name = $note->theme;
+            $record = $this->records->read($name);
+            $this->lock->assertHeld();
+            if ($confirmed) {
+                $this->records->write(ThemeRecord::withWaiting($record, $note));
+                $this->records->removeNote($name);
+                $this->db->table('theme_confirmations')->where('uuid', '=', $note->id)->delete();
+            } else {
+                $this->records->removeNote($name);
+                $this->discardCopy($note, $record);
+            }
+            $settled[] = $name;
+        }
+        return $settled;
+    }
+
+    private function discardCopy(WaitingVersion $note, ?ThemeRecord $record): void
+    {
+        $version = $note->version;
+        if (
+            !$note->isCopied || $record?->current === $version || $record?->previous === $version
+            || in_array($version, $record->revisions ?? [], true) || isset($record->retired[$version])
+        ) {
+            return;
+        }
+        $dir = $this->records->versionDir($note->theme, $version);
+        if (is_link(dirname($dir))) {
+            return;
+        }
+        $lease = ThemeLease::takeAlone($dir);
+        if ($lease === null) {
+            return; // Ordinary cleanup can try again later.
+        }
+        try {
+            ThemeFiles::remove($dir);
+            ThemeFiles::remove(ThemeLease::file($dir));
+        } finally {
+            $lease->release();
+        }
+    }
+}

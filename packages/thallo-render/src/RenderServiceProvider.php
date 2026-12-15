@@ -51,6 +51,7 @@ use Thallo\Contracts\Themes\ThemeActivationCheck;
 use Thallo\Contracts\Themes\ThemeBlockLoss;
 use Thallo\Contracts\Themes\ThemeChangeAuthority;
 use Thallo\Contracts\Themes\ThemeChangeLock;
+use Thallo\Contracts\Themes\ThemeVersionConfirmation;
 use Thallo\Contracts\Themes\UndrawnBlocks;
 use Thallo\Contracts\Navigation\MenuReader;
 use Thallo\Contracts\Content\RegionUpdated;
@@ -97,6 +98,7 @@ use Thallo\Render\Themes\OverrideSwitch;
 use Thallo\Render\Themes\Store\ThemeCleanup;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\Store\WaitingVersions;
 use Thallo\Render\Themes\TemplateBlockLoss;
 use Thallo\Render\Themes\ThemeChanges;
 use Thallo\Render\Themes\ThemeConfirmations;
@@ -292,6 +294,15 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'class' => ThemeResolver::class,
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeResolver'],
+            ],
+            ThemeVersionConfirmation::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeVersionConfirmation'],
+            ],
+            WaitingVersions::class => [
+                'class' => WaitingVersions::class,
+                'shared' => true,
+                'factory' => [self::class, 'makeWaitingVersions'],
             ],
             ThemeChangeLock::class => [
                 'shared' => true,
@@ -889,6 +900,21 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         return new ThemeResolver(
             $container->get(ApplicationContext::class)->getBasePath() . '/themes',
             dirname(__DIR__) . '/themes',
+            static fn (string $id): ?bool => $container->get(WaitingVersions::class)->isConfirmed($id),
+        );
+    }
+
+    public static function makeThemeVersionConfirmation(ContainerInterface $container): ThemeVersionConfirmation
+    {
+        return $container->get(WaitingVersions::class);
+    }
+
+    public static function makeWaitingVersions(ContainerInterface $container): WaitingVersions
+    {
+        return new WaitingVersions(
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+            $container->get(Connection::class),
+            $container->get(ThemeChangeLock::class),
         );
     }
 
@@ -898,6 +924,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(Connection::class),
             $container->get(ThemeResolver::class),
             $container->get(\Psr\Log\LoggerInterface::class),
+            settle: static fn (): array => $container->get(WaitingVersions::class)->settle(),
         );
     }
 

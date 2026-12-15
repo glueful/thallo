@@ -37,6 +37,7 @@ final class ThemeLock implements ThemeChangeLock
         private readonly ThemeResolver $themes,
         private readonly ?LoggerInterface $logger = null,
         private readonly float $waitSeconds = 10.0,
+        private readonly ?\Closure $settle = null,
     ) {
     }
 
@@ -46,9 +47,13 @@ final class ThemeLock implements ThemeChangeLock
             // Two that each held it shared would wait for one another.
             throw new \LogicException('The lock on theme changes is held shared here; take it exclusively first.');
         }
-        $fresh = function () use ($work): mixed {
+        $outer = $this->held === null;
+        $fresh = function () use ($work, $outer): mixed {
             $this->themes->forget(); // and PHP's memory of the files with it
             try {
+                if ($outer && $this->settle !== null) {
+                    ($this->settle)();
+                }
                 return $work();
             } finally {
                 $this->themes->forget();

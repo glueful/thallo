@@ -8,6 +8,9 @@ as the next release, never a mutated tag.
 ## [Unreleased]
 
 ### Added
+- **Theme changes can wait for their blocks.** Visitors keep seeing the old theme until the
+  database confirms the change. The doctor reports a missing confirmed version or a change
+  still waiting after five minutes.
 - **Theme blocks keep their definitions** if an extension later uses the same names.
   The doctor lists the clashes so you can resolve them. During an upgrade it still reports
   published blocks the theme cannot show, even before the new tables are ready.

@@ -12,6 +12,10 @@ transaction. The lock on theme changes is taken before the transaction starts.
    usual. It is never taken while the site's connection has a transaction open (`LogicException`), so it
    can never come after one of them. It waits ten seconds at
    most. Inside its own work it is not taken again, and shared work cannot ask for it exclusively.
+   The outer exclusive holder settles waiting theme versions before starting work. The change writes
+   its note before the transaction and inserts its installation-wide `theme_confirmations` row in the
+   transaction with the block changes. Readers check for that row on a separate connection. Settlement
+   runs outside the transaction, still under (0). If the database cannot answer, the change must wait.
 1. `palette_state` row: `UPDATE palette_state SET generation = generation` (PaletteState::lock()), or
    `generation = generation + 1` for a palette mutation (PaletteState::bump()).
 1b. Live content: `pg_advisory_xact_lock_shared(crc32('thallo:live-content') & 0x7FFFFFFF)`

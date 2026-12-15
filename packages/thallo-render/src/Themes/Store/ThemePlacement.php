@@ -21,21 +21,29 @@ final class ThemePlacement
     ) {
     }
 
+    /** Write this once, before starting the transaction, including when restoring an existing version. */
+    public function note(ThemeRecord $next, bool $isCopied): WaitingVersion
+    {
+        $this->lock->assertHeld();
+        $note = WaitingVersion::fromRecord($next, $isCopied);
+        (new ThemeRecords($this->themesDir))->note($note);
+        return $note;
+    }
+
     /**
      * The version's folder first, with a lease on it that keeps every cleanup away, and then the record
      * that names it. Without the record it is nothing, and is cleared away in time.
      *
      * @param \Closure(string): ThemeRecord $record the theme's record once it has this version
-     * @param ?\Closure(\Closure(): void): ?string $commit calls what it is given, which puts the record there and
-     *        is the change itself, or throws to stop it; it answers the theme's notice. Null: the lock is asked
-     *        for, and nothing else
-     * @throws \Throwable nothing was changed then
+     * @param ?\Closure(\Closure(): void, \Closure(): WaitingVersion): ?string $commit calls the first
+     *        callback to install immediately or the second to wait for the database. Returns the notice.
      */
     public function put(ThemeCopy $copy, string $name, \Closure $record, ?\Closure $commit = null): ResolvedTheme
     {
         $version = ThemeRecord::newId();
         $dir = $this->themes->versionDir($name, $version);
         $lease = null;
+        $noted = false;
         try {
             $records = new ThemeRecords($this->themesDir);
             $records->makeFolder();
@@ -55,8 +63,18 @@ final class ThemePlacement
                 $write();
                 return null;
             };
-            $notice = $commit(static fn () => $records->write($new));
+            $notice = $commit(
+                static fn () => $records->write($new),
+                function () use ($new, &$noted): WaitingVersion {
+                    $change = $this->note($new, true);
+                    $noted = true;
+                    return $change;
+                },
+            );
         } catch (\Throwable $e) {
+            if ($noted) {
+                throw $e; // Even an exception from commit leaves the outcome for settlement to decide.
+            }
             foreach ([$dir, ThemeLease::file($dir)] as $left) {
                 try {
                     ThemeFiles::remove($left);

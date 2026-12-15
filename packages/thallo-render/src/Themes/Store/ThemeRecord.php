@@ -7,7 +7,7 @@ namespace Thallo\Render\Themes\Store;
 /**
  * What is installed under one theme name: the version served now, the one before it, and every
  * revision a version still on disk has been served under. Never changed in place: each change is a
- * new record, and {@see ThemeRecords::write()} is the moment it takes effect.
+ * new record. A waiting version takes effect at the database commit, before the record is written.
  *
  * Every change to what is served draws a new revision, restoring an old version included, so that
  * nothing kept under an earlier one is ever taken for it.
@@ -79,6 +79,52 @@ final class ThemeRecord
             throw new \LogicException("Theme '{$this->name}' has no previous version.");
         }
         return $this->serving($this->previous, $this->current, $this->retired, $this->folderReplaced);
+    }
+
+    /** Also used if the process stopped between writing the new record and removing its note. */
+    public static function withWaiting(?self $record, WaitingVersion $waiting): self
+    {
+        if ($record !== null && $record->name !== $waiting->theme) {
+            throw new \LogicException('The waiting version belongs to another theme.');
+        }
+        if (($record?->revisions[$waiting->revision] ?? null) === $waiting->version) {
+            return $record;
+        }
+        if ($record === null && $waiting->previous === self::FOLDER && $waiting->folderRevision !== null) {
+            $record = self::installed($waiting->theme, self::FOLDER)->usingRevision($waiting->folderRevision);
+        }
+        if (!$waiting->isCopied) {
+            if ($record?->previous !== $waiting->version) {
+                throw new \LogicException('The waiting Restore does not name the previous version.');
+            }
+            $new = $record->restored();
+        } elseif ($record === null) {
+            $new = self::installed($waiting->theme, $waiting->version);
+        } else {
+            $gone = $record->previous !== null && $waiting->previous === $record->previous;
+            $new = $record->replacedBy($waiting->version, $gone);
+        }
+        return $new->usingRevision($waiting->revision);
+    }
+
+    private function usingRevision(string $revision): self
+    {
+        $revisions = $this->revisions;
+        unset($revisions[$this->revision]);
+        if (isset($revisions[$revision])) {
+            throw new \LogicException('The waiting revision has already been used.');
+        }
+        $revisions[$revision] = $this->current;
+        return new self(
+            $this->name,
+            $this->current,
+            $this->previous,
+            $revision,
+            $revisions,
+            $this->retired,
+            false,
+            $this->folderReplaced,
+        );
     }
 
     /** The last one that a version it has was served under. */

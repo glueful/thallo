@@ -16,6 +16,7 @@ use Thallo\Render\Themes\Store\ThemeLease;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\Store\WaitingVersion;
 
 /**
  * Which folder a theme's name means. A theme with no record is found as it always was; one with a
@@ -47,6 +48,73 @@ final class ThemeResolverTest extends TestCase
     {
         self::assertNotNull($theme);
         return [$theme->name, $theme->dir, $theme->revision, $theme->version, $theme->source];
+    }
+
+    public function testAThemeWithNothingWaitingIsReadAsTodayAndAsksNothing(): void
+    {
+        $this->version('aurora', self::A);
+        $a = $this->write(ThemeRecord::installed('aurora', self::A));
+        $themes = new ThemeResolver($this->themes, '', static fn () => self::fail('Unexpected confirmation query.'));
+        self::assertSame(self::A, $themes->resolve('aurora')?->version);
+        self::assertSame(self::A, $themes->resolveRevision('aurora', $a->revision)?->version);
+        self::assertNull($themes->resolve('nothing'));
+        self::assertContains('aurora', $themes->names());
+    }
+
+    public function testARequestKeepsItsAnswerThroughTheCommit(): void
+    {
+        $this->version('aurora', self::A);
+        $this->version('aurora', self::B);
+        $a = $this->write(ThemeRecord::installed('aurora', self::A));
+        $new = $a->replacedBy(self::B);
+        $note = WaitingVersion::fromRecord($new, true);
+        $records = new ThemeRecords($this->themes);
+        $records->note($note);
+        $answer = false;
+        $calls = 0;
+        $resolver = new ThemeResolver($this->themes, '', function ($id) use ($note, &$answer, &$calls): bool {
+            self::assertSame($note->id, $id);
+            $calls++;
+            return $answer;
+        });
+        self::assertNull($resolver->resolveRevision('aurora', $new->revision));
+        $answer = true;
+        self::assertSame(self::A, $resolver->resolve('AURORA')?->version);
+        self::assertNull($resolver->previous('aurora'));
+        self::assertSame(1, $calls);
+        $resolver->forget();
+        self::assertSame(self::B, $resolver->resolveRevision('aurora', $new->revision)?->version);
+        self::assertSame(self::A, $resolver->previous('aurora')?->version);
+        self::assertSame($new->revision, $resolver->resolve('aurora')?->revision);
+        self::assertSame(2, $calls);
+        self::assertEquals($a, $records->read('aurora'));
+    }
+
+    public function testWithNoDatabaseTheLastConfirmedVersionIsServed(): void
+    {
+        $this->version('aurora', self::A);
+        $this->version('aurora', self::B);
+        $a = $this->write(ThemeRecord::installed('aurora', self::A));
+        $new = $a->replacedBy(self::B);
+        (new ThemeRecords($this->themes))->note(WaitingVersion::fromRecord($new, true));
+        foreach ([null, static fn () => null] as $ask) {
+            $resolver = new ThemeResolver($this->themes, '', $ask);
+            self::assertSame(self::A, $resolver->resolve('aurora')?->version);
+            self::assertNull($resolver->resolveRevision('aurora', $new->revision));
+        }
+    }
+
+    public function testAFirstInstallIsListedOnlyOnceConfirmed(): void
+    {
+        $this->version('aurora', self::A);
+        $a = ThemeRecord::installed('aurora', self::A);
+        (new ThemeRecords($this->themes))->note(WaitingVersion::fromRecord($a, true));
+        foreach ([false, true] as $answer) {
+            $resolver = new ThemeResolver($this->themes, '', static fn () => $answer);
+            self::assertSame($answer, in_array('aurora', $resolver->names(), true));
+            self::assertSame($answer, $resolver->hasRecord('aurora'));
+            self::assertSame($answer ? self::A : null, $resolver->resolve('aurora')?->version);
+        }
     }
 
     public function testAFolderWithNoRecordHasNoRevision(): void

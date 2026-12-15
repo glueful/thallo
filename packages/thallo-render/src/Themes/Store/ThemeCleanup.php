@@ -39,7 +39,7 @@ final class ThemeCleanup
     private const SET_BACK = 60;
 
     /** @see ThemeRecords::write() */
-    private const TEMPORARY = '/\A\.[a-z0-9][a-z0-9_-]*\.json\.tmp-\d+-[0-9a-f]+\z/';
+    private const TEMPORARY = '/\A\.[a-z0-9][a-z0-9_-]*(?:\.waiting)?\.json\.tmp-\d+-[0-9a-f]+\z/';
 
     private readonly string $dir;
     private readonly ThemeRecords $records;
@@ -117,6 +117,9 @@ final class ThemeCleanup
      */
     public function finishDeleting(string $name, ?\Closure $step = null): void
     {
+        if ($this->records->waiting($name) !== null) {
+            return;
+        }
         $step ??= static fn (string $done) => null;
         $record = $this->records->read($name);
         if ($record?->deleted !== true) {
@@ -241,6 +244,9 @@ final class ThemeCleanup
 
     private function clear(string $name, int $now): void
     {
+        if ($this->records->waiting($name) !== null) {
+            return;
+        }
         $record = $this->records->read($name); // one that cannot be read keeps all of its versions
         if ($record?->deleted) {
             $this->finishDeleting($name);
@@ -421,6 +427,9 @@ final class ThemeCleanup
     /** @return array<string,string>|true those the record knows; true when there may be others */
     private function revisionsInUse(string $name): array|true
     {
+        if ($this->records->waiting($name) !== null) {
+            return true;
+        }
         $revisions = $this->records->read($name)->revisions ?? [];
         return array_diff($this->versionsOf($name), $revisions) === [] ? $revisions : true;
     }

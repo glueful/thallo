@@ -1,0 +1,204 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Thallo\Core\Tests\Integration\ThemeBlocksLive;
+
+use Glueful\Application;
+use Glueful\Cache\CacheStore;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Thallo\Contracts\ThemeBlocks\BlockDefinition;
+use Thallo\Contracts\ThemeBlocks\BlockRegistry;
+use Thallo\Contracts\ThemeBlocks\ThemeParts;
+use Thallo\Contracts\Themes\ThemeChangeLock;
+use Thallo\Contracts\Themes\ThemeVersionConfirmation;
+use Thallo\Core\Content\Repositories\RouteRepository;
+use Thallo\Core\Settings\SettingsStore;
+use Thallo\Core\Setup\Doctor\Doctor;
+use Thallo\Core\Tests\Integration\ThemeBlocks\LostBlocks;
+use Thallo\Core\Tests\Integration\Themes\InstalledThemes;
+use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Core\Tests\Support\ChildProcesses;
+use Thallo\Render\ThemeConfigError;
+use Thallo\Render\Themes\Store\ThemeRecords;
+use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\Store\WaitingVersion;
+use Thallo\Render\Themes\Store\WaitingVersions;
+
+final class WaitingVersionTest extends AppTestCase
+{
+    use ChildProcesses;
+    use InstalledThemes;
+    use LostBlocks;
+
+    protected function tearDown(): void
+    {
+        foreach ($this->installed as $name) {
+            @unlink("{$this->themesDir()}/.installed/{$name}.waiting.json");
+        }
+        $this->removeInstalledThemes();
+        $cache = $this->container()->get(CacheStore::class);
+        $cache->deletePattern('render:*');
+        $cache->delete('thallo:block-defaults');
+        $this->container()->get(SettingsStore::class)->clearCache();
+        self::resetSharedRepositoryConnection();
+        self::restoreSharedPermissionProvider();
+        parent::tearDown();
+    }
+
+    private array $warm = [];
+
+    public static function requests(): iterable
+    {
+        foreach (['page', 'cached page', 'asset', 'delivery'] as $what) {
+            yield $what => [$what];
+        }
+    }
+
+    #[DataProvider('requests')]
+    public function testARequestBetweenTheNoteAndTheCommitGetsTheOldVersionWhole(string $what): void
+    {
+        $this->requestAt($what, 'written', 'before');
+    }
+
+    #[DataProvider('requests')]
+    public function testOneRightAfterTheCommitGetsTheNewOneThoughNothingIsSettled(string $what): void
+    {
+        $this->requestAt($what, 'committed', 'after');
+    }
+
+    private function requestAt(string $what, string $step, string $expected): void
+    {
+        $files = static fn (string $word): array => [
+            'templates/index.twig' => $word . '|{{ asset("word.js") }}',
+            'assets/word.js' => $word,
+        ];
+        $old = $this->installed($files('before'));
+        $name = $old->name;
+        $source = $this->theme($files('after'));
+        $this->replaceWorld();
+        $registry = $this->container()->get(BlockRegistry::class);
+        $tile = new BlockDefinition('tile', 'Tile', [
+            ['name' => 'title', 'type' => 'string', 'required' => true, 'default' => 'before'],
+        ]);
+        $parts = new ThemeParts(['tile' => $tile], [], [], '');
+        $plan = $registry->plan($name, $parts, false);
+        $this->connection()->transaction(fn () => $registry->write($name, $parts, $plan));
+        $entry = $this->draft([['id' => 'tile00000001', 'type' => 'tile', 'data' => []]]);
+        (new RouteRepository($this->connection()))->assign($entry, $this->replaceType, 'en', 'waiting');
+        $this->publisher()->publish($entry, 'en', self::USER);
+        $this->container()->get(SettingsStore::class)->putMany(['theme' => $name]);
+        $cache = $what === 'cached page';
+        if ($cache) {
+            self::assertStringStartsWith('before|', $this->get('/', true));
+        }
+        $child = $this->startChild('waiting_version_child.php', [$name, $step, $this->themeDir($source)]);
+        try {
+            $child->waitFor($step);
+            $records = new ThemeRecords($this->themesDir());
+            $note = $records->waiting($name);
+            self::assertNotNull($note);
+            if ($what === 'delivery') {
+                $api = json_decode($this->get('/v1/content/pfrep/waiting', false), true, flags: JSON_THROW_ON_ERROR);
+                self::assertSame($expected, $api['data']['fields']['body'][0]['data']['title']);
+            } else {
+                [$word, $url] = explode('|', $this->get('/', $cache), 2);
+                self::assertSame($cache && $expected === 'before' ? 'cached-before' : $expected, $word);
+                self::assertStringContainsString($expected === 'before' ? $old->revision : $note->revision, $url);
+                if ($what === 'asset') {
+                    self::assertSame($expected, $this->get($url, false));
+                }
+            }
+            self::assertEquals($old, $records->read($name));
+            self::assertEquals($note, $records->waiting($name));
+        } finally {
+            $child->kill();
+        }
+    }
+
+    private function get(string $url, bool $cache): string
+    {
+        $context = self::bootAppWithConfigOverride('render', ['cache_enabled' => $cache]);
+        $store = $context->getContainer()->get(CacheStore::class);
+        foreach ($this->warm as $key => $entry) {
+            $store->set($key, $entry, 3600);
+        }
+        $response = self::ask(new Application($context), $url);
+        if ($cache && $this->warm === []) {
+            foreach ($store->getKeys('render:*') as $key) {
+                $entry = $store->get($key);
+                if (is_array($entry) && str_starts_with($entry['body'] ?? '', 'before|')) {
+                    $entry['body'] = 'cached-' . $entry['body'];
+                    $this->warm[$key] = $entry;
+                }
+            }
+            self::assertCount(1, $this->warm);
+        }
+        self::assertSame(200, $response->getStatusCode(), $url);
+        return html_entity_decode((string) $response->getContent());
+    }
+
+    public function testTheWriterCannotSeeItsOwnUncommittedConfirmation(): void
+    {
+        $old = $this->installed();
+        $new = $old->replacedBy($this->version($old->name));
+        $waiting = $this->container()->get(WaitingVersions::class);
+        $records = new ThemeRecords($this->themesDir());
+        $note = WaitingVersion::fromRecord($new, true);
+        $lock = $this->container()->get(ThemeChangeLock::class);
+        $lock->exclusive(function () use ($waiting, $note, $records): void {
+            $records->note($note);
+            $this->connection()->transaction(function () use ($waiting, $note): void {
+                $waiting->confirm($note->id, $note->theme, $note->version);
+                self::assertFalse($waiting->isConfirmed($note->id));
+            });
+            self::assertTrue($waiting->isConfirmed($note->id));
+        });
+        $lock->exclusive(function () use ($records, $new, $note, $waiting): void {
+            self::assertSame($new->revision, $records->read($note->theme)->revision);
+            self::assertNull($records->waiting($note->theme));
+            self::assertFalse($waiting->isConfirmed($note->id));
+        });
+    }
+
+    private function warnings(): string
+    {
+        $doctor = new Doctor(
+            $this->appContext()->getBasePath(),
+            PHP_VERSION,
+            get_loaded_extensions(),
+            confirmations: $this->container()->get(ThemeVersionConfirmation::class),
+        );
+        $warnings = array_filter($doctor->preflight(), static fn ($check) => $check->name === 'waiting-theme');
+        return implode(' ', array_column($warnings, 'message'));
+    }
+
+    public function testDoctorNamesAVersionThatHasWaitedFiveMinutes(): void
+    {
+        $old = $this->installed();
+        $next = $old->replacedBy($this->version($old->name));
+        $note = WaitingVersion::fromRecord($next, true);
+        $records = new ThemeRecords($this->themesDir());
+        $records->note(new WaitingVersion($old->name, $next->current, $next->revision, $note->id, true, time() - 301));
+        self::assertStringContainsString($next->current, $this->warnings());
+        self::assertEquals($old, $records->read($old->name));
+        self::assertNotNull($records->waiting($old->name));
+    }
+
+    public function testAMissingConfirmedVersionIsReportedAndNeverFallsBackToTheOldFolder(): void
+    {
+        $old = $this->installed();
+        $new = $old->replacedBy($this->version($old->name));
+        $waiting = $this->container()->get(WaitingVersions::class);
+        $records = new ThemeRecords($this->themesDir());
+        $note = WaitingVersion::fromRecord($new, true);
+        $records->note($note);
+        $this->connection()->transaction(fn () => $waiting->confirm($note->id, $note->theme, $note->version));
+        rename($this->versionDir($new), $this->versionDir($new) . '-gone');
+        $themes = $this->container()->get(ThemeResolver::class);
+        self::assertStringContainsString($new->current, $this->warnings());
+        self::assertNull($themes->resolveRevision($old->name, $new->revision));
+        $this->expectException(ThemeConfigError::class);
+        $themes->resolve($old->name);
+    }
+}

@@ -47,16 +47,69 @@ final class ThemeRecords
         return $record;
     }
 
+    /** Where an installed version is kept, whether or not it is there. */
+    public function versionDir(string $name, string $version): string
+    {
+        $name = strtolower($name);
+        if (!ThemeRecord::isName($name) || !ThemeRecord::isId($version)) {
+            throw new \InvalidArgumentException("'{$name}' and '{$version}' do not name an installed version.");
+        }
+        return "{$this->dir}/{$name}/{$version}";
+    }
+
     /** Puts the record in place of the old one, whole or not at all. */
     public function write(ThemeRecord $r): void
     {
-        $file = $this->file($r->name);
+        $this->put($r->name, $r->toArray());
+    }
+
+    public function note(WaitingVersion $waiting): void
+    {
+        if ($this->waiting($waiting->theme) !== null) {
+            throw new \LogicException('Settle the previous change of this theme first.');
+        }
+        $this->put($waiting->theme . '.waiting', (array) $waiting);
+    }
+
+    public function waiting(string $name): ?WaitingVersion
+    {
+        $name = strtolower($name);
+        if (!ThemeRecord::isName($name)) {
+            return null;
+        }
+        $file = $this->file($name . '.waiting');
+        $json = $this->contents($file);
+        if ($json === null) {
+            return null;
+        }
+        try {
+            $note = new WaitingVersion(...json_decode($json, true, 4, JSON_THROW_ON_ERROR));
+            if ($note->theme !== $name) {
+                throw new \InvalidArgumentException('The name does not match.');
+            }
+            return $note;
+        } catch (\Throwable $e) {
+            throw new ThemeConfigError("The waiting theme version in {$file} cannot be read.", 0, $e);
+        }
+    }
+
+    public function removeNote(string $name): void
+    {
+        if (!ThemeRecord::isName($name)) {
+            throw new \InvalidArgumentException('Invalid theme name.');
+        }
+        $this->unlinkFile($name . '.waiting');
+    }
+
+    private function put(string $name, array $data): void
+    {
+        $file = $this->file($name);
         $this->makeFolder();
         $flags = JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR;
-        $json = json_encode($r->toArray(), $flags) . "\n";
+        $json = json_encode($data, $flags) . "\n";
         // Beside the record, since a rename is only one step within a filesystem. The leading dot
         // keeps one left by a killed process from being taken for a record.
-        $tmp = "{$this->dir}/.{$r->name}.json.tmp-" . getmypid() . '-' . bin2hex(random_bytes(3));
+        $tmp = "{$this->dir}/.{$name}.json.tmp-" . getmypid() . '-' . bin2hex(random_bytes(3));
         $handle = @fopen($tmp, 'x');
         if ($handle === false) {
             throw new \RuntimeException("Cannot write {$file}: its folder is not writable.");
@@ -96,6 +149,11 @@ final class ThemeRecords
         if (!ThemeRecord::isName($name)) {
             throw new \InvalidArgumentException("'{$name}' is not the name of a theme record.");
         }
+        $this->unlinkFile($name);
+    }
+
+    private function unlinkFile(string $name): void
+    {
         $file = $this->file($name);
         if (!@unlink($file) && $this->isThere($file)) {
             throw new \RuntimeException("Cannot remove {$file}.");
@@ -104,6 +162,17 @@ final class ThemeRecords
 
     /** @return list<string> every theme with a record, a deleted or broken one included */
     public function names(): array
+    {
+        return $this->listed('.json');
+    }
+
+    /** @return list<string> */
+    public function waitingNames(): array
+    {
+        return $this->listed('.waiting.json');
+    }
+
+    private function listed(string $suffix): array
     {
         if (!$this->hasFolder()) {
             return [];
@@ -114,7 +183,7 @@ final class ThemeRecords
         }
         $names = [];
         foreach ($entries as $entry) {
-            $name = basename($entry, '.json');
+            $name = basename($entry, $suffix);
             if ($name !== $entry && ThemeRecord::isName($name)) {
                 $names[] = $name;
             }
