@@ -93,6 +93,12 @@ as the next release, never a mutated tag.
 - **A brand colour changed while Appearance is saving stays unsaved.** If you changed a brand colour again
   before a slow save had finished, the page took the new colour for saved, and leaving the page lost it. It
   now says that there is something left to save.
+- **The webhook URL in Settings › Payments is the right one.** It left out `/payvia`, so Paystack and
+  Stripe could not reach the site, and paid orders stayed on "pending payment". **If you take online
+  payments, copy the Webhook URL from Settings › Payments again and paste it into your provider's
+  dashboard**, in both test and live mode. It now ends in `/payvia/webhooks/paystack` or
+  `/payvia/webhooks/stripe`. For orders that were paid before this, send the payment event again from
+  the provider's dashboard, or check the payment there and mark the order paid.
 
 ## [1.0.0-beta.122] - 2026-12-14 — Developer Preview
 
