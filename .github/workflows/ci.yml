@@ -120,9 +120,11 @@ env:
   INTEGRATION_SHARD_P: >-
     tests/Integration/ThemeBlocksUpkeep
   # A live theme replaced or restored, block by block, by the rules for a new version of a block (~80s alone,
-  # 2026-12-18). It would have taken O past three minutes.
+  # 2026-12-18). It would have taken O past three minutes. A theme's starter pages joined it (~12s): N was at
+  # three minutes.
   INTEGRATION_SHARD_Q: >-
     tests/Integration/ThemeBlockUpdates
+    tests/Integration/StarterPages
 
 # One run per commit (2026-10-09): pushes to dev are tested; a dev -> main PR shows those checks
 # (they are the head commit's), so only a PR from a fork runs here again, and a merge or a tag

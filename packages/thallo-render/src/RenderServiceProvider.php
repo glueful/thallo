@@ -114,6 +114,8 @@ use Thallo\Render\Themes\ThemeReviews;
 use Thallo\Render\Themes\ThemeUndrawnBlocks;
 use Thallo\Render\Themes\ThemeBlockOffers;
 use Thallo\Contracts\ThemeBlocks\ThemeBlockOffer;
+use Thallo\Contracts\ThemeBlocks\ThemeInEffect;
+use Thallo\Render\Themes\ThemeInEffectFromFiles;
 use Thallo\Render\Themes\ThemeUploads;
 use Thallo\Render\Themes\ThemeUsage;
 use Thallo\Render\Http\Controllers\TemplatesAdminController;
@@ -342,6 +344,10 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ThemeBlockOffer::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeBlockOffer'],
+            ],
+            ThemeInEffect::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeInEffect'],
             ],
             PartLimits::class => [
                 'shared' => true,
@@ -795,6 +801,16 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             self::makeUndrawnBlocks($container),
             $container->get(ThemeResolver::class),
             self::workspace($container, 'the block types it offers'),
+        );
+    }
+
+    public static function makeThemeInEffect(ContainerInterface $container): ThemeInEffect
+    {
+        return new ThemeInEffectFromFiles(
+            $container->get(ThemeUsage::class),
+            $container->get(ThemeResolver::class),
+            $container->get(ThemePartsReader::class),
+            self::workspace($container, 'the starter pages of its theme'),
         );
     }
 

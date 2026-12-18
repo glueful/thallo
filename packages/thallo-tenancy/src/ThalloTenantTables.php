@@ -62,6 +62,7 @@ final class ThalloTenantTables
             'style_class_jobs' => self::row($def),
             'theme_blocks' => self::row($def, [['uniq_theme_blocks_theme_slug', ['tenant_uuid', 'theme', 'slug']]]),
             'theme_block_shapes' => self::row($def, [['uniq_theme_block_shapes_slug', ['tenant_uuid', 'slug']]]),
+            'theme_page_images' => self::row($def, [['uniq_theme_page_images_sha256', ['tenant_uuid', 'sha256']]]),
             'palette_state' => self::row($def, [['uniq_palette_state_site', ['tenant_uuid', 'site']]]),
             'palette_jobs' => self::row($def),
             'docs_sync_state' => self::row($def, [['uniq_docs_sync_state_site', ['tenant_uuid', 'site']]]),
