@@ -8,6 +8,11 @@ as the next release, never a mutated tag.
 ## [Unreleased]
 
 ### Added
+- **A new version of a theme updates its blocks and keeps what was entered.** Replace and Restore
+  previous now say, block by block, which blocks are new, which change and how, which fields the site
+  migrated away, and which published pages lack a field that is now required. A version whose block
+  does not fit the one the site has is refused with the block, the field and both ways out. Pages
+  are asked about before a version stops showing the blocks held in a field it drops.
 - **A theme's blocks are offered while the theme can show them.** After a switch to a theme that
   has no template for a block the old theme brought, Add block leaves it out. Switching back, or
   adding a template in the Theme editor, offers it again. Nothing is saved for this, and blocks

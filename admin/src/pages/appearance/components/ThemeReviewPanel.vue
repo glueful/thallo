@@ -139,6 +139,46 @@ const conflicts = computed(() => {
     text: `${conflict.message} (in ${workspaceName(conflict.workspace)})`,
   }))
 })
+/** What the change does to the theme's blocks, by block. */
+const blocks = computed(() => props.review.blocks)
+const blockConflicts = computed(() =>
+  (blocks.value?.conflicts ?? []).map((c) => ({ text: `${c.why} (in ${c.workspace})` })),
+)
+const blockChanges = computed(() => {
+  const found = blocks.value
+  if (!found) return []
+  const pages = (n: number) => `${n} published page${n === 1 ? ' has' : 's have'}`
+  return [
+    {
+      title: 'New blocks',
+      rows: texts(found.added.map((block) => block.label)),
+    },
+    {
+      title: 'Blocks that change',
+      rows: texts(
+        found.changed.flatMap((block) =>
+          block.notices.length > 0
+            ? block.notices.map((notice) => `${block.label}: ${notice}`)
+            : [`${block.label}: updated`],
+        ),
+      ),
+    },
+    {
+      title: 'Left out, because the site migrated them away',
+      rows: texts(found.migrated_away.map((one) => `${one.label} › ${one.field}`)),
+    },
+    {
+      title: 'To fill in the next time they are published',
+      rows: texts(
+        found.lacking.map(
+          (one) =>
+            `${pages(one.pages)} a ${one.label} without a field that is now required` +
+            `${one.workspace ? ` (in ${one.workspace})` : ''}. They stay published.`,
+        ),
+      ),
+    },
+  ].filter((list) => list.rows.length > 0)
+})
 const overridden = computed(() =>
   props.review.overridden.map((one) => ({
     name: workspaceName(one.workspace),
@@ -249,6 +289,26 @@ const others = computed(() => [
         :title="`${words.cannot} ${count(problemCount, 'problem')} to correct first:`"
         :rows="rows(check.problems)"
         :more="notShown(check.more, 'problems')"
+      />
+    </div>
+
+    <div
+      v-if="blockConflicts.length > 0"
+      class="rounded-lg border border-error/40 bg-error/5 p-3 text-default"
+      data-test="theme-block-conflicts"
+    >
+      <ThemeFindings
+        :title="`${words.cannot} Its blocks do not fit the ones the site has:`"
+        :rows="blockConflicts"
+      />
+    </div>
+
+    <div v-if="blockChanges.length > 0" class="space-y-2" data-test="theme-blocks">
+      <ThemeFindings
+        v-for="list in blockChanges"
+        :key="list.title"
+        :title="list.title"
+        :rows="list.rows"
       />
     </div>
 

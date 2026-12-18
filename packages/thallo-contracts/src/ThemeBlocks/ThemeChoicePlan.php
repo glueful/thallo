@@ -29,6 +29,10 @@ final readonly class ThemeChoicePlan
     public static function explain(array $conflict): string
     {
         $field = $conflict['field'] === null ? '' : '.' . $conflict['field'];
-        return "{$conflict['workspace']} — {$conflict['block']}{$field}. {$conflict['why']}";
+        $what = "{$conflict['block']}{$field}.";
+        // The update rules name the block and field at the start of why already.
+        return str_starts_with($conflict['why'], $what)
+            ? "{$conflict['workspace']} — {$conflict['why']}"
+            : "{$conflict['workspace']} — {$what} {$conflict['why']}";
     }
 }

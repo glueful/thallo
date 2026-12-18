@@ -91,6 +91,7 @@ final class ThemeChangeServices
                 $this->container->get(ThemeResolver::class),
                 $this->container->get(BlockTemplates::class),
                 static fn (): string => '',
+                $this->container->get(\Thallo\Contracts\ThemeBlocks\ThemePartsReader::class),
             ),
             $searches ?? $this->container->get(ContentLossSearch::class),
             $this->container->get(ContentLossTitles::class),

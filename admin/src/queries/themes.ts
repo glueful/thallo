@@ -46,6 +46,18 @@ export interface ThemeWorkspace {
 /** How many rows of a list are not in it. An empty one arrives as `[]`. */
 export type NotShown = Record<string, number> | never[]
 
+/** By block, across the sites that get the theme. */
+export interface ThemeReviewBlocks {
+  added: { slug: string; label: string }[]
+  changed: { slug: string; label: string; notices: string[] }[]
+  /** Each refuses the change; `why` names the block and field and both ways out. */
+  conflicts: { workspace: string; block: string; field: string | null; why: string }[]
+  /** Published pages that lack a field that becomes required; they stay published. */
+  lacking: { slug: string; label: string; pages: number; workspace: string | null }[]
+  /** Fields the version declares that the site migrated away: left out. */
+  migrated_away: { slug: string; label: string; field: string }[]
+}
+
 export interface ThemeReview {
   token: string
   action: 'install' | 'duplicate' | 'replace' | 'restore' | 'delete'
@@ -85,6 +97,8 @@ export interface ThemeReview {
   goes_live_on: { workspace: ThemeWorkspace; before: string; after: string }[]
   /** A `data:` URI of a checked PNG, JPEG or WebP. */
   screenshot: string | null
+  /** What the change does to the theme's blocks; absent for a theme that brings none. */
+  blocks?: ThemeReviewBlocks
   /** The content that visitors would lose, perhaps not looked for to the end yet; null: they lose none. */
   disappears: ContentLoss | null
   /**

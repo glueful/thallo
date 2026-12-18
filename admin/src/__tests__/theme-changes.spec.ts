@@ -242,6 +242,64 @@ describe('Replace', () => {
     expect(q('theme-install')).toBeNull()
   })
 
+  it('a version whose blocks do not fit names the block, the field and both ways, with no button', async () => {
+    const why =
+      'shop_tile.mode. The new list leaves out c. Keep the old field and add a new field. Or in Settings › ' +
+      'Block types, rename the old field to keep its values, or delete the field with what is in it. Then try again.'
+    themeServer({
+      [REPLACE_REVIEW]: () =>
+        ok({
+          review: replacement({
+            installable: false,
+            blocks: {
+              added: [],
+              changed: [],
+              conflicts: [{ workspace: 'This site', block: 'shop_tile', field: 'mode', why }],
+              lacking: [],
+              migrated_away: [],
+            },
+          }),
+        }),
+    })
+    await reviewing()
+    const box = q('theme-block-conflicts')!.textContent!
+    expect(box).toContain('shop_tile.mode')
+    expect(box).toContain('Keep the old field and add a new field')
+    expect(box).toContain('delete the field with what is in it')
+    expect(q('theme-install')).toBeNull()
+    expect(q('theme-trust')).toBeNull()
+  })
+
+  it('says what the new version does to the blocks: changed, new, left out and pages to fill in', async () => {
+    themeServer({
+      [REPLACE_REVIEW]: () =>
+        ok({
+          review: replacement({
+            blocks: {
+              added: [{ slug: 'shop_note', label: 'Note' }],
+              changed: [
+                {
+                  slug: 'shop_tile',
+                  label: 'Tile',
+                  notices: ['The template no longer shows sub. The field and its contents stay.'],
+                },
+              ],
+              conflicts: [],
+              lacking: [{ slug: 'shop_tile', label: 'Tile', pages: 2, workspace: null }],
+              migrated_away: [{ slug: 'shop_tile', label: 'Tile', field: 'old' }],
+            },
+          }),
+        }),
+    })
+    await reviewing()
+    const said = q('theme-blocks')!.textContent!
+    expect(said).toContain('Note')
+    expect(said).toContain('Tile: The template no longer shows sub.')
+    expect(said).toContain('Tile › old')
+    expect(said).toContain('2 published pages')
+    expect(q('theme-block-conflicts')).toBeNull()
+  })
+
   it('a new version with problems has no button', async () => {
     const problem = { file: 'templates/a.twig', line: 7, message: 'Not allowed.', refuses: true }
     themeServer({

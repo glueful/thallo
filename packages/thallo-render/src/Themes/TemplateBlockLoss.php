@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes;
 
+use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
 use Thallo\Contracts\Themes\ThemeBlockLoss;
 use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Store\ThemeResolver;
@@ -29,6 +30,8 @@ final class TemplateBlockLoss implements ThemeBlockLoss
         private readonly ThemeResolver $themes,
         private readonly BlockTemplates $templates,
         private readonly \Closure $workspace,
+        /** For the fields of inner blocks that a new version of a theme drops; without, none are looked for. */
+        private readonly ?ThemePartsReader $parts = null,
     ) {
     }
 
@@ -62,7 +65,9 @@ final class TemplateBlockLoss implements ThemeBlockLoss
      * @param bool $hasBlocks false = the theme does not get the templates of blocks that this folder has
      * @return array<string,list<string>> workspace uuid ('' on a single site) => the slugs of the blocks that it
      *         draws now and would not then, sorted; only the workspaces that lose any. One without a block type
-     *         is left out where the workspace is not active: nobody can look whether it is used there
+     *         is left out where the workspace is not active: nobody can look whether it is used there. Where the
+     *         theme stays and its new files no longer declare a field of inner blocks of one of its blocks,
+     *         `slug.field` stands for the blocks in that field (spec: "counts like a lost template")
      */
     public function onChange(string $name, ?string $dirAfter, array $effects, bool $hasBlocks = true): array
     {
@@ -106,7 +111,7 @@ final class TemplateBlockLoss implements ThemeBlockLoss
                 $gone[$workspace] = [$undrawn, $before, [$after, $afterDir]];
             }
         }
-        $lost = [];
+        $lost = $this->droppedFields($name, $changes, $active, $gone);
         // Many at once: there may be hundreds of workspaces, and everybody who publishes may be waiting.
         foreach (array_chunk($gone, self::WORKSPACES, true) as $some) {
             $themes = [...array_column(array_column($some, 1), 0), ...array_column(array_column($some, 2), 0)];
@@ -118,11 +123,73 @@ final class TemplateBlockLoss implements ThemeBlockLoss
             foreach ($some as $workspace => [$undrawn, $before, $after]) {
                 $missing = $this->lost($undrawn, $edits[$workspace] ?? [], $before, $after);
                 if ($missing !== []) {
-                    $lost[$workspace] = $missing;
+                    $lost[$workspace] = array_values(array_unique([...$missing, ...$lost[$workspace] ?? []]));
+                    sort($lost[$workspace]);
                 }
             }
         }
         return $lost;
+    }
+
+    /**
+     * The fields of inner blocks that the theme's blocks have now and its new files no longer declare, where the
+     * workspace keeps the theme and the block is still drawn.
+     *
+     * @param array<string,array{array{string,?string},array{string,?string}}> $changes
+     * @param list<string> $active
+     * @param array<string,array{list<string>,mixed,mixed}> $gone
+     * @return array<string,list<string>> workspace => `slug.field`, sorted
+     */
+    private function droppedFields(string $name, array $changes, array $active, array $gone): array
+    {
+        if ($this->parts === null) {
+            return [];
+        }
+        $dropped = $found = [];
+        foreach ($active as $workspace) {
+            [[$before, $beforeDir], [$after, $afterDir]] = $changes[$workspace];
+            if (
+                $beforeDir === null || $afterDir === null || $beforeDir === $afterDir
+                || !$this->themes->means($before, $name) || !$this->themes->means($after, $name)
+            ) {
+                continue;
+            }
+            $dropped[$beforeDir . "\0" . $afterDir] ??= $this->dropped($beforeDir, $afterDir);
+            $undrawn = $gone[$workspace][0] ?? [];
+            $fields = array_values(array_filter(
+                $dropped[$beforeDir . "\0" . $afterDir],
+                static fn (string $field): bool => !in_array(strstr($field, '.', true), $undrawn, true),
+            ));
+            if ($fields !== []) {
+                $found[$workspace] = $fields;
+            }
+        }
+        return $found;
+    }
+
+    /** @return list<string> `slug.field`, sorted */
+    private function dropped(string $beforeDir, string $afterDir): array
+    {
+        try {
+            $before = $this->parts?->read($beforeDir)->blocks ?? [];
+            $after = $this->parts?->read($afterDir)->blocks ?? [];
+        } catch (\Throwable) {
+            return [];
+        }
+        $dropped = [];
+        foreach ($before as $slug => $block) {
+            if (!isset($after[$slug])) {
+                continue; // a block it no longer brings keeps what it is; its template says what is drawn
+            }
+            $kept = array_column($after[$slug]->fields, 'type', 'name');
+            foreach ($block->fields as $field) {
+                if (($field['type'] ?? null) === 'blocks' && !isset($kept[$field['name']])) {
+                    $dropped[] = "{$slug}.{$field['name']}";
+                }
+            }
+        }
+        sort($dropped);
+        return $dropped;
     }
 
     /**

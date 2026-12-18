@@ -52,6 +52,7 @@ final class ThemeReviewPrinter
             // A version that came from a zip is held to the same when it is put back.
             $this->check($shown['check'], $isZip || ($review->action === 'restore' && !$review->installable()));
         }
+        $this->blocks($shown['blocks'] ?? null);
         $this->section('It is in use:', $shown['in_use']);
         $this->section('Left out of the zip, because a site uses its own:', $shown['left_out']);
         $this->section($review->action === 'duplicate' ? 'About the copy:' : 'Please note:', $shown['notices']);
@@ -72,6 +73,39 @@ final class ThemeReviewPrinter
                 ]),
             $shown['more']['overridden'] ?? 0,
         );
+    }
+
+    /**
+     * What a change does to the theme's blocks.
+     *
+     * @param ?array<string,list<array<string,mixed>>> $blocks {@see \Thallo\Render\Themes\ThemeGoingLivePlan::review()}
+     */
+    public function blocks(?array $blocks): void
+    {
+        if ($blocks === null) {
+            return;
+        }
+        $this->section(
+            'Its blocks do not fit the ones the site has, so it cannot be used:',
+            array_map(static fn (array $c): string => "{$c['why']} (in {$c['workspace']})", $blocks['conflicts']),
+        );
+        $this->section('New blocks:', array_column($blocks['added'], 'label'));
+        $this->section('Blocks that change:', array_merge(...array_map(
+            static fn (array $b): array => $b['notices'] === []
+                ? ["{$b['label']}: updated"]
+                : array_map(static fn (string $n): string => "{$b['label']}: {$n}", $b['notices']),
+            $blocks['changed'],
+        )));
+        $this->section('Left out, because the site migrated them away:', array_map(
+            static fn (array $a): string => "{$a['label']} › {$a['field']}",
+            $blocks['migrated_away'],
+        ));
+        $this->section('To fill in the next time they are published:', array_map(
+            static fn (array $l): string => self::count($l['pages'], 'published page')
+                . ($l['pages'] === 1 ? ' has' : ' have') . " a {$l['label']} without a field that is now required"
+                . ($l['workspace'] === null ? '' : " (in {$l['workspace']})") . '. They stay published.',
+            $blocks['lacking'],
+        ));
     }
 
     /**

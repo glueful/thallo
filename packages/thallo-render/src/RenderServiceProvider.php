@@ -770,6 +770,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ThemeResolver::class),
             $container->get(BlockTemplates::class),
             self::workspace($container, 'theme activation'),
+            $container->get(ThemePartsReader::class),
         );
     }
 

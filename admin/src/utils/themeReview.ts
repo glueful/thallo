@@ -58,7 +58,8 @@ export function isRefused(review: ThemeReview): boolean {
   return (
     review.in_use.length > 0 ||
     hasProblems(review) ||
-    review.conflicts.some((conflict) => conflict.refuses)
+    review.conflicts.some((conflict) => conflict.refuses) ||
+    (review.blocks?.conflicts.length ?? 0) > 0
   )
 }
 
