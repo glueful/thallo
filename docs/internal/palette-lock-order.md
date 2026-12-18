@@ -79,6 +79,14 @@ content is looked at first and the workspaces and their blocks last, right befor
 Everything slow comes before (1b): the copies, the checks, the version's folder. Where no block is lost it takes
 no more than (0).
 
+The repair of a theme's blocks (`ThemeBlockRepair`: provision, the `theme_blocks` task, the block list, a
+block type saved or deleted, a workspace that is new or back, `render:theme:blocks`) takes (0) shared, reads
+the theme in effect again under it, and writes in one transaction on the site's connection that takes (1b)
+shared and then the theme block rows in the order of (4). It waits ten seconds at most for (0); a repair that
+does not get it is remembered as busy for a minute and tried again later. The `theme_blocks` task takes (0)
+exclusively first, with no work, only so that its holder settles a waiting theme version, and lets it go
+before the repair.
+
 A search through the content runs without any of these locks, (0) included. Where it finds nothing that
 visitors see, the save or the change takes (0) once more and works everything out again; it never does so a
 second time.

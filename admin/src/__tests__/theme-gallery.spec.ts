@@ -43,6 +43,13 @@ describe('ThemeGallery', () => {
     expect(w.text()).toContain(warning)
   })
 
+  it('names on the live theme’s card each block it cannot bring', () => {
+    const conflict =
+      'Its block “shop_tile” clashes with This site’s shop_tile block. Its field title differs.'
+    const w = mountGallery('default', 'default', [card('default', { block_conflicts: [conflict] })])
+    expect(w.findAll('[data-test="theme-block-conflict"]').map((e) => e.text())).toEqual([conflict])
+  })
+
   it('shows each theme as a card: its screenshot, title, version, author and description', () => {
     const w = mountGallery()
     const def = theme(w, 'default')

@@ -155,6 +155,14 @@ function onKeydown(event: KeyboardEvent, index: number): void {
             {{ card.parts_warning }}
           </span>
           <span
+            v-for="conflict in card.block_conflicts ?? []"
+            :key="conflict"
+            class="mt-1 text-xs text-warning wrap-anywhere"
+            data-test="theme-block-conflict"
+          >
+            {{ conflict }}
+          </span>
+          <span
             v-if="card.hidden_folder"
             class="mt-1 text-[11px] text-muted wrap-anywhere"
             data-test="theme-hidden-folder"

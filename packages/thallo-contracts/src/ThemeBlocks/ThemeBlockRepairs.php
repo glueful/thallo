@@ -28,13 +28,25 @@ interface ThemeBlockRepairs
 
     /**
      * The workspace in context, only if its theme or the theme's files changed since the last repair, or it left a
-     * conflict and $againAfterConflict: otherwise one cached read and no query.
+     * conflict, or a minute has passed since it could not finish (busy, failed, waiting for a migration): otherwise
+     * one cached read and no query.
      */
-    public function ifChanged(bool $againAfterConflict = true): RepairResult;
+    public function ifChanged(): RepairResult;
 
-    /** @return list<array{block:string,with:string,why:string,solve:string}> what the last repair here met */
+    /**
+     * What the last repair here met; it repairs nothing. One cached read.
+     *
+     * @return list<array{block:string,with:string,why:string,solve:string}>
+     */
     public function conflicts(): array;
 
-    /** @return array<string,list<array{block:string,with:string,why:string,solve:string}>> by workspace name */
-    public function conflictsEverywhere(): array;
+    /** The last repair remembered for the workspace in context, with the theme it was for; null = none. */
+    public function last(): ?RepairResult;
+
+    /**
+     * Each active workspace's last repair, or where none is remembered, what one would do now (a dry run).
+     *
+     * @return array<string,RepairResult> by workspace name; 'This site' on a single site
+     */
+    public function statusEverywhere(): array;
 }

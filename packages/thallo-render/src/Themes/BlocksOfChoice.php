@@ -73,16 +73,32 @@ final readonly class BlocksOfChoice implements ThemeBlocksOfChoice
             return hash('sha256', serialize([$theme, null]));
         }
         clearstatcache();
+        // Everything the plan reads: its block and page files, theme.json, and every template (a block's
+        // template, what it includes, and their total size are all checked).
         $files = [];
-        foreach (['blocks', 'templates/blocks'] as $sub) {
-            $dir = "{$folder->dir}/{$sub}";
-            foreach (is_dir($dir) ? (scandir($dir) ?: []) : [] as $file) {
-                $stat = @stat("{$dir}/{$file}");
-                if ($stat !== false && is_file("{$dir}/{$file}")) {
-                    $files["{$sub}/{$file}"] = [$stat['size'], $stat['mtime'], $stat['ino']];
+        $stat = static function (string $path, string $name) use (&$files): void {
+            $found = @stat($path);
+            if ($found !== false) {
+                $files[$name] = [$found['size'], $found['mtime'], $found['ino']];
+            }
+        };
+        $stat("{$folder->dir}/theme.json", 'theme.json');
+        foreach (['blocks', 'pages'] as $sub) {
+            foreach (glob("{$folder->dir}/{$sub}/*") ?: [] as $path) {
+                $stat($path, $sub . '/' . basename($path));
+            }
+        }
+        if (is_dir("{$folder->dir}/templates")) {
+            $tree = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator("{$folder->dir}/templates", \FilesystemIterator::SKIP_DOTS),
+            );
+            foreach ($tree as $path => $file) {
+                if ($file instanceof \SplFileInfo && $file->isFile()) {
+                    $stat((string) $path, substr((string) $path, strlen($folder->dir) + 1));
                 }
             }
         }
+        ksort($files);
         return hash('sha256', serialize([$theme, $folder->dir, $folder->revision, $folder->source, $files]));
     }
 

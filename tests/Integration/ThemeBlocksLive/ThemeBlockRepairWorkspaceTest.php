@@ -9,6 +9,15 @@ use Thallo\Core\Content\Blocks\BlockTypeRepository;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Tests\Integration\Themes\ThemeFolders;
 use Thallo\Core\Tests\Support\RetrofittedTenantTestCase;
+use Thallo\Core\Tests\Support\RecordingThemeBlockRepairs;
+use Glueful\Extensions\Contracts\Tenancy\TenantAdministration;
+use Glueful\Extensions\Contracts\Tenancy\TenantProvisioningRunner;
+use Glueful\Helpers\Utils;
+use Thallo\Core\Content\Starter\StarterDefinitions;
+use Thallo\Core\Content\Starter\StarterProvenanceRepository;
+use Thallo\Core\Content\Starter\StarterTransaction;
+use Thallo\Core\Content\Starter\TenantSeeder;
+use Thallo\Core\Settings\GeneralSettings;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Tenancy\Http\Controllers\TenantManagementController;
 
@@ -65,6 +74,29 @@ final class ThemeBlockRepairWorkspaceTest extends RetrofittedTenantTestCase
         self::assertFalse($this->has(self::$tenantBUuid, 'shop_tile'));
     }
 
+    public function testTheSeederOfANewWorkspaceAsksForItsThemesBlocks(): void
+    {
+        $repairs = new RecordingThemeBlockRepairs();
+        $context = $this->appContext();
+        $admin = $this->container()->get(TenantAdministration::class);
+        $uuid = $admin->create($context, 'repair-' . strtolower(Utils::generateNanoID(6)), 'Repair', 'user00000001');
+        $seeder = new TenantSeeder(
+            $context,
+            $this->container()->get(TenantProvisioningRunner::class),
+            $admin,
+            $this->container()->get(StarterDefinitions::class),
+            $this->container()->get(StarterProvenanceRepository::class),
+            $this->container()->get(StarterTransaction::class),
+            $this->container()->get(GeneralSettings::class),
+            $this->container()->get(SettingsStore::class),
+            themeBlocks: $repairs,
+        );
+
+        $seeder->seedAndActivate($uuid, 'user00000001');
+
+        self::assertSame(["forWorkspace:{$uuid}"], $repairs->calls);
+    }
+
     public function testOneThatReturnsGetsThemWhenItIsActiveAgain(): void
     {
         $theme = $this->theme(self::TILE);
@@ -95,9 +127,12 @@ final class ThemeBlockRepairWorkspaceTest extends RetrofittedTenantTestCase
 
         self::assertSame([], $results[self::$tenantAUuid]->conflicts);
         self::assertNotSame([], $results[self::$tenantBUuid]->conflicts);
-        $named = $this->repairs()->conflictsEverywhere();
-        self::assertSame(['shop_tile'], array_column(array_merge(...array_values($named)), 'block'));
+        $named = array_filter(
+            $this->repairs()->statusEverywhere(),
+            static fn ($result): bool => $result->conflicts !== [],
+        );
         self::assertCount(1, $named);
+        self::assertSame('shop_tile', array_values($named)[0]->conflicts[0]['block']);
         self::assertSame([], $this->runAsTenant(self::$tenantAUuid, fn () => $this->repairs()->conflicts()));
         self::assertSame('shop_tile', $this->runAsTenant(
             self::$tenantBUuid,

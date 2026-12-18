@@ -1001,6 +1001,9 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ThemeResolver::class),
             $container->get(ThemePartsStatus::class),
             $container->get(ThemePartsReader::class),
+            $container->has(ThemeBlockRepairs::class)
+                ? static fn (): ThemeBlockRepairs => $container->get(ThemeBlockRepairs::class)
+                : null,
         );
     }
 

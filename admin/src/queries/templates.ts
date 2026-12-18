@@ -136,6 +136,8 @@ export interface ThemeCard {
   /** The hand-copied folder of its name that is kept and not used, such as `themes/aurora/`. */
   hidden_folder?: string | null
   parts_warning?: string
+  /** On the live theme's card: its blocks the last repair could not bring, each with why. */
+  block_conflicts?: string[]
 }
 
 export interface RenderThemes {

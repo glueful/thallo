@@ -23,7 +23,8 @@ as the next release, never a mutated tag.
   Settings › Block types opens. `php glueful render:theme:blocks <name>` does it now, and
   `--dry-run` shows what it would change. A block you deleted stays deleted, and a field a block
   migration renamed stays renamed. A block that clashes with one you made changes nothing: a
-  warning stays at the top of every admin page for whoever can solve it, and the doctor names it.
+  warning stays at the top of every admin page for whoever can solve it, and the theme's card on
+  Appearance and the doctor name it.
 - **Theme changes can wait for their blocks.** Visitors keep seeing the old theme until the
   database confirms the change. The doctor reports a missing confirmed version or a change
   still waiting after 15 minutes. If a previous change cannot be checked, Appearance

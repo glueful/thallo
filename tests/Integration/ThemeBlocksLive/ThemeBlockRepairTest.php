@@ -24,6 +24,10 @@ use Thallo\Core\Setup\Doctor\Doctor;
 use Thallo\Core\Tests\Integration\ThemeReplacement\ReplacedThemes;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\CountingPdoStatement;
+use Thallo\Core\Tests\Support\RecordingThemeBlockRepairs;
+use Thallo\Contracts\ThemeBlocks\RepairResult;
+use Thallo\Contracts\ThemeBlocks\ThemeChoicePlan;
+use Thallo\Contracts\Themes\ThemeChangeBusy;
 use Thallo\Render\Console\ThemeBlocksCommand;
 use Thallo\Render\Themes\Store\ThemeRecords;
 use Thallo\Render\Themes\Store\WaitingVersion;
@@ -240,42 +244,7 @@ final class ThemeBlockRepairTest extends AppTestCase
             $this->list($repairs);
             $with = CountingPdoStatement::$count - $before;
             $before = CountingPdoStatement::$count;
-            $this->list(new class implements ThemeBlockRepairs {
-                public function run(
-                    bool $restoreDeleted = false,
-                    bool $dryRun = false,
-                ): \Thallo\Contracts\ThemeBlocks\RepairResult {
-                    return new \Thallo\Contracts\ThemeBlocks\RepairResult('', null);
-                }
-
-                public function everywhere(
-                    ?string $theme = null,
-                    bool $restoreDeleted = false,
-                    bool $dryRun = false,
-                ): array {
-                    return [];
-                }
-
-                public function forWorkspace(string $workspace): \Thallo\Contracts\ThemeBlocks\RepairResult
-                {
-                    return new \Thallo\Contracts\ThemeBlocks\RepairResult('', 'unchanged');
-                }
-
-                public function ifChanged(bool $againAfterConflict = true): \Thallo\Contracts\ThemeBlocks\RepairResult
-                {
-                    return new \Thallo\Contracts\ThemeBlocks\RepairResult('', 'unchanged');
-                }
-
-                public function conflicts(): array
-                {
-                    return [];
-                }
-
-                public function conflictsEverywhere(): array
-                {
-                    return [];
-                }
-            });
+            $this->list(new RecordingThemeBlockRepairs());
             $without = CountingPdoStatement::$count - $before;
         } finally {
             $pdo->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [\PDOStatement::class]);
@@ -304,34 +273,185 @@ final class ThemeBlockRepairTest extends AppTestCase
         self::assertNotSame('', $warning[0]['why']);
         self::assertNotSame('', $warning[0]['solve']);
         self::assertSame($warning, $this->warning($repairs), 'it stays');
+        $gallery = $this->container()->get(\Thallo\Render\Themes\ThemeGallery::class);
+        self::assertStringContainsString('shop_tile', $gallery->about($theme)['block_conflicts'][0]);
+        self::assertArrayNotHasKey('block_conflicts', $gallery->about('default'), 'only the live theme’s card');
 
-        // Solved: the owner deletes their block, and the theme's is added.
-        $this->container()->get(BlockTypeController::class)->destroy(new Request(), 'shop_tile');
-        $this->connection()->table('theme_blocks')->where('slug', '=', 'shop_tile')->delete();
-        $this->list($repairs);
+        // Solved: the owner deletes their block, and the theme's is added before the warning is asked again.
+        $this->built(BlockTypeController::class, ['repairs' => $repairs])->destroy(new Request(), 'shop_tile');
+        self::assertSame([], $this->warning($repairs));
         self::assertTrue($this->has('news_card'));
         self::assertTrue($this->has('shop_tile'));
         self::assertSame([], $this->warning($repairs));
     }
 
-    public function testTheDoctorNamesAConflict(): void
+    public function testTheDoctorNamesAConflictEvenWhenTheCacheForgotIt(): void
     {
         $this->container()->get(BlockTypeRepository::class)
             ->create(['slug' => 'shop_tile', 'label' => 'Ours', 'schema' => [['name' => 'title', 'type' => 'number']]]);
         $this->pick($this->theme(self::TILE));
         $repairs = $this->repair();
         $repairs->run();
+        self::assertSame(['This site: the live theme cannot bring shop_tile.'], $this->doctor($repairs));
+
+        $this->container()->get(\Glueful\Cache\CacheStore::class)->clear();
+        self::assertSame(['This site: the live theme cannot bring shop_tile.'], $this->doctor($repairs));
+        self::assertFalse($this->has('news_card'), 'asking wrote nothing');
+    }
+
+    public function testTheDoctorNamesARepairThatCannotFinish(): void
+    {
+        $this->pick($this->theme(self::TILE));
+        $repairs = $this->repair(choices: $this->failing());
+        $repairs->run();
+        self::assertSame(["This site: the live theme's blocks could not be brought: the disk is gone"], array_map(
+            static fn (string $line): string => $line,
+            $this->doctor($repairs, full: true),
+        ));
+    }
+
+    /** @return list<string> the doctor's theme-blocks rows, up to the first full stop unless $full */
+    private function doctor(ThemeBlockRepairs $repairs, bool $full = false): array
+    {
         $doctor = new Doctor(
             $this->appContext()->getBasePath(),
             PHP_VERSION,
             get_loaded_extensions(),
-            themeBlockConflicts: $repairs->conflictsEverywhere(...),
+            themeBlockRepairs: $repairs->statusEverywhere(...),
         );
-        $named = array_values(
-            array_filter($doctor->preflight(), static fn ($check) => $check->name === 'theme-blocks'),
-        );
-        self::assertCount(1, $named);
-        self::assertStringContainsString('This site: the live theme cannot bring shop_tile.', $named[0]->message);
+        $rows = [];
+        foreach ($doctor->preflight() as $check) {
+            if ($check->name === 'theme-blocks') {
+                $rows[] = $full ? $check->message : substr($check->message, 0, (int) strpos($check->message, '.') + 1);
+            }
+        }
+        return $rows;
+    }
+
+    /** Its digest and plan as a real theme's, until it plans: then it fails, and counts how often it was asked. */
+    private function failing(): ThemeBlocksOfChoice
+    {
+        return new class ($this->container()->get(ThemeBlocksOfChoice::class)) implements ThemeBlocksOfChoice {
+            public int $plans = 0;
+
+            public function __construct(private ThemeBlocksOfChoice $real)
+            {
+            }
+
+            public function concerns(string $theme): bool
+            {
+                return true;
+            }
+
+            public function plan(string $theme, bool $restoreDeclined = true): ThemeChoicePlan
+            {
+                $this->plans++;
+                throw new \RuntimeException('the disk is gone');
+            }
+
+            public function write(ThemeChoicePlan $plan): void
+            {
+                throw new \RuntimeException('the disk is gone');
+            }
+
+            public function digest(string $theme): string
+            {
+                return $this->real->digest($theme);
+            }
+        };
+    }
+
+    public function testARepairThatCannotFinishIsNotTriedOnEveryPage(): void
+    {
+        $this->pick($this->theme(self::TILE));
+        $choices = $this->failing();
+        $repairs = $this->repair(choices: $choices);
+        $this->list($repairs);
+        $this->list($repairs);
+        $this->warning($repairs);
+        self::assertSame(1, $choices->plans, 'remembered for a minute');
+
+        $record = $this->container()->get(\Glueful\Cache\CacheStore::class);
+        $key = (new \ReflectionMethod($repairs, 'key'))->invoke($repairs);
+        $record->set($key, ['retry_at' => time() - 1] + $record->get($key), 3600);
+        $this->list($repairs);
+        self::assertSame(2, $choices->plans, 'and tried again after it');
+    }
+
+    public function testTheWarningNeverRepairs(): void
+    {
+        $this->pick($this->theme(self::TILE));
+        self::assertSame([], $this->warning($this->repair()));
+        self::assertFalse($this->has('shop_tile'));
+    }
+
+    public function testASaveWhileTheRepairWaitsIsWhatItRepairs(): void
+    {
+        $first = $this->theme(self::TILE);
+        $second = $this->theme(self::CARD);
+        $this->pick($first);
+        $settings = $this->container()->get(SettingsStore::class);
+        self::assertSame($first, $settings->get('theme'), 'read before the wait');
+        // While the repair waits for the lock, an owner's save of another theme finishes.
+        $real = $this->container()->get(ThemeChangeLock::class);
+        $meanwhile = new class ($real, fn () => $this->connection()->table('settings')
+            ->where(['key' => 'theme'])->update(['value' => $second])) implements ThemeChangeLock {
+            public function __construct(private ThemeChangeLock $real, private \Closure $save)
+            {
+            }
+
+            public function exclusive(callable $work): mixed
+            {
+                return $this->real->exclusive($work);
+            }
+
+            public function shared(callable $work): mixed
+            {
+                ($this->save)();
+                return $this->real->shared($work);
+            }
+
+            public function assertHeld(): void
+            {
+                $this->real->assertHeld();
+            }
+        };
+        $result = $this->built(ThemeBlockRepair::class, ['lock' => $meanwhile])->run();
+
+        self::assertSame($second, $result->theme);
+        self::assertTrue($this->has('news_card'));
+        self::assertFalse($this->has('shop_tile'), 'the theme it waited out is not repaired');
+    }
+
+    public function testABusyLockIsRememberedAndNeverFailsTheList(): void
+    {
+        $this->pick($this->theme(self::TILE));
+        $calls = 0;
+        $busy = new class ($calls) implements ThemeChangeLock {
+            public function __construct(public int &$calls)
+            {
+            }
+
+            public function exclusive(callable $work): mixed
+            {
+                throw new ThemeChangeBusy();
+            }
+
+            public function shared(callable $work): mixed
+            {
+                $this->calls++;
+                throw new ThemeChangeBusy();
+            }
+
+            public function assertHeld(): void
+            {
+            }
+        };
+        $repairs = $this->built(ThemeBlockRepair::class, ['lock' => $busy]);
+        self::assertSame('busy', $repairs->run()->skipped);
+        $this->list($repairs);
+        self::assertSame(1, $calls, 'busy is remembered for a minute');
+        self::assertFalse($this->has('shop_tile'));
     }
 
     public function testItNeverFailsTheListADeployOrAPage(): void
@@ -365,7 +485,7 @@ final class ThemeBlockRepairTest extends AppTestCase
         $this->list($repairs); // 200, whatever the repair met
         $repairs->everywhere();
         $this->job()->useRepairs($repairs)->handle();
-        self::assertSame(200, (new Application($this->appContext()))->handle(Request::create('/'))->getStatusCode());
+        self::assertSame('failed', $repairs->run()->skipped);
     }
 
     public function testItDoesNotBringBackADeletedBlockOrAMigratedField(): void
@@ -427,6 +547,15 @@ final class ThemeBlockRepairTest extends AppTestCase
         self::assertSame([], $result->conflicts, 'waiting is not a conflict to warn about');
         $types->resetSchemaMemo();
         self::assertSame([], $types->findBySlug('shop_tile')['schema']);
+
+        // A migration that failed is waited for too, until the owner finishes it.
+        $this->connection()->table('block_type_migrations')->where('block_type_uuid', '=', (string) $row['uuid'])
+            ->update(['status' => 'failed']);
+        self::assertTrue($repairs->run()->waiting);
+        self::assertSame(
+            ["This site: the live theme's blocks wait for a block migration that runs or has failed."],
+            $this->doctor($repairs),
+        );
     }
 
     public function testAPublicRequestNeverRepairs(): void

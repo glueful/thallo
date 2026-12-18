@@ -54,6 +54,10 @@ set it to `false` and the job is never registered.
 | `commerce_carts_prune` | `20 * * * *` | Marks expired shopping carts abandoned | `COMMERCE_CARTS_PRUNE_ENABLED` |
 | `commerce_marketplace_*` | every 5 to 60 minutes | Reconciles and retries seller payouts, releases due reserves, re-sends seller webhooks | `COMMERCE_MARKETPLACE_ENABLED`, off by default |
 
+On a site served by several servers that share one cache, deploy a theme's new files to all of them before
+`theme_blocks` runs, as for any theme change: a server that still has the old files repairs to the old
+definitions, and the next run on a new one repairs back.
+
 A job whose extension is not installed is skipped when it runs, so the commerce rows cost nothing
 on a site without commerce.
 

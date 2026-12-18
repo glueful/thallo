@@ -9,6 +9,7 @@ use Glueful\Extensions\Contracts\Tenancy\TenantAdministration;
 use Glueful\Extensions\Contracts\Tenancy\TenantRuntimeReadiness;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpFoundation\Request;
+use Thallo\Core\Tests\Support\RecordingThemeBlockRepairs;
 use Thallo\Tenancy\Contracts\TenantSeedActivator;
 use Thallo\Tenancy\Contracts\TenantSeedRepair;
 use Thallo\Tenancy\Http\Controllers\TenantManagementController;
@@ -76,10 +77,33 @@ final class TenantSeedActivationControllerTest extends TestCase
         self::assertTrue($repair->called);
     }
 
+    public function testAWorkspaceActiveAgainGetsWhatItsThemeBrings(): void
+    {
+        $repairs = new RecordingThemeBlockRepairs();
+        $controller = $this->controller($this->administration(), $this->successfulSeeder(), null, $repairs);
+
+        self::assertSame(200, $controller->reactivate('tenant000001')->getStatusCode());
+        self::assertSame(200, $controller->restore($this->request(), 'tenant000002')->getStatusCode());
+
+        self::assertSame(['forWorkspace:tenant000001', 'forWorkspace:tenant000002'], $repairs->calls);
+    }
+
+    public function testAReactivationThatFailedRepairsNothing(): void
+    {
+        $repairs = new RecordingThemeBlockRepairs();
+        $refusing = $this->administration();
+        $refusing->refuse = true;
+        $controller = $this->controller($refusing, $this->successfulSeeder(), null, $repairs);
+
+        self::assertNotSame(200, $controller->reactivate('tenant000001')->getStatusCode());
+        self::assertSame([], $repairs->calls);
+    }
+
     private function controller(
         TenantAdministration $admin,
         TenantSeedActivator $seeder,
         ?TenantSeedRepair $repair = null,
+        ?RecordingThemeBlockRepairs $themeBlocks = null,
     ): TenantManagementController {
         $context = new ApplicationContext(sys_get_temp_dir(), 'testing');
         $readiness = new class implements TenantRuntimeReadiness {
@@ -99,6 +123,7 @@ final class TenantSeedActivationControllerTest extends TestCase
             $admin,
             $seeder,
             $repair,
+            themeBlocks: $themeBlocks,
         );
     }
 
@@ -124,6 +149,8 @@ final class TenantSeedActivationControllerTest extends TestCase
     private function administration(): TenantAdministration
     {
         return new class implements TenantAdministration {
+            public bool $refuse = false;
+
             public function create(
                 ApplicationContext $c,
                 string $slug,
@@ -139,6 +166,9 @@ final class TenantSeedActivationControllerTest extends TestCase
 
             public function reactivate(ApplicationContext $c, string $tenantUuid): void
             {
+                if ($this->refuse) {
+                    throw new \DomainException('Only a suspended workspace can be reactivated.');
+                }
             }
 
             public function markActive(ApplicationContext $c, string $tenantUuid): void
