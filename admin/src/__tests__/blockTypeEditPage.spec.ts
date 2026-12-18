@@ -116,3 +116,32 @@ describe('block type editor: style settings', () => {
     expect(await save(w)).not.toHaveProperty('style_capabilities')
   })
 })
+
+describe('block type editor: a block a theme brought', () => {
+  beforeEach(() => {
+    routeSlug.value = 'shop_tile'
+  })
+
+  it('says which theme it is from, whether it was changed here, and when Add block leaves it out', async () => {
+    blockTypes.value = [
+      {
+        ...type('shop_tile', null),
+        theme: { name: 'logright', label: 'Logright', changed_here: true },
+        offered: false,
+      },
+    ]
+    const w = mountPage()
+    await flushPromises()
+    const note = w.find('[data-test="block-type-theme"]')
+    expect(note.text()).toContain('From the theme “Logright”')
+    expect(note.text()).toContain('Changed here')
+    expect(note.text()).toContain('The current theme cannot show this block')
+  })
+
+  it('says nothing for a block the site made', async () => {
+    blockTypes.value = [{ ...type('shop_tile', null), theme: null, offered: true }]
+    const w = mountPage()
+    await flushPromises()
+    expect(w.find('[data-test="block-type-theme"]').exists()).toBe(false)
+  })
+})

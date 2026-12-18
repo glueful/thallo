@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Thallo\Core\Tests\Integration\ThemeBlocksLive;
 
 use Symfony\Component\HttpFoundation\Request;
+use Thallo\Contracts\ThemeBlocks\ThemeBlockOffer;
 use Thallo\Core\Content\Blocks\BlockTypeRepository;
 use Thallo\Core\Content\Http\Controllers\BlockTypeController;
+use Thallo\Core\Content\Http\DTOs\FieldDefinitionData;
+use Thallo\Core\Content\Http\DTOs\UpdateBlockTypeData;
 use Thallo\Core\Tests\Integration\ThemeReplacement\ReplacedThemes;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Render\Templates\TemplateRepository;
@@ -21,16 +24,25 @@ final class BlockOfferTest extends AppTestCase
 
     private const TEMPLATE = ['templates/blocks/shop_tile.twig' => 'tile'];
 
+    /** A block with a field, as a theme writes it: only the keys it needs. */
+    private const WITH_FIELD = self::TEMPLATE + [
+        'blocks/shop_tile.json' => '{"format":1,"label":"Shop tile","fields":[{"name":"title","type":"string"}]}',
+    ];
+
     protected function tearDown(): void
     {
         $this->removeReviewedThemes();
         parent::tearDown();
     }
 
-    /** The theme that brings the block, titled Logright, made live by a save on the Appearance page. */
-    private function logright(): string
+    /**
+     * The theme that brings the block, titled Logright, made live by a save on the Appearance page.
+     *
+     * @param array<string,string> $files
+     */
+    private function logright(array $files = GoingLiveTest::FILES): string
     {
-        $name = $this->installed(GoingLiveTest::FILES, ['title' => 'Logright'])->name;
+        $name = $this->installed($files, ['title' => 'Logright'])->name;
         $this->goLive($name);
         return $name;
     }
@@ -39,6 +51,19 @@ final class BlockOfferTest extends AppTestCase
     {
         $answer = $this->save(['theme' => $name]);
         self::assertSame(200, $answer->getStatusCode(), (string) $answer->getContent());
+    }
+
+    /** @param array<string,mixed> $with by the parameter's name */
+    private function controllerWith(array $with): BlockTypeController
+    {
+        $arguments = [];
+        foreach ((new \ReflectionMethod(BlockTypeController::class, '__construct'))->getParameters() as $parameter) {
+            $type = (string) $parameter->getType()?->getName();
+            $arguments[$parameter->getName()] = array_key_exists($parameter->getName(), $with)
+                ? $with[$parameter->getName()]
+                : $this->container()->get($type);
+        }
+        return new BlockTypeController(...$arguments);
     }
 
     /** @return array<string,array<string,mixed>> the block types as Settings and the editor read them, by slug */
@@ -165,5 +190,77 @@ final class BlockOfferTest extends AppTestCase
             self::assertTrue($row['offered'], $slug);
             self::assertNull($row['theme'], $slug);
         }
+    }
+
+    public function testABlockTheSiteMadeAfterDeletingTheThemesStaysTheSites(): void
+    {
+        $logright = $this->logright();
+        $controller = $this->container()->get(BlockTypeController::class);
+        self::assertSame(200, $controller->destroy(new Request(), 'shop_tile')->getStatusCode());
+        $this->container()->get(BlockTypeRepository::class)->create([
+            'slug' => 'shop_tile', 'label' => 'Shop tile', 'schema' => [],
+        ]);
+        $this->goLive($this->installed()->name);
+        $this->goLive($logright); // shares the site's block, as the site defined it
+
+        $this->goLive($this->installed()->name);
+        $tile = $this->tile();
+        self::assertNull($tile['theme']);
+        self::assertTrue($tile['offered']);
+    }
+
+    public function testPuttingBackWhatTheThemeSetIsNotAChange(): void
+    {
+        $this->logright(self::WITH_FIELD);
+        $controller = $this->container()->get(BlockTypeController::class);
+        $save = fn (string $label) => $controller->update(
+            new UpdateBlockTypeData($label, schema: [new FieldDefinitionData('title', 'string')]),
+            new Request(),
+            'shop_tile',
+        );
+        $changed = json_decode((string) $save('Our tile')->getContent(), true)['data']['block_type'];
+        self::assertTrue($changed['theme']['changed_here']);
+        $back = json_decode((string) $save('Shop tile')->getContent(), true)['data']['block_type'];
+        self::assertFalse($back['theme']['changed_here']);
+        self::assertTrue($back['offered']);
+        self::assertFalse($this->tile()['theme']['changed_here']);
+    }
+
+    public function testACheckThatFailsHidesNothing(): void
+    {
+        $this->logright();
+        $this->goLive($this->installed()->name);
+        $failing = new class implements ThemeBlockOffer {
+            public function isDrawn(string $slug): bool
+            {
+                throw new \RuntimeException('the themes folder cannot be read');
+            }
+
+            public function drawnAmong(array $slugs): array
+            {
+                throw new \RuntimeException('the themes folder cannot be read');
+            }
+
+            public function themeLabel(string $theme): string
+            {
+                throw new \RuntimeException('the themes folder cannot be read');
+            }
+        };
+        $answer = $this->controllerWith(['offer' => $failing])->index(new Request());
+        $rows = json_decode((string) $answer->getContent(), true);
+        $tile = array_column($rows['data']['block_types'], null, 'slug')['shop_tile'];
+        self::assertTrue($tile['offered']);
+        self::assertSame($tile['theme']['name'], $tile['theme']['label']);
+    }
+
+    public function testWithoutTheRenderPackEveryBlockIsOffered(): void
+    {
+        $this->logright();
+        $this->goLive($this->installed()->name);
+        $plain = $this->controllerWith(['offer' => null]);
+        $rows = json_decode((string) $plain->index(new Request())->getContent(), true)['data']['block_types'];
+        $tile = array_column($rows, null, 'slug')['shop_tile'];
+        self::assertTrue($tile['offered']);
+        self::assertSame('shop_tile', $tile['slug']);
     }
 }
