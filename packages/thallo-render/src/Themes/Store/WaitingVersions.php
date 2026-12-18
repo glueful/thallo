@@ -12,6 +12,8 @@ use Thallo\Render\Themes\ThemeChangeRefused;
 /** The transaction decides. The next exclusive holder can finish either outcome on disk. */
 final class WaitingVersions implements ThemeVersionConfirmation
 {
+    private const ORPHAN_AGE = 3600;
+
     private readonly ThemeRecords $records;
 
     /** @param ?\Closure(): \PDO $open */
@@ -29,6 +31,11 @@ final class WaitingVersions implements ThemeVersionConfirmation
         if (!$this->db->hasActiveTransaction()) {
             throw new \LogicException('Confirm the version in the transaction that applies the theme change.');
         }
+        // A holder that lost its lock in the instant before confirming can still commit a row after the next
+        // holder discarded its note. Every note was settled when this change took the lock, so a row an hour old
+        // has nothing left that could settle it.
+        $this->db->table('theme_confirmations')
+            ->where('confirmed_at', '<', gmdate('Y-m-d H:i:s', time() - self::ORPHAN_AGE))->delete();
         $this->db->table('theme_confirmations')->insert([
             'uuid' => $id,
             'theme' => $theme,

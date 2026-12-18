@@ -6,6 +6,7 @@ namespace Thallo\Render\Themes;
 
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Contracts\ThemeBlocks\BlockDefinition;
+use Thallo\Contracts\ThemeBlocks\RepairResult;
 use Thallo\Contracts\ThemeBlocks\ThemeBlockRepairs;
 use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
 use Thallo\Contracts\ThemeBlocks\ThemePartsStatus;
@@ -64,6 +65,27 @@ final class ThemeGallery
      */
     public function about(string $name): array
     {
+        return $this->aboutWith($name, $this->lastRepair());
+    }
+
+    /**
+     * {@see about()} for each of these themes, with the last repair read once for the whole list.
+     *
+     * @param list<string> $names
+     * @return array<string,array<string,mixed>> by name
+     */
+    public function aboutEach(array $names): array
+    {
+        $last = $this->lastRepair();
+        $about = [];
+        foreach ($names as $name) {
+            $about[$name] = $this->aboutWith($name, $last);
+        }
+        return $about;
+    }
+
+    private function aboutWith(string $name, ?RepairResult $last): array
+    {
         try {
             $theme = $this->themes->resolve($name);
             $hasPrevious = $theme?->revision !== null && $this->themes->previous($name) !== null;
@@ -76,7 +98,7 @@ final class ThemeGallery
             $name,
             $theme->source === 'installed' ? $theme->revision : null,
         );
-        $conflicts = $this->blockConflicts($name);
+        $conflicts = self::blockConflicts($name, $last);
         return [
             ...($warning === null ? [] : ['parts_warning' => $warning]),
             ...($conflicts === [] ? [] : ['block_conflicts' => $conflicts]),
@@ -93,20 +115,26 @@ final class ThemeGallery
      *
      * @return list<string>
      */
-    private function blockConflicts(string $name): array
+    private static function blockConflicts(string $name, ?RepairResult $last): array
     {
-        try {
-            $last = $this->repairs === null ? null : ($this->repairs)()->last();
-        } catch (\Throwable) {
-            return [];
-        }
         if ($last === null || strtolower($last->theme) !== strtolower($name)) {
             return [];
         }
         return array_map(
-            static fn (array $c): string => "Its block “{$c['block']}” clashes with {$c['with']}. {$c['why']}",
+            static fn (array $c): string => ($c['site'] ?? true) === false
+                ? "{$c['with']}: {$c['why']}"
+                : "Its block “{$c['block']}” clashes with " . lcfirst($c['with']) . ". {$c['why']}",
             $last->conflicts,
         );
+    }
+
+    private function lastRepair(): ?RepairResult
+    {
+        try {
+            return $this->repairs === null ? null : ($this->repairs)()->last();
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     public function definition(string $name, string $path): ?BlockDefinition

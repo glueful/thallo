@@ -242,6 +242,8 @@ export interface ThemeBlockConflict {
   with: string
   why: string
   solve: string
+  /** false: the theme itself is in the way (a broken file, a reserved name), not a block of this site */
+  site?: boolean
 }
 
 /**

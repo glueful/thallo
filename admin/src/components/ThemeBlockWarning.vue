@@ -34,7 +34,10 @@ watch(
     <div class="min-w-0 flex-1 space-y-1">
       <p class="font-medium">The live theme cannot bring every one of its blocks.</p>
       <p v-for="(c, i) in conflicts" :key="`${c.block}:${i}`" data-test="theme-block-conflict">
-        Its block “{{ c.block }}” clashes with {{ c.with }}. {{ c.why }} {{ c.solve }}
+        <template v-if="c.site === false">{{ c.with }}: {{ c.why }} {{ c.solve }}</template>
+        <template v-else>
+          Its block “{{ c.block }}” clashes with {{ c.with }}. {{ c.why }} {{ c.solve }}
+        </template>
       </p>
     </div>
     <div class="flex shrink-0 gap-2">

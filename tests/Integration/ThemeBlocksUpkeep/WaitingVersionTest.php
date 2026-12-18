@@ -206,6 +206,32 @@ final class WaitingVersionTest extends AppTestCase
         });
     }
 
+    public function testTheNextThemeChangeTidiesAConfirmationWhoseNoteIsLongGone(): void
+    {
+        $db = $this->connection();
+        $row = static fn (string $id, int $age): array => [
+            'uuid' => $id,
+            'theme' => 'gone',
+            'version' => 'v1',
+            'confirmed_at' => gmdate('Y-m-d H:i:s', time() - $age),
+        ];
+        // A lock lost in the instant before the confirm leaves a row that no note will ever settle.
+        $db->table('theme_confirmations')->insert($row('orphanold0000000000000000000001', 7200));
+        $db->table('theme_confirmations')->insert($row('orphannew0000000000000000000001', 0));
+        try {
+            $waiting = $this->container()->get(WaitingVersions::class);
+            $this->container()->get(ThemeChangeLock::class)->exclusive(fn () => $db->transaction(
+                static fn () => $waiting->confirm('orphannext000000000000000000001', 'gone', 'v2'),
+            ));
+
+            $left = array_column($db->table('theme_confirmations')->select(['uuid'])->get(), 'uuid');
+            self::assertNotContains('orphanold0000000000000000000001', $left);
+            self::assertContains('orphannew0000000000000000000001', $left, 'a young row is left to its own settling');
+        } finally {
+            $db->table('theme_confirmations')->where('theme', '=', 'gone')->delete();
+        }
+    }
+
     public function testALeftNoteIsReadOnTheSitesOwnConnectionOutsideATransaction(): void
     {
         $old = $this->installed();

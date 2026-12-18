@@ -110,4 +110,20 @@ describe('ThemeBlockWarning', () => {
     expect(lines).toHaveLength(2)
     expect(lines[1]).toContain(second.why)
   })
+
+  it('words a problem in the theme itself as the theme’s, not as a clash', async () => {
+    const broken = {
+      block: 'blocks/bad.json',
+      with: "The theme's blocks/bad.json",
+      why: 'Not JSON.',
+      solve: "Ask the theme's maker for a version that fixes this.",
+      site: false,
+    }
+    authFetch.mockResolvedValue({ data: { conflicts: [broken] } })
+    const { wrapper } = await mountAt()
+    const text = wrapper.get('[data-test="theme-block-conflict"]').text()
+    expect(text).toBe(
+      "The theme's blocks/bad.json: Not JSON. Ask the theme's maker for a version that fixes this.",
+    )
+  })
 })

@@ -88,12 +88,17 @@ final class ThemeBlockWriterTest extends AppTestCase
         self::assertSame('Mine', $this->types->findBySlug('mine')['label']);
         $diff = new ThemeParts(['mine' => new BlockDefinition('mine', 'Other', [self::EXTRA])], [], [], '');
         self::assertSame('mine', $this->registry->plan('beta', $diff, false)['conflicts'][0]->block);
+        self::assertTrue($this->registry->plan('beta', $diff, false)['conflicts'][0]->siteBlock);
+        $broken = new ThemeParts([], [], [['file' => 'blocks/bad.json', 'message' => 'Not JSON.']], '');
+        self::assertFalse($this->registry->plan('beta', $broken, false)['conflicts'][0]->siteBlock);
 
         $off = self::bootAppWithConfigOverride('thallo', ['capabilities' => ['thallo.commerce' => false]]);
         $registry = $off->getContainer()->get(BlockRegistry::class);
         foreach (['heading', 'product-grid'] as $slug) {
             $reserved = new ThemeParts([$slug => new BlockDefinition($slug, 'Taken', [])], [], [], '');
-            self::assertSame($slug, $registry->plan('alpha', $reserved, false)['conflicts'][0]->block);
+            $conflict = $registry->plan('alpha', $reserved, false)['conflicts'][0];
+            self::assertSame($slug, $conflict->block);
+            self::assertFalse($conflict->siteBlock, 'a reserved name is not about a block of this site');
         }
     }
 

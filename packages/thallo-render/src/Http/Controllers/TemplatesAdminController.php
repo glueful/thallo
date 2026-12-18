@@ -71,15 +71,14 @@ final class TemplatesAdminController
     #[ApiResponse(200, description: 'Selectable themes + the currently active theme.')]
     public function themes(?Request $request = null): Response
     {
-        $cards = $this->gallery->cards();
+        $cards = array_map(static fn (ThemeCard $card): array => $card->toArray(), $this->gallery->cards());
+        $names = array_column($cards, 'name');
+        $about = $this->gallery->aboutEach($names);
         return Response::success([
-            'themes' => array_map(static fn (ThemeCard $card): string => $card->toArray()['name'], $cards),
+            'themes' => $names,
             'active' => $this->activeTheme->activePaths()['name'],
             // What each theme says about itself, for the Appearance page's gallery.
-            'cards' => array_map(function (ThemeCard $card): array {
-                $about = $card->toArray();
-                return $about + $this->gallery->about($about['name']);
-            }, $cards),
+            'cards' => array_map(static fn (array $card): array => $card + $about[$card['name']], $cards),
             'manage' => $this->manage($request),
         ]);
     }
