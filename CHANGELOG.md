@@ -60,6 +60,9 @@ as the next release, never a mutated tag.
   or a listed entry uses a changed default.
 
 ### Changed
+- **The review of a theme change lists what it does to blocks in a section of its own.** The API's
+  review answer has `blocks` in place of `block_conflicts` and `lacking`, and block notices and
+  conflicts are no longer in `notices`.
 - **A theme that would hide content asks first.** If the theme you choose does not show a block that your
   site uses, Thallo now looks for that block in your pages, layouts, header and footer, in every language.
   A block whose type was deleted counts too, if your pages still show it. The save is refused with the list of

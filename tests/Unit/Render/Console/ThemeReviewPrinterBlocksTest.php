@@ -15,7 +15,7 @@ final class ThemeReviewPrinterBlocksTest extends TestCase
     {
         $out = new BufferedOutput();
         (new ThemeReviewPrinter($out))->blocks([
-            'added' => [['slug' => 'shop_note', 'label' => 'Note']],
+            'added' => [['slug' => 'shop_note', 'label' => 'Note', 'workspace' => 'Shop']],
             'changed' => [
                 ['slug' => 'shop_tile', 'label' => 'Tile', 'notices' => ['The template no longer shows sub.']],
             ],
@@ -26,12 +26,14 @@ final class ThemeReviewPrinterBlocksTest extends TestCase
                 'why' => 'shop_tile.mode. Keep the old field and add a new field.',
             ]],
             'lacking' => [['slug' => 'shop_tile', 'label' => 'Tile', 'pages' => 1, 'workspace' => null]],
-            'migrated_away' => [['slug' => 'shop_tile', 'label' => 'Tile', 'field' => 'old']],
+            'migrated_away' => [['slug' => 'shop_tile', 'label' => 'Tile', 'field' => 'old', 'workspace' => null]],
+            'more' => ['added' => 2],
         ]);
         $said = $out->fetch();
 
         self::assertStringContainsString('shop_tile.mode. Keep the old field and add a new field. (in Shop)', $said);
-        self::assertStringContainsString('  Note', $said);
+        self::assertStringContainsString('  Note (in Shop)', $said);
+        self::assertStringContainsString('  And 2 more.', $said);
         self::assertStringContainsString('  Tile: The template no longer shows sub.', $said);
         self::assertStringContainsString('  Tile › old', $said);
         self::assertStringContainsString('1 published page has a Tile without a field that is now required', $said);

@@ -362,7 +362,7 @@ final class ThemeReviews
             'taken' => $taken,
             'installable' => $taken === null && $stops === [] && $refused === []
                 && $blocks->conflicts === [] && !$blocks->liveDuplicate,
-            ...($blocks->hasBlocks() ? ['blocks' => $blocks->review()] : []),
+            ...($blocks->hasBlocks() ? ['blocks' => $blocks->review(self::MOST_ROWS)] : []),
             'check' => self::shortened($check->toArray()),
             'left_out' => $upload === null ? [] : $this->uploads->leftOut($upload, $userUuid),
             'notices' => array_values(array_filter([

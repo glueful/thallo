@@ -333,7 +333,10 @@ final class ThemeBlockUpdateTest extends AppTestCase
 
         $review = $this->services()->reviews()->restore($name, self::ADA);
         $blocks = self::blocksOf($review);
-        self::assertSame([['slug' => 'shop_tile', 'label' => 'Tile', 'field' => 'sub']], $blocks['migrated_away']);
+        self::assertSame(
+            [['slug' => 'shop_tile', 'label' => 'Tile', 'field' => 'sub', 'workspace' => null]],
+            $blocks['migrated_away'],
+        );
         self::assertStringContainsString('sub', implode(' ', $blocks['changed'][0]['notices']));
         $this->services()->changes()->restore($review->token, self::ADA, true, $review->search);
         self::assertSame(['title', 'price'], array_column($this->storedFields(), 'name'), 'nothing taken away');

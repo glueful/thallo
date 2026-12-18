@@ -13,8 +13,6 @@ final readonly class ThemeGoingLivePlan
     public function __construct(
         public array $choices = [],
         public array $conflicts = [],
-        public array $notices = [],
-        public array $lacking = [],
         public array $skipped = [],
         public bool $liveDuplicate = false,
         /** @var array<string,string> workspace uuid => its name, for those with a choice */
@@ -23,62 +21,76 @@ final readonly class ThemeGoingLivePlan
     }
 
     /**
-     * What the change does to the blocks, for the review: by block, across the workspaces. Where several
-     * workspaces have the theme, a notice or a count says which.
+     * What the change does to the blocks, for the review: by block, across the workspaces. Where the site has
+     * workspaces, each row and notice says which; each list has at most $most rows, and `more` says how many
+     * were left out of which.
      *
      * @return array{
-     *   added: list<array{slug:string,label:string}>,
+     *   added: list<array{slug:string,label:string,workspace:?string}>,
      *   changed: list<array{slug:string,label:string,notices:list<string>}>,
      *   conflicts: list<array{workspace:string,block:string,field:?string,why:string}>,
      *   lacking: list<array{slug:string,label:string,pages:int,workspace:?string}>,
-     *   migrated_away: list<array{slug:string,label:string,field:string}>
+     *   migrated_away: list<array{slug:string,label:string,field:string,workspace:?string}>,
+     *   more: array<string,int>
      * }
      */
-    public function review(): array
+    public function review(int $most = 500): array
     {
         $added = $changed = $lacking = $away = [];
-        $isSeveral = count($this->choices) > 1;
         foreach ($this->choices as $uuid => $choice) {
-            $name = $this->workspaces[$uuid] ?? 'This site';
+            $uuid = (string) $uuid;
+            $workspace = $uuid === '' ? null : ($this->workspaces[$uuid] ?? $uuid);
             $labels = [];
             foreach ($choice->result['plans'] ?? [] as $plan) {
                 $slug = $plan->stored->slug;
                 $label = $labels[$slug] = $plan->stored->label;
                 if ($plan->created) {
-                    $added[$slug] = ['slug' => $slug, 'label' => $label];
+                    $added[] = ['slug' => $slug, 'label' => $label, 'workspace' => $workspace];
                     continue;
                 }
                 if ($plan->changes || $plan->notices !== []) {
                     $changed[$slug] ??= ['slug' => $slug, 'label' => $label, 'notices' => []];
                     foreach ($plan->notices as $notice) {
-                        $changed[$slug]['notices'][] = $isSeveral ? "{$name}: {$notice}" : $notice;
+                        $changed[$slug]['notices'][] = $workspace === null ? $notice : "{$workspace}: {$notice}";
                     }
                 }
                 foreach ($plan->migratedAway as $field) {
-                    $away["{$slug}.{$field}"] = ['slug' => $slug, 'label' => $label, 'field' => $field];
+                    $away[] = ['slug' => $slug, 'label' => $label, 'field' => $field, 'workspace' => $workspace];
                 }
             }
             foreach ($choice->result['lacking'] ?? [] as $slug => $pages) {
                 if ($pages > 0) {
                     $lacking[] = [
-                        'slug' => $slug,
-                        'label' => $labels[$slug] ?? $slug,
+                        'slug' => (string) $slug,
+                        'label' => $labels[$slug] ?? (string) $slug,
                         'pages' => $pages,
-                        'workspace' => $isSeveral ? $name : null,
+                        'workspace' => $workspace,
                     ];
                 }
             }
         }
-        foreach ($changed as &$block) {
-            $block['notices'] = array_values(array_unique($block['notices']));
+        $more = [];
+        $cap = static function (string $key, array $rows) use ($most, &$more): array {
+            $rows = array_values($rows);
+            if (count($rows) > $most) {
+                $more[$key] = count($rows) - $most;
+            }
+            return array_slice($rows, 0, $most);
+        };
+        foreach ($changed as $slug => $block) {
+            $notices = array_values(array_unique($block['notices']));
+            $changed[$slug]['notices'] = array_slice($notices, 0, $most);
+            if (count($notices) > $most) {
+                $changed[$slug]['notices'][] = 'And ' . (count($notices) - $most) . ' more.';
+            }
         }
-        unset($block);
         return [
-            'added' => array_values($added),
-            'changed' => array_values($changed),
-            'conflicts' => $this->conflicts,
-            'lacking' => $lacking,
-            'migrated_away' => array_values($away),
+            'added' => $cap('added', $added),
+            'changed' => $cap('changed', $changed),
+            'conflicts' => $cap('conflicts', $this->conflicts),
+            'lacking' => $cap('lacking', $lacking),
+            'migrated_away' => $cap('migrated_away', $away),
+            'more' => $more,
         ];
     }
 

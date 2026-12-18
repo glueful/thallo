@@ -85,27 +85,38 @@ final class ThemeReviewPrinter
         if ($blocks === null) {
             return;
         }
+        $more = $blocks['more'] ?? [];
+        $andMore = static fn (string $key, array $rows): array => ($more[$key] ?? 0) > 0
+            ? [...$rows, "And {$more[$key]} more."]
+            : $rows;
+        $in = static fn (?string $workspace): string => $workspace === null ? '' : " (in {$workspace})";
         $this->section(
             'Its blocks do not fit the ones the site has, so it cannot be used:',
-            array_map(static fn (array $c): string => "{$c['why']} (in {$c['workspace']})", $blocks['conflicts']),
+            $andMore('conflicts', array_map(
+                static fn (array $c): string => "{$c['why']} (in {$c['workspace']})",
+                $blocks['conflicts'],
+            )),
         );
-        $this->section('New blocks:', array_column($blocks['added'], 'label'));
-        $this->section('Blocks that change:', array_merge(...array_map(
+        $this->section('New blocks:', $andMore('added', array_map(
+            static fn (array $b): string => $b['label'] . $in($b['workspace'] ?? null),
+            $blocks['added'],
+        )));
+        $this->section('Blocks that change:', $andMore('changed', array_merge(...array_map(
             static fn (array $b): array => $b['notices'] === []
                 ? ["{$b['label']}: updated"]
                 : array_map(static fn (string $n): string => "{$b['label']}: {$n}", $b['notices']),
             $blocks['changed'],
-        )));
-        $this->section('Left out, because the site migrated them away:', array_map(
-            static fn (array $a): string => "{$a['label']} › {$a['field']}",
+        ))));
+        $this->section('Left out, because the site migrated them away:', $andMore('migrated_away', array_map(
+            static fn (array $a): string => "{$a['label']} › {$a['field']}" . $in($a['workspace'] ?? null),
             $blocks['migrated_away'],
-        ));
-        $this->section('To fill in the next time they are published:', array_map(
+        )));
+        $this->section('To fill in the next time they are published:', $andMore('lacking', array_map(
             static fn (array $l): string => self::count($l['pages'], 'published page')
                 . ($l['pages'] === 1 ? ' has' : ' have') . " a {$l['label']} without a field that is now required"
-                . ($l['workspace'] === null ? '' : " (in {$l['workspace']})") . '. They stay published.',
+                . $in($l['workspace']) . '. They stay published.',
             $blocks['lacking'],
-        ));
+        )));
     }
 
     /**

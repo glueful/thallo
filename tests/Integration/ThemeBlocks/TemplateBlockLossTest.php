@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Core\Tests\Integration\ThemeBlocks;
 
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
 use Thallo\Contracts\Themes\ThemeBlockLoss;
 use Thallo\Core\Content\Blocks\BlockTypeRepository;
 use Thallo\Core\Settings\SettingsStore;
@@ -242,6 +243,50 @@ final class TemplateBlockLossTest extends AppTestCase
         self::assertSame(['' => ['losscard', 'lossnote']], $this->onChange($theme->name, null));
     }
 
+    public function testAFieldOfInnerBlocksThatTheNewFilesDropIsLostLikeATemplate(): void
+    {
+        $theme = $this->installed(self::tile(['extras', 'items']));
+        $this->choose($theme->name);
+
+        self::assertSame(
+            ['' => ['losstile.extras']],
+            $this->onChange($theme->name, $this->themeDir($this->theme(self::tile(['items'])))),
+        );
+        self::assertSame([], $this->onChange($theme->name, $this->versionDir($theme)), 'the same files');
+    }
+
+    public function testABlockFileThatCannotBeReadLosesEveryFieldOfInnerBlocks(): void
+    {
+        $theme = $this->installed(self::tile(['extras']));
+        $this->choose($theme->name);
+        $broken = ['blocks/losstile.json' => '{"format": 1,'] + self::tile([]);
+
+        self::assertSame(
+            ['' => ['losstile.extras']],
+            $this->onChange($theme->name, $this->themeDir($this->theme($broken))),
+            'nobody can say that it keeps the field, so it is asked about',
+        );
+    }
+
+    public function testABlockTheNewFilesNoLongerBringKeepsItsFields(): void
+    {
+        $theme = $this->installed(self::tile(['extras']));
+        $this->choose($theme->name);
+        $without = self::tile(['extras']);
+        unset($without['blocks/losstile.json']);
+
+        self::assertSame([], $this->onChange($theme->name, $this->themeDir($this->theme($without))));
+    }
+
+    public function testAnEditOfTheBlockThatStillDrawsTheFieldLosesNothing(): void
+    {
+        $theme = $this->installed(self::tile(['extras']));
+        $this->choose($theme->name);
+        $this->edit($theme->name, 'losstile', "<i{{ slot_attrs('extras') }}>{{ blocks(data.extras) }}</i>");
+
+        self::assertSame([], $this->onChange($theme->name, $this->themeDir($this->theme(self::tile([])))));
+    }
+
     /** A folder of a name that was chosen before it was there goes live at once. */
     public function testAThemeThatGoesLiveIsComparedWithWhatWasServedUntilThen(): void
     {
@@ -456,7 +501,23 @@ final class TemplateBlockLossTest extends AppTestCase
             $this->container()->get(ThemeResolver::class),
             $templates ?? $this->container()->get(BlockTemplates::class),
             static fn (): string => '',
+            $this->container()->get(ThemePartsReader::class),
         );
+    }
+
+    /** @param list<string> $fields the fields of inner blocks */
+    private static function tile(array $fields): array
+    {
+        return [
+            'blocks/losstile.json' => json_encode(['format' => 1, 'label' => 'Tile', 'fields' => [
+                ['name' => 'title', 'type' => 'string'],
+                ...array_map(static fn (string $name): array => ['name' => $name, 'type' => 'blocks'], $fields),
+            ]]),
+            'templates/blocks/losstile.twig' => 'tile' . implode('', array_map(
+                static fn (string $name): string => "<i{{ slot_attrs('{$name}') }}>{{ blocks(data.{$name}) }}</i>",
+                $fields,
+            )),
+        ];
     }
 
     private function usage(string $renderTheme): ThemeUsage

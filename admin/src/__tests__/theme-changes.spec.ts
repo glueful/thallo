@@ -257,6 +257,7 @@ describe('Replace', () => {
               conflicts: [{ workspace: 'This site', block: 'shop_tile', field: 'mode', why }],
               lacking: [],
               migrated_away: [],
+              more: {},
             },
           }),
         }),
@@ -276,7 +277,7 @@ describe('Replace', () => {
         ok({
           review: replacement({
             blocks: {
-              added: [{ slug: 'shop_note', label: 'Note' }],
+              added: [{ slug: 'shop_note', label: 'Note', workspace: 'Shop' }],
               changed: [
                 {
                   slug: 'shop_tile',
@@ -286,14 +287,16 @@ describe('Replace', () => {
               ],
               conflicts: [],
               lacking: [{ slug: 'shop_tile', label: 'Tile', pages: 2, workspace: null }],
-              migrated_away: [{ slug: 'shop_tile', label: 'Tile', field: 'old' }],
+              migrated_away: [{ slug: 'shop_tile', label: 'Tile', field: 'old', workspace: null }],
+              more: { added: 2 },
             },
           }),
         }),
     })
     await reviewing()
     const said = q('theme-blocks')!.textContent!
-    expect(said).toContain('Note')
+    expect(said).toContain('Note (in Shop)')
+    expect(said).toContain('And 2 more.')
     expect(said).toContain('Tile: The template no longer shows sub.')
     expect(said).toContain('Tile › old')
     expect(said).toContain('2 published pages')

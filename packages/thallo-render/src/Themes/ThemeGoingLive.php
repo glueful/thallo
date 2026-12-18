@@ -51,7 +51,7 @@ final readonly class ThemeGoingLive
         if ($parts->blocks === [] || $parts->problems !== []) {
             return new ThemeGoingLivePlan();
         }
-        $choices = $conflicts = $notices = $lacking = $skipped = $workspaces = [];
+        $choices = $conflicts = $skipped = $workspaces = [];
         $duplicate = false;
         foreach ($effects as $effect) {
             if ($effect->after !== $name) {
@@ -78,24 +78,8 @@ final readonly class ThemeGoingLive
             $choices[$uuid] = $choice;
             $workspaces[$uuid] = $label;
             array_push($conflicts, ...$choice->conflicts($label));
-            foreach ($result['plans'] as $block) {
-                foreach ($block->notices as $message) {
-                    $notices[] = "{$label} — {$block->stored->slug}. {$message}";
-                }
-            }
-            if ($result['lacking'] !== []) {
-                $lacking[$uuid] = $result['lacking'];
-            }
         }
-        return new ThemeGoingLivePlan(
-            $choices,
-            $conflicts,
-            $notices,
-            $lacking,
-            $skipped,
-            $duplicate,
-            $workspaces,
-        );
+        return new ThemeGoingLivePlan($choices, $conflicts, $skipped, $duplicate, $workspaces);
     }
 
     /**

@@ -48,14 +48,17 @@ export type NotShown = Record<string, number> | never[]
 
 /** By block, across the sites that get the theme. */
 export interface ThemeReviewBlocks {
-  added: { slug: string; label: string }[]
+  /** workspace: null on a site without workspaces */
+  added: { slug: string; label: string; workspace: string | null }[]
   changed: { slug: string; label: string; notices: string[] }[]
   /** Each refuses the change; `why` names the block and field and both ways out. */
   conflicts: { workspace: string; block: string; field: string | null; why: string }[]
   /** Published pages that lack a field that becomes required; they stay published. */
   lacking: { slug: string; label: string; pages: number; workspace: string | null }[]
   /** Fields the version declares that the site migrated away: left out. */
-  migrated_away: { slug: string; label: string; field: string }[]
+  migrated_away: { slug: string; label: string; field: string; workspace: string | null }[]
+  /** How many rows each list left out, past the most a review shows */
+  more?: Partial<Record<'added' | 'changed' | 'conflicts' | 'lacking' | 'migrated_away', number>>
 }
 
 export interface ThemeReview {

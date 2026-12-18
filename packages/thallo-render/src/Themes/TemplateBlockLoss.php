@@ -111,7 +111,7 @@ final class TemplateBlockLoss implements ThemeBlockLoss
                 $gone[$workspace] = [$undrawn, $before, [$after, $afterDir]];
             }
         }
-        $lost = $this->droppedFields($name, $changes, $active, $gone);
+        $lost = $this->droppedFields($name, $changes, $active, $gone, $edited);
         // Many at once: there may be hundreds of workspaces, and everybody who publishes may be waiting.
         foreach (array_chunk($gone, self::WORKSPACES, true) as $some) {
             $themes = [...array_column(array_column($some, 1), 0), ...array_column(array_column($some, 2), 0)];
@@ -133,14 +133,17 @@ final class TemplateBlockLoss implements ThemeBlockLoss
 
     /**
      * The fields of inner blocks that the theme's blocks have now and its new files no longer declare, where the
-     * workspace keeps the theme and the block is still drawn.
+     * workspace keeps the theme and the block is still drawn by the theme's file. A block the workspace edited
+     * in the Theme editor keeps its edit, which draws what it drew. Only active workspaces are looked at, as
+     * for the edits: nobody can look what an inactive one holds.
      *
      * @param array<string,array{array{string,?string},array{string,?string}}> $changes
      * @param list<string> $active
      * @param array<string,array{list<string>,mixed,mixed}> $gone
+     * @param array<string,array<string,list<string>>> $edited workspace => theme => the blocks it edited
      * @return array<string,list<string>> workspace => `slug.field`, sorted
      */
-    private function droppedFields(string $name, array $changes, array $active, array $gone): array
+    private function droppedFields(string $name, array $changes, array $active, array $gone, array $edited): array
     {
         if ($this->parts === null) {
             return [];
@@ -155,10 +158,10 @@ final class TemplateBlockLoss implements ThemeBlockLoss
                 continue;
             }
             $dropped[$beforeDir . "\0" . $afterDir] ??= $this->dropped($beforeDir, $afterDir);
-            $undrawn = $gone[$workspace][0] ?? [];
+            $skip = [...$gone[$workspace][0] ?? [], ...$edited[$workspace][$before] ?? []];
             $fields = array_values(array_filter(
                 $dropped[$beforeDir . "\0" . $afterDir],
-                static fn (string $field): bool => !in_array(strstr($field, '.', true), $undrawn, true),
+                static fn (string $field): bool => !in_array(strstr($field, '.', true), $skip, true),
             ));
             if ($fields !== []) {
                 $found[$workspace] = $fields;
@@ -167,21 +170,32 @@ final class TemplateBlockLoss implements ThemeBlockLoss
         return $found;
     }
 
-    /** @return list<string> `slug.field`, sorted */
+    /**
+     * Where nobody can say whether the new files keep a field, as for a template, it is asked about: a block
+     * file of the new version that cannot be read keeps none of its fields of inner blocks.
+     *
+     * @return list<string> `slug.field`, sorted
+     */
     private function dropped(string $beforeDir, string $afterDir): array
     {
         try {
             $before = $this->parts?->read($beforeDir)->blocks ?? [];
-            $after = $this->parts?->read($afterDir)->blocks ?? [];
         } catch (\Throwable) {
-            return [];
+            return []; // nothing to compare with: what the site has now cannot be said
+        }
+        try {
+            $parts = $this->parts?->read($afterDir);
+            $after = $parts->blocks ?? [];
+            $unread = array_column($parts->problems ?? [], 'file');
+        } catch (\Throwable) {
+            [$after, $unread] = [[], null]; // null: no file of it could be read
         }
         $dropped = [];
         foreach ($before as $slug => $block) {
-            if (!isset($after[$slug])) {
+            if (!isset($after[$slug]) && $unread !== null && !in_array("blocks/{$slug}.json", $unread, true)) {
                 continue; // a block it no longer brings keeps what it is; its template says what is drawn
             }
-            $kept = array_column($after[$slug]->fields, 'type', 'name');
+            $kept = isset($after[$slug]) ? array_column($after[$slug]->fields, 'type', 'name') : [];
             foreach ($block->fields as $field) {
                 if (($field['type'] ?? null) === 'blocks' && !isset($kept[$field['name']])) {
                     $dropped[] = "{$slug}.{$field['name']}";

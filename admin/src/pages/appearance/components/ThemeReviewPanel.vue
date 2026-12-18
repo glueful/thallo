@@ -5,7 +5,7 @@
 import { computed, nextTick, useTemplateRef } from 'vue'
 import ContentLossNotice from '@/components/ContentLossNotice.vue'
 import type { ContentLossState } from '@/composables/useContentLoss'
-import type { ThemeProblem, ThemeReview } from '@/queries/themes'
+import type { ThemeProblem, ThemeReview, ThemeReviewBlocks } from '@/queries/themes'
 import {
   hasProblems,
   isRefused,
@@ -141,8 +141,19 @@ const conflicts = computed(() => {
 })
 /** What the change does to the theme's blocks, by block. */
 const blocks = computed(() => props.review.blocks)
+/** "And 3 more." where the review left rows of that list out. */
+const andMore = (rows: string[], key: keyof NonNullable<ThemeReviewBlocks['more']>) => {
+  const more = blocks.value?.more?.[key] ?? 0
+  return more > 0 ? [...rows, `And ${more} more.`] : rows
+}
+const inWorkspace = (workspace: string | null) => (workspace ? ` (in ${workspace})` : '')
 const blockConflicts = computed(() =>
-  (blocks.value?.conflicts ?? []).map((c) => ({ text: `${c.why} (in ${c.workspace})` })),
+  texts(
+    andMore(
+      (blocks.value?.conflicts ?? []).map((c) => `${c.why} (in ${c.workspace})`),
+      'conflicts',
+    ),
+  ),
 )
 const blockChanges = computed(() => {
   const found = blocks.value
@@ -151,29 +162,47 @@ const blockChanges = computed(() => {
   return [
     {
       title: 'New blocks',
-      rows: texts(found.added.map((block) => block.label)),
+      rows: texts(
+        andMore(
+          found.added.map((block) => `${block.label}${inWorkspace(block.workspace)}`),
+          'added',
+        ),
+      ),
     },
     {
       title: 'Blocks that change',
       rows: texts(
-        found.changed.flatMap((block) =>
-          block.notices.length > 0
-            ? block.notices.map((notice) => `${block.label}: ${notice}`)
-            : [`${block.label}: updated`],
+        andMore(
+          found.changed.flatMap((block) =>
+            block.notices.length > 0
+              ? block.notices.map((notice) => `${block.label}: ${notice}`)
+              : [`${block.label}: updated`],
+          ),
+          'changed',
         ),
       ),
     },
     {
       title: 'Left out, because the site migrated them away',
-      rows: texts(found.migrated_away.map((one) => `${one.label} › ${one.field}`)),
+      rows: texts(
+        andMore(
+          found.migrated_away.map(
+            (one) => `${one.label} › ${one.field}${inWorkspace(one.workspace)}`,
+          ),
+          'migrated_away',
+        ),
+      ),
     },
     {
       title: 'To fill in the next time they are published',
       rows: texts(
-        found.lacking.map(
-          (one) =>
-            `${pages(one.pages)} a ${one.label} without a field that is now required` +
-            `${one.workspace ? ` (in ${one.workspace})` : ''}. They stay published.`,
+        andMore(
+          found.lacking.map(
+            (one) =>
+              `${pages(one.pages)} a ${one.label} without a field that is now required` +
+              `${inWorkspace(one.workspace)}. They stay published.`,
+          ),
+          'lacking',
         ),
       ),
     },
