@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Thallo\Core\Tests\Integration\ThemeBlocksLive;
+namespace Thallo\Core\Tests\Integration\ThemeBlocksUpkeep;
 
+use Thallo\Core\Tests\Integration\ThemeBlocksLive\ChangesOfTheme;
+use Thallo\Core\Tests\Integration\ThemeBlocksLive\GoingLiveTest;
 use Symfony\Component\HttpFoundation\Request;
 use Thallo\Contracts\ThemeBlocks\ThemeBlockOffer;
 use Thallo\Core\Content\Blocks\BlockTypeRepository;

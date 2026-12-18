@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace Thallo\Core\Tests\Integration\ThemeBlocksLive;
+namespace Thallo\Core\Tests\Integration\ThemeBlocksUpkeep;
 
 use Thallo\Contracts\ThemeBlocks\ThemeBlockRepairs;
 use Thallo\Core\Content\Blocks\BlockTypeRepository;

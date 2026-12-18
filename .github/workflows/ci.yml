@@ -115,6 +115,10 @@ env:
   # would hide content. The first came from N, which had reached three minutes with it.
   INTEGRATION_SHARD_O: >-
     tests/Integration/ThemeBlocksLive
+  # A theme's blocks once it is live: which are offered, the repair, and a version left waiting. They left
+  # O (2026-12-18), which had reached three minutes with them.
+  INTEGRATION_SHARD_P: >-
+    tests/Integration/ThemeBlocksUpkeep
 
 # One run per commit (2026-10-09): pushes to dev are tested; a dev -> main PR shows those checks
 # (they are the head commit's), so only a PR from a fork runs here again, and a merge or a tag
@@ -132,7 +136,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [lint-unit, integration-a, integration-b, integration-c, integration-d, integration-e, integration-f, integration-g, integration-h, integration-i, integration-j, integration-k, integration-l, integration-m, integration-n, integration-o, tenancy-harness]
+        shard: [lint-unit, integration-a, integration-b, integration-c, integration-d, integration-e, integration-f, integration-g, integration-h, integration-i, integration-j, integration-k, integration-l, integration-m, integration-n, integration-o, integration-p, tenancy-harness]
 
     services:
       postgres:
@@ -333,6 +337,9 @@ jobs:
               ;;
             integration-o)
               timeout --signal=KILL 900 vendor/bin/phpunit $INTEGRATION_SHARD_O
+              ;;
+            integration-p)
+              timeout --signal=KILL 900 vendor/bin/phpunit $INTEGRATION_SHARD_P
               ;;
             tenancy-harness)
               # The workspace-isolation suites, opt-in elsewhere (THALLO_TENANCY_DEV_LINK=1): real

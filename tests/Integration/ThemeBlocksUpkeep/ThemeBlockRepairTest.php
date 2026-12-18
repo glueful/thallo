@@ -2,8 +2,9 @@
 
 declare(strict_types=1);
 
-namespace Thallo\Core\Tests\Integration\ThemeBlocksLive;
+namespace Thallo\Core\Tests\Integration\ThemeBlocksUpkeep;
 
+use Thallo\Core\Tests\Integration\ThemeBlocksLive\ChangesOfTheme;
 use Glueful\Application;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Console\Tester\CommandTester;
