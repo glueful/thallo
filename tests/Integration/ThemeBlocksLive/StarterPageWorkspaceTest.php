@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\ThemeBlocksLive;
 
+use Glueful\Helpers\Utils;
+use Symfony\Component\HttpFoundation\Request;
 use Thallo\Contracts\Capability\CapabilityRegistry;
 use Thallo\Contracts\ThemeBlocks\StarterPage;
+use Thallo\Contracts\ThemeBlocks\ThemeFolder;
 use Thallo\Contracts\ThemeBlocks\ThemeInEffect;
 use Thallo\Contracts\ThemeBlocks\ThemeParts;
 use Thallo\Core\Content\Blocks\StarterBlockTypeSeeder;
@@ -33,20 +36,19 @@ final class StarterPageWorkspaceTest extends RetrofittedTenantTestCase
         $image = imagecreatetruecolor(2, 2);
         imagepng($image, $this->picture);
         $page = new StarterPage('home', 'Home', 'Pages', '', null, [], [], [
-            ['type' => 'image', 'data' => ['image' => ['theme_asset' => 'a.png']], 'settings' => []],
+            ['type' => 'image', 'data' => ['image' => ['theme_asset' => 'a.png', 'alt' => 'Shop']], 'settings' => []],
         ]);
-        $file = $this->picture;
-        return new class ($page, $file) implements ThemeInEffect {
+        $folder = new class ($page, $this->picture) implements ThemeFolder {
             public function __construct(private StarterPage $page, private string $file)
             {
             }
 
-            public function name(): ?string
+            public function name(): string
             {
                 return 'shop';
             }
 
-            public function parts(): ?ThemeParts
+            public function parts(): ThemeParts
             {
                 return new ThemeParts([], ['home' => $this->page], [], 'd');
             }
@@ -59,6 +61,16 @@ final class StarterPageWorkspaceTest extends RetrofittedTenantTestCase
             public function assetUrl(string $path): ?string
             {
                 return null;
+            }
+        };
+        return new class ($folder) implements ThemeInEffect {
+            public function __construct(private ThemeFolder $folder)
+            {
+            }
+
+            public function now(): ?ThemeFolder
+            {
+                return $this->folder;
             }
         };
     }
@@ -103,6 +115,43 @@ final class StarterPageWorkspaceTest extends RetrofittedTenantTestCase
         }
         self::assertSame(['pagepic00001', 'pagepic00002', 'pagepic00001'], $got);
         self::assertSame(2, $n);
+    }
+
+    public function testTheRealUploadBelongsToTheWorkspaceAndKeepsItsAltText(): void
+    {
+        $pages = new ThemePages(
+            $this->theme(),
+            $this->container()->get(CapabilityRegistry::class),
+            $this->container()->get(FieldValidator::class),
+        );
+        Utils::setContext($this->appContext());
+        $this->container()->get(Request::class)->attributes->set('user', ['uuid' => 'user00000001']);
+        $got = [];
+        try {
+            foreach ([self::$tenantAUuid, self::$tenantBUuid] as $workspace) {
+                $this->runAsTenant($workspace, function () use ($pages, $workspace, &$got): void {
+                    $this->container()->get(StarterBlockTypeSeeder::class)->seedMissing();
+                    $library = new PatternLibrary(
+                        $this->container()->get(\Thallo\Core\Content\Blocks\BlockFactory::class),
+                        themePages: $pages,
+                    );
+                    $page = (new StarterPageInserter($library, $pages, $this->connection(), $this->appContext()))
+                        ->insert('theme:shop:home', true, 'user00000001');
+                    $uuid = (string) $page['blocks'][0]['data']['image'];
+                    self::assertSame('Shop', $this->connection()->table('media_meta')
+                        ->where('blob_uuid', '=', $uuid)->first()['alt_text'] ?? null);
+                    $owner = $this->connection()->getPDO()->prepare(
+                        'SELECT tenant_uuid FROM media_assets WHERE blob_uuid = :blob',
+                    );
+                    $owner->execute(['blob' => $uuid]);
+                    self::assertSame($workspace, $owner->fetchColumn());
+                    $got[] = $uuid;
+                });
+            }
+        } finally {
+            $this->container()->get(Request::class)->attributes->remove('user');
+        }
+        self::assertNotSame($got[0], $got[1]);
     }
 
     public function testAnAlreadyScopedSiteGetsAScopedTableOnUpgrade(): void

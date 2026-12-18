@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Thallo\Core\Tests\Integration\StarterPages;
 
 use Glueful\Helpers\Utils;
+use Glueful\Validation\ValidationException;
 use Psr\Log\AbstractLogger;
+use Thallo\Core\Content\Http\DTOs\Responses\Patterns\StarterPageData;
 use Symfony\Component\HttpFoundation\Request;
 use Thallo\Contracts\Capability\Capability;
 use Thallo\Contracts\Capability\CapabilityAvailability;
@@ -348,16 +350,13 @@ final class StarterPagesTest extends AppTestCase
         }
     }
 
-    public function testWithoutTheRightToUploadItComesWithoutPictures(): void
+    public function testWithUploadsSwitchedOffItComesWithoutPictures(): void
     {
         $slug = 'theme:' . $this->live(self::shop()) . ':home';
         $blobs = $this->activeBlobs();
-        $api = new PatternController(
-            $this->library(),
-            $this->inserter(),
-            $this->appContext(),
-            static fn (Request $request): bool => false,
-        );
+        // The upload route's own rule, beyond being a member of the workspace: uploads are switched on.
+        $off = self::bootAppWithConfigOverride('uploads', ['enabled' => false]);
+        $api = new PatternController($this->library(), $this->inserter(), $off);
         $request = Request::create("/v1/admin/patterns/{$slug}/insert", 'POST');
         $request->attributes->set('user', ['uuid' => self::ADA]);
 
@@ -467,6 +466,9 @@ final class StarterPagesTest extends AppTestCase
             'pages/strange.json' => self::json(self::home(['label' => 'Strange', 'blocks' => [
                 ['type' => 'nosuchblock', 'data' => [], 'settings' => []],
             ], 'placeholders' => []])),
+            'pages/nopic.json' => self::json(self::home(['label' => 'No picture', 'blocks' => [
+                ['type' => 'image', 'data' => ['image' => ['theme_asset' => 'img/gone.png']], 'settings' => []],
+            ], 'placeholders' => []])),
             // A folder copied by hand with a bad file brings no blocks: this page uses Thallo's own.
             'pages/home.json' => self::json(self::home(['blocks' => [
                 ['type' => 'image', 'data' => ['image' => ['theme_asset' => 'img/a.png']], 'settings' => []],
@@ -480,6 +482,7 @@ final class StarterPagesTest extends AppTestCase
         $said = implode("\n", $this->logged);
         self::assertStringContainsString('pages/bad.json', $said);
         self::assertStringContainsString("theme:{$theme}:huge", $said);
+        self::assertStringContainsString('img/gone.png', $said);
         self::assertStringNotContainsString('strange', $said, 'a block the site lacks is no fault of the file');
         $count = count($this->logged);
         $this->offered();
@@ -501,5 +504,73 @@ final class StarterPagesTest extends AppTestCase
             self::assertSame(404, $api->insert($request, $slug)->getStatusCode(), $slug);
         }
         self::assertSame(0, $this->connection()->table('theme_page_images')->count());
+    }
+
+    public function testTwoEditorsAtOnceLeaveOneCopyInTheLibrary(): void
+    {
+        $slug = 'theme:' . $this->live(self::shop()) . ':home';
+        $disk = (string) config($this->appContext(), 'thallo.media_disk', 'local');
+        $blob = function (string $uuid) use ($disk): void {
+            $this->connection()->table('blobs')->insert([
+                'uuid' => $uuid, 'name' => 'a.png', 'mime_type' => 'image/png', 'size' => 1, 'url' => "u/{$uuid}",
+                'storage_type' => $disk, 'visibility' => 'public', 'status' => 'active',
+                'created_by' => 'user00000001', 'created_at' => gmdate('Y-m-d H:i:s'),
+            ]);
+        };
+        $n = 0;
+        // While this editor uploads, another notes a copy of the same picture first.
+        $meanwhile = function (string $file) use ($blob, &$n): string {
+            $mine = sprintf('minepic%05d', ++$n);
+            $blob($mine);
+            $theirs = sprintf('theirpc%05d', $n);
+            $blob($theirs);
+            $this->connection()->table('theme_page_images')->insert([
+                'sha256' => hash_file('sha256', $file), 'blob_uuid' => $theirs, 'created_at' => date('Y-m-d H:i:s'),
+            ]);
+            return $mine;
+        };
+
+        [$red, $blue] = self::pictures($this->insert($slug, inserter: $this->inserter($meanwhile))['blocks']);
+
+        self::assertSame(['theirpc00001', 'theirpc00002'], [$red, $blue]);
+        $status = $this->connection()->getPDO()->prepare('SELECT status FROM blobs WHERE uuid = :uuid');
+        foreach (['minepic00001', 'minepic00002'] as $mine) {
+            $status->execute(['uuid' => $mine]);
+            self::assertSame('deleted', $status->fetchColumn(), 'the other copy is out of the library');
+        }
+        self::assertSame(2, $this->connection()->table('theme_page_images')->count());
+    }
+
+    public function testAPictureTheLibraryRefusesIsNotWorthTryingAgain(): void
+    {
+        $slug = 'theme:' . $this->live(self::shop()) . ':home';
+        $refuses = static fn (): string => throw ValidationException::forField('file', 'File too large.');
+        try {
+            $this->inserter($refuses)->insert($slug, true, self::ADA);
+            self::fail('refused');
+        } catch (StarterPageNotReady $e) {
+            self::assertSame(422, $e->status);
+            self::assertStringNotContainsString('Try again', $e->getMessage());
+            self::assertStringContainsString('img/a.png', $e->getMessage());
+        }
+    }
+
+    public function testTheRouteNeedsTheRightToEditAndTheContainerWiresIt(): void
+    {
+        $route = $this->findRoute('POST', '/v1/admin/patterns/{slug}/insert');
+        self::assertNotNull($route);
+        self::assertContains('content_permission:content.edit', (array) ($route['middleware'] ?? []));
+        $slug = 'theme:' . $this->live(self::shop()) . ':home';
+
+        $request = Request::create("/v1/admin/patterns/{$slug}/insert", 'POST');
+        $request->attributes->set('user', ['uuid' => self::ADA]);
+        $answer = $this->container()->get(PatternController::class)->insert($request, $slug);
+        self::assertSame(200, $answer->getStatusCode(), (string) $answer->getContent());
+        $data = json_decode((string) $answer->getContent(), true)['data'];
+        self::assertDataMatchesDtoShape($data, StarterPageData::class);
+        self::assertNotSame('', self::pictures($data['blocks'])[0]);
+
+        $answer = $this->handle($this->jsonRequest('POST', "/v1/admin/patterns/{$slug}/insert"));
+        self::assertSame(401, $answer->getStatusCode(), 'routed, and asks who it is');
     }
 }

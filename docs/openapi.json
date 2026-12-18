@@ -34438,6 +34438,16 @@
                                                             "drawn_over": {
                                                                 "type": "object",
                                                                 "description": "Part => the stacks of targets it is drawn over on one element, highest first."
+                                                            },
+                                                            "offered": {
+                                                                "type": "boolean"
+                                                            },
+                                                            "theme": {
+                                                                "type": [
+                                                                    "object",
+                                                                    "null"
+                                                                ],
+                                                                "description": "The theme that brought it (`name`, `label`, `changed_here`); null = the site's own."
                                                             }
                                                         }
                                                     }
@@ -35108,6 +35118,16 @@
                                                         "drawn_over": {
                                                             "type": "object",
                                                             "description": "Part => the stacks of targets it is drawn over on one element, highest first."
+                                                        },
+                                                        "offered": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "theme": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "The theme that brought it (`name`, `label`, `changed_here`); null = the site's own."
                                                         }
                                                     }
                                                 }
@@ -35119,6 +35139,122 @@
                                         "message",
                                         "data"
                                     ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/block-types\/theme-warning": {
+            "get": {
+                "operationId": "getV1AdminBlocktypesThemewarning",
+                "summary": "What keeps the live theme from bringing its blocks",
+                "tags": [
+                    "Thallo Admin"
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The conflicts the last repair of this workspace met, each with what it clashes with and how to solve it. Empty when there are none. The admin shows them on every page until they are solved.",
+                "responses": {
+                    "200": {
+                        "description": "{conflicts: [{block, with, why, solve, site}]}; site is false when the fix is in the theme"
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -35381,6 +35517,16 @@
                                                         "drawn_over": {
                                                             "type": "object",
                                                             "description": "Part => the stacks of targets it is drawn over on one element, highest first."
+                                                        },
+                                                        "offered": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "theme": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "The theme that brought it (`name`, `label`, `changed_here`); null = the site's own."
                                                         }
                                                     }
                                                 }
@@ -36144,6 +36290,16 @@
                                                         "drawn_over": {
                                                             "type": "object",
                                                             "description": "Part => the stacks of targets it is drawn over on one element, highest first."
+                                                        },
+                                                        "offered": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "theme": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "The theme that brought it (`name`, `label`, `changed_here`); null = the site's own."
                                                         }
                                                     }
                                                 }
@@ -36577,6 +36733,16 @@
                                                         "drawn_over": {
                                                             "type": "object",
                                                             "description": "Part => the stacks of targets it is drawn over on one element, highest first."
+                                                        },
+                                                        "offered": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "theme": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "The theme that brought it (`name`, `label`, `changed_here`); null = the site's own."
                                                         }
                                                     }
                                                 }
@@ -36978,6 +37144,16 @@
                                                         "drawn_over": {
                                                             "type": "object",
                                                             "description": "Part => the stacks of targets it is drawn over on one element, highest first."
+                                                        },
+                                                        "offered": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "theme": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "The theme that brought it (`name`, `label`, `changed_here`); null = the site's own."
                                                         }
                                                     }
                                                 }
@@ -65223,6 +65399,14 @@
                                                         "null"
                                                     ],
                                                     "description": "What the entry form calls the field (80 characters at most)."
+                                                },
+                                                "default": {
+                                                    "description": "Used when a required field has no value. Omit for no default.",
+                                                    "type": [
+                                                        "string",
+                                                        "number",
+                                                        "boolean"
+                                                    ]
                                                 }
                                             }
                                         }
@@ -67697,6 +67881,14 @@
                                                         "null"
                                                     ],
                                                     "description": "What the entry form calls the field (80 characters at most)."
+                                                },
+                                                "default": {
+                                                    "description": "Used when a required field has no value. Omit for no default.",
+                                                    "type": [
+                                                        "string",
+                                                        "number",
+                                                        "boolean"
+                                                    ]
                                                 }
                                             }
                                         }
@@ -77275,6 +77467,232 @@
                     },
                     "422": {
                         "description": "A `surface` this site has no layout for."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/patterns\/{slug}\/insert": {
+            "post": {
+                "operationId": "postV1AdminPatternsBySlugInsert",
+                "summary": "Get a starter page of the theme, ready to insert",
+                "tags": [
+                    "Thallo Admin"
+                ],
+                "parameters": [
+                    {
+                        "name": "slug",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "For a library entry with `insert` true: the page of the theme in effect, its pictures copied into the media library (once per workspace, by their content) and its blocks checked as a page save checks them. Answers the blocks without ids, the page's `placeholders`, and `without_pictures` when the user may not upload, so the pictures were left out. Makes no entry. When a picture cannot be copied nothing is given, and a second try uses what was copied.",
+                "responses": {
+                    "200": {
+                        "description": "The blocks, their placeholders, and whether the pictures were left out.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "blocks": {
+                                                    "type": "array",
+                                                    "items": {},
+                                                    "description": "Block trees with no ids, each picture a media id: the editor mints ids."
+                                                },
+                                                "placeholders": {
+                                                    "type": "array",
+                                                    "items": {},
+                                                    "description": "What is left for the site to fill in."
+                                                },
+                                                "without_pictures": {
+                                                    "type": "boolean"
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests.",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying.",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            },
+                            "X-RateLimit-Limit": {
+                                "description": "Request quota for the current window.",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            },
+                            "X-RateLimit-Remaining": {
+                                "description": "Requests remaining in the current window.",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            }
+                        },
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "No such page in the library of this workspace."
+                    },
+                    "422": {
+                        "description": "The page would not save on this site; nothing was given."
+                    },
+                    "503": {
+                        "description": "A picture could not be copied; nothing was given. Try again."
                     }
                 }
             }
