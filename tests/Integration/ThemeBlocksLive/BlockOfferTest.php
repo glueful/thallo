@@ -263,4 +263,25 @@ final class BlockOfferTest extends AppTestCase
         self::assertTrue($tile['offered']);
         self::assertSame('shop_tile', $tile['slug']);
     }
+
+    public function testClearingADefaultOfFalseIsAChangeAndOneBlockSaysWhoseItIs(): void
+    {
+        $this->logright(self::TEMPLATE + [
+            'blocks/shop_tile.json' => '{"format":1,"label":"Shop tile","fields":'
+                . '[{"name":"on","type":"boolean","required":true,"default":false}]}',
+        ]);
+        $controller = $this->container()->get(BlockTypeController::class);
+        $shown = json_decode((string) $controller->show(new Request(), 'shop_tile')->getContent(), true);
+        self::assertSame('Logright', $shown['data']['block_type']['theme']['label']);
+        self::assertFalse($shown['data']['block_type']['theme']['changed_here']);
+        self::assertTrue($shown['data']['block_type']['offered']);
+
+        $answer = $controller->update(
+            new UpdateBlockTypeData('Shop tile', schema: [new FieldDefinitionData('on', 'boolean', required: true)]),
+            new Request(),
+            'shop_tile',
+        );
+        $saved = json_decode((string) $answer->getContent(), true)['data']['block_type'];
+        self::assertTrue($saved['theme']['changed_here']);
+    }
 }
