@@ -55,6 +55,16 @@ export interface BlockType {
    * (gradient backgrounds): the server composes the part's gradient over theirs.
    */
   drawn_over?: Record<string, string[][]>
+  /**
+   * The theme that brought the block; null for one the site made. `changed_here`: the site has changed
+   * it since the themes last set it.
+   */
+  theme?: { name: string; label: string; changed_here: boolean } | null
+  /**
+   * False only for a block a theme brought that the theme in effect cannot draw: left out of Add
+   * block, while existing blocks still open. Worked out by the server on every read.
+   */
+  offered?: boolean
 }
 
 export async function fetchBlockTypes(): Promise<BlockType[]> {

@@ -52,7 +52,7 @@ export function groupByCategory(
 }
 
 /**
- * The block types a picker offers: active ones, less the Fields blocks (`layout_only`) unless the
+ * The block types a picker offers: active ones that the theme in effect can draw, less the Fields blocks (`layout_only`) unless the
  * page edits a layout — the server refuses them in an entry, a region or a saved section — and then
  * only the layout surface's own (`palette`) when it names them.
  */
@@ -64,6 +64,7 @@ export function visibleTypes(
   return types.filter(
     (t) =>
       t.active &&
+      t.offered !== false && // a theme's block the theme in effect cannot draw
       (t.flags?.layout_only !== true ||
         (allowLayoutOnly && (palette === null || palette.includes(t.slug)))),
   )

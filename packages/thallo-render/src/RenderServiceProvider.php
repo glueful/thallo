@@ -110,6 +110,8 @@ use Thallo\Render\Themes\ThemeLock;
 use Thallo\Render\Themes\ThemeManagement;
 use Thallo\Render\Themes\ThemeReviews;
 use Thallo\Render\Themes\ThemeUndrawnBlocks;
+use Thallo\Render\Themes\ThemeBlockOffers;
+use Thallo\Contracts\ThemeBlocks\ThemeBlockOffer;
 use Thallo\Render\Themes\ThemeUploads;
 use Thallo\Render\Themes\ThemeUsage;
 use Thallo\Render\Http\Controllers\TemplatesAdminController;
@@ -334,6 +336,10 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             UndrawnBlocks::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeUndrawnBlocks'],
+            ],
+            ThemeBlockOffer::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeBlockOffer'],
             ],
             PartLimits::class => [
                 'shared' => true,
@@ -773,6 +779,15 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ThemeUsage::class),
             $container->get(ThemeResolver::class),
             $container->get(BlockTemplates::class),
+        );
+    }
+
+    public static function makeThemeBlockOffer(ContainerInterface $container): ThemeBlockOffer
+    {
+        return new ThemeBlockOffers(
+            self::makeUndrawnBlocks($container),
+            $container->get(ThemeResolver::class),
+            self::workspace($container, 'the block types it offers'),
         );
     }
 

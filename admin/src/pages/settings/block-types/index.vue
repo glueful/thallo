@@ -116,12 +116,24 @@ async function toggleActive(slug: string, active: boolean) {
                   <p class="truncate text-sm font-medium text-default">{{ t.label }}</p>
                   <p class="truncate font-mono text-xs text-muted">{{ t.slug }}</p>
                 </div>
+                <p
+                  v-if="t.theme"
+                  class="text-xs text-muted"
+                  :data-test="`block-type-theme-${t.slug}`"
+                >
+                  From the theme “{{ t.theme.label }}”<template v-if="t.theme.changed_here"
+                    >&ensp;·&ensp;<span class="text-default">Changed here</span></template
+                  >
+                </p>
                 <p v-if="t.description" class="line-clamp-2 text-xs text-muted">
                   {{ t.description }}
                 </p>
                 <div class="mt-auto flex items-center gap-1.5 pt-1">
                   <UBadge v-if="!t.active" size="xs" color="warning" variant="subtle"
                     >inactive</UBadge
+                  >
+                  <UBadge v-if="t.offered === false" size="xs" color="neutral" variant="subtle"
+                    >Not in Add block</UBadge
                   >
                   <UButton
                     class="ms-auto"

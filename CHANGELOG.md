@@ -8,6 +8,11 @@ as the next release, never a mutated tag.
 ## [Unreleased]
 
 ### Added
+- **A theme's blocks are offered while the theme can show them.** After a switch to a theme that
+  has no template for a block the old theme brought, Add block leaves it out. Switching back, or
+  adding a template in the Theme editor, offers it again. Nothing is saved for this, and blocks
+  already on your pages still open. A block you made yourself is always offered. Settings › Block
+  types says which theme a block is from, and **Changed here** once you have edited it.
 - **Themes bring their blocks when they go live.** Choosing a theme saves its blocks with
   your choice. Installing, replacing or restoring a live theme updates all active workspaces
   that use it in one step. A conflict in any workspace stops the change for all of them.
