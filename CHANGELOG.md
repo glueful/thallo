@@ -15,6 +15,12 @@ as the next release, never a mutated tag.
   page comes without its pictures, and the editor says so. Replacing or deleting the theme leaves
   pages you made from it, and their pictures, as they are. A page that needs a feature you have
   switched off appears when you switch it on.
+- **After choosing a starter page, the editor lists what is left to fill in.** A theme's page can
+  leave places for your own links, pictures, products and the like. The list shows each one and takes
+  you to its block and field, wherever you have moved the block since. Each is marked done once you
+  give it a value of your own. The list is not saved: it goes when you leave the page. A required field left empty
+  still stops the page from being published, and says which one. The library shows the theme's own
+  picture of each page.
 - **A new version of a theme updates its blocks and keeps what was entered.** Replace and Restore
   previous now say, block by block, which blocks are new, which change and how, which fields the site
   migrated away, and which published pages lack a field that is now required. A version whose block

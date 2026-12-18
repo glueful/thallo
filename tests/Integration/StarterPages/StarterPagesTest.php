@@ -367,8 +367,32 @@ final class StarterPagesTest extends AppTestCase
         self::assertTrue($page['without_pictures']);
         self::assertSame(['', '', ''], self::pictures($page['blocks']));
         self::assertSame('Welcome', $page['blocks'][0]['data']['text']);
+        // A block with nothing left but its picture still answers its fields as an object, at every depth.
+        $raw = json_decode((string) $answer->getContent())->data->blocks;
+        self::assertInstanceOf(\stdClass::class, $raw[3]->data);
+        self::assertInstanceOf(\stdClass::class, $raw[1]->data->inner[0]->data);
         self::assertSame($blobs, $this->activeBlobs());
         self::assertSame(0, $this->connection()->table('theme_page_images')->count());
+    }
+
+    public function testAPageWithARequiredFieldLeftEmptyIsSavedButNotPublishedAndNamesTheField(): void
+    {
+        $slug = 'theme:' . $this->live(self::shop()) . ':home';
+        $off = self::bootAppWithConfigOverride('uploads', ['enabled' => false]);
+        $request = Request::create("/v1/admin/patterns/{$slug}/insert", 'POST');
+        $request->attributes->set('user', ['uuid' => self::ADA]);
+        $answer = (new PatternController($this->library(), $this->inserter(), $off))->insert($request, $slug);
+        // An image's picture is required: without it, each image block is a placeholder still to fill.
+        $blocks = PatternLibrary::withIds(json_decode((string) $answer->getContent(), true)['data']['blocks']);
+        [$entry] = $this->entry();
+        $this->saveBody($entry, $blocks, 'Page');
+        try {
+            $this->publisher()->publish($entry, 'en', self::USER);
+            self::fail('published with a required picture missing');
+        } catch (\Thallo\Core\Content\Validation\ValidationException $e) {
+            self::assertArrayHasKey('body.1.inner.0.image', $e->errors(), json_encode($e->errors()));
+        }
+        self::assertEmpty($this->publishedVersionUuid($entry), "nothing was published");
     }
 
     public function testAFullDiskInsertsNothingAndTheNextTryUsesWhatWasCopied(): void

@@ -247,6 +247,90 @@ $post = static fn (string $path): Request => Request::create($path, 'POST', [], 
 $json('content-types', (string) $container->get(ContentTypeController::class)->index($get('/x'))->getContent());
 $json('block-types', (string) $container->get(BlockTypeController::class)->index($get('/x'))->getContent());
 $json('patterns', (string) $container->get(\Thallo\Core\Content\Http\Controllers\PatternController::class)->index(Request::create('/x'))->getContent());
+
+// A theme's starter page (pattern-library.spec.ts): the library and the insert answer as the server
+// gives them while a theme with one page is in effect. The theme stands in for an installed one —
+// the page uses Thallo's own blocks, so nothing is installed or written — and the editor may not
+// upload, so the answer comes without its picture (copying is proved in tests/Integration/StarterPages).
+(static function () use ($container, $json, $out): void {
+    $picture = $out . '/theme-assets/hero.png';
+    @mkdir(dirname($picture), 0777, true);
+    $image = imagecreatetruecolor(120, 160);
+    imagefill($image, 0, 0, (int) imagecolorallocate($image, 40, 90, 160));
+    imagepng($image, $picture);
+    $page = new \Thallo\Contracts\ThemeBlocks\StarterPage('home', 'Shop home', 'Shop', 'A home for a shop.', 'hero.png', [], [
+        ['at' => [1, 'data', 'url'], 'kind' => 'link', 'label' => 'Where “Shop now” goes'],
+        ['at' => [2, 'data', 'image'], 'kind' => 'image', 'label' => 'The shop front'],
+    ], [
+        ['type' => 'heading', 'data' => ['text' => 'Welcome to the shop'], 'settings' => []],
+        ['type' => 'button', 'data' => ['label' => 'Shop now', 'url' => '#'], 'settings' => []],
+        ['type' => 'image', 'data' => ['image' => ['theme_asset' => 'hero.png', 'alt' => 'The shop front']], 'settings' => []],
+    ]);
+    $folder = new class ($page, $picture) implements \Thallo\Contracts\ThemeBlocks\ThemeFolder {
+        public function __construct(private \Thallo\Contracts\ThemeBlocks\StarterPage $page, private string $file)
+        {
+        }
+
+        public function name(): string
+        {
+            return 'e2e-shop';
+        }
+
+        public function parts(): \Thallo\Contracts\ThemeBlocks\ThemeParts
+        {
+            return new \Thallo\Contracts\ThemeBlocks\ThemeParts([], ['home' => $this->page], [], 'e2e');
+        }
+
+        public function asset(string $path): ?string
+        {
+            return $path === 'hero.png' ? $this->file : null;
+        }
+
+        public function assetUrl(string $path): ?string
+        {
+            return '/theme-assets/' . rawurlencode($path) . '?t=e2e-shop';
+        }
+    };
+    $pages = new \Thallo\Core\Content\Patterns\ThemePages(
+        new class ($folder) implements \Thallo\Contracts\ThemeBlocks\ThemeInEffect {
+            public function __construct(private \Thallo\Contracts\ThemeBlocks\ThemeFolder $folder)
+            {
+            }
+
+            public function now(): ?\Thallo\Contracts\ThemeBlocks\ThemeFolder
+            {
+                return $this->folder;
+            }
+        },
+        $container->get(\Thallo\Contracts\Capability\CapabilityRegistry::class),
+        $container->get(\Thallo\Core\Content\Validation\FieldValidator::class),
+    );
+    $context = TestApplication::instance()->getContext();
+    $library = new \Thallo\Core\Content\Patterns\PatternLibrary(
+        $container->get(\Thallo\Core\Content\Blocks\BlockFactory::class),
+        themePages: $pages,
+    );
+    $api = new \Thallo\Core\Content\Http\Controllers\PatternController(
+        $library,
+        new \Thallo\Core\Content\Patterns\StarterPageInserter(
+            $library,
+            $pages,
+            $container->get(Glueful\Database\Connection::class),
+            $context,
+        ),
+        $context,
+        static fn (): bool => false,
+    );
+    $json('patterns-starter', (string) $api->index(Request::create('/x'))->getContent());
+    $ask = Request::create('/x', 'POST');
+    $ask->attributes->set('user', ['uuid' => 'user00000001']);
+    $answer = $api->insert($ask, 'theme:e2e-shop:home');
+    if ($answer->getStatusCode() !== 200) {
+        fwrite(STDERR, 'starter page insert: ' . $answer->getContent() . "\n");
+        exit(1);
+    }
+    $json('starter-page-insert', (string) $answer->getContent());
+})();
 $json('draft', (string) $container->get(EntryController::class)->getDraft($get('/x'), $entryUuid, 'en')->getContent());
 $json('style-schema', (string) $container->get(StyleSchemaController::class)->show()->getContent());
 $json('style-classes', (string) $container->get(StyleClassController::class)->index($get('/x'))->getContent());

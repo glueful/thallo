@@ -80,6 +80,12 @@ export interface World {
    * (api/patterns-commerce-off.json), so no shop section or template is in it.
    */
   commerceOff?: boolean
+  /**
+   * A theme with a starter page is in effect: the library and the page's insert answer are the
+   * server's own (api/patterns-starter.json, api/starter-page-insert.json), and the card's picture
+   * is the theme's (theme-assets/hero.png). `insertFails` answers the insert as a copy that failed.
+   */
+  starterPage?: { insertFails?: boolean }
   /** The page holds a block that the theme has no template for, of a block type of its own (undrawn/). */
   undrawn?: boolean
   /** An accepted apply answers with these fragments (null, the default: none — the stage refreshes). */
@@ -159,6 +165,14 @@ export async function routeWorld(page: Page, world: World = {}): Promise<Recorde
       'text/javascript',
     ),
   )
+  // The starter page's own picture (its card in the library), as /theme-assets serves it.
+  await page.route('**/theme-assets/hero.png*', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: readFileSync(resolve(FIXTURES, 'theme-assets/hero.png')),
+    }),
+  )
   await page.route('**/_thallo/runtime/runtime.js*', (route) =>
     text(route, repoFile('packages/thallo-render/runtime/runtime.js'), 'text/javascript'),
   )
@@ -192,8 +206,28 @@ export async function routeWorld(page: Page, world: World = {}): Promise<Recorde
         return json(route, fixture('api/patterns-layout-entry-post.json'))
       return json(
         route,
-        fixture(world.commerceOff ? 'api/patterns-commerce-off.json' : 'api/patterns.json'),
+        fixture(
+          world.starterPage
+            ? 'api/patterns-starter.json'
+            : world.commerceOff
+              ? 'api/patterns-commerce-off.json'
+              : 'api/patterns.json',
+        ),
       )
+    }
+    if (method === 'POST' && /^\/patterns\/[^/]+\/insert$/.test(path) && world.starterPage) {
+      if (world.starterPage.insertFails)
+        return json(
+          route,
+          JSON.stringify({
+            success: false,
+            message:
+              'The picture hero.png could not be copied into the media library. Nothing was inserted. Try again; pictures copied already are used again.',
+            error: { code: 503 },
+          }),
+          503,
+        )
+      return json(route, fixture('api/starter-page-insert.json'))
     }
     if (method === 'GET' && path === '/render/style-schema') {
       if (world.schemaPalette === undefined) return json(route, fixture('api/style-schema.json'))

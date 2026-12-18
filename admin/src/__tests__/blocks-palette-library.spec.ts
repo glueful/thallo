@@ -134,4 +134,39 @@ describe('the section and page library in the Blocks tab', () => {
     expect(card.find('img').exists()).toBe(false)
     expect(card.find('[data-test="pattern-thumb-missing"]').exists()).toBe(true)
   })
+
+  // A theme's starter page shows the theme's own picture; without one, a plain card — never a
+  // thumbnail the admin does not ship for it.
+  it('a theme’s starter page shows its preview, or a plain card', async () => {
+    const theme = (slug: string, preview: string | null) => ({
+      ...pattern(slug, 'page', 'Pages', slug),
+      insert: true,
+      placeholders: [],
+      preview,
+    })
+    const w = mountPalette({
+      patterns: [
+        theme('theme:shop:home', '/theme-assets/img%2Fhome.png?t=shop'),
+        theme('theme:shop:about', null),
+      ],
+    })
+    await view(w, 'pages').trigger('click')
+    const home = w.find('[data-test="pattern-card-theme:shop:home"]')
+    expect(home.find('img').attributes('src')).toBe('/theme-assets/img%2Fhome.png?t=shop')
+    const about = w.find('[data-test="pattern-card-theme:shop:about"]')
+    expect(about.find('img').exists()).toBe(false)
+    expect(about.find('[data-test="pattern-thumb-missing"]').exists()).toBe(true)
+    await home.find('img').trigger('error')
+    expect(home.find('[data-test="pattern-thumb-missing"]').exists()).toBe(true)
+  })
+
+  it('a page being prepared says so on its card, and no other page starts meanwhile', async () => {
+    const w = mountPalette({ pageInserting: 'page-landing' })
+    await view(w, 'pages').trigger('click')
+    const card = w.find('[data-test="pattern-card-page-landing"]')
+    expect(card.attributes('aria-busy')).toBe('true')
+    expect(card.find('[data-test="pattern-inserting"]').attributes('role')).toBe('status')
+    click(card.element, 1)
+    expect(w.emitted('insert-page')).toBeUndefined()
+  })
 })

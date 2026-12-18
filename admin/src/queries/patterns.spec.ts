@@ -1,6 +1,11 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+
+const clientPost = vi.hoisted(() => vi.fn())
+vi.mock('@/api/client', () => ({ client: { POST: clientPost } }))
+
 import {
   belongsIn,
+  insertStarterPage,
   instantiate,
   isPatternKey,
   patternKey,
@@ -117,5 +122,35 @@ describe('a pattern’s picture (sections and templates design §6)', () => {
     expect(version).toMatch(/^[0-9a-f]{8}$/)
     expect(patternThumbnail('faq')).toMatch(new RegExp(`pattern-thumbs/faq\\.jpg\\?v=${version}$`))
     expect(patternThumbnailSize('faq')).toEqual([width, height])
+  })
+})
+
+// A theme's starter page is asked for, not inserted as listed: the server copies its pictures first.
+describe('insertStarterPage', () => {
+  it('asks the server for the page by its slug and hands over what it answers', async () => {
+    const blocks = [{ type: 'image', data: { image: 'blobpic00001' }, settings: {} }]
+    const placeholders = [{ at: [0, 'data', 'image'], kind: 'image', label: 'Hero' }]
+    clientPost.mockResolvedValueOnce({
+      data: { success: true, data: { blocks, placeholders, without_pictures: false } },
+      error: undefined,
+      response: new Response(null, { status: 200 }),
+    })
+    const page = await insertStarterPage('theme:shop:home')
+    expect(clientPost).toHaveBeenLastCalledWith('/patterns/{slug}/insert', {
+      params: { path: { slug: 'theme:shop:home' } },
+    })
+    expect(page).toEqual({ blocks, placeholders, without_pictures: false })
+  })
+
+  it('a page that could not be copied is an error that says why', async () => {
+    clientPost.mockResolvedValueOnce({
+      data: undefined,
+      error: { success: false, message: 'The picture img/a.png could not be copied.' },
+      response: new Response(null, { status: 503 }),
+    })
+    await expect(insertStarterPage('theme:shop:home')).rejects.toMatchObject({
+      status: 503,
+      message: 'The picture img/a.png could not be copied.',
+    })
   })
 })

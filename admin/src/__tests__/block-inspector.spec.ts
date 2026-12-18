@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { ref } from 'vue'
 import type { BlockType } from '@/queries/blockTypes'
 import type { StyleSchemaResult } from '@/queries/styleSchema'
@@ -418,6 +418,30 @@ describe('BlockInspector', () => {
     expect(w.find('[data-test="block-inspector-title"]').text()).toBe('heading')
     const tabs = w.findAll('[role="tab"]').map((t) => t.text())
     expect(tabs).toEqual(['Content', 'Style', 'Advanced'])
+  })
+
+  // A starter page's placeholder takes the author to its field: the Content tab, the field in view.
+  it('a field to go to opens the Content tab and focuses that field', async () => {
+    const block = { id: 'h', type: 'heading', data: { text: '' }, settings: {} }
+    const w = mount(BlockInspector, {
+      props: { block, blockType: heading, schema, classes: [], activeBreakpoint: 'base' },
+      attachTo: document.body,
+    })
+    const selectedTab = () => w.get('[role="tab"][aria-selected="true"]').text()
+    const style = w.findAll('[role="tab"]').find((t) => t.text() === 'Style')!
+    await style.trigger('mousedown')
+    await style.trigger('click')
+    await flushPromises()
+    expect(selectedTab()).toBe('Style')
+    await w.setProps({ focusField: { block: 'other', field: 'text', n: 1 } })
+    await flushPromises()
+    expect(document.activeElement?.closest('[data-block-field]')).toBeNull()
+    await w.setProps({ focusField: { block: 'h', field: 'text', n: 2 } })
+    await flushPromises()
+    expect(selectedTab()).toBe('Content')
+    const row = w.get('[data-block-field="text"]')
+    expect(row.element.contains(document.activeElement)).toBe(true)
+    w.unmount()
   })
 })
 
