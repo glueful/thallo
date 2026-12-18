@@ -97,9 +97,11 @@ final class ThemeRecordsTest extends TestCase
         $statement->method('fetchColumn')->willReturn(false);
         $pdo = $this->createStub(\PDO::class);
         $pdo->method('prepare')->willReturn($statement);
+        $db = $this->createStub(Connection::class);
+        $db->method('hasActiveTransaction')->willReturn(true);
         $waiting = new WaitingVersions(
             $this->themes,
-            $this->createStub(Connection::class),
+            $db,
             $this->createStub(ThemeChangeLock::class),
             static fn () => $pdo,
         );

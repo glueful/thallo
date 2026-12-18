@@ -77,7 +77,7 @@ final class ThemePartsCheck
      * @param list<string> $templates
      * @return array{ThemeParts,list<ThemeProblem>,list<array{file:string,line:int,what:string}>,array<string,bool>}
      */
-    public function inspect(string $dir, array $templates, ?CheckTime $time): array
+    public function inspect(string $dir, array $templates, ?CheckTime $time, ?string $theme = null): array
     {
         $parts = $this->reader->read($dir);
         $found = $scripts = $pictures = $needs = [];
@@ -89,7 +89,7 @@ final class ThemePartsCheck
             if (!preg_match('~^templates/blocks/([a-z][a-z0-9_-]*)\.twig$~D', $path, $match)) {
                 continue;
             }
-            $reserved ??= array_flip($this->registry->reservedSlugs());
+            $reserved ??= array_flip($this->registry->reservedSlugs($theme));
             if (!isset($parts->blocks[$match[1]]) && !isset($reserved[$match[1]])) {
                 $found[] = new ThemeProblem($path, 1, 'draws a block this theme does not bring. '
                     . 'Another site has to make it by hand.', false);
@@ -99,7 +99,7 @@ final class ThemePartsCheck
             $time?->look();
             $file = "blocks/{$slug}.json";
             $view = "templates/blocks/{$slug}.twig";
-            $reserved ??= array_flip($this->registry->reservedSlugs());
+            $reserved ??= array_flip($this->registry->reservedSlugs($theme));
             if (isset($reserved[$slug])) {
                 $found[] = new ThemeProblem($file, 1, "The name {$slug} is reserved by Thallo or an installed pack.");
             } elseif (!preg_match('/^[a-z][a-z0-9]*[_-][a-z0-9]/', $slug)) {

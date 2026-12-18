@@ -31,6 +31,12 @@ final class RecordingThemeBlockRepairs implements ThemeBlockRepairs
         return [];
     }
 
+    public function everywhereIfChanged(): array
+    {
+        $this->calls[] = 'everywhereIfChanged';
+        return [];
+    }
+
     public function ifChanged(): RepairResult
     {
         $this->calls[] = 'ifChanged';

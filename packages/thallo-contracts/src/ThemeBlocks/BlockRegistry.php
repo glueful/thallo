@@ -28,8 +28,14 @@ interface BlockRegistry
      */
     public function assertFields(array $fields): array;
 
-    /** @return list<string> Built-in and installed pack names, including switched-off packs. */
-    public function reservedSlugs(): array;
+    /**
+     * Built-in and installed pack names, including switched-off packs. Given a theme, those it already brought to
+     * this workspace are left out: a pack that came later with the name leaves the stored block as it is, and the
+     * theme keeps its other blocks (the doctor names the clash).
+     *
+     * @return list<string>
+     */
+    public function reservedSlugs(?string $theme = null): array;
 
     /**
      * Validate each page against one snapshot of the types another site would have.

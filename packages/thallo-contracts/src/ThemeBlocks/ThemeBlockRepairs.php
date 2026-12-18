@@ -27,6 +27,14 @@ interface ThemeBlockRepairs
     public function everywhere(?string $theme = null, bool $restoreDeleted = false, bool $dryRun = false): array;
 
     /**
+     * Every active workspace, as {@see ifChanged()} would, but looking again at least once an hour. For the schedule:
+     * a theme check for every workspace every few minutes would keep the theme lock busy for nothing.
+     *
+     * @return array<string,RepairResult> by workspace uuid
+     */
+    public function everywhereIfChanged(): array;
+
+    /**
      * The workspace in context, only if its theme or the theme's files changed since the last repair, or it left a
      * conflict, or a minute has passed since it could not finish (busy, failed, waiting for a migration): otherwise
      * one cached read and no query.

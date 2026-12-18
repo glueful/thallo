@@ -84,4 +84,30 @@ describe('ThemeBlockWarning', () => {
     await flushPromises()
     expect(wrapper.find('[data-test="theme-block-warning"]').exists()).toBe(false)
   })
+
+  it('with nothing to warn of, asks again on a page change at most once a minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      authFetch.mockResolvedValue({ data: { conflicts: [] } })
+      const { router } = await mountAt()
+      await router.push('/appearance')
+      await flushPromises()
+      expect(authFetch).toHaveBeenCalledTimes(1)
+      vi.setSystemTime(Date.now() + 61_000)
+      await router.push('/settings/block-types')
+      await flushPromises()
+      expect(authFetch).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows two conflicts of one block both', async () => {
+    const second = { ...conflict, why: 'Its field image is required here.' }
+    authFetch.mockResolvedValue({ data: { conflicts: [conflict, second] } })
+    const { wrapper } = await mountAt()
+    const lines = wrapper.findAll('[data-test="theme-block-conflict"]').map((p) => p.text())
+    expect(lines).toHaveLength(2)
+    expect(lines[1]).toContain(second.why)
+  })
 })

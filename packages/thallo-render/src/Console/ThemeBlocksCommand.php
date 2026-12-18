@@ -52,7 +52,9 @@ final class ThemeBlocksCommand extends BaseCommand
             foreach (self::lines($result, $dryRun) as $line) {
                 $output->writeln("{$where}: " . ThemeText::plain($line));
             }
-            $failed = $failed || $result->conflicts !== [] || $result->skipped === 'failed';
+            // Busy and waiting are not done either: a deploy script must not take them for done.
+            $failed = $failed || $result->conflicts !== [] || $result->waiting
+                || in_array($result->skipped, ['failed', 'busy'], true);
         }
         return $failed ? self::FAILURE : self::SUCCESS;
     }

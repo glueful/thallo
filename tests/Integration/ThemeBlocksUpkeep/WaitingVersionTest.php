@@ -206,6 +206,39 @@ final class WaitingVersionTest extends AppTestCase
         });
     }
 
+    public function testALeftNoteIsReadOnTheSitesOwnConnectionOutsideATransaction(): void
+    {
+        $old = $this->installed();
+        $new = $old->replacedBy($this->version($old->name));
+        $note = WaitingVersion::fromRecord($new, true);
+        $opened = 0;
+        $db = $this->connection();
+        $waiting = new WaitingVersions(
+            $this->themesDir(),
+            $db,
+            $this->container()->get(ThemeChangeLock::class),
+            static function () use (&$opened, $db): \PDO {
+                $opened++;
+                return $db->newPdo();
+            },
+        );
+        self::assertFalse($waiting->isConfirmed($note->id));
+        $db->table('theme_confirmations')->insert([
+            'uuid' => $note->id,
+            'theme' => $note->theme,
+            'version' => $note->version,
+            'confirmed_at' => gmdate('Y-m-d H:i:s'),
+        ]);
+        self::assertTrue($waiting->isConfirmed($note->id));
+        // A crash can leave the note for every request until the next exclusive holder: no second connection each.
+        self::assertSame(0, $opened);
+        $db->transaction(function () use ($waiting, $note): void {
+            self::assertTrue($waiting->isConfirmed($note->id));
+        });
+        self::assertSame(1, $opened);
+        $db->table('theme_confirmations')->where('uuid', '=', $note->id)->delete();
+    }
+
     public function testGalleryShowsRestoreAfterTheFirstReplaceCommitsBeforeSettlement(): void
     {
         $first = $this->installed();

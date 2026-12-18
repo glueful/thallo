@@ -37,10 +37,16 @@ final class WaitingVersions implements ThemeVersionConfirmation
         ]);
     }
 
-    /** A separate connection cannot see our own uncommitted confirmation. */
+    /**
+     * Inside a transaction, a separate connection cannot see our own uncommitted confirmation. Outside one, the
+     * site's connection answers: a note left by a crash must not cost every request a second connection.
+     */
     public function isConfirmed(string $id): ?bool
     {
         try {
+            if (!$this->db->hasActiveTransaction()) {
+                return $this->db->table('theme_confirmations')->where('uuid', '=', $id)->first() !== null;
+            }
             $pdo = $this->open === null ? $this->db->newPdo() : ($this->open)();
             $pdo->setAttribute(\PDO::ATTR_EMULATE_PREPARES, true);
             $query = $pdo->prepare('SELECT EXISTS (SELECT 1 FROM theme_confirmations WHERE uuid = ?)');

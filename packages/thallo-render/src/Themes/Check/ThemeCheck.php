@@ -151,7 +151,8 @@ final class ThemeCheck implements ThemePartsStatus
             }
         }
         // By place and message: the linter and the graph both report a target that is not constant.
-        [$parts, $found, $pageScripts, $needs] = $this->parts?->inspect($dir, $templates, $time) ?? [null, [], [], []];
+        [$parts, $found, $pageScripts, $needs] = $this->parts?->inspect($dir, $templates, $time, $name)
+            ?? [null, [], [], []];
         $omit = array_filter($found, static fn (ThemeProblem $p): bool => $p->refuses) !== [];
         $definitions = [];
         foreach ($parts->blocks ?? [] as $slug => $block) {

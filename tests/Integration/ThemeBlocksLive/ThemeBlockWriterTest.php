@@ -351,5 +351,26 @@ final class ThemeBlockWriterTest extends AppTestCase
         $check = $app->get(UndrawnBlocksCheck::class)->run();
         self::assertSame(Check::WARN, $check->status);
         self::assertStringContainsString('tile', $check->message);
+        // The theme that brought it keeps working: its other blocks, a repair and an update plan as before,
+        // and its own tile is left as it is. A theme meeting the slug for the first time is refused.
+        $registry = $app->get(BlockRegistry::class);
+        self::assertContains('tile', $registry->reservedSlugs());
+        self::assertNotContains('tile', $registry->reservedSlugs('ALPHA'), 'what alpha brought here, its check allows');
+        self::assertContains('tile', $registry->reservedSlugs('beta'));
+        $more = new ThemeParts([
+            'tile' => new BlockDefinition('tile', 'Tile', [self::TITLE, self::EXTRA]),
+            'alpha_note' => new BlockDefinition('alpha_note', 'Note', [self::TITLE]),
+        ], [], [], 'digest');
+        $plan = $registry->plan('alpha', $more, false);
+        self::assertSame([], $plan['conflicts']);
+        self::assertSame(['alpha_note'], array_map(static fn ($p) => $p->stored->slug, $plan['plans']));
+        $app->get(\Glueful\Database\Connection::class)->transaction(fn () => $registry->write('alpha', $more, $plan));
+        $this->types->resetSchemaMemo();
+        self::assertSame($before, $this->types->findBySlug('tile'));
+        self::assertNotNull($this->types->findBySlug('alpha_note'));
+        self::assertSame(['tile'], array_map(
+            static fn ($c) => $c->block,
+            $registry->plan('beta', self::parts(), false)['conflicts'],
+        ));
     }
 }

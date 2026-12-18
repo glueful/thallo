@@ -29,6 +29,14 @@ final class ThemeBlockRepairsFactoryTest extends TestCase
         $repairs = CoreServiceProvider::makeThemeBlockRepairs($this->container(static fn (string $id): bool => true));
 
         self::assertInstanceOf(NoThemeBlockRepairs::class, $repairs);
+        // It never throws, but it says why where somebody looks: provision, the schedule's log and the doctor.
+        self::assertSame('unchanged', $repairs->ifChanged()->skipped);
+        self::assertSame([], $repairs->conflicts());
+        foreach ([$repairs->everywhere(), $repairs->everywhereIfChanged(), $repairs->statusEverywhere()] as $found) {
+            $only = array_values($found)[0] ?? null;
+            self::assertSame('failed', $only?->skipped);
+            self::assertStringContainsString('Encryption key not configured.', (string) $only->error);
+        }
     }
 
     /** @param \Closure(string): bool $has */
