@@ -7,6 +7,7 @@ import { useMe } from '@/queries/account'
 import { autoCollapseSidebar } from '../navigation/sidebarAutoCollapse'
 import CapabilityErrorPanel from '@/components/CapabilityErrorPanel.vue'
 import WorkspaceNotices from '@/components/WorkspaceNotices.vue'
+import ThemeBlockWarning from '@/components/ThemeBlockWarning.vue'
 import { useCapabilitiesStore } from '@/stores/capabilities'
 import { useContentTypes } from '@/queries/contentTypes'
 import { useUnreadCount } from '@/queries/formSubmissions'
@@ -198,6 +199,7 @@ const utilityItems = computed(() =>
       class="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden bg-white rounded-2xl m-3 ring ring-default dark:bg-default"
     >
       <WorkspaceNotices />
+      <ThemeBlockWarning />
       <CapabilityErrorPanel v-if="capabilityBlocked" :retrying="retryingCaps" @retry="retryCaps" />
       <RouterView v-else />
     </div>

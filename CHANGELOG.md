@@ -17,9 +17,16 @@ as the next release, never a mutated tag.
   your choice. Installing, replacing or restoring a live theme updates all active workspaces
   that use it in one step. A conflict in any workspace stops the change for all of them.
   The review names conflicting blocks and any inactive workspaces that will be skipped.
+- **A theme that goes live without a save brings its blocks too.** After a change of
+  `RENDER_THEME`, a deploy that changes a theme's files, or a workspace that is new or active
+  again, the theme's missing blocks are added by provision, by a task every five minutes, or when
+  Settings › Block types opens. `php glueful render:theme:blocks <name>` does it now, and
+  `--dry-run` shows what it would change. A block you deleted stays deleted, and a field a block
+  migration renamed stays renamed. A block that clashes with one you made changes nothing: a
+  warning stays at the top of every admin page for whoever can solve it, and the doctor names it.
 - **Theme changes can wait for their blocks.** Visitors keep seeing the old theme until the
   database confirms the change. The doctor reports a missing confirmed version or a change
-  still waiting after five minutes. If a previous change cannot be checked, Appearance
+  still waiting after 15 minutes. If a previous change cannot be checked, Appearance
   explains why it could not save and leaves all settings unchanged. If you switch back to
   an older release and change a theme, an earlier pending change cannot undo your choice.
   A change still being saved keeps its files even if the process that started it stops.

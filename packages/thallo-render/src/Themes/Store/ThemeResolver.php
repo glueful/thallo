@@ -308,8 +308,9 @@ final class ThemeResolver
                 $record = $this->view($name);
                 if ($record?->revision === $note->revision && $this->isCurrentGone($record)) {
                     $warnings[] = "Theme {$name} is missing its confirmed version {$note->version}.";
-                } elseif (time() - $note->since >= 300) {
-                    $warnings[] = "Theme {$name} version {$note->version} has been waiting for at least five minutes.";
+                } elseif (time() - $note->since >= 900) {
+                    // The schedule settles one every five minutes: this one it could not.
+                    $warnings[] = "Theme {$name} version {$note->version} has been waiting for more than 15 minutes.";
                 }
             } catch (ThemeConfigError $e) {
                 $warnings[] = $e->getMessage();

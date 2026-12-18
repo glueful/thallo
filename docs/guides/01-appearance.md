@@ -64,6 +64,12 @@ yourself.
 Run `php glueful thallo:doctor` after one of these: its row `undrawn-blocks` names the blocks that the theme
 cannot show, and in how many places.
 
+**A theme that goes live without a save still brings its blocks.** After a change of `RENDER_THEME`
+or of a theme's files, the blocks it brings are added within five minutes, or when you next open
+Settings › Block types. If one of them clashes with a block you made, nothing is changed and a warning
+stays at the top of every admin page until you change or delete your block in Settings › Block types,
+or choose another theme here.
+
 In the [Design view](../concepts/03-design-view.md) such a block is a box that says, for example,
 **Testimonial: the current theme cannot show this block**. Visitors do not see the box. Select it to edit
 its fields, to move it or to delete it, as you would any other block. Blocks inside it are not on the

@@ -34,6 +34,7 @@ set it to `false` and the job is never registered.
 | `search_reconcile` | `* * * * *` | Builds search index kinds with an outstanding rebuild request; does nothing while Search is off | always registered |
 | `docs_sync_recover` | `*/5 * * * *` | Picks up a Documentation from GitHub sync whose worker died, within its five attempts | registered by `thallo:provision` in the scheduler's database store |
 | `docs_sync_prune` | `17 3 * * *` | Deletes docs syncs past `import_export.retention_days` (the last sync stays) and archives a day old | registered by `thallo:provision` in the scheduler's database store |
+| `theme_blocks` | `*/5 * * * *` | Adds the blocks a live theme brings to each active workspace that has it live without a save (`RENDER_THEME`, a deploy, a workspace new or back), and settles a theme version left waiting | registered by `thallo:provision` in the scheduler's database store |
 | `notification_retry_processor` | `*/10 * * * *` | Processes queued notification retries | `NOTIFICATION_RETRIES_ENABLED` |
 | `domain_reverification_sweep` | `0 * * * *` | Re-verifies due custom-domain ownership proofs | `TENANCY_REVERIFICATION_ENABLED` |
 | `session_cleaner` | `0 0 * * *` | Cleans up expired user sessions | `SESSION_CLEANER_ENABLED` |

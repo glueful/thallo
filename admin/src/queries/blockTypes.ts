@@ -235,3 +235,32 @@ export async function declareBlockTypeMigration(
 export async function deleteBlockType(slug: string): Promise<void> {
   await authFetch(`${base()}/${slug}`, { method: 'DELETE' })
 }
+
+/** A block the live theme cannot bring, what it clashes with, and how to solve it. */
+export interface ThemeBlockConflict {
+  block: string
+  with: string
+  why: string
+  solve: string
+}
+
+/**
+ * What keeps the live theme from bringing its blocks. Null when refused (403: neither content.manage
+ * nor templates.manage), so it is not asked again; [] when it cannot be read: a warning never fails a page.
+ */
+export async function fetchThemeBlockWarning(): Promise<ThemeBlockConflict[] | null> {
+  try {
+    const json = await authFetch(`${base()}/theme-warning`)
+    const data = (json.data ?? json) as { conflicts?: ThemeBlockConflict[] }
+    return data.conflicts ?? []
+  } catch (e) {
+    return (e as { status?: number }).status === 403 ? null : []
+  }
+}
+
+export function useThemeBlockWarning() {
+  return useQuery({
+    key: ['block-types', 'theme-warning'],
+    query: fetchThemeBlockWarning,
+  })
+}

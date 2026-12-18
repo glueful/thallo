@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Tenancy\Http\Controllers;
 
+use Thallo\Contracts\ThemeBlocks\ThemeBlockRepairs;
 use Glueful\Auth\UserIdentity;
 use Glueful\Bootstrap\ApplicationContext;
 use Glueful\Extensions\Contracts\Tenancy\TenantAdministration;
@@ -29,7 +30,14 @@ final class TenantManagementController
         private readonly ?PurgeCoordinator $purges = null,
         private readonly ?TenancyLifecycleAudit $audit = null,
         private readonly ?TenantManagementServices $services = null,
+        private readonly ?ThemeBlockRepairs $themeBlocks = null,
     ) {
+    }
+
+    /** A workspace that is active again gets what its theme brings; never fails the answer. */
+    private function themeBlocksBack(string $uuid): void
+    {
+        $this->themeBlocks?->forWorkspace($uuid);
     }
 
     public function index(Request $request): Response
@@ -135,9 +143,13 @@ final class TenantManagementController
         if ($tenants === null) {
             return $this->unavailable();
         }
-        return $this->transition(function () use ($tenants, $uuid): void {
+        $answer = $this->transition(function () use ($tenants, $uuid): void {
             $tenants->reactivate($this->context, $uuid);
         });
+        if ($answer->isSuccessful()) {
+            $this->themeBlocksBack($uuid);
+        }
+        return $answer;
     }
 
     public function destroy(Request $request, string $uuid): Response
@@ -170,6 +182,7 @@ final class TenantManagementController
         try {
             $tenants->restoreTenant($this->context, $uuid);
             $this->lifecycleAudit()?->record('tenant.restored', $this->actor($request), $uuid);
+            $this->themeBlocksBack($uuid);
             return Response::success(['tenant' => $tenants->getTenantLifecycle($this->context, $uuid)]);
         } catch (\DomainException | \RuntimeException $exception) {
             return Response::error($exception->getMessage(), Response::HTTP_CONFLICT);

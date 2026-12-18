@@ -60,7 +60,9 @@ use Thallo\Render\Console\ClearRenderCacheCommand;
 use Thallo\Render\Contribution\RenderContributionRegistry;
 use Thallo\Tenancy\Cache\TenantCacheSegment;
 use Thallo\Tenancy\System\SystemFlags;
+use Thallo\Render\Console\ThemeBlocksCommand;
 use Thallo\Render\Console\ThemeCheckCommand;
+use Thallo\Contracts\ThemeBlocks\ThemeBlockRepairs;
 use Thallo\Render\Console\ThemeCloneCommand;
 use Thallo\Render\Console\ThemeDeleteCommand;
 use Thallo\Render\Console\ThemeInstallCommand;
@@ -468,6 +470,10 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ThemeCheckCommand::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeCheckCommand'],
+            ],
+            ThemeBlocksCommand::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeBlocksCommand'],
             ],
             ClearRenderCacheCommand::class => [
                 'shared' => true,
@@ -921,6 +927,11 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ),
             $container->get(ThemeUsage::class)->renderTheme,
         );
+    }
+
+    public static function makeThemeBlocksCommand(ContainerInterface $container): ThemeBlocksCommand
+    {
+        return new ThemeBlocksCommand($container->get(ThemeBlockRepairs::class));
     }
 
     public static function makeThemeCheckCommand(ContainerInterface $container): ThemeCheckCommand
@@ -1712,6 +1723,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ClearRenderCacheCommand::class,
             ThemeCloneCommand::class,
             ThemeCheckCommand::class,
+            ThemeBlocksCommand::class,
             ThemeInstallCommand::class,
             ThemeReplaceCommand::class,
             ThemeRestoreCommand::class,

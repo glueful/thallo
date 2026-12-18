@@ -237,13 +237,19 @@ final class WaitingVersionTest extends AppTestCase
         return implode(' ', array_column($warnings, 'message'));
     }
 
-    public function testDoctorNamesAVersionThatHasWaitedFiveMinutes(): void
+    /** The schedule settles one every five minutes: the doctor names one it could not settle. */
+    public function testDoctorNamesAVersionThatHasWaitedFifteenMinutes(): void
     {
         $old = $this->installed();
         $next = $old->replacedBy($this->version($old->name));
         $note = WaitingVersion::fromRecord($next, true);
         $records = new ThemeRecords($this->themesDir());
         $records->note(new WaitingVersion($old->name, $next->current, $next->revision, $note->id, true, time() - 301));
+        self::assertStringNotContainsString($next->current, $this->warnings());
+        $file = "{$this->themesDir()}/.installed/{$old->name}.waiting.json";
+        $waiting = json_decode((string) file_get_contents($file), true, flags: JSON_THROW_ON_ERROR);
+        self::assertArrayHasKey('since', $waiting);
+        file_put_contents($file, json_encode(['since' => time() - 901] + $waiting, JSON_THROW_ON_ERROR));
         self::assertStringContainsString($next->current, $this->warnings());
         self::assertEquals($old, $records->read($old->name));
         self::assertNotNull($records->waiting($old->name));

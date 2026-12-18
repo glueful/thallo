@@ -348,6 +348,22 @@ Fix any problems the check reports before installing a zip. If you copied the th
 site, an error in a block or starter page file leaves those additions out. The theme keeps serving
 existing pages. Look for the warning on its Appearance card or run `php glueful thallo:doctor`.
 
+A theme can also go live without anyone choosing it: through `RENDER_THEME`, a deploy that changes
+its folder, or a workspace that is new or active again. Its blocks follow on their own. Provision,
+the scheduled task `theme_blocks` (every five minutes) and opening Settings › Block types each add
+what is missing. To do it now, and see what changes first:
+
+```bash
+php glueful render:theme:blocks shop --dry-run
+php glueful render:theme:blocks shop
+```
+
+The repair never brings back a block the site deleted, unless you add `--restore-deleted`, and never
+changes a field that a block migration renamed or removed. While a migration of one of its blocks
+runs or has failed, it waits. When one of its blocks clashes with a block the site made, it changes
+nothing and says so: the admin shows a warning on every page to whoever manages content or templates,
+and the doctor names it, until you change or delete that block, or choose another theme.
+
 A theme may have CSS only: without a `templates/` folder every page uses the default theme's templates.
 Its `theme.json` still needs its [required keys](#what-themejson-declares).
 

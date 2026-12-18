@@ -14,4 +14,7 @@ interface ThemeBlocksOfChoice
     public function plan(string $theme, bool $restoreDeclined = true): ThemeChoicePlan;
 
     public function write(ThemeChoicePlan $plan): void;
+
+    /** Changes when the theme's block files may have: read from the folder alone, never the database. */
+    public function digest(string $theme): string;
 }
