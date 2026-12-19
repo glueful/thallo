@@ -881,7 +881,8 @@ in a parent layout**, **Motion**.
 
 Text alignment is not offered, because it needs a `text` target, and neither are the groups that
 arrange a container's children. A block that needs those, or more than one target, is declared
-in code. A block type Thallo or a pack declares shows its groups read-only: they are set in code
+in code, or in a [theme's block file](../guides/13-make-a-theme.md#bring-blocks-and-starter-pages) with
+`style_targets`. A block type Thallo or a pack declares shows its groups read-only: they are set in code
 and re-synced on every upgrade. See
 [make your own block type](../guides/14-make-a-block-type.md).
 

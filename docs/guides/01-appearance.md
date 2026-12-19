@@ -40,6 +40,19 @@ on an install whose renderer serves no theme list, and Appearance then opens on 
 theme does not have. The message under the cards names the template and what it is missing. Correct
 the template, or delete your change, and save again.
 
+**A theme can bring blocks and starter pages.** When it goes live, its blocks are offered under **Add
+block** like Thallo's own. **Settings › Block types** lists each with **From the theme "…"**, and with
+**Changed here** once you change it there, which you may: a later version of the theme keeps what you
+changed. Its starter pages join **Templates** in the Design view, as
+[a theme's own pages](04-sections-and-pages.md#a-themes-own-pages). If one of its blocks has the name of a
+block you made, and is not the same, **Save** is refused, and the message names the block and the first
+difference. With [workspaces](../concepts/08-workspaces.md), each gets the blocks when the theme goes live
+there, and a clash in one stops the change in all of them.
+
+Choose another theme, and a theme's blocks are no longer offered unless the new theme can show them.
+Choose it again, and they are back. Nothing in your pages changes either way, and deleting a theme
+deletes none of its blocks.
+
 **A theme may not show every block you use.** Thallo's own blocks show in every theme. A block type
 that came with your old theme, or that you made, may have no template in the new one. **Save** then looks
 for those blocks in your pages, layouts, header and footer, and lists what visitors would no longer see.
@@ -87,7 +100,8 @@ you must also be allowed to open every workspace. Without these there is no **Up
 
 1. On the **Theme** tab, press **Upload theme** and choose the zip. The dialog says how large it may
    be. Thallo then checks the theme, which can take half a minute, and shows what it is: its picture,
-   its author, and how many templates, stylesheets and fonts it has. Nothing is installed yet.
+   its author, and how many templates, stylesheets and fonts it has. **Blocks this theme adds** and
+   **Starter pages** list what it brings. Nothing is installed yet.
 2. If the theme has problems, you get a list of them, each with its file and line, and no **Install**
    button. Send the list to the theme's author, or press **Choose another zip**.
 3. Look at **Folder name**, the theme's name on the server. Change it if another theme has that name
@@ -151,6 +165,19 @@ files. If one of them cannot work with the new version, and a live site needs it
 replaced, and the dialog names the file. Correct it in the Theme editor, or remove your change, and
 replace again.
 
+**What happens to the theme's blocks.** The review lists under **New blocks** and **Blocks that change**
+what the new version does to the blocks the theme brought. What you changed in Settings › Block types
+stays. A field the new version no longer has stays too, with what is in it; it is no longer required, the
+new templates do not show it, and the review says so. Where the new version makes a field required, pages
+published without it stay published, listed under **To fill in the next time they are published**: they
+ask for the field when you publish them again.
+
+A version that stored content might not fit is refused: one that gives a field another type, takes an
+option away, or makes a required field without a default. The message names the block and the field.
+Ask the theme's author for a version that adds a new field instead. Or rename or delete the field
+yourself with **Migrate fields** under Settings › Block types, and replace again: deleting it deletes
+what is in it.
+
 **A folder you copied to the server yourself** is not changed. It stays in `themes/`, but the site uses
 the new version instead, and the card says so.
 
@@ -160,7 +187,9 @@ Press the three dots on the card and choose **Restore previous**. It is there on
 If the theme is live, tick **Make it live on: …** first, because visitors see the previous version at
 once.
 
-Restoring swaps the two versions, so **Restore previous** again takes you back to the newer one. What you
+Restoring swaps the two versions, so **Restore previous** again takes you back to the newer one. Nothing
+is taken from the theme's blocks: fields that came with the newer version stay, with what was entered in
+them, and show again when you go back to it. What you
 changed in the Theme editor stays, as with a replacement. If the version before was a folder you copied
 to the server yourself, the site uses that folder again, and you can change its files.
 

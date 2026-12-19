@@ -169,6 +169,11 @@ final class ThemePartsReaderTest extends TestCase
         yield 'unknown style key' => [[$b => self::BLOCK + ['style_targets' => ['typo' => []]]], $b, 'typo'];
         yield 'flag' => [[$b => self::BLOCK + ['flags' => ['layout_only' => true]]], $b, 'layout_only'];
         yield 'styles' => [[$b => self::BLOCK + ['style_capabilities' => ['imaginary']]], $b, 'imaginary'];
+        yield 'no target for text alignment' => [
+            [$b => self::BLOCK + ['style_capabilities' => ['spacing', 'alignment']]],
+            $b,
+            'declare style_targets',
+        ];
         yield 'duplicate field' => [[$b => ['fields' => array_fill(0, 2, [
             'type' => 'string', 'name' => 'a',
         ])] + self::BLOCK], $b, 'duplicate'];

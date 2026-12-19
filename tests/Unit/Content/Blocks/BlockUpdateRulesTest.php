@@ -6,6 +6,7 @@ namespace Thallo\Core\Tests\Unit\Content\Blocks;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Thallo\Contracts\Style\StyleTargets;
 use Thallo\Contracts\ThemeBlocks\BlockConflict;
 use Thallo\Contracts\ThemeBlocks\BlockDefinition;
 use Thallo\Contracts\ThemeBlocks\BlockPlan;
@@ -268,6 +269,36 @@ final class BlockUpdateRulesTest extends TestCase
         self::assertSame('title', $conflict->field);
         $styled = self::block($a->fields, ['styleCapabilities' => ['colors']]);
         self::assertInstanceOf(BlockConflict::class, BlockUpdateRules::apply($first->shape, $styled, null, 'b', []));
+    }
+
+    /** The admin and a block file write the same settings in their own order, and none as null or []. */
+    public function testASiteMadeBlockWithTheSameStyleSettingsIsSharedInAnyOrder(): void
+    {
+        $mine = self::block([self::TITLE], [
+            'styleCapabilities' => ['spacing', 'colors'],
+            'styleTargets' => StyleTargets::root('box', ['spacing', 'colors']),
+        ]);
+        $file = self::block([self::TITLE], [
+            'styleCapabilities' => ['colors', 'spacing'],
+            'styleTargets' => StyleTargets::root('box', ['colors', 'spacing']),
+        ]);
+        $shared = self::plan(new BlockShape($mine, null, []), $file, null);
+        self::assertSame(['spacing', 'colors'], $shared->stored->styleCapabilities, 'the site keeps its own');
+
+        $none = self::block([self::TITLE]);
+        self::plan(new BlockShape($none, null, []), self::block([self::TITLE], ['styleCapabilities' => []]), null);
+
+        $more = self::block([self::TITLE], [
+            'styleCapabilities' => ['colors', 'spacing', 'radius'],
+            'styleTargets' => StyleTargets::root('box', ['colors', 'spacing', 'radius']),
+        ]);
+        self::assertInstanceOf(BlockConflict::class, BlockUpdateRules::apply(
+            new BlockShape($mine, null, []),
+            $more,
+            null,
+            'alpha',
+            [],
+        ));
     }
 
     public function testASiteMadeBlockGetsNewInnerBlockChoicesWithoutUndoingLocalEdits(): void

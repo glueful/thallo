@@ -1012,6 +1012,32 @@ A zip is unpacked in the system's temporary folder, and removed again when the c
 
 [Check the theme](../guides/13-make-a-theme.md#check-the-theme) explains what it looks for.
 
+### render:theme:blocks
+
+Bring the blocks a live theme brings to every active workspace that has it live, as the scheduled task
+`theme_blocks` does every five minutes. **Writes**, unless you add `--dry-run`. In each workspace it is all
+or nothing: a block that clashes with one the site made changes nothing there, and the command names both.
+It exits 1 for a clash, for a workspace it could not repair, while another change of theme runs, and while a
+block migration of one of the theme's blocks runs or has failed. Where no active workspace has the theme live,
+it says so and exits 0.
+
+| Argument | What it is |
+|---|---|
+| `name` | The theme |
+
+| Option | What it does |
+|---|---|
+| `--dry-run` | Say what would be added and changed, and change nothing |
+| `--restore-deleted` | Bring back the theme's blocks that the site deleted |
+
+```bash
+$ php glueful render:theme:blocks my-shop --dry-run
+$ php glueful render:theme:blocks my-shop
+```
+
+[Bring blocks and starter pages](../guides/13-make-a-theme.md#bring-blocks-and-starter-pages) says what a
+theme's blocks are.
+
 ### thallo:forms:prune
 
 Delete form submissions older than `FORMS_RETENTION_DAYS`. **Writes.** With no retention set it

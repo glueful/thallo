@@ -69,6 +69,27 @@ A page goes in whole or not at all. If the sequence would not fit — a slot tha
 containers, or the five-level nesting cap — Thallo inserts nothing and says `That template does not
 fit here`.
 
+### A theme's own pages
+
+The site's theme may bring starter pages of its own. They come after Thallo's in **Templates**, with
+the theme's picture on the card, and only while the site has what they need: a shop page waits for
+[Commerce](18-commerce.md).
+
+Choosing one copies its pictures into the media library first, and the card says **Copying its
+pictures…**. Each picture is copied once: insert the page again, here or on another page, and the
+same copy is used while it is in the library. If a picture cannot be copied, nothing is inserted,
+and the editor says why; the next try uses what was copied already. If you may edit the page but not
+upload files, it goes in without its pictures, and the editor says so.
+
+The page is then yours. Changing, replacing or deleting the theme never touches it, and its pictures
+stay in the media library, also if you do not save.
+
+**To fill in.** Above the inspector, a list names what the theme left for you, such as where a
+button leads or a picture of your own. Press a row to go to its block and field. A row is marked
+done once you give it a value of your own, and the list goes when you close it or leave the page; it
+is not saved. A required field left empty keeps the page from being published, as for any block, and
+the message names the field.
+
 ## What ships
 
 | Category | Sections |

@@ -265,6 +265,219 @@ A saved template is checked against the template policy, and a refusal is report
 which is the one difference from editing on disk, where nothing checks your work until you
 [check the theme](#check-the-theme).
 
+## Bring blocks and starter pages
+
+A theme can bring block types of its own and whole starter pages. When the theme goes live, its
+blocks are offered under **Add block** and listed under **Settings › Block types**, and its pages join
+the **Templates** library. This is how a block you made on one site reaches another: the theme carries
+it.
+
+Each one is a JSON file of its own, and a block type also needs a template:
+
+```text
+themes/my-shop/
+  blocks/myshop_offer.json             a block type
+  templates/blocks/myshop_offer.twig   how it looks
+  pages/home.json                      a starter page
+  assets/img/offer.jpg                 a picture the page uses
+```
+
+The file's name is the block's slug or the page's name, so the file has no `slug`. Every file starts
+with `"format": 1`, and a key Thallo does not know is a problem, so the check finds a typing error. Both
+folders are optional.
+
+### A block type
+
+In `blocks/myshop_offer.json`:
+
+```json
+{
+  "format": 1,
+  "label": "Offer",
+  "icon": "i-lucide-tag",
+  "category": "Content",
+  "description": "A picture, a headline and a link.",
+  "fields": [
+    { "name": "headline", "type": "string", "label": "Headline", "required": true, "default": "This week only" },
+    { "name": "picture", "type": "asset", "label": "Picture" },
+    { "name": "url", "type": "string", "label": "Link" }
+  ],
+  "style_capabilities": ["spacing", "colors", "radius"]
+}
+```
+
+In `templates/blocks/myshop_offer.twig`:
+
+```twig
+{% set picture = data.picture ? media(data.picture) : null %}
+{% set href = data.url|default('')|safe_url %}
+<a{{ style_element('root', 'thallo-block myshop-offer') }} href="{{ href ?: '#' }}">
+  {% if picture %}<img class="myshop-offer__picture" src="{{ picture }}" alt="">{% endif %}
+  <strong class="myshop-offer__headline">{{ data.headline|editable_text('headline') }}</strong>
+</a>
+```
+
+`label` and `fields` are required. `icon`, `category` and `description` are as for a block type made
+in the admin. A field takes these keys:
+
+| Key | What it is |
+|---|---|
+| `name` | Lower-case letters, digits and underscores, starting with a letter. Required. |
+| `type` | One of [the field types](../concepts/01-content-model.md#the-field-types). Required. |
+| `label`, `help` | The field's name in the editor, and a line of help under it. |
+| `required` | `true` keeps a page from being published while the field is empty. |
+| `default` | See below. |
+| `enum`, `enum_labels` | An `enum`'s values, and the names the editor shows for them. |
+| `format` | For `text`, `plain` or `rich`. For `string`, `icon`, `brand-icon` or `color`, which give it a picker. |
+| `multiple`, `max_items` | A `reference` or an `asset` that holds a list, and how long it may be. |
+| `reference_type` | The content type a `reference` points to. |
+| `block_types`, `enforce_block_types` | For `blocks`, the blocks the editor offers inside, and `true` to refuse any other. |
+| `pattern` | A regular expression a `string` or `text` must match. |
+| `min`, `max` | The bounds of a `number`. |
+| `domain` | The style vocabulary a `token` draws from, such as `color`. |
+
+**Style settings.** `style_capabilities` lists the
+[setting groups](../reference/05-style-settings.md#which-settings-a-block-offers) the block offers,
+by their names: `radius` is **Corners**. With `style_capabilities` alone, as here, every setting lands on
+one element, `root`, as for a block made in the admin: write
+[`style_element('root', …)`](14-make-a-block-type.md#the-style-helper) after its tag name. One element
+takes neither `alignment` nor `layout`, which need targets of their own: declare them in
+`style_targets`, as that reference shows. `starter_content` is what a new block starts with, by field
+name, and `flags` takes one key, `renders_children_inline`. The template keeps
+[the hooks](#the-hooks-a-template-must-keep) like any other, and the check refuses a block whose
+template is missing or leaves out a style setting the file declares.
+
+**A default** belongs to a required field that holds one plain value: `string`, `text` with
+`"format": "plain"`, `number`, `boolean`, `datetime` and `enum`, without `"multiple": true`. A
+`datetime` default is a date, such as `2027-01-01`, not `tomorrow`. A new block leaves the field empty
+and shows the default. Where a block has no value, the page shows the default, publishing accepts it,
+and the API sends it. It is never written into the content, so a later version can change it. An
+`enum` without a default takes its first value.
+
+### A starter page
+
+In `pages/home.json`:
+
+```json
+{
+  "format": 1,
+  "label": "Shop home",
+  "description": "A heading and this week's offer.",
+  "preview": "img/offer.jpg",
+  "placeholders": [
+    { "at": [1, "data", "url"], "kind": "link", "label": "Where the offer leads" }
+  ],
+  "blocks": [
+    { "type": "heading", "data": { "text": "Welcome to the shop", "level": "h1" }, "settings": {} },
+    {
+      "type": "myshop_offer",
+      "data": {
+        "headline": "This week only",
+        "picture": { "theme_asset": "img/offer.jpg", "alt": "A basket of oranges" },
+        "url": "#"
+      },
+      "settings": {}
+    }
+  ]
+}
+```
+
+`label` and `blocks` are required. Each block is `type`, `data` and `settings`, nested as the
+editor nests them, and **without ids**: the editor gives every block a new one when the page is
+inserted.
+
+- **A picture** is `{"theme_asset": "img/offer.jpg", "alt": "…"}`, wherever a media id would be. The
+  file is in `assets/`. When the page is inserted, the site copies it into its media library, once.
+- **No ids of your site.** A media id, an entry id or a style class id means nothing on another site,
+  so the check refuses one, in a page and anywhere in a block file.
+- **`preview`** is a picture in `assets/` for the page's card in the library.
+- **`placeholders`** are what the site has to fill in. `at` is the way to the value in `blocks`: the
+  block's place in the list, `"data"`, the field, and further down for a block inside another one, as
+  `[2, "data", "inner", 0, "data", "image"]`. `kind` is `link`, `image`, `file`, `product`,
+  `category`, `reference` or `font`. `label` is what the editor lists under **To fill in**.
+- **`needs`** names the packs the page needs, such as `["thallo.commerce"]`. The library offers the
+  page only while they are on.
+- **`category`** and **`description`** are shown in the library, as for Thallo's own pages.
+
+Inserting a page is a copy: [insert a whole page](04-sections-and-pages.md#insert-a-whole-page) shows
+what the site owner sees. A later version of the theme never changes a page made from it.
+
+### Give every block a prefix
+
+A slug that belongs to Thallo or to a pack the site has installed is refused, even when the pack is
+off. Name your blocks with a prefix of your own, as in `myshop_offer`: a slug without one gets a
+notice from the check, because another theme or a later pack may want the same name.
+
+Two themes may bring the same block and share it, as long as each definition can become the other by
+the rules below. A block the site made itself is shared only when its fields and style settings are
+the same as the theme's. Anything else is refused, and the message names the block and the first
+difference.
+
+### Change a block in a later version
+
+When a site installs a new version of your theme, each block is compared with what the site has now,
+including what its owner changed:
+
+| You change | On the site |
+|---|---|
+| A new optional field | Added at the end. |
+| A new required field with a `default` | Added. Blocks already on pages show the default. |
+| A new required field without one | Refused. |
+| A new option, a required field that becomes optional, a wider limit, more blocks allowed inside | Applied. |
+| An optional field that becomes required | Applied with a `default`, refused without. |
+| A changed `default` | Applied, unless the site changed it. |
+| A `default` you removed | The site keeps the old one, because its blocks rely on it. |
+| A field you removed | The site keeps the field and what is in it, and it is no longer required. Your template no longer shows it. |
+| Another type, an option removed, a narrower limit or pattern, one value instead of several, another kind of reference | Refused: what is stored may not fit. |
+| Label, icon, category, description, a field's label, starter content, style settings | Applied, except where the site changed them. |
+
+A refusal names the block and the field, and gives two ways on. Yours: keep the old field and add a
+new one. The site owner's: change or delete the field with a block migration under
+**Settings › Block types**, and install the version again. Going back to an older version never takes
+anything away: fields and what was entered in them stay, and show again with the newer version.
+
+**Never rename a field.** Thallo cannot tell a renamed field from one that was removed and another
+that was added. The old field stays on every site with what was entered in it, and your template no
+longer shows it. If the new one is required without a default, the version is refused. Add a new
+field instead, and leave the old one in the file.
+
+### When the theme goes live
+
+Blocks belong to a workspace, and a theme can be live in several. Each workspace gets the theme's
+blocks when the theme goes live there. Choosing the theme on the Appearance page, installing it, and
+replacing it are all or nothing: if one workspace has a clash, nothing changes in any of them.
+
+A theme can also go live without anyone choosing it: through `RENDER_THEME`, a deploy that changes
+its folder, or a workspace that is new or active again. Its blocks follow on their own. Provision,
+the scheduled task `theme_blocks` (every five minutes) and opening Settings › Block types each add
+what is missing. To do it now, and see what changes first:
+
+```bash
+$ php glueful render:theme:blocks my-shop --dry-run
+$ php glueful render:theme:blocks my-shop
+```
+
+The repair never brings back a block the site deleted, unless you add `--restore-deleted`, and never
+changes a field that a block migration renamed or removed. While a migration of one of its blocks
+runs or has failed, it waits. When one of its blocks clashes with a block the site made, it changes
+nothing and says so: the admin shows a warning on every page to whoever manages content or templates,
+and the doctor names it, until you change or delete that block, or choose another theme.
+
+If you copied the theme onto a live site, an error in a block or starter page file leaves those
+additions out. The theme keeps serving existing pages. Look for the warning on its Appearance card or
+run `php glueful thallo:doctor`.
+
+### Limits
+
+- 100 block files and 50 page files, each up to 256 KB, and up to 500 blocks in a page, nested five
+  deep at most. A site can
+  [set lower limits](../reference/02-configuration.md#what-an-uploaded-theme-may-be).
+- A Thallo from before this release refuses a zip with either folder, and calls the files "not part
+  of a theme". A file with a `format` above 1 is refused as made for a newer Thallo.
+- With several servers, deploy `themes/` to all of them before you make a new version live, as for
+  any theme.
+- A renamed field is not recognised as a rename, as above.
+
 ## Check the theme
 
 ```bash
@@ -334,35 +547,10 @@ its name does not matter. With anything beside that folder, the zip is refused. 
 | `pages/` | One JSON file per starter page, up to 50 files by default. |
 | `assets/` | `.css`, `.js`, `.mjs`, `.json`, `.map`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.avif`, `.ico`, `.woff`, `.woff2`, `.ttf`, `.otf`, and the same documentation. |
 
-The upload review and `php glueful render:theme:check` list the blocks and starter pages by name.
-Each JSON file can be up to 256 KiB by default. Pair a definition such as `blocks/shop_tile.json`
-with `templates/blocks/shop_tile.twig`. Give your block a prefix. Names that belong to Thallo or
-an installed pack are taken, even when the pack is off. You can still supply a template alone.
-If the block is missing on another site, someone there will have to create it.
-
-A starter page can list packs it needs in `needs`, for example `["thallo.commerce"]`. When a pack
-is missing, the review says which page it could only partly check. Include any picture a page
-names in `assets/`. The review also lists raw HTML and shortcode blocks.
-
-Fix any problems the check reports before installing a zip. If you copied the theme onto a live
-site, an error in a block or starter page file leaves those additions out. The theme keeps serving
-existing pages. Look for the warning on its Appearance card or run `php glueful thallo:doctor`.
-
-A theme can also go live without anyone choosing it: through `RENDER_THEME`, a deploy that changes
-its folder, or a workspace that is new or active again. Its blocks follow on their own. Provision,
-the scheduled task `theme_blocks` (every five minutes) and opening Settings › Block types each add
-what is missing. To do it now, and see what changes first:
-
-```bash
-php glueful render:theme:blocks shop --dry-run
-php glueful render:theme:blocks shop
-```
-
-The repair never brings back a block the site deleted, unless you add `--restore-deleted`, and never
-changes a field that a block migration renamed or removed. While a migration of one of its blocks
-runs or has failed, it waits. When one of its blocks clashes with a block the site made, it changes
-nothing and says so: the admin shows a warning on every page to whoever manages content or templates,
-and the doctor names it, until you change or delete that block, or choose another theme.
+The upload review and `php glueful render:theme:check` list the blocks and starter pages by name,
+and the raw HTML and shortcode blocks a page holds. What goes in `blocks/` and `pages/` is in
+[bring blocks and starter pages](#bring-blocks-and-starter-pages). Fix every problem the check reports
+before you hand the zip on.
 
 A theme may have CSS only: without a `templates/` folder every page uses the default theme's templates.
 Its `theme.json` still needs its [required keys](#what-themejson-declares).

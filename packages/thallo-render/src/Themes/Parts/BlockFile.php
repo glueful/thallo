@@ -71,6 +71,12 @@ final class BlockFile extends PartFile
         $capabilities = isset($file->style_capabilities)
             ? self::strings($file->style_capabilities, 'style_capabilities') : null;
         $targets = isset($file->style_targets) ? self::object($file->style_targets, 'style_targets') : null;
+        // As for a block type made in the admin: without targets, every setting lands on `root`, the
+        // outermost element. Otherwise the settings would be offered and draw nothing.
+        $implied = $targets === null && $capabilities !== null && $capabilities !== [];
+        if ($implied) {
+            $targets = StyleTargets::root('box', $capabilities);
+        }
         $caps = StyleCapabilities::fromDeclaration($capabilities);
         if ($targets !== null) {
             self::keys((object) $targets, ['targets', 'map', 'parts']);
@@ -85,6 +91,13 @@ final class BlockFile extends PartFile
                 }
             }
             $errors = StyleTargets::fromDeclaration($targets)->validateAgainst($caps);
+            if ($errors !== [] && $implied) {
+                throw new InvalidArgumentException(
+                    'Without style_targets, every setting in style_capabilities goes on the outer element, '
+                    . "which can take neither text alignment nor a layout for the blocks inside it: {$errors[0]}. "
+                    . 'Leave such settings out, or declare style_targets.',
+                );
+            }
             if ($errors !== []) {
                 throw new InvalidArgumentException(implode(' ', $errors));
             }

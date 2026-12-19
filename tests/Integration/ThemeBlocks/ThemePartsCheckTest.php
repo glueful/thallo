@@ -92,6 +92,11 @@ final class ThemePartsCheckTest extends AppTestCase
             ]),
             self::VIEW => 'No styles',
         ], self::VIEW, 'style target'];
+        // Settings without targets land on `root`, as for a block made in the admin.
+        yield 'root implied' => [[
+            self::DEF => self::definition([], ['style_capabilities' => ['spacing']]),
+            self::VIEW => 'No styles',
+        ], self::VIEW, 'style_element(\'root\')'];
         yield 'slot' => [[
             self::DEF => self::definition([['name' => 'items', 'type' => 'blocks']]),
             self::VIEW => 'No slots',

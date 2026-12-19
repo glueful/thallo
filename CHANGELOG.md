@@ -21,6 +21,14 @@ as the next release, never a mutated tag.
   give it a value of your own. The list is not saved: it goes when you leave the page. A required field left empty
   still stops the page from being published, and says which one. The library shows the theme's own
   picture of each page.
+- **The guide to making a theme shows how to bring blocks and starter pages.** A complete small
+  example of each file, the keys a field takes, what a later version may change and what it may
+  not, why a block needs a prefix, and why a field is never renamed. A block file that lists style
+  settings without saying where they go puts them on the block's outer element, as a block made in
+  the admin does, and the check holds the template to that. A block you made is shared with a
+  theme's block of the same name when their style settings are the same, in whatever order they
+  are listed. The configuration reference lists the limits for these files, and the command
+  reference `render:theme:blocks`.
 - **A new version of a theme updates its blocks and keeps what was entered.** Replace and Restore
   previous now say, block by block, which blocks are new, which change and how, which fields the site
   migrated away, and which published pages lack a field that is now required. A version whose block

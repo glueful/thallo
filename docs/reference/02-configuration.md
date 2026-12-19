@@ -302,7 +302,7 @@ managed at `/v1/admin/subscriptions/plans`, which needs platform authority.
 
 ### What an uploaded theme may be
 
-Three limits on the zip of a theme, under `themes` in the `render` config. They have no `.env` key.
+The limits on the zip of a theme, under `themes` in the `render` config. They have no `.env` key.
 They hold for an upload in the admin and for `render:theme:install` alike.
 
 | Key | Default | What it does |
@@ -310,6 +310,12 @@ They hold for an upload in the admin and for `render:theme:install` alike.
 | `max_zip_bytes` | `20971520` (20 MB) | The size of the zip. PHP and the web server may [take less](../production.md#themes-on-the-server). |
 | `max_unpacked_bytes` | `52428800` (50 MB) | The size of its files together, counted as they are unpacked. |
 | `max_files` | `2000` | How many files it may hold. The zip may list ten times as many entries, with folders and hidden files. |
+| `max_block_files` | `100` | How many [block files](../guides/13-make-a-theme.md#bring-blocks-and-starter-pages) a theme may have in `blocks/`. |
+| `max_page_files` | `50` | How many starter pages it may have in `pages/`. |
+| `max_part_bytes` | `262144` (256 KB) | The size of one block or page file. |
+| `max_blocks_per_page` | `500` | How many blocks a starter page may hold, nested ones included. |
+
+The last four may only be lowered, and hold for a theme copied to the server as well.
 
 To change one, create `config/render.php` in the project with that key alone:
 
