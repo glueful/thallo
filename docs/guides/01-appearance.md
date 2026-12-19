@@ -145,6 +145,27 @@ The zip holds the theme alone: no pages, no images from the media library, and n
 this page. To install a copy of the default theme, give it another folder name, because `default` is
 taken.
 
+### With your own blocks and pages
+
+The zip of the theme your site uses can also take the blocks and pages you made here, so that another
+site gets them as the theme's own blocks and starter pages. This needs the **View content** permission
+as well. Without it, or for another theme, the dialog has no **Blocks and pages**.
+
+1. Under **Blocks and pages**, tick the pages and blocks. A page goes as it is published, or as its draft
+   if it never was. Each gets the name of its file and a label for the library of starter pages.
+2. Press **Review**. Thallo makes every file of the zip and lists what becomes of each thing that only
+   your site has: a link to another of your pages becomes `#` with a placeholder, a product, menu or form
+   is left empty with a placeholder, a style class is written into the block's own style, and a picture
+   goes along as a copy. A block a page uses is ticked with it and cannot be left out.
+3. The review gives the size of the zip and the largest another site takes. Under **Pictures**, leave
+   out a large one: it becomes a placeholder to fill in. Then review again.
+4. Press **Download**.
+
+The words and pictures of the pages go to whoever gets the zip. The zip is what was reviewed: if a page,
+block, template, picture or the theme changed since, nothing is downloaded and the dialog makes a new
+review. If a file would still hold an id of your site, nothing is downloaded either, and the dialog
+names the place. Nothing is written to the theme on the server.
+
 ## Replace a theme with a newer version
 
 The author of your theme made a new version, or you changed it on your own computer. This takes what an

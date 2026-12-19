@@ -8,13 +8,17 @@ as the next release, never a mutated tag.
 ## [Unreleased]
 
 ### Added
-- **Choosing pages and blocks for a theme's download, over the API.** The theme in effect lists
-  the pages of this workspace that are built from blocks, as published or as their draft, and the
-  blocks you made that the theme has a template for. A review of what you chose comes first, and
-  the download reads and checks everything again: a page or block changed since the review gets no
-  download, and says which. All of it needs the right to view content as well as the right to
-  manage templates; without it, a page or block is answered as if it were not there. The plain
-  download is as it was. The admin's dialog for this follows.
+- **Download a theme with the blocks and pages you made.** On the Appearance page, the download of
+  the theme your site uses has a step called Blocks and pages. Tick pages and blocks, and the zip
+  holds them as the theme's own blocks and starter pages, with the templates your site draws them
+  with, edits from the Theme editor included. A review comes first and says what becomes of
+  everything only your site has: links to your other pages, products, menus and forms become
+  placeholders to fill in, style classes are written into each block's own style, and pictures go
+  along as copies, which you can leave out when the zip would be too large. The zip is exactly what
+  was reviewed: if anything changed since, nothing is downloaded and the review is made again. If a
+  file would still hold an id of your site, nothing is downloaded either, and the dialog names the
+  place. Choosing content needs the right to view content as well as the right to manage templates.
+  Nothing is written to the theme on the server, and with nothing ticked the zip is as before.
 - **A theme's starter pages are in the Templates library.** The pages a theme brings in its
   `pages/` folder are listed after Thallo's and the extensions' pages, while the theme is in use.
   Choosing one copies its pictures into your media library once, and inserts the page as an

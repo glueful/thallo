@@ -12,6 +12,7 @@ final class ExportSelection
 {
     public const MOST_PAGES = 50;
     public const MOST_BLOCKS = 100;
+    public const MOST_PICTURES = 1000;
 
     /** An entry's id, a language and a block's name: anything else is no id of this site. */
     private const UUID = '/\A[A-Za-z0-9_-]{1,12}\z/';
@@ -21,10 +22,12 @@ final class ExportSelection
     /**
      * @param list<array{uuid: string, locale: string, name: string, label: string}> $pages each with its page file
      * @param list<string> $blocks block slugs
+     * @param list<string> $withoutPictures pictures of the pages, by their file's id, left out as placeholders
      */
     public function __construct(
         public readonly array $pages,
         public readonly array $blocks,
+        public readonly array $withoutPictures = [],
     ) {
     }
 
@@ -38,10 +41,11 @@ final class ExportSelection
      *
      * @throws \InvalidArgumentException saying what is wrong
      */
-    public static function fromArray(mixed $pages, mixed $blocks): self
+    public static function fromArray(mixed $pages, mixed $blocks, mixed $withoutPictures = null): self
     {
         $pages ??= [];
         $blocks ??= [];
+        $withoutPictures ??= [];
         if (!is_array($pages) || !array_is_list($pages)) {
             throw new \InvalidArgumentException(
                 '`pages` is a list of pages, each with its uuid, locale, name and label.',
@@ -87,12 +91,24 @@ final class ExportSelection
                 throw new \InvalidArgumentException('`blocks` is a list of block names.');
             }
         }
-        return new self($chosen, array_values(array_unique($blocks)));
+        $isList = is_array($withoutPictures) && array_is_list($withoutPictures)
+            && count($withoutPictures) <= self::MOST_PICTURES;
+        foreach ($isList ? $withoutPictures : [null] as $picture) {
+            if (!is_string($picture) || preg_match(self::UUID, $picture) !== 1) {
+                throw new \InvalidArgumentException('`without_pictures` is a list of the pictures\' ids.');
+            }
+        }
+        $without = array_values(array_unique($withoutPictures));
+        sort($without, SORT_STRING);
+        return new self($chosen, array_values(array_unique($blocks)), $without);
     }
 
-    /** @return array{pages: list<array{uuid: string, locale: string, name: string, label: string}>, blocks: list<string>} */
+    /**
+     * @return array{pages: list<array{uuid: string, locale: string, name: string, label: string}>,
+     *         blocks: list<string>, without_pictures: list<string>}
+     */
     public function toArray(): array
     {
-        return ['pages' => $this->pages, 'blocks' => $this->blocks];
+        return ['pages' => $this->pages, 'blocks' => $this->blocks, 'without_pictures' => $this->withoutPictures];
     }
 }

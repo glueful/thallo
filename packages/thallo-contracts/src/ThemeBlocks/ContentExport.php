@@ -17,9 +17,18 @@ interface ContentExport
     public function choices(Request $request, string $theme): ExportChoices;
 
     /**
-     * Everything chosen, as it is now, with what each was read from.
+     * Everything chosen, as it is now, with what each was read from and the files made of it for the zip: read
+     * from one snapshot of the database.
      *
      * @throws NothingToExport for a page or block that is not there, or may not be read by this request
      */
     public function read(Request $request, string $theme, ExportSelection $selection): ExportedContent;
+
+    /**
+     * The ids of this workspace that a file holds: entries, media, style classes, menus, products, categories.
+     * The last look at every file made for a zip; one found stops it.
+     *
+     * @return list<array{kind: string, id: string, at: string}> `at`: the path to a JSON value, or `line {n}`
+     */
+    public function idsIn(string $file): array;
 }

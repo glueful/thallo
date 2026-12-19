@@ -540,6 +540,10 @@ A zip is how you hand a theme to somebody who installs it
 
 The easiest way is to let Thallo make it: **Site › Appearance**, the three dots on the theme's card,
 **Download…**. It leaves out what may not be in it, and says whether another site would refuse it.
+For the theme your site uses, **Blocks and pages** writes the blocks and pages you made in the admin
+into the zip as `blocks/` and `pages/` files, with the templates the site draws them with
+([how](01-appearance.md#with-your-own-blocks-and-pages)). Only the first field of blocks of a page's
+content type is read. A page that uses a block from an extension names it in its `needs`.
 
 To make it yourself, zip the theme's folder, or what is in it. One folder around the theme is fine, and
 its name does not matter. With anything beside that folder, the zip is refused. It may hold:

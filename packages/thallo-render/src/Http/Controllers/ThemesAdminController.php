@@ -35,6 +35,8 @@ use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Archive\ExportReviewToken;
 use Thallo\Render\Themes\Archive\ThemeArchiveWriter;
+use Thallo\Render\Themes\Archive\ThemePartsRefused;
+use Thallo\Render\Themes\Archive\ThemePartsWriter;
 use Thallo\Render\Themes\BlockTemplates;
 use Thallo\Render\Themes\Check\ThemeProblem;
 use Thallo\Render\Themes\Store\ResolvedTheme;
@@ -459,15 +461,22 @@ final class ThemesAdminController
 
     #[ApiOperation(
         summary: 'Review the pages and blocks chosen for the zip of the theme in effect',
-        description: 'Reads everything chosen, as `content.view` allows it in this workspace. The token is for '
-            . 'what was chosen and for everything read for it, for an hour.',
+        description: 'Reads everything chosen, as `content.view` allows it in this workspace, from one snapshot of '
+            . 'the database, and makes every file of the zip. Nothing is written to the theme on the server. The '
+            . 'token is for what was chosen and for the sha256 of everything read and made for it, for an hour.',
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeExportReviewBody::class)]
-    #[ApiResponse(200, description: '`{review: {token, pages, blocks}}`.')]
+    #[ApiResponse(200, description: '`{review: {token, pages, blocks, notes, pictures, size, left_out, problems, '
+        . 'more}}`. `blocks`: `{slug, label, chosen, used_by}`, those chosen and those a page or another block uses, '
+        . 'which go with it. `notes`: `{file, place, kind, what, becomes}`, what became of each thing of this site '
+        . 'that a file depended on. `pictures`: `{uuid, path, size, files}`. `size`: `{zip, limit}` in bytes, the '
+        . 'largest zip another site like this one takes. `left_out` and `problems` as the download\'s check has '
+        . 'them.')]
     #[ApiResponse(404, description: 'No such theme, or something chosen is not there or may not be read.')]
-    #[ApiResponse(422, description: 'What was sent is not a choice, the theme is not in effect, or a block has no '
-        . 'template in it.')]
+    #[ApiResponse(422, description: 'What was sent is not a choice, the theme is not in effect, a block has no '
+        . 'template in it, or a file made for the zip still holds an id of this site: `error.details.list` names '
+        . 'each place.')]
     public function reviewExport(Request $request, string $name): Response
     {
         $user = self::userUuid($request);
@@ -475,11 +484,13 @@ final class ThemesAdminController
             return Response::error('There is no such theme, or it cannot be read.', 404);
         }
         $body = self::body($request);
+        $withOverrides = ($body['overrides'] ?? null) === true;
         try {
-            $selection = ExportSelection::fromArray($body['pages'] ?? null, $body['blocks'] ?? null);
-            $read = $this->exported($request, $name, $selection);
-        } catch (NothingToExport $e) {
-            return Response::error($e->getMessage(), 404);
+            $selection = ExportSelection::fromArray(
+                $body['pages'] ?? null,
+                $body['blocks'] ?? null,
+                $body['without_pictures'] ?? null,
+            );
         } catch (\InvalidArgumentException $e) {
             return Response::error($e->getMessage(), 422);
         }
@@ -487,15 +498,30 @@ final class ThemesAdminController
         if ($key === null) {
             return $this->withoutKey();
         }
+        $made = $this->made($request, $name, $selection, $withOverrides);
+        if ($made instanceof HttpResponse) {
+            return $made;
+        }
+        ['folder' => $folder, 'zip' => $zip, 'read' => $read, 'sources' => $sources, 'said' => $said] = $made;
+        $bytes = (int) @filesize($zip);
+        ThemeZip::remove($folder);
         $token = new ExportReviewToken(
             $user,
             ($this->workspace)(),
             $name,
-            ($body['overrides'] ?? null) === true,
+            $withOverrides,
             $selection,
-            $read?->sources ?? [],
+            $sources,
             time() + ExportReviewToken::LIFETIME,
         );
+        $chosen = array_flip($selection->blocks);
+        $pictures = [];
+        foreach ($read?->pictures ?? [] as $path => $picture) {
+            $pictures[] = ['uuid' => $picture['uuid'], 'path' => $path, 'size' => $picture['size'],
+                'files' => self::filesWith($read->notes, substr($path, strlen('assets/')))];
+        }
+        $notes = $read?->notes ?? [];
+        $problems = array_slice($said['problems'], 0, self::MOST_ROWS);
         return Response::success(['review' => [
             'token' => $token->mint($key),
             'pages' => array_map(
@@ -508,14 +534,27 @@ final class ThemesAdminController
             'blocks' => array_map(static fn (array $block): array => [
                 'slug' => $block['slug'],
                 'label' => $block['label'],
+                'chosen' => isset($chosen[$block['slug']]),
+                'used_by' => $read->usedBy[$block['slug']] ?? [],
             ], array_values($read?->blocks ?? [])),
+            'notes' => array_slice($notes, 0, self::MOST_ROWS),
+            'pictures' => $pictures,
+            'size' => ['zip' => $bytes, 'limit' => $this->writer->largestZip()],
+            'left_out' => array_slice($said['leftOut'], 0, self::MOST_ROWS),
+            'problems' => array_map(static fn (ThemeProblem $p): array => $p->toArray(), $problems),
+            'more' => [
+                'notes' => max(0, count($notes) - self::MOST_ROWS),
+                'left_out' => max(0, count($said['leftOut']) - self::MOST_ROWS),
+                'problems' => max(0, count($said['problems']) - self::MOST_ROWS),
+            ],
         ]]);
     }
 
     #[ApiOperation(
         summary: 'Download the theme in effect with the pages and blocks that were reviewed',
-        description: 'Everything is read and asked again: a right taken away since the review, or anything '
-            . 'changed since it, gets no zip.',
+        description: 'Everything is read and asked again, from one snapshot of the database, and every file is made '
+            . 'again and compared with the review before a byte is sent: a right taken away since the review, or '
+            . 'anything changed since it, gets no zip.',
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeExportBody::class)]
@@ -523,7 +562,11 @@ final class ThemesAdminController
     #[ApiResponse(404, description: 'No such theme, no such review, or something chosen is not there or may not '
         . 'be read any more.')]
     #[ApiResponse(409, description: '`EXPORT_CHANGED`: something changed since the review. `error.details.list` '
-        . 'names what. Review again.')]
+        . 'names what: `page {uuid} {locale}`, `draft {uuid} {locale}`, `block {slug}`, `picture {uuid}`, '
+        . '`template {path}`, `theme`, or a file of the zip by its path where only what it was made into changed. '
+        . 'Review again.')]
+    #[ApiResponse(422, description: 'A file made for the zip holds an id of this site: `error.details.list` names '
+        . 'each place.')]
     public function export(Request $request, string $name): HttpResponse
     {
         $body = self::body($request);
@@ -548,25 +591,141 @@ final class ThemesAdminController
                 404,
             );
         }
-        try {
-            $read = $this->exported($request, $name, $review->selection);
-        } catch (NothingToExport $e) {
-            return Response::error($e->getMessage(), 404);
-        } catch (\InvalidArgumentException $e) {
-            return ThemeRefusals::say(409, 'changed', $e->getMessage(), more: ['code' => 'EXPORT_CHANGED']);
+        if ($review->selection->isEmpty()) {
+            $request->query->set('overrides', $review->withOverrides ? '1' : '0');
+            return $this->download($request, $name);
         }
-        $changed = $read?->changedSince($review->sources) ?? array_keys($review->sources);
+        $made = $this->made($request, $name, $review->selection, $review->withOverrides, $review->sources);
+        if ($made instanceof HttpResponse) {
+            return $made;
+        }
+        $changed = self::changed($made['sources'], $review->sources);
         if ($changed !== []) {
-            return ThemeRefusals::say(
-                409,
-                'changed',
-                'Something changed since the review. Nothing was downloaded. Review again.',
-                $changed,
-                more: ['code' => 'EXPORT_CHANGED'],
-            );
+            ThemeZip::remove($made['folder']);
+            return self::changedSinceReview($changed);
         }
-        $request->query->set('overrides', $review->withOverrides ? '1' : '0');
-        return $this->download($request, $name);
+        return new ThemeZip($made['folder'], $made['zip'], $this->writer->fileName($made['theme']));
+    }
+
+    /**
+     * The zip of the theme with what was chosen, made as the review and the zip make it alike.
+     *
+     * @param ?array<string,string> $reviewed the review's sources, for the zip; null for the review itself
+     * @return HttpResponse|array{folder: string, zip: string, theme: ResolvedTheme, read: ?ExportedContent,
+     *         sources: array<string,string>, said: array{leftOut: list<string>, problems: list<ThemeProblem>}}
+     *         the answer where there is no zip; else the zip, in a folder of its own that the caller removes
+     */
+    private function made(
+        Request $request,
+        string $name,
+        ExportSelection $selection,
+        bool $withOverrides,
+        ?array $reviewed = null,
+    ): HttpResponse|array {
+        $folder = null;
+        try {
+            $read = $this->exported($request, $name, $selection);
+            $theme = $this->resolved($name) ?? throw new NothingToExport();
+            $edits = $this->usage->overrideSources($name, ($this->workspace)());
+            $overrides = $withOverrides ? $edits : [];
+            $sources = $read?->sources ?? [];
+            $templates = [];
+            foreach (array_keys($read?->blocks ?? []) as $slug) {
+                // The template the site really uses goes with its block, edits included.
+                $path = "blocks/{$slug}.twig";
+                $source = $edits[$path] ?? @file_get_contents("{$theme->dir}/templates/{$path}");
+                if (isset($edits[$path])) {
+                    $overrides[$path] = $edits[$path];
+                }
+                $sources["template {$path}"] = hash('sha256', is_string($source) ? $source : '');
+                $templates[] = "templates/{$path}";
+            }
+            $parts = $read === null ? null : new ThemePartsWriter(
+                $read->files,
+                $read->pictures,
+                fn (string $file): array => $this->export?->idsIn($file) ?? [],
+                $templates,
+            );
+            $folder = ThemeZip::newFolder();
+            $zip = "{$folder}/theme.zip";
+            $said = $this->writer->write($theme, $overrides, $zip, $parts);
+            $made = array_flip([...array_keys($read?->files ?? []), ...array_keys($read?->pictures ?? [])]);
+            $digests = $parts?->digests() ?? [];
+            $sources['theme'] = hash('sha256', (string) json_encode(array_diff_key($digests, $made)));
+            foreach (array_intersect_key($digests, $made) as $path => $sha) {
+                $sources["file {$path}"] = $sha;
+            }
+            ksort($sources, SORT_STRING);
+            return ['folder' => $folder, 'zip' => $zip, 'theme' => $theme, 'read' => $read, 'sources' => $sources,
+                'said' => $said];
+        } catch (\Throwable $e) {
+            $folder === null ?: ThemeZip::remove($folder);
+            return match (true) {
+                $e instanceof NothingToExport => Response::error($e->getMessage(), 404),
+                // Read again for the zip, a choice that was fine is not any more: it changed.
+                $e instanceof \InvalidArgumentException => $reviewed === null
+                    ? Response::error($e->getMessage(), 422)
+                    : ThemeRefusals::say(409, 'changed', $e->getMessage(), more: ['code' => 'EXPORT_CHANGED']),
+                $e instanceof ThemePartsRefused && $e->isChange => self::changedSinceReview($e->list),
+                $e instanceof ThemePartsRefused => ThemeRefusals::say(422, 'holds_ids', $e->getMessage(), $e->list),
+                $e::class === \RuntimeException::class => $this->notZipped($name, $e),
+                default => throw $e,
+            };
+        }
+    }
+
+    /**
+     * What changed: what was read from, and only where nothing of that changed, the files made of it.
+     *
+     * @param array<string,string> $now
+     * @param array<string,string> $before
+     * @return list<string>
+     */
+    private static function changed(array $now, array $before): array
+    {
+        $changed = array_keys(array_diff_assoc($now, $before) + array_diff_assoc($before, $now));
+        sort($changed, SORT_STRING);
+        $read = array_values(array_filter($changed, static fn (string $key): bool => !str_starts_with($key, 'file ')));
+        return $read !== [] ? $read : array_map(static fn (string $key): string => substr($key, 5), $changed);
+    }
+
+    /** @param list<string> $changed */
+    private static function changedSinceReview(array $changed): Response
+    {
+        return ThemeRefusals::say(
+            409,
+            'changed',
+            'Something changed since the review. Nothing was downloaded. Review again.',
+            $changed,
+            more: ['code' => 'EXPORT_CHANGED'],
+        );
+    }
+
+    /**
+     * The files of the notes about a picture.
+     *
+     * @param list<array{file: string, place: string, kind: string, what: string, becomes: string}> $notes
+     * @return list<string>
+     */
+    private static function filesWith(array $notes, string $path): array
+    {
+        $files = [];
+        foreach ($notes as $note) {
+            if (str_contains($note['becomes'], "assets/{$path}")) {
+                $files[$note['file']] = true;
+            }
+        }
+        return array_keys($files);
+    }
+
+    private function notZipped(string $name, \RuntimeException $e): Response
+    {
+        $this->logger?->error("[Thallo] The theme {$name} could not be zipped: {$e->getMessage()}");
+        return Response::error(
+            'The server could not make the zip: its temporary folder may be full, or the theme was just removed. '
+                . 'Try again. If it happens again, the server\'s log says more.',
+            500,
+        );
     }
 
     /**
@@ -598,8 +757,10 @@ final class ThemesAdminController
         $read = $export->read($request, $name, $selection);
         $undrawn = array_diff(array_keys($read->blocks), $this->drawn($name, array_keys($read->blocks)));
         if ($undrawn !== []) {
+            $named = array_map(static fn (string $slug): string => $slug . (isset($read->usedBy[$slug])
+                ? ' (used by ' . implode(', ', $read->usedBy[$slug]) . ')' : ''), array_values($undrawn));
             throw new \InvalidArgumentException(
-                'The theme has no template for ' . implode(', ', $undrawn)
+                'The theme has no template for ' . implode(', ', $named)
                     . '. A block goes into its zip only with one.',
             );
         }

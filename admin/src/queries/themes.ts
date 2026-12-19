@@ -349,6 +349,10 @@ export async function downloadTheme(
   signal?: AbortSignal,
 ): Promise<void> {
   const res = await signedIn(() => authRequest(downloadUrl(name, withOverrides), { signal }))
+  await save(res, name)
+}
+
+async function save(res: Response, name: string): Promise<void> {
   const named = /filename="?([\w.-]+)"?/.exec(res.headers.get('content-disposition') ?? '')
   const url = URL.createObjectURL(await res.blob())
   const link = document.createElement('a')
@@ -358,4 +362,96 @@ export async function downloadTheme(
   link.click()
   link.remove()
   URL.revokeObjectURL(url)
+}
+
+// The workspace's own pages and blocks in the zip of the theme in effect. Choosing them takes `content.view`:
+// without it there is nothing to choose. The review makes every file of the zip; the zip is made again and is
+// what was reviewed, or there is none (409 `EXPORT_CHANGED`) and a new review is needed.
+
+/** A page that may go in: in one language, as published, or its draft where it never was. */
+export interface ExportablePage {
+  uuid: string
+  title: string | null
+  locale: string
+  draft: boolean
+}
+
+export interface ExportContent {
+  in_effect: boolean
+  /** False without `content.view`, and for a theme that is not in effect. */
+  may_choose: boolean
+  pages: ExportablePage[]
+  /** The site's own blocks that the theme has a template for. */
+  blocks: { slug: string; label: string }[]
+  /** Pages not in the list. */
+  more: number
+}
+
+/** A page chosen, and the page file it becomes. */
+export interface ExportPageChoice {
+  uuid: string
+  locale: string
+  name: string
+  label: string
+}
+
+export interface ExportChoice {
+  pages: ExportPageChoice[]
+  blocks: string[]
+  overrides: boolean
+  /** Pictures of the pages, by their id, left out as placeholders. */
+  without_pictures: string[]
+}
+
+/** What became of something of this site that a file depended on. */
+export interface ExportNote {
+  file: string
+  place: string
+  kind: string
+  what: string
+  becomes: string
+}
+
+export interface ExportReview {
+  token: string
+  pages: (ExportPageChoice & { title: string | null; draft: boolean })[]
+  /** Those chosen, and those a page or another block uses, which go with it. */
+  blocks: { slug: string; label: string; chosen: boolean; used_by: string[] }[]
+  notes: ExportNote[]
+  pictures: { uuid: string; path: string; size: number; files: string[] }[]
+  /** In bytes: the zip, and the largest another site like this one takes. */
+  size: { zip: number; limit: number }
+  left_out: string[]
+  problems: ThemeProblem[]
+  more: { notes: number; left_out: number; problems: number }
+}
+
+const exportBase = (name: string) => `${base()}/${encodeURIComponent(name)}/export`
+
+export async function exportContent(name: string, signal?: AbortSignal): Promise<ExportContent> {
+  const json = await signedIn(() => authFetch(`${exportBase(name)}/content`, { signal }))
+  return dataOf(json) as ExportContent
+}
+
+export async function reviewExport(
+  name: string,
+  choice: ExportChoice,
+  signal?: AbortSignal,
+): Promise<ExportReview> {
+  const said = (await post(`/${encodeURIComponent(name)}/export/review`, choice, { signal })) as {
+    review: ExportReview
+  }
+  return said.review
+}
+
+/** The zip of what was reviewed, saved under the server's name. */
+export async function downloadExport(
+  name: string,
+  review: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await signedIn(() =>
+    authRequest(exportBase(name), { method: 'POST', body: JSON.stringify({ review }), signal }),
+  )
+  await save(res, name)
 }

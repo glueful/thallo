@@ -75,7 +75,11 @@ final class ExportReviewToken
             return null;
         }
         try {
-            $selection = ExportSelection::fromArray($data['s']['pages'] ?? null, $data['s']['blocks'] ?? null);
+            $selection = ExportSelection::fromArray(
+                $data['s']['pages'] ?? null,
+                $data['s']['blocks'] ?? null,
+                $data['s']['without_pictures'] ?? null,
+            );
         } catch (\InvalidArgumentException) {
             return null;
         }

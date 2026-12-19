@@ -13,6 +13,7 @@ final class ThemeExportReviewBody
     /**
      * @param list<array{uuid: string, locale: string, name: string, label: string}> $pages
      * @param list<string> $blocks
+     * @param list<string> $without_pictures
      */
     public function __construct(
         /** @var list<array<string,string>> Each `{uuid, locale, name, label}`: a page and the page file it becomes. */
@@ -21,6 +22,8 @@ final class ThemeExportReviewBody
         public readonly array $blocks = [],
         /** @var bool Whether the Theme editor's changes of this workspace go in. */
         public readonly bool $overrides = false,
+        /** @var list<string> Pictures of the pages, by their id, that are left out as placeholders. */
+        public readonly array $without_pictures = [],
     ) {
     }
 }

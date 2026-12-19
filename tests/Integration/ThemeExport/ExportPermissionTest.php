@@ -149,7 +149,8 @@ final class ExportPermissionTest extends AppTestCase
         $review = $this->review($who, self::choosing($page, ['lostcard']));
         self::assertSame([['uuid' => $page, 'locale' => 'en', 'name' => 'home', 'label' => 'Home',
             'title' => 'Hush published', 'draft' => false]], $review['pages']);
-        self::assertSame([['slug' => 'lostcard', 'label' => 'Hush card']], $review['blocks']);
+        self::assertSame([['slug' => 'lostcard', 'label' => 'Hush card', 'chosen' => true,
+            'used_by' => ['pages/home.json']]], $review['blocks']);
         $zipped = $this->zipOf($who, $review['token']);
         self::assertSame(200, $zipped->getStatusCode(), (string) $zipped->getContent());
         $this->rights($who['uuid'], 'content.view', false);

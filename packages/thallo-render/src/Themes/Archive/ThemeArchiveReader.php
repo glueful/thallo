@@ -53,6 +53,12 @@ final class ThemeArchiveReader
     ) {
     }
 
+    /** The largest zip it takes, in bytes. */
+    public function largestZip(): int
+    {
+        return $this->maxZipBytes;
+    }
+
     /**
      * @param string $into an empty folder, which is empty again when this throws
      * @return list<string> the templates in the zip that a site never takes from a theme, so that they

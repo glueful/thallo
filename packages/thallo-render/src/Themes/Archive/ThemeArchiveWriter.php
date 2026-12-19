@@ -67,10 +67,12 @@ final class ThemeArchiveWriter
      *        meanwhile, under a name that starts with the zip's.
      * @return array{leftOut: list<string>, problems: list<ThemeProblem>} for the owner: each file that is not in
      *         the zip and why, but for hidden ones; and why a site would refuse it
+     * @param ?ThemePartsWriter $parts blocks and pages made for the zip, which go into the copy, never the theme
      * @throws \RuntimeException when the theme is not there, or the disk does not take the zip; then what was at
      *         `$to` is as it was
+     * @throws ThemePartsRefused where the parts cannot go into it
      */
-    public function write(ResolvedTheme $theme, array $overrides, string $to): array
+    public function write(ResolvedTheme $theme, array $overrides, string $to, ?ThemePartsWriter $parts = null): array
     {
         ThemeChanges::takeTime();
         $work = $to . '.' . ThemeRecord::newId();
@@ -87,6 +89,12 @@ final class ThemeArchiveWriter
             [$files, $leftOut, $isWhole] = $this->copy($root, $overrides, "{$work}/theme");
             // As the zip is unpacked: with no templates in it, it is a theme with none.
             is_dir("{$work}/theme/templates") || ThemeIncoming::makeFolder("{$work}/theme/templates");
+            if ($parts !== null) {
+                $made = $parts->into("{$work}/theme");
+                $leftOut = array_diff_key($leftOut, array_flip($made));
+                $files = array_values(array_unique([...$files, ...$made]));
+                sort($files, SORT_STRING);
+            }
             $this->zip("{$work}/theme", $files, "{$work}/zip");
             $this->step('zipped');
             $problems = $this->problems($theme->name, $work);
@@ -112,6 +120,12 @@ final class ThemeArchiveWriter
             $said[] = '"' . ThemeArchiveReader::shown((string) $path) . '" ' . $why;
         }
         return ['leftOut' => $said, 'problems' => $problems];
+    }
+
+    /** The largest zip a site takes, which is what another like this one takes too. */
+    public function largestZip(): int
+    {
+        return $this->reader->largestZip();
     }
 
     /** What the download is called: `{name}-{version}.zip`, of letters, numbers, dots, dashes and underscores. */

@@ -18,7 +18,10 @@ final class ExportReviewTokenTest extends TestCase
     {
         $found = $this->find($this->token(), self::KEY, 'ada', 'ws-a', 'Shop', 1000);
         self::assertNotNull($found);
-        self::assertSame(['pages' => [self::PAGE], 'blocks' => ['card']], $found->selection->toArray());
+        self::assertSame(
+            ['pages' => [self::PAGE], 'blocks' => ['card'], 'without_pictures' => ['pic000000001']],
+            $found->selection->toArray(),
+        );
         self::assertSame(['page page00000001 en' => str_repeat('a', 64)], $found->sources);
         self::assertTrue($found->withOverrides);
     }
@@ -62,7 +65,7 @@ final class ExportReviewTokenTest extends TestCase
 
     private function token(): string
     {
-        $selection = new ExportSelection([self::PAGE], ['card']);
+        $selection = new ExportSelection([self::PAGE], ['card'], ['pic000000001']);
         return (new ExportReviewToken('ada', 'ws-a', 'Shop', true, $selection, [
             'page page00000001 en' => str_repeat('a', 64),
         ], 1000 + ExportReviewToken::LIFETIME))->mint(self::KEY);
