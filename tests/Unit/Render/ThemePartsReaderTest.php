@@ -254,9 +254,10 @@ final class ThemePartsReaderTest extends TestCase
         yield 'child starter' => [['blocks/tile.json' => self::BLOCK + ['starter_content' => [
             'content' => [['type' => 'navigation', 'data' => ['menu' => 'top'], 'settings' => []]],
         ]]], 'starter_content.content.0.data.menu'];
+        // A value the receiving site does not know is refused all the same: it is no less another site's.
         $examples = [
-            'cover' => 'local', 'author' => 'other', 'pick' => 'shoes',
-            'options' => ['more' => [self::ID]], 'menu' => 'main', 'product_slug' => 'coat', 'form_id' => 'local',
+            'cover' => 'local', 'author' => 'zzzzzzzzzzzz', 'pick' => 'shoes', 'menu' => 'main',
+            'product_slug' => 'coat', 'form_id' => 'local',
         ];
         foreach ($examples as $field => $value) {
             $item = ['data' => [$field => $value]] + self::ITEM;
@@ -264,22 +265,86 @@ final class ThemePartsReaderTest extends TestCase
                 'blocks/tile.json' => $tile, 'pages/home.json' => ['blocks' => [$item]] + self::PAGE,
             ], 'blocks.0.data.' . $field];
         }
-        foreach (['classes' => ['local'], 'other' => ['uuid' => '11111111-1234-5678-1234-111111111111']] as $k => $v) {
-            $item = ['settings' => [$k => $v]] + self::ITEM;
-            yield $k => [['pages/home.json' => ['blocks' => [$item]] + self::PAGE], 'blocks.0.settings.' . $k];
+        $font = ['type' => 'font', 'value' => 'Upl0adedFnt1'];
+        $settings = [
+            'classes' => [['classes' => ['local']], 'classes'],
+            'class of a part' => [['parts' => ['control' => ['classes' => ['local']]]], 'parts.control.classes'],
+            'uploaded font' => [['style' => ['typography' => ['family' => $font]]], 'style.typography.family.value'],
+            'uploaded font of a part' => [
+                ['parts' => ['control' => ['style' => ['typography' => ['family' => $font]]]]],
+                'parts.control.style.typography.family.value',
+            ],
+        ];
+        foreach ($settings as $name => [$value, $path]) {
+            $item = ['settings' => $value] + self::ITEM;
+            yield $name => [['pages/home.json' => ['blocks' => [$item]] + self::PAGE], 'blocks.0.settings.' . $path];
         }
+        // Three levels down, in a theme's block and in Thallo's, whose fields the check knows by their names.
+        $deep = ['type' => 'tile', 'data' => ['author' => 'x'], 'settings' => []];
+        for ($i = 0; $i < 2; $i++) {
+            $deep = ['type' => 'container', 'data' => ['content' => [$deep]], 'settings' => []];
+        }
+        yield 'nested reference' => [[
+            'blocks/tile.json' => $tile, 'pages/home.json' => ['blocks' => [$deep]] + self::PAGE,
+        ], 'blocks.0.data.content.0.data.content.0.data.author'];
+        $image = ['type' => 'image', 'data' => ['image' => 'abc000000001'], 'settings' => []];
+        yield "Thallo's picture, nested" => [['pages/home.json' => ['blocks' => [
+            ['type' => 'container', 'data' => ['content' => [$image]], 'settings' => []],
+        ]] + self::PAGE], 'blocks.0.data.content.0.data.image'];
+        yield 'nested in starter content' => [['blocks/tile.json' => $tile + ['starter_content' => [
+            'items' => [['type' => 'columns', 'data' => ['content' => [
+                ['type' => 'navigation', 'data' => ['menu' => 'top'], 'settings' => []],
+            ]], 'settings' => []]],
+        ]]], 'starter_content.items.0.data.content.0.data.menu'];
         yield 'starter' => [
             ['blocks/tile.json' => $tile + ['starter_content' => ['cover' => 'local']]], 'starter_content.cover',
         ];
-        yield 'default' => [['blocks/tile.json' => ['fields' => [[
-            'name' => 'code', 'type' => 'string', 'required' => true, 'default' => self::ID,
-        ]]] + self::BLOCK], 'fields.0.default'];
-        yield 'settings' => [['blocks/tile.json' => ['fields' => [[
-            'name' => 'code', 'type' => 'json', 'settings' => ['more' => ['source' => self::ID]],
-        ]]] + self::BLOCK], 'fields.0.settings.more.source'];
-        yield 'label inside settings' => [['blocks/tile.json' => ['fields' => [[
-            'name' => 'code', 'type' => 'json', 'settings' => ['label' => self::ID],
-        ]]] + self::BLOCK], 'fields.0.settings.label'];
+        yield 'classes in field settings' => [['blocks/tile.json' => ['fields' => [[
+            'name' => 'code', 'type' => 'json', 'settings' => ['look' => ['classes' => ['local']]],
+        ]]] + self::BLOCK], 'fields.0.settings.look.classes'];
+    }
+
+    /**
+     * Text is text whatever its form: a date, a discount code, an address on another website, a word that
+     * has the form of an id. Only the export knows its own ids; another site cannot tell them from words.
+     */
+    public static function ordinaryText(): iterable
+    {
+        $words = ['December2026', 'SPRING2026AB', 'https://cal.example/aB3dE6gH9jK2', self::ID,
+            '11111111-1234-5678-1234-111111111111'];
+        $tile = ['fields' => [
+            ['name' => 'code', 'type' => 'string', 'required' => true, 'default' => 'SPRING2026AB'],
+            ['name' => 'more', 'type' => 'json', 'settings' => ['source' => self::ID, 'label' => self::ID]],
+            ['name' => 'link', 'type' => 'string'],
+        ]] + self::BLOCK;
+        yield 'a default, field settings and starter content' => [[
+            'blocks/tile.json' => $tile + ['starter_content' => ['code' => $words[0], 'link' => $words[2],
+                'more' => ['codes' => $words]]],
+        ]];
+        $item = ['type' => 'tile', 'data' => ['code' => $words[1], 'link' => $words[2], 'more' => $words],
+            'settings' => ['anchor' => 'December2026', 'other' => ['uuid' => $words[4]]]];
+        $button = ['type' => 'button', 'data' => ['label' => $words[1], 'url' => $words[2]], 'settings' => []];
+        yield 'a page, three levels deep' => [[
+            'blocks/tile.json' => $tile,
+            'pages/home.json' => ['blocks' => [['type' => 'container', 'data' => ['content' => [
+                ['type' => 'columns', 'data' => ['content' => [$item, $button]], 'settings' => []],
+            ]], 'settings' => []]]] + self::PAGE,
+        ]];
+        yield 'the typefaces every site has' => [['pages/home.json' => ['blocks' => [['settings' => ['style' => [
+            'typography' => ['family' => ['type' => 'font', 'value' => 'serif']],
+            'heading' => ['family' => ['type' => 'font', 'value' => 'theme']],
+        ]]] + self::ITEM]] + self::PAGE]];
+    }
+
+    #[DataProvider('ordinaryText')]
+    public function testOrdinaryTextPassesWhateverItsForm(array $files): void
+    {
+        $parts = $this->read($files);
+        self::assertSame([], $parts->problems);
+        self::assertSame(
+            array_map(static fn (string $p): string => basename($p, '.json'), array_keys($files)),
+            [...array_keys($parts->blocks), ...array_keys($parts->pages)]
+        );
     }
 
     #[DataProvider('ids')]
@@ -324,9 +389,57 @@ final class ThemePartsReaderTest extends TestCase
 
     public function testTheScanReturnsAllPathsAndLeavesOrdinaryWordsAlone(): void
     {
-        self::assertSame(['ref', 'stuff.1', 'stuff.2.id'], IdShapes::in([
-            'ref' => 'short', 'stuff' => ['introduction', self::ID, ['id' => self::ID]],
-        ], [['name' => 'ref', 'type' => 'reference']]));
+        self::assertSame(['ref', 'stuff.2.classes.0', 'cover'], IdShapes::in([
+            'ref' => 'short', 'stuff' => ['introduction', self::ID, ['id' => self::ID, 'classes' => ['a']]],
+            'cover' => 'x',
+        ], [['name' => 'ref', 'type' => 'reference'], ['name' => 'stuff', 'type' => 'json'],
+            ['name' => 'cover', 'type' => 'asset']]));
+    }
+
+    /**
+     * Thallo's blocks and the packs' have no file in a theme: every field of theirs that picks something of
+     * the site must be known by its name, or a theme's page could carry another site's choice in one.
+     */
+    public function testEveryFieldOfThalloThatPicksSomethingOfTheSiteIsKnownByItsName(): void
+    {
+        $definitions = \Thallo\Core\Content\Blocks\StarterBlockTypes::definitions();
+        // Every pack's contributor in the repository, so a new one is never left out.
+        $contributors = [];
+        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(dirname(__DIR__, 3) . '/packages'));
+        foreach ($files as $file) {
+            if (!str_ends_with((string) $file, 'Contributor.php') || !str_contains((string) $file, '/src/')) {
+                continue;
+            }
+            preg_match('/^namespace (.+);$/m', (string) file_get_contents((string) $file), $namespace);
+            $class = $namespace[1] . '\\' . basename((string) $file, '.php');
+            if (is_subclass_of($class, \Thallo\Contracts\Starter\StarterBlockTypeContributor::class)) {
+                $contributors[] = new $class();
+            }
+        }
+        self::assertGreaterThanOrEqual(5, count($contributors));
+        foreach ($contributors as $contributor) {
+            foreach ($contributor->blockTypeDefinitions() as $definition) {
+                $definitions[] = ['slug' => $definition->slug, 'schema' => $definition->schema];
+            }
+        }
+        $picks = [];
+        foreach ($definitions as $definition) {
+            foreach ($definition['schema'] ?? [] as $field) {
+                $source = (string) ($field['options_source'] ?? '');
+                $site = in_array($field['type'] ?? null, ['reference', 'asset'], true)
+                    || preg_match('/(?:^|[._-])(products?|categor(?:y|ies)|menus?|forms?)$/', $source)
+                    || in_array($field['name'], ['menu', 'products', 'product_slug', 'category'], true);
+                if ($site) {
+                    $picks[] = "{$definition['slug']}.{$field['name']}";
+                    self::assertSame(
+                        [$field['name']],
+                        IdShapes::in([$field['name'] => 'x'], []),
+                        "{$definition['slug']}.{$field['name']}"
+                    );
+                }
+            }
+        }
+        self::assertGreaterThanOrEqual(12, count($picks), implode(', ', $picks));
     }
 
     public function testHostileFilesEndInTimeAndMemory(): void

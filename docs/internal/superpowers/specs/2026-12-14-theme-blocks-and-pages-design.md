@@ -109,7 +109,20 @@ with `"format": 1`; a higher number is refused with "made for a newer Thallo".
 
 An image in a page is `{"theme_asset": "img/shop.jpg", "alt": "…"}` wherever a media id would be. A
 media id, an entry id or a style class id is a problem, in a page file and anywhere in a block file: no other
-site can resolve it. The check knows them by the field they are in, and by their form where it cannot tell.
+site can resolve it.
+
+The check knows what points at one site by **where it is, never by its form** (revised 2026-12-19). It
+refuses any value, known to this site or not, in a reference field, in a picture field that is not a
+`theme_asset`, and in a field whose options are the site's products, categories, menus or forms; a style
+class anywhere (`classes`, also in a part's settings and in field settings); and a typeface token that names
+an uploaded family rather than the theme's or one every site has. A block the theme does not define is
+Thallo's or a pack's: its fields are known by name (`menu`, `products`, `product_slug`, `category`, the
+picture and video fields), and a test holds that every such field of Thallo's and the packs' is among them.
+This goes all the way down: inner blocks, starter content and nested settings. Everything else is text. A
+date, a discount code such as `SPRING2026AB`, or an address on another website passes whatever its form: a
+check by form refused ordinary words, so a theme Thallo made could be refused by another Thallo. That no id
+of the exporting workspace is left in ordinary text is the export's to make sure of, since only it knows its
+own ids (see "No id leaves the site").
 
 ### Limits
 
@@ -558,7 +571,9 @@ alike,** is searched for any id of this workspace's entries, media, style classe
 categories. In a block definition that includes the starter content, defaults, the settings of its fields
 and everything nested in them, and the template that goes with it. One that is found stops the export and
 names its place. The files are then checked by Part 1's check, and a zip that another site would
-refuse says so, as Download does now.
+refuse says so, as Download does now. Both together mean a theme downloaded from Thallo is taken by another
+Thallo that has what it needs: the export takes out what is this site's, and the check refuses only what is
+by its place a site's reference, never text by its form.
 
 A block without a prefix is exported with the same advice the check gives. Thallo does not rename it: its
 templates and CSS may use the name.
@@ -614,7 +629,8 @@ fit to release. Part 2 starts after Part 1 is approved.
   `ETag`, with nothing edited or published.
 - A default on rich text, inner blocks, media, a reference, `json`, `box`, `token` or a field with several
   values is refused, in a file and in the admin.
-- An id in a block's starter content, default or field settings is refused.
+- A site's reference in a block's starter content, default or field settings is refused, by where it is
+  (see "`pages/{name}.json`"). Ordinary text there passes whatever its form.
 - The shipped default theme and a theme with neither file make the same pages with the same number of
   database queries as before.
 

@@ -522,7 +522,6 @@ final class PagePortabilityTest extends AppTestCase
             self::block('form', ['recipient' => 'owner@private.example', 'heading' => 'Write']),
             self::block('button', ['label' => 'Go', 'url' => 'https://shop.test/']),
         ], ['shop.test']);
-        $dir = sys_get_temp_dir() . '/thallo-portable-' . bin2hex(random_bytes(4));
         $files = [
             'blocks/promo.json' => (string) json_encode($block->definition, JSON_PRETTY_PRINT),
             'templates/blocks/promo.twig' => '<div>{{ block.data.title }}</div>',
@@ -534,6 +533,92 @@ final class PagePortabilityTest extends AppTestCase
         foreach ($page->images as $path => $image) {
             $files["assets/{$path}"] = (string) ($image['bytes'])();
         }
+        $parts = $this->checked($files);
+        self::assertArrayHasKey('home', $parts->pages);
+        foreach ($files as $path => $bytes) {
+            self::assertSame([], $this->ids()->in($bytes), "{$path} holds no id of this workspace.");
+        }
+    }
+
+    /**
+     * A date, a discount code and an address on another website are words of the page, whatever their form:
+     * they go into the zip as they are, and another site's check takes them as they are.
+     */
+    public function testWordsOfAnyFormGoAndComeBackAsTheyAre(): void
+    {
+        $words = ['December2026', 'SPRING2026AB', 'https://cal.example/aB3dE6gH9jK2'];
+        $portability = $this->portability();
+        $block = $portability->block([
+            'slug' => 'promo', 'label' => 'Promo',
+            'schema' => [
+                ['name' => 'title', 'type' => 'string', 'required' => true, 'default' => $words[1]],
+                ['name' => 'url', 'type' => 'string', 'settings' => ['hint' => $words[0]]],
+                ['name' => 'inner', 'type' => 'blocks'],
+            ],
+            'starter_content' => ['title' => $words[0], 'url' => $words[2], 'inner' => [
+                self::block('button', ['label' => $words[1], 'url' => $words[2]]),
+            ]],
+        ], ['shop.test']);
+        $blocks = [self::block('container', ['content' => [
+            self::block('promo', ['title' => $words[0], 'url' => $words[2], 'inner' => [
+                self::block('heading', ['text' => "Until {$words[0]}: {$words[1]}"], [
+                    'advanced' => ['css_classes' => ['December2026'], 'attributes' => ['data-offer' => $words[1]]],
+                ]),
+                self::block('button', ['label' => $words[1], 'url' => $words[2]]),
+            ]]),
+        ]])];
+        $page = $portability->page($blocks, ['shop.test']);
+        $strip = static function (array $blocks) use (&$strip): array {
+            return array_map(static function (array $block) use ($strip): array {
+                unset($block['id']);
+                foreach ($block['data'] as $key => $value) {
+                    if (is_array($value) && isset($value[0]['type'])) {
+                        $block['data'][$key] = $strip($value);
+                    }
+                }
+                return $block;
+            }, $blocks);
+        };
+        self::assertSame($strip($blocks), $page->blocks, 'Nothing of the page was taken for an id.');
+        self::assertSame([[], []], [$page->placeholders, $page->images]);
+        self::assertSame($words[1], $block->definition['fields'][0]['default']);
+        self::assertSame(['hint' => $words[0]], $block->definition['fields'][1]['settings']);
+        self::assertSame($words[0], $block->definition['starter_content']['title']);
+        self::assertSame($words[2], $block->definition['starter_content']['inner'][0]['data']['url']);
+        $parts = $this->checked([
+            'blocks/promo.json' => (string) json_encode($block->definition),
+            'templates/blocks/promo.twig' => '<div>{{ block.data.title }}</div>',
+            'pages/home.json' => (string) json_encode([
+                'format' => 1, 'label' => 'Home', 'blocks' => $page->blocks,
+            ]),
+        ]);
+        self::assertSame($page->blocks, $parts->pages['home']->blocks, 'Another site has the page as it was.');
+        self::assertSame($block->definition['starter_content'], $parts->blocks['promo']->starterContent);
+        self::assertSame($words[1], $parts->blocks['promo']->fields[0]['default']);
+    }
+
+    /** One of this workspace's ids in ordinary text is no word: the last search finds it, and names its place. */
+    public function testAnIdOfThisWorkspaceInOrdinaryTextIsFound(): void
+    {
+        $page = $this->portability()->page([self::block('container', ['content' => [
+            self::block('heading', ['text' => "Order {$this->entry} today"]),
+        ]])], ['shop.test']);
+        self::assertSame("Order {$this->entry} today", $page->blocks[0]['data']['content'][0]['data']['text']);
+        $file = (string) json_encode(['format' => 1, 'label' => 'Home', 'blocks' => $page->blocks]);
+        self::assertSame(
+            [['kind' => 'entry', 'id' => $this->entry, 'at' => 'blocks.0.data.content.0.data.text']],
+            $this->ids()->in($file),
+        );
+    }
+
+    /**
+     * The files as another site's theme check reads them; none of them is refused.
+     *
+     * @param array<string,string> $files
+     */
+    private function checked(array $files): \Thallo\Contracts\ThemeBlocks\ThemeParts
+    {
+        $dir = sys_get_temp_dir() . '/thallo-portable-' . bin2hex(random_bytes(4));
         try {
             foreach ($files as $path => $bytes) {
                 @mkdir(dirname("{$dir}/{$path}"), 0777, true);
@@ -552,10 +637,7 @@ final class PagePortabilityTest extends AppTestCase
             array_filter($problems, static fn (ThemeProblem $p): bool => $p->refuses),
         );
         self::assertSame([], array_values($refusals));
-        self::assertArrayHasKey('home', $parts->pages);
-        foreach ($files as $path => $bytes) {
-            self::assertSame([], $this->ids()->in($bytes), "{$path} holds no id of this workspace.");
-        }
+        return $parts;
     }
 
     /** @return iterable<string,array{string,string}> */

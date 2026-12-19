@@ -388,8 +388,11 @@ inserted.
 
 - **A picture** is `{"theme_asset": "img/offer.jpg", "alt": "…"}`, wherever a media id would be. The
   file is in `assets/`. When the page is inserted, the site copies it into its media library, once.
-- **No ids of your site.** A media id, an entry id or a style class id means nothing on another site,
-  so the check refuses one, in a page and anywhere in a block file.
+- **No ids of your site.** A media id, an entry id or a style class id means nothing on another site.
+  The check refuses any value in a reference or picture field (other than a `theme_asset`), in a
+  field whose options are the site's products, categories, menus or forms, any style class, and a
+  typeface you uploaded, at any depth, in a page and anywhere in a block file. Ordinary text is
+  never refused for its form: a date, a discount code or an address on another website is fine.
 - **`preview`** is a picture in `assets/` for the page's card in the library.
 - **`placeholders`** are what the site has to fill in. `at` is the way to the value in `blocks`: the
   block's place in the list, `"data"`, the field, and further down for a block inside another one, as
