@@ -17,6 +17,8 @@ final class ThemePartsWriter
 {
     /** @var array<string,string> path => sha256, of every file of the copy once the parts are in it */
     private array $digests = [];
+    /** @var list<string> */
+    private array $replaced = [];
 
     /**
      * @param array<string,string> $files path in the theme => what is in it: `pages/…`, `blocks/…`
@@ -57,13 +59,16 @@ final class ThemePartsWriter
             throw ThemePartsRefused::changed($changed);
         }
         foreach ($this->files as $path => $contents) {
+            !is_file("{$folder}/{$path}") ?: $this->replaced[] = $path;
             self::put($folder, $path, $contents);
             $written[] = $path;
         }
         $found = [];
         foreach ([...array_keys($this->files), ...$this->templates] as $path) {
+            // Not looked at is not "none found".
             $contents = @file_get_contents("{$folder}/{$path}");
-            foreach ($contents === false ? [] : ($this->ids)($contents) as $id) {
+            $contents !== false ?: throw new \RuntimeException("Cannot read {$folder}/{$path} to look for ids.");
+            foreach (($this->ids)($contents) as $id) {
                 $found[] = "{$path}, {$id['at']}: an id of this site ({$id['kind']})";
             }
         }
@@ -75,6 +80,12 @@ final class ThemePartsWriter
         return $written;
     }
 
+    /** @return list<string> the theme's own files that a file made here took the place of */
+    public function replaced(): array
+    {
+        return $this->replaced;
+    }
+
     /** @return array<string,string> path => sha256 of each file of the copy, as it went into the zip */
     public function digests(): array
     {
@@ -83,6 +94,11 @@ final class ThemePartsWriter
 
     private static function put(string $folder, string $path, string $contents): void
     {
+        // Inside the copy, always.
+        $place = '#\A(?:pages|blocks|assets)/(?:[A-Za-z0-9_-][A-Za-z0-9._-]*/)*[A-Za-z0-9_-][A-Za-z0-9._-]*\z#';
+        if (preg_match($place, $path) !== 1 || str_contains($path, '..')) {
+            throw new \RuntimeException("{$path} is no place in a theme.");
+        }
         $to = "{$folder}/{$path}";
         $at = $folder;
         foreach (array_slice(explode('/', $path), 0, -1) as $part) {

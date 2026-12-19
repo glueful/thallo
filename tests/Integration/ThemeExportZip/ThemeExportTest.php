@@ -202,6 +202,23 @@ final class ThemeExportTest extends AppTestCase
         self::assertStringNotContainsString('PK', (string) $stopped->getContent());
     }
 
+    /** The theme's own starter page is never taken out of its zip, and a name is never a path out of it. */
+    public function testAPageNameTheThemeHasOrThatIsNoNameIsRefused(): void
+    {
+        $page = $this->published('Shop', [self::card()]);
+        $dir = $this->now($this->theme)?->dir ?? '';
+        @mkdir("{$dir}/pages");
+        file_put_contents("{$dir}/pages/home.json", '{"format":1,"label":"Home","blocks":[]}');
+        $answer = $this->reviewing(self::choosing($page));
+        self::assertSame(422, $answer->getStatusCode(), (string) $answer->getContent());
+        self::assertStringContainsString('starter page of its own called \"home\"', (string) $answer->getContent());
+        foreach (['../home', 'pages/home', 'Home', '-home', str_repeat('a', 65)] as $name) {
+            $chosen = self::choosing($page);
+            $chosen['pages'][0]['name'] = $name;
+            self::assertSame(422, $this->reviewing($chosen)->getStatusCode(), $name);
+        }
+    }
+
     public function testTheSizeLimitCountsThePictures(): void
     {
         $page = $this->published('Shop', [self::card(), $this->image()]);
@@ -271,14 +288,23 @@ final class ThemeExportTest extends AppTestCase
         $base = (string) config($this->appContext(), 'app.urls.base', '');
         $host = (string) parse_url($base, PHP_URL_HOST);
         self::assertNotSame('', $host);
-        $button = static fn (string $url): array => ['id' => 'butt00000001', 'type' => 'button', 'data' => [
-            'label' => 'Go', 'url' => $url, 'variant' => 'solid', 'color' => 'primary', 'size' => 'md',
-        ], 'settings' => []];
-        $page = $this->published('Shop', [$button("https://{$host}/secret-sale"), self::card()]);
+        $button = static fn (string $url): array => [
+            'id' => 'butt' . substr(md5($url), 0, 8),
+            'type' => 'button',
+            'data' => ['label' => 'Go', 'url' => $url, 'variant' => 'solid', 'color' => 'primary', 'size' => 'md'],
+            'settings' => [],
+        ];
+        // The same name with www. or without it is the same site.
+        $other = str_starts_with($host, 'www.') ? substr($host, 4) : "www.{$host}";
+        $page = $this->published('Shop', [
+            $button("https://{$host}/secret-sale"),
+            $button("https://{$other}/secret-sale"),
+            self::card(),
+        ]);
         $made = json_decode($this->unzipped($this->zipOf($this->review(self::choosing($page))['token']))
             ['pages/home.json'], true);
-        self::assertSame('#', $made['blocks'][0]['data']['url']);
-        self::assertSame([[0, 'data', 'url']], array_column($made['placeholders'], 'at'));
+        self::assertSame(['#', '#'], [$made['blocks'][0]['data']['url'], $made['blocks'][1]['data']['url']]);
+        self::assertSame([[0, 'data', 'url'], [1, 'data', 'url']], array_column($made['placeholders'], 'at'));
         self::assertStringNotContainsString('secret-sale', (string) json_encode($made));
     }
 
@@ -314,6 +340,7 @@ final class ThemeExportTest extends AppTestCase
             $c->get(BlockRegistry::class),
             $c->get(BlockContentTypes::class),
             $portability,
+            new WorkspaceIds($this->connection()),
         );
         try {
             $read = $export->read(SymfonyRequest::create('/'), $this->theme, new ExportSelection(

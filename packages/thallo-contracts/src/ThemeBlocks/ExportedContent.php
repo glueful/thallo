@@ -20,12 +20,16 @@ final class ExportedContent
      *        sha256.
      * @param array<string,string> $files the files made for the zip, by their path in the theme
      *        (`pages/{name}.json`, `blocks/{slug}.json`) => what is in them
-     * @param array<string,array{uuid: string, size: int, sha256: string, bytes: \Closure(): ?string}> $pictures
-     *        by their path in the theme (`assets/img/…`) => the picture: its file's id, its size and sha256 as
-     *        read, and its bytes, read again when the zip is written
+     * @param array<string,array{uuid: string, size: int, sha256: string, bytes: \Closure(): ?string,
+     *        files: list<string>}> $pictures by their path in the theme (`assets/img/…`) => the picture: its
+     *        file's id, its size and sha256 as read, its bytes, read again when the zip is written, and the files
+     *        that show it
      * @param list<array{file: string, place: string, kind: string, what: string, becomes: string}> $notes what
      *        became of each thing of this site that a file depended on
      * @param array<string,list<string>> $usedBy slug => the files that use the block, which therefore goes too
+     * @param list<string> $held each place in the files that still holds an id of this site, as
+     *        `{file}, {place}: an id of this site ({kind})`, looked for in the same snapshot as the rest was read:
+     *        with any, there is no zip
      */
     public function __construct(
         public readonly array $pages,
@@ -35,6 +39,7 @@ final class ExportedContent
         public readonly array $pictures = [],
         public readonly array $notes = [],
         public readonly array $usedBy = [],
+        public readonly array $held = [],
     ) {
     }
 

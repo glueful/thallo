@@ -83763,7 +83763,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{review: {token, pages, blocks, notes, pictures, size, left_out, problems, more}}`. `blocks`: `{slug, label, chosen, used_by}`, those chosen and those a page or another block uses, which go with it. `notes`: `{file, place, kind, what, becomes}`, what became of each thing of this site that a file depended on. `pictures`: `{uuid, path, size, files}`. `size`: `{zip, limit}` in bytes, the largest zip another site like this one takes. `left_out` and `problems` as the download's check has them."
+                        "description": "`{review: {token, pages, blocks, notes, pictures, size, left_out, problems, more}}`. `blocks`: `{slug, label, chosen, used_by}`, those chosen and those a page or another block uses, which go with it. `notes`: `{file, place, kind, what, becomes}`, what became of each thing of this site that a file depended on, and first, with kind `replaces`, each block file of the theme's own that one made here takes the place of. `pictures`: `{uuid, path, size, files}`. `size`: `{zip, limit}` in bytes, the largest zip another site like this one takes. `left_out` and `problems` as the download's check has them."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -83865,7 +83865,7 @@
                         "description": "No such theme, or something chosen is not there or may not be read."
                     },
                     "422": {
-                        "description": "What was sent is not a choice, the theme is not in effect, a block has no template in it, or a file made for the zip still holds an id of this site: `error.details.list` names each place."
+                        "description": "What was sent is not a choice, the theme is not in effect, a block has no template in it, a page is named like one of the theme's own starter pages, or a file made for the zip still holds an id of this site: `error.details.list` names each place."
                     }
                 }
             }

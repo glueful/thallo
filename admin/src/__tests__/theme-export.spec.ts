@@ -226,6 +226,76 @@ describe('Download with blocks and pages', () => {
     expect(mounted!.emitted('update:open')).toBeUndefined()
   })
 
+  it('a new review that is refused after a change says why, and shows no review', async () => {
+    let reviews = 0
+    themeServer({
+      [CHECK]: empty,
+      [CONTENT]: () => ok(content()),
+      [REVIEW]: () =>
+        ++reviews === 1
+          ? ok({ review: reviewed() })
+          : refusal(422, 'holds_ids', 'A file made for the zip still holds an id of this site.', {
+              list: ['pages/our-shop.json, blocks.0.data.title: an id of this site (entry)'],
+            }),
+      [EXPORT]: () =>
+        refusal(409, 'changed', 'Something changed since the review.', {
+          list: [`page ${PAGE} en`],
+          code: 'EXPORT_CHANGED',
+        }),
+    })
+    await open()
+    await tick(all('theme-export-page')[0]!)
+    await press(q('theme-download')!)
+    await press(q('theme-download')!)
+    const alert = document.querySelector('[role="alert"]')!.textContent
+    expect(alert).toContain('nothing was downloaded')
+    expect(alert).toContain('still holds an id')
+    expect(alert).not.toContain('Here is a new review')
+    expect(q('theme-export-error-list')!.textContent).toContain('blocks.0.data.title')
+    expect(q('theme-export-review')).toBeNull()
+    expect(q('theme-download')!.textContent).toContain('Review')
+  })
+
+  it('a review that is no more is not downloaded again', async () => {
+    const server = themeServer({
+      [CHECK]: empty,
+      [CONTENT]: () => ok(content()),
+      [REVIEW]: () => ok({ review: reviewed() }),
+      [EXPORT]: () => refusal(404, 'not_found', 'There is no such review.'),
+    })
+    await open()
+    await tick(all('theme-export-page')[0]!)
+    await press(q('theme-download')!)
+    await press(q('theme-download')!)
+    expect(document.querySelector('[role="alert"]')!.textContent).toContain('no such review')
+    expect(q('theme-export-review')).toBeNull()
+    await press(q('theme-download')!)
+    expect(server.to(EXPORT)).toHaveLength(1)
+    expect(server.to(REVIEW)).toHaveLength(2)
+  })
+
+  it('a block a page uses stays ticked when the choice changes, and its pictures go with the page', async () => {
+    themeServer({
+      [CHECK]: empty,
+      [CONTENT]: () => ok(content()),
+      [REVIEW]: () => ok({ review: reviewed() }),
+    })
+    await open()
+    await tick(all('theme-export-page')[0]!)
+    expect(said()).toContain('The blocks a chosen page uses go with it')
+    await press(q('theme-download')!)
+    // A picture left out: the review is gone, the block still goes with the page.
+    await tick(q('theme-export-picture')!)
+    expect(q('theme-export-review')).toBeNull()
+    const promo = all('theme-export-block')[0]!
+    expect(promo.textContent).toContain('Goes with pages/our-shop.json')
+    expect(promo.querySelector('button[role="checkbox"]')!.hasAttribute('disabled')).toBe(true)
+    // The page unticked: neither its block nor its picture is there any more.
+    await tick(all('theme-export-page')[0]!)
+    expect(all('theme-export-block')[0]!.textContent).not.toContain('Goes with')
+    expect(q('theme-export-picture')).toBeNull()
+  })
+
   it('an id of this site left in a file stops it, and each place is named', async () => {
     themeServer({
       [CHECK]: empty,

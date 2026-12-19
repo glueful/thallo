@@ -152,7 +152,8 @@ site gets them as the theme's own blocks and starter pages. This needs the **Vie
 as well. Without it, or for another theme, the dialog has no **Blocks and pages**.
 
 1. Under **Blocks and pages**, tick the pages and blocks. A page goes as it is published, or as its draft
-   if it never was. Each gets the name of its file and a label for the library of starter pages.
+   if it never was. Each gets the name of its file and a label for the library of starter pages. A name
+   the theme already gives one of its own starter pages is refused: the theme's page stays in the zip.
 2. Press **Review**. Thallo makes every file of the zip and lists what becomes of each thing that only
    your site has: a link to another of your pages becomes `#` with a placeholder, a product, menu or form
    is left empty with a placeholder, a style class is written into the block's own style, and a picture

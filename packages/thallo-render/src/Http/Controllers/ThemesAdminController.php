@@ -470,13 +470,14 @@ final class ThemesAdminController
     #[ApiResponse(200, description: '`{review: {token, pages, blocks, notes, pictures, size, left_out, problems, '
         . 'more}}`. `blocks`: `{slug, label, chosen, used_by}`, those chosen and those a page or another block uses, '
         . 'which go with it. `notes`: `{file, place, kind, what, becomes}`, what became of each thing of this site '
-        . 'that a file depended on. `pictures`: `{uuid, path, size, files}`. `size`: `{zip, limit}` in bytes, the '
+        . 'that a file depended on, and first, with kind `replaces`, each block file of the theme\'s own that one '
+        . 'made here takes the place of. `pictures`: `{uuid, path, size, files}`. `size`: `{zip, limit}` in bytes, the '
         . 'largest zip another site like this one takes. `left_out` and `problems` as the download\'s check has '
         . 'them.')]
     #[ApiResponse(404, description: 'No such theme, or something chosen is not there or may not be read.')]
     #[ApiResponse(422, description: 'What was sent is not a choice, the theme is not in effect, a block has no '
-        . 'template in it, or a file made for the zip still holds an id of this site: `error.details.list` names '
-        . 'each place.')]
+        . 'template in it, a page is named like one of the theme\'s own starter pages, or a file made for the zip '
+        . 'still holds an id of this site: `error.details.list` names each place.')]
     public function reviewExport(Request $request, string $name): Response
     {
         $user = self::userUuid($request);
@@ -503,6 +504,7 @@ final class ThemesAdminController
             return $made;
         }
         ['folder' => $folder, 'zip' => $zip, 'read' => $read, 'sources' => $sources, 'said' => $said] = $made;
+        $replaced = $made['replaced'];
         $bytes = (int) @filesize($zip);
         ThemeZip::remove($folder);
         $token = new ExportReviewToken(
@@ -518,9 +520,12 @@ final class ThemesAdminController
         $pictures = [];
         foreach ($read?->pictures ?? [] as $path => $picture) {
             $pictures[] = ['uuid' => $picture['uuid'], 'path' => $path, 'size' => $picture['size'],
-                'files' => self::filesWith($read->notes, substr($path, strlen('assets/')))];
+                'files' => $picture['files']];
         }
-        $notes = $read?->notes ?? [];
+        // First, so that they are never among the notes not shown.
+        $notes = [...array_map(static fn (string $path): array => ['file' => $path, 'place' => '',
+            'kind' => 'replaces', 'what' => "The theme has a {$path} of its own.",
+            'becomes' => 'This one takes its place in the zip.'], $replaced), ...$read?->notes ?? []];
         $problems = array_slice($said['problems'], 0, self::MOST_ROWS);
         return Response::success(['review' => [
             'token' => $token->mint($key),
@@ -612,7 +617,8 @@ final class ThemesAdminController
      *
      * @param ?array<string,string> $reviewed the review's sources, for the zip; null for the review itself
      * @return HttpResponse|array{folder: string, zip: string, theme: ResolvedTheme, read: ?ExportedContent,
-     *         sources: array<string,string>, said: array{leftOut: list<string>, problems: list<ThemeProblem>}}
+     *         sources: array<string,string>, said: array{leftOut: list<string>, problems: list<ThemeProblem>},
+     *         replaced: list<string>}
      *         the answer where there is no zip; else the zip, in a folder of its own that the caller removes
      */
     private function made(
@@ -625,17 +631,20 @@ final class ThemesAdminController
         $folder = null;
         try {
             $read = $this->exported($request, $name, $selection);
+            $read === null || $read->held === [] ?: throw ThemePartsRefused::holdsIds($read->held);
             $theme = $this->resolved($name) ?? throw new NothingToExport();
             $edits = $this->usage->overrideSources($name, ($this->workspace)());
             $overrides = $withOverrides ? $edits : [];
             $sources = $read?->sources ?? [];
             $templates = [];
+            // Where the site draws no edits, the theme's file is what it draws.
+            $drawnEdits = $this->templates?->drawnEdits($edits) ?? $edits;
             foreach (array_keys($read?->blocks ?? []) as $slug) {
                 // The template the site really uses goes with its block, edits included.
                 $path = "blocks/{$slug}.twig";
-                $source = $edits[$path] ?? @file_get_contents("{$theme->dir}/templates/{$path}");
-                if (isset($edits[$path])) {
-                    $overrides[$path] = $edits[$path];
+                $source = $drawnEdits[$path] ?? @file_get_contents("{$theme->dir}/templates/{$path}");
+                if (isset($drawnEdits[$path])) {
+                    $overrides[$path] = $drawnEdits[$path];
                 }
                 $sources["template {$path}"] = hash('sha256', is_string($source) ? $source : '');
                 $templates[] = "templates/{$path}";
@@ -643,7 +652,7 @@ final class ThemesAdminController
             $parts = $read === null ? null : new ThemePartsWriter(
                 $read->files,
                 $read->pictures,
-                fn (string $file): array => $this->export?->idsIn($file) ?? [],
+                fn (string $file): array => ($this->export ?? throw new \LogicException('No export.'))->idsIn($file),
                 $templates,
             );
             $folder = ThemeZip::newFolder();
@@ -657,7 +666,7 @@ final class ThemesAdminController
             }
             ksort($sources, SORT_STRING);
             return ['folder' => $folder, 'zip' => $zip, 'theme' => $theme, 'read' => $read, 'sources' => $sources,
-                'said' => $said];
+                'said' => $said, 'replaced' => $parts?->replaced() ?? []];
         } catch (\Throwable $e) {
             $folder === null ?: ThemeZip::remove($folder);
             return match (true) {
@@ -701,23 +710,6 @@ final class ThemesAdminController
         );
     }
 
-    /**
-     * The files of the notes about a picture.
-     *
-     * @param list<array{file: string, place: string, kind: string, what: string, becomes: string}> $notes
-     * @return list<string>
-     */
-    private static function filesWith(array $notes, string $path): array
-    {
-        $files = [];
-        foreach ($notes as $note) {
-            if (str_contains($note['becomes'], "assets/{$path}")) {
-                $files[$note['file']] = true;
-            }
-        }
-        return array_keys($files);
-    }
-
     private function notZipped(string $name, \RuntimeException $e): Response
     {
         $this->logger?->error("[Thallo] The theme {$name} could not be zipped: {$e->getMessage()}");
@@ -752,6 +744,13 @@ final class ThemesAdminController
                     "\"{$file['name']}\" cannot be the name of a page. Use small letters without accents, numbers, "
                         . 'hyphens and underscores, starting with a letter or number, and not "default".',
                 );
+            // The theme's own starter page is never taken out of its zip for another.
+            $theme = $this->resolved($name);
+            if ($theme !== null && is_file("{$theme->dir}/pages/{$file['name']}.json")) {
+                throw new \InvalidArgumentException(
+                    "The theme has a starter page of its own called \"{$file['name']}\". Give this page another name.",
+                );
+            }
         }
         $export = $this->export ?? throw new NothingToExport();
         $read = $export->read($request, $name, $selection);

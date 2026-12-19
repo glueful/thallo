@@ -18,6 +18,8 @@ final class ExportSelection
     private const UUID = '/\A[A-Za-z0-9_-]{1,12}\z/';
     private const LOCALE = '/\A[A-Za-z0-9_-]{1,16}\z/';
     private const SLUG = '/\A[a-z][a-z0-9_-]{0,63}\z/';
+    /** A page file's name, as a path in the theme: never a folder of its own, nor outside it. */
+    private const NAME = '/\A[a-z0-9][a-z0-9_-]{0,63}\z/';
 
     /**
      * @param list<array{uuid: string, locale: string, name: string, label: string}> $pages each with its page file
@@ -75,6 +77,12 @@ final class ExportSelection
             }
             if (preg_match(self::UUID, $file['uuid']) !== 1 || preg_match(self::LOCALE, $file['locale']) !== 1) {
                 throw new \InvalidArgumentException('A page is chosen by its uuid and language.');
+            }
+            if (preg_match(self::NAME, $file['name']) !== 1) {
+                throw new \InvalidArgumentException(
+                    "\"{$file['name']}\" cannot be the name of a page. Use small letters, numbers, hyphens and "
+                        . 'underscores, starting with a letter or number.',
+                );
             }
             $chosen[] = $file;
         }

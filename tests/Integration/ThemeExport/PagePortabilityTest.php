@@ -62,6 +62,7 @@ final class PagePortabilityTest extends AppTestCase
             ['name' => 'tint', 'type' => 'token', 'domain' => 'color'],
             ['name' => 'product', 'type' => 'string'],
             ['name' => 'product_id', 'type' => 'number'],
+            ['name' => 'picked', 'type' => 'string', 'options_source' => 'thallo-commerce.products'],
             ['name' => 'cta', 'type' => 'string'],
             // Known by where its options come from, not by its name.
             ['name' => 'shelves', 'type' => 'string', 'options_source' => 'thallo-commerce.categories'],
@@ -125,6 +126,7 @@ final class PagePortabilityTest extends AppTestCase
             'a link to another page', 'a link to another page by its address', 'a link to another page in rich text',
             'an entry', 'a menu', 'a product', 'a category', 'free JSON with an id', 'a style class',
             'a theme colour and font', 'a brand colour', 'an uploaded font', 'a product by its number',
+            'a field of its own called product',
             "a form's address", 'an address of this site in any field', "this site's homepage by its address",
             'a link that cannot be read', 'a brand colour in a field', 'a block type this site lost', 'an HTML block',
             'a picture of another kind', 'a picture named for another kind', "a shop's tags",
@@ -253,11 +255,17 @@ final class PagePortabilityTest extends AppTestCase
                     self::assertSame(['menu' => '', 'size' => 'md'], $out['data']);
                     $placeholder($page, [...$at, 'data', 'menu'], 'reference');
                 }],
-            'a product' => [self::block('promo', ['product' => 'red-shoes']),
+            // Picked from the site's products: emptied.
+            'a product' => [self::block('promo', ['picked' => 'red-shoes']),
                 static function (PortablePage $page, array $out, array $at) use ($placeholder): void {
-                    self::assertSame('', $out['data']['product']);
-                    $placeholder($page, [...$at, 'data', 'product'], 'product');
+                    self::assertSame('', $out['data']['picked']);
+                    $placeholder($page, [...$at, 'data', 'picked'], 'product');
                 }],
+            // A field of the site's own block called `product` is text, as its definition says.
+            'a field of its own called product' => [
+                self::block('promo', ['product' => 'red-shoes', 'product_id' => 42]),
+                $kept(['product' => 'red-shoes', 'product_id' => 42]),
+            ],
             'a category' => [self::block('promo', ['shelves' => 'shoes,hats']),
                 static function (PortablePage $page, array $out, array $at) use ($placeholder): void {
                     self::assertSame('', $out['data']['shelves']);
@@ -295,10 +303,11 @@ final class PagePortabilityTest extends AppTestCase
                 self::assertContains('brand colour', array_column($page->notes, 'kind'));
                 self::assertSame([], $page->placeholders);
             }],
-            'a product by its number' => [self::block('promo', ['product_id' => 42]),
+            // A field the block does not define is known by its name.
+            'a product by its number' => [self::block('promo', ['product_uuid' => 42]),
                 static function (PortablePage $page, array $out, array $at) use ($placeholder): void {
-                    self::assertNull($out['data']['product_id'], 'A number field is emptied as a number field.');
-                    $placeholder($page, [...$at, 'data', 'product_id'], 'product');
+                    self::assertNull($out['data']['product_uuid']);
+                    $placeholder($page, [...$at, 'data', 'product_uuid'], 'product');
                 }],
             "a form's address" => [self::block('form', ['recipient' => 'owner@private.example', 'heading' => 'Hi']),
                 static function (PortablePage $page, array $out, array $at) use ($placeholder): void {
@@ -390,6 +399,71 @@ final class PagePortabilityTest extends AppTestCase
             }
         }
         self::markTestSkipped('No extension brings a block here.');
+    }
+
+    /** A field the site defined holds what its definition says, whatever its name: as the other site reads it. */
+    public function testAFieldTheSiteDefinedIsNotEmptiedForItsName(): void
+    {
+        $block = $this->portability()->block([
+            'slug' => 'promo', 'label' => 'Promo', 'icon' => null, 'category' => null, 'description' => '',
+            'schema' => [
+                ['name' => 'category', 'type' => 'string'],
+                ['name' => 'tags', 'type' => 'json'],
+                ['name' => 'menu', 'type' => 'string'],
+                ['name' => 'shelf', 'type' => 'string', 'options_source' => 'thallo-commerce.categories'],
+            ],
+            'style_capabilities' => [], 'style_targets' => null, 'flags' => [],
+            'starter_content' => ['category' => 'Shoes', 'tags' => ['summer'], 'menu' => 'Main', 'shelf' => 'boots'],
+        ], ['shop.test']);
+        self::assertSame(
+            ['category' => 'Shoes', 'tags' => ['summer'], 'menu' => 'Main', 'shelf' => ''],
+            $block->definition['starter_content'],
+        );
+        self::assertSame(['starter_content.data.shelf'], array_column(array_filter(
+            $block->notes,
+            static fn (array $note): bool => in_array($note['kind'], ['category', 'product', 'reference'], true),
+        ), 'place'));
+        $this->checked(['blocks/promo.json' => (string) json_encode($block->definition)]);
+    }
+
+    /** A block that a field of blocks lets editors choose goes with the block, as one its starter content uses. */
+    public function testABlockAFieldAllowsGoesWithIt(): void
+    {
+        $block = $this->portability()->block([
+            'slug' => 'shelf', 'label' => 'Shelf', 'icon' => null, 'category' => null, 'description' => '',
+            'schema' => [['name' => 'inner', 'type' => 'blocks', 'block_types' => ['promo', 'heading']]],
+            'style_capabilities' => [], 'style_targets' => null, 'flags' => [], 'starter_content' => [],
+        ], ['shop.test']);
+        self::assertSame(['promo'], $block->custom, 'Thallo\'s heading is every site\'s; the site\'s promo goes.');
+        self::assertContains('fields.0.block_types', array_column($block->notes, 'place'));
+    }
+
+    /** A video, a sound or a style's picture of this site in rich text loses its address; another site's not. */
+    public function testOtherFilesOfThisSiteInRichTextLoseTheirAddress(): void
+    {
+        $body = '<video src="/uploads/a.mp4" poster="https://shop.test/uploads/a.jpg"><source src="/uploads/a.webm">'
+            . '<track src="https://example.org/a.vtt"></video>'
+            . '<p style="background: url(\'/uploads/b.png\')">Hi</p>'
+            . '<iframe src="https://example.org/embed/1"></iframe>';
+        $page = $this->portability()->page([self::block('promo', ['body' => $body])], ['shop.test']);
+        self::assertSame(
+            '<video><source><track src="https://example.org/a.vtt"></video>'
+                . '<p style="background: none">Hi</p><iframe src="https://example.org/embed/1"></iframe>',
+            $page->blocks[0]['data']['body'],
+        );
+        self::assertContains('4 videos, sounds or files of this site in the text.', array_column($page->notes, 'what'));
+    }
+
+    /** What the export empties and keeps is what the other site's check refuses and takes, word for word. */
+    public function testTheExportsListsAreTheChecks(): void
+    {
+        $ours = new \ReflectionClass(PagePortability::class);
+        $file = new \ReflectionClass(\Thallo\Render\Themes\Parts\BlockFile::class);
+        $shapes = \Thallo\Render\Themes\Parts\IdShapes::class;
+        self::assertSame($file->getConstant('FIELD_KEYS'), $ours->getConstant('FIELD_KEYS'));
+        self::assertEqualsCanonicalizing($shapes::CHOICES, array_keys($ours->getConstant('CHOICES')));
+        self::assertSame($shapes::MEDIA, $ours->getConstant('MEDIA'));
+        self::assertSame($shapes::OPTIONS, $ours->getConstant('OPTIONS'));
     }
 
     public function testABlockTypeKeepsNothingOfThisSite(): void
@@ -705,6 +779,22 @@ final class PagePortabilityTest extends AppTestCase
         };
         $text = is_string($file) ? $file : (string) json_encode($file, JSON_PRETTY_PRINT);
         self::assertSame([['kind' => $kind, 'id' => $id, 'at' => $at]], $this->ids()->in($text));
+    }
+
+    /** An id at the end of a long name, or in the middle of one, is found all the same. */
+    public function testAnIdInsideALongNameIsFound(): void
+    {
+        $long = 'a-photo-of-the-new-spring-collection-in-the-shop-window';
+        foreach (["/uploads/2026/12/{$long}-{$this->entry}.jpg", "{$long}_{$this->entry}_{$long}"] as $text) {
+            $file = (string) json_encode(['format' => 1, 'label' => 'P', 'blocks' => [
+                self::block('heading', ['text' => $text], [], false),
+            ]]);
+            self::assertSame(
+                [['kind' => 'entry', 'id' => $this->entry, 'at' => 'blocks.0.data.text']],
+                $this->ids()->in($file),
+                $text,
+            );
+        }
     }
 
     public function testAnOrdinaryWordOfTwelveLettersIsNoId(): void

@@ -98,6 +98,41 @@ final class ThemePartsWriterTest extends TestCase
         self::assertSame(['{"title":"See abcdefghijkl"}', "card\n{{ block.data.title }}"], $searched);
     }
 
+    /** What is not looked at is not "none found"; a file of the theme's that is taken the place of is said. */
+    public function testAFileThatCannotBeReadIsNoneFoundAndAReplacedOneIsSaid(): void
+    {
+        mkdir("{$this->folder}/blocks");
+        file_put_contents("{$this->folder}/blocks/card.json", '{"format":1,"label":"Theirs"}');
+        $writer = new ThemePartsWriter(
+            ['blocks/card.json' => '{"format":1,"label":"Ours"}'],
+            [],
+            static fn (string $file): array => [],
+            ['templates/blocks/gone.twig'],
+        );
+        try {
+            $writer->into($this->folder);
+            self::fail('A template that was never read was taken for one without ids.');
+        } catch (\RuntimeException $e) {
+            self::assertNotInstanceOf(ThemePartsRefused::class, $e);
+            self::assertStringContainsString('gone.twig to look for ids', $e->getMessage());
+        }
+        self::assertSame(['blocks/card.json'], $writer->replaced());
+    }
+
+    /** A file is written inside the copy, in the folders a theme's parts go in, or not at all. */
+    public function testNoFileIsWrittenOutsideTheCopy(): void
+    {
+        foreach (['pages/../../x.json', '/etc/x', 'templates/index.twig', 'pages/.json'] as $path) {
+            try {
+                (new ThemePartsWriter([$path => '{}'], [], static fn (string $file): array => []))
+                    ->into($this->folder);
+                self::fail("{$path} was written.");
+            } catch (\RuntimeException $e) {
+                self::assertStringContainsString('is no place in a theme', $e->getMessage(), $path);
+            }
+        }
+    }
+
     /** @return array{uuid: string, size: int, sha256: string, bytes: \Closure(): ?string} */
     private static function picture(string $bytes): array
     {

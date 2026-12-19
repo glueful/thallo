@@ -51,6 +51,8 @@ const review = ref<ExportReview | null>(null)
 const reviewing = ref(false)
 /** Every picture a review named, so that one left out can be put back. */
 const pictures = reactive(new Map<string, ExportReview['pictures'][number]>())
+/** By block: the files that use it, as the last review said. Known again after any change of the choice. */
+const usedBy = reactive(new Map<string, string[]>())
 let contentAsked: AbortController | null = null
 
 const mayChoose = computed(() => content.value?.may_choose === true && content.value.in_effect)
@@ -90,6 +92,7 @@ async function choices(): Promise<void> {
   blocks.clear()
   withoutPictures.clear()
   pictures.clear()
+  usedBy.clear()
   review.value = null
   try {
     const found = await exportContent(props.card.name, mine.signal)
@@ -148,8 +151,16 @@ function nameFor(page: ExportablePage): string {
 }
 
 function togglePage(page: ExportablePage, on: boolean): void {
-  if (on) pages.set(keyOf(page), { name: nameFor(page), label: page.title ?? 'Page' })
-  else pages.delete(keyOf(page))
+  if (on) return void pages.set(keyOf(page), { name: nameFor(page), label: page.title ?? 'Page' })
+  const file = `pages/${pages.get(keyOf(page))?.name}.json`
+  pages.delete(keyOf(page))
+  // Its pictures go with it, unless another file shows them too. A Map may lose entries as it is read.
+  for (const picture of pictures.values()) {
+    if (picture.files.every((one) => one === file)) {
+      pictures.delete(picture.uuid)
+      withoutPictures.delete(picture.uuid)
+    }
+  }
 }
 
 function toggleBlock(slug: string, on: boolean): void {
@@ -177,13 +188,20 @@ async function reviewChoice(): Promise<void> {
   stop()
   const mine = (current = new AbortController())
   reviewing.value = true
+  review.value = null
   error.value = ''
   errorList.value = []
+  const asked = choice()
   try {
-    const found = await reviewExport(props.card.name, choice(), mine.signal)
-    if (current === mine) {
+    const found = await reviewExport(props.card.name, asked, mine.signal)
+    // A review of what is no longer chosen is not shown.
+    if (current === mine && JSON.stringify(asked) === JSON.stringify(choice())) {
       review.value = found
       for (const picture of found.pictures) pictures.set(picture.uuid, picture)
+      usedBy.clear()
+      for (const block of found.blocks) {
+        if (block.used_by.length > 0) usedBy.set(block.slug, block.used_by)
+      }
     }
   } catch (e) {
     if (current === mine) refused(e)
@@ -217,11 +235,18 @@ async function download(): Promise<void> {
     if (said.status === 409 && said.reason === 'changed') {
       // Nothing was sent: what is chosen is reviewed again, and said so.
       await reviewChoice()
-      error.value =
-        'Something changed since the review, so nothing was downloaded. Here is a new review.'
-      errorList.value = said.list
+      if (review.value !== null) {
+        error.value =
+          'Something changed since the review, so nothing was downloaded. Here is a new review.'
+        errorList.value = said.list
+      } else if (error.value !== '') {
+        // The new review was refused: that is what the owner needs to know.
+        error.value = `Something changed since the review, so nothing was downloaded. ${error.value}`
+      }
       return
     }
+    // The review is over an hour old, or the theme is gone: it cannot be downloaded again.
+    if (said.status === 404) review.value = null
     refused(e)
   } finally {
     if (current === mine) downloading.value = false
@@ -241,11 +266,25 @@ const shownCheck = computed(() =>
       }
     : check.value,
 )
-/** Blocks that go because a page or another block uses them: ticked, and cannot be left out. */
+/**
+ * Blocks that go because a page or another block uses them: ticked, and cannot be left out. Known from the last
+ * review, for the files still chosen; before the first, the review says.
+ */
 const usedBlocks = computed(() => {
+  const files = new Set([...pages.values()].map((page) => `pages/${page.name}.json`))
+  for (const slug of blocks) files.add(`blocks/${slug}.json`)
   const used = new Map<string, string[]>()
-  for (const block of review.value?.blocks ?? []) {
-    if (block.used_by.length > 0) used.set(block.slug, block.used_by)
+  // A used block's file may use another: until nothing more is added.
+  for (let more = true; more; ) {
+    more = false
+    for (const [slug, by] of usedBy) {
+      const still = by.filter((file) => files.has(file))
+      if (still.length > 0 && !used.has(slug)) {
+        used.set(slug, still)
+        files.add(`blocks/${slug}.json`)
+        more = true
+      }
+    }
   }
   return used
 })
@@ -326,6 +365,7 @@ const buttonLabel = computed(() => {
                     v-model="pages.get(keyOf(page))!.name"
                     size="sm"
                     class="w-full"
+                    :disabled="downloading || reviewing"
                     data-test="theme-export-page-name"
                   />
                 </UFormField>
@@ -334,6 +374,7 @@ const buttonLabel = computed(() => {
                     v-model="pages.get(keyOf(page))!.label"
                     size="sm"
                     class="w-full"
+                    :disabled="downloading || reviewing"
                     data-test="theme-export-page-label"
                   />
                 </UFormField>
@@ -361,6 +402,9 @@ const buttonLabel = computed(() => {
               />
             </div>
           </fieldset>
+          <p v-if="pages.size > 0 && !review" class="text-sm text-muted">
+            The blocks a chosen page uses go with it: the review lists them.
+          </p>
           <p v-if="isChosen" class="text-sm text-warning" data-test="theme-export-reminder">
             The words and pictures of these pages go to whoever gets the zip.
           </p>

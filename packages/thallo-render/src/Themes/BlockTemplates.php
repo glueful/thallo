@@ -65,6 +65,17 @@ final class BlockTemplates
     }
 
     /**
+     * The edits the site draws: none where it renders no edits at all.
+     *
+     * @param array<string,string> $overrides path => source
+     * @return array<string,string>
+     */
+    public function drawnEdits(array $overrides): array
+    {
+        return $this->areRendered ? $overrides : [];
+    }
+
+    /**
      * Those of the blocks that the theme itself has a template for, as the site would draw it: the file
      * `blocks/{slug}.twig` in its own folder, or an edit of that path that the site draws. What the packs and the
      * default theme have is not counted: it does not go with the theme.
