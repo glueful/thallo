@@ -65,6 +65,9 @@ final class PagePortabilityTest extends AppTestCase
             ['name' => 'cta', 'type' => 'string'],
             // Known by where its options come from, not by its name.
             ['name' => 'shelves', 'type' => 'string', 'options_source' => 'thallo-commerce.categories'],
+            ['name' => 'labels', 'type' => 'string', 'multiple' => true, 'options_source' => 'thallo-commerce.tags'],
+            ['name' => 'classes', 'type' => 'text'],
+            ['name' => 'chart', 'type' => 'json'],
             ['name' => 'inner', 'type' => 'blocks'],
         ]]);
         $now = date('Y-m-d H:i:s');
@@ -124,7 +127,8 @@ final class PagePortabilityTest extends AppTestCase
             'a theme colour and font', 'a brand colour', 'an uploaded font', 'a product by its number',
             "a form's address", 'an address of this site in any field', "this site's homepage by its address",
             'a link that cannot be read', 'a brand colour in a field', 'a block type this site lost', 'an HTML block',
-            'a picture of another kind', 'a picture named for another kind',
+            'a picture of another kind', 'a picture named for another kind', "a shop's tags",
+            'a video of a block type this site lost',
         ];
         foreach ($rows as $row) {
             yield "{$row}, at the top" => [$row, 0];
@@ -349,6 +353,16 @@ final class PagePortabilityTest extends AppTestCase
                     self::assertSame(['theme_asset' => $path, 'alt' => ''], $out['data']['image']);
                     self::assertSame([$path], array_keys($page->images));
                 }],
+            "a shop's tags" => [self::block('promo', ['labels' => ['summer-sale'], 'title' => 'T']),
+                static function (PortablePage $page, array $out, array $at) use ($placeholder): void {
+                    self::assertSame(['labels' => [], 'title' => 'T'], $out['data']);
+                    $placeholder($page, [...$at, 'data', 'labels'], 'reference');
+                }],
+            'a video of a block type this site lost' => [self::block('gonetype', ['video' => $this->video]),
+                static function (PortablePage $page, array $out, array $at) use ($placeholder): void {
+                    self::assertNull($out['data']['video']);
+                    $placeholder($page, [...$at, 'data', 'video'], 'file');
+                }],
             'an uploaded font' => [self::block('heading', ['text' => 'Hi'], ['style' => [
                 'typography' => ['family' => ['type' => 'font', 'value' => 'Upl0adedFnt1']],
             ]]), static function (PortablePage $page, array $out, array $at) use ($placeholder): void {
@@ -552,7 +566,9 @@ final class PagePortabilityTest extends AppTestCase
             'slug' => 'promo', 'label' => 'Promo',
             'schema' => [
                 ['name' => 'title', 'type' => 'string', 'required' => true, 'default' => $words[1]],
-                ['name' => 'url', 'type' => 'string', 'settings' => ['hint' => $words[0]]],
+                ['name' => 'url', 'type' => 'string', 'settings' => ['hint' => $words[0], 'classes' => ['wide']]],
+                ['name' => 'classes', 'type' => 'text'],
+                ['name' => 'chart', 'type' => 'json'],
                 ['name' => 'inner', 'type' => 'blocks'],
             ],
             'starter_content' => ['title' => $words[0], 'url' => $words[2], 'inner' => [
@@ -560,7 +576,14 @@ final class PagePortabilityTest extends AppTestCase
             ]],
         ], ['shop.test']);
         $blocks = [self::block('container', ['content' => [
-            self::block('promo', ['title' => $words[0], 'url' => $words[2], 'inner' => [
+            self::block('promo', ['title' => $words[0], 'url' => $words[2],
+                // The theme's own words, whatever they are called and whatever their form.
+                'classes' => 'Yoga, Pilates',
+                'chart' => ['type' => 'bar', 'data' => ['category' => 'Q1', 'image' => 'https://x.example/a.png'],
+                    'font' => ['type' => 'font', 'value' => 'Georgia'], 'series' => [
+                        ['type' => 'line', 'data' => ['menu' => 'lunch'], 'settings' => ['classes' => ['thin']]],
+                    ]],
+                'inner' => [
                 self::block('heading', ['text' => "Until {$words[0]}: {$words[1]}"], [
                     'advanced' => ['css_classes' => ['December2026'], 'attributes' => ['data-offer' => $words[1]]],
                 ]),
@@ -582,7 +605,7 @@ final class PagePortabilityTest extends AppTestCase
         self::assertSame($strip($blocks), $page->blocks, 'Nothing of the page was taken for an id.');
         self::assertSame([[], []], [$page->placeholders, $page->images]);
         self::assertSame($words[1], $block->definition['fields'][0]['default']);
-        self::assertSame(['hint' => $words[0]], $block->definition['fields'][1]['settings']);
+        self::assertSame(['hint' => $words[0], 'classes' => ['wide']], $block->definition['fields'][1]['settings']);
         self::assertSame($words[0], $block->definition['starter_content']['title']);
         self::assertSame($words[2], $block->definition['starter_content']['inner'][0]['data']['url']);
         $parts = $this->checked([

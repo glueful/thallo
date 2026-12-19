@@ -239,6 +239,7 @@ final class ThemePartsReaderTest extends TestCase
             ['name' => 'author', 'type' => 'reference', 'reference_type' => 'person'],
             ['name' => 'options', 'type' => 'json'],
             ['name' => 'pick', 'type' => 'string', 'options_source' => 'thallo-commerce.categories'],
+            ['name' => 'tagged', 'type' => 'string', 'multiple' => true, 'options_source' => 'thallo-commerce.tags'],
         ];
         $tile = ['fields' => $fields] + self::BLOCK;
         yield 'local option default' => [['blocks/tile.json' => ['fields' => [[
@@ -256,7 +257,7 @@ final class ThemePartsReaderTest extends TestCase
         ]]], 'starter_content.content.0.data.menu'];
         // A value the receiving site does not know is refused all the same: it is no less another site's.
         $examples = [
-            'cover' => 'local', 'author' => 'zzzzzzzzzzzz', 'pick' => 'shoes', 'menu' => 'main',
+            'cover' => 'local', 'author' => 'zzzzzzzzzzzz', 'pick' => 'shoes', 'tagged' => ['sale'], 'menu' => 'main',
             'product_slug' => 'coat', 'form_id' => 'local',
         ];
         foreach ($examples as $field => $value) {
@@ -268,11 +269,11 @@ final class ThemePartsReaderTest extends TestCase
         $font = ['type' => 'font', 'value' => 'Upl0adedFnt1'];
         $settings = [
             'classes' => [['classes' => ['local']], 'classes'],
-            'class of a part' => [['parts' => ['control' => ['classes' => ['local']]]], 'parts.control.classes'],
             'uploaded font' => [['style' => ['typography' => ['family' => $font]]], 'style.typography.family.value'],
+            // A part's settings are a style of their own (SettingsValidator::validateParts).
             'uploaded font of a part' => [
-                ['parts' => ['control' => ['style' => ['typography' => ['family' => $font]]]]],
-                'parts.control.style.typography.family.value',
+                ['parts' => ['control' => ['typography' => ['family' => $font]]]],
+                'parts.control.typography.family.value',
             ],
         ];
         foreach ($settings as $name => [$value, $path]) {
@@ -299,9 +300,16 @@ final class ThemePartsReaderTest extends TestCase
         yield 'starter' => [
             ['blocks/tile.json' => $tile + ['starter_content' => ['cover' => 'local']]], 'starter_content.cover',
         ];
-        yield 'classes in field settings' => [['blocks/tile.json' => ['fields' => [[
-            'name' => 'code', 'type' => 'json', 'settings' => ['look' => ['classes' => ['local']]],
-        ]]] + self::BLOCK], 'fields.0.settings.look.classes'];
+        $grid = ['type' => 'product-grid', 'data' => ['tags' => ['summer-sale']], 'settings' => []];
+        yield "a product grid's tags" => [['pages/home.json' => ['blocks' => [$grid]] + self::PAGE],
+            'blocks.0.data.tags'];
+        $picture = ['theme_asset' => 'img/a.jpg', 'alt' => '', 'uuid' => 'abc000000001'];
+        yield 'a packed picture with more' => [['pages/home.json' => ['blocks' => [
+            ['type' => 'image', 'data' => ['image' => $picture], 'settings' => []],
+        ]] + self::PAGE], 'blocks.0.data.image'];
+        yield 'a site picture among packed ones' => [['pages/home.json' => ['blocks' => [
+            ['type' => 'logos', 'data' => ['images' => [['theme_asset' => 'img/a.jpg'], 'abc000000001']]] + self::ITEM,
+        ]] + self::PAGE], 'blocks.0.data.images'];
     }
 
     /**
@@ -330,10 +338,41 @@ final class ThemePartsReaderTest extends TestCase
                 ['type' => 'columns', 'data' => ['content' => [$item, $button]], 'settings' => []],
             ]], 'settings' => []]]] + self::PAGE,
         ]];
-        yield 'the typefaces every site has' => [['pages/home.json' => ['blocks' => [['settings' => ['style' => [
-            'typography' => ['family' => ['type' => 'font', 'value' => 'serif']],
-            'heading' => ['family' => ['type' => 'font', 'value' => 'theme']],
-        ]]] + self::ITEM]] + self::PAGE]];
+        $style = [];
+        foreach (['theme', ...self::reservedFonts()] as $font) {
+            $style[$font] = ['family' => ['type' => 'font', 'value' => $font]];
+        }
+        yield 'the typefaces every site has' => [['pages/home.json' => ['blocks' => [
+            ['settings' => ['style' => $style]] + self::ITEM,
+        ]] + self::PAGE]];
+        // Words in free JSON and in a field of the theme's own are the theme's, whatever they are called.
+        $own = ['fields' => [
+            ['name' => 'classes', 'type' => 'text'], ['name' => 'chart', 'type' => 'json'],
+            ['name' => 'series', 'type' => 'json'],
+            ['name' => 'look', 'type' => 'json', 'settings' => ['classes' => ['wide']]],
+        ]] + self::BLOCK;
+        yield 'a field called classes, JSON that has the form of a block or a typeface' => [[
+            'blocks/tile.json' => $own,
+            'pages/home.json' => ['blocks' => [['data' => [
+                'classes' => 'Yoga, Pilates',
+                'chart' => ['type' => 'bar', 'data' => ['category' => 'Q1', 'image' => 'https://x.example/a.png'],
+                    'font' => ['type' => 'font', 'value' => 'Georgia'], 'classes' => ['wide']],
+                'look' => ['classes' => ['wide']],
+                'series' => [['type' => 'line', 'data' => ['category' => 'Q2', 'menu' => 'lunch'], 'settings' => [
+                    'classes' => ['thin'],
+                ]]],
+            ]] + self::ITEM]] + self::PAGE,
+        ]];
+        yield 'packed pictures' => [['pages/home.json' => ['blocks' => [
+            ['type' => 'logos', 'data' => ['images' => [['theme_asset' => 'img/a.jpg', 'alt' => 'A'],
+                ['theme_asset' => 'img/b.jpg']]]] + self::ITEM,
+        ]] + self::PAGE]];
+    }
+
+    /** The typefaces every site has, as the site knows them. @return list<string> */
+    private static function reservedFonts(): array
+    {
+        return array_values(array_diff(\Thallo\Core\Content\Fonts\FontId::RESERVED, ['theme']));
     }
 
     #[DataProvider('ordinaryText')]
@@ -389,57 +428,89 @@ final class ThemePartsReaderTest extends TestCase
 
     public function testTheScanReturnsAllPathsAndLeavesOrdinaryWordsAlone(): void
     {
-        self::assertSame(['ref', 'stuff.2.classes.0', 'cover'], IdShapes::in([
+        self::assertSame(['ref', 'cover', 'inner.0.data.menu', 'inner.0.settings.classes'], IdShapes::in([
             'ref' => 'short', 'stuff' => ['introduction', self::ID, ['id' => self::ID, 'classes' => ['a']]],
             'cover' => 'x',
+            'inner' => [['type' => 'navigation', 'data' => ['menu' => 'top', 'label' => self::ID],
+                'settings' => ['classes' => ['a'], 'advanced' => ['css_classes' => ['a']]]]],
         ], [['name' => 'ref', 'type' => 'reference'], ['name' => 'stuff', 'type' => 'json'],
-            ['name' => 'cover', 'type' => 'asset']]));
+            ['name' => 'cover', 'type' => 'asset'], ['name' => 'inner', 'type' => 'blocks']]));
     }
 
     /**
-     * Thallo's blocks and the packs' have no file in a theme: every field of theirs that picks something of
-     * the site must be known by its name, or a theme's page could carry another site's choice in one.
+     * Thallo's blocks and the packs' have no file in a theme, so the check knows their fields by name. Each
+     * field of theirs that picks something of the site is among the names, and each name is such a field: a
+     * name that is not would have a Thallo-made theme refused. A field that names something else of the site
+     * is decided here, one by one, so a new one cannot slip past.
      */
     public function testEveryFieldOfThalloThatPicksSomethingOfTheSiteIsKnownByItsName(): void
     {
-        $definitions = \Thallo\Core\Content\Blocks\StarterBlockTypes::definitions();
-        // Every pack's contributor in the repository, so a new one is never left out.
-        $contributors = [];
-        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(dirname(__DIR__, 3) . '/packages'));
-        foreach ($files as $file) {
-            if (!str_ends_with((string) $file, 'Contributor.php') || !str_contains((string) $file, '/src/')) {
-                continue;
-            }
-            preg_match('/^namespace (.+);$/m', (string) file_get_contents((string) $file), $namespace);
-            $class = $namespace[1] . '\\' . basename((string) $file, '.php');
-            if (is_subclass_of($class, \Thallo\Contracts\Starter\StarterBlockTypeContributor::class)) {
-                $contributors[] = new $class();
-            }
-        }
-        self::assertGreaterThanOrEqual(5, count($contributors));
-        foreach ($contributors as $contributor) {
-            foreach ($contributor->blockTypeDefinitions() as $definition) {
-                $definitions[] = ['slug' => $definition->slug, 'schema' => $definition->schema];
-            }
-        }
+        // Lists of options that are the site's, and those that are the same on every site with the pack.
+        $siteSources = ['thallo-commerce.categories', 'thallo-commerce.tags'];
+        $everySite = ['thallo-search.scopes'];
+        // Text fields that hold one of the site's things.
+        $siteText = ['navigation.menu', 'product-grid.products', 'featured-product.product_slug',
+            'add-to-cart.product_slug', 'blog_posts.category'];
+        // Text fields whose names look like it, but that are the same on every site: a content type's name, as a
+        // reference field's reference_type is kept.
+        $notSite = ['blog_posts.type'];
         $picks = [];
-        foreach ($definitions as $definition) {
-            foreach ($definition['schema'] ?? [] as $field) {
-                $source = (string) ($field['options_source'] ?? '');
-                $site = in_array($field['type'] ?? null, ['reference', 'asset'], true)
-                    || preg_match('/(?:^|[._-])(products?|categor(?:y|ies)|menus?|forms?)$/', $source)
-                    || in_array($field['name'], ['menu', 'products', 'product_slug', 'category'], true);
+        foreach (self::thalloBlocks() as $slug => $schema) {
+            foreach ($schema as $field) {
+                $name = "{$slug}.{$field['name']}";
+                $source = $field['options_source'] ?? null;
+                if ($source !== null) {
+                    self::assertContains($source, [...$siteSources, ...$everySite], "{$name}: whose options?");
+                }
+                $site = in_array($field['type'], ['reference', 'asset'], true)
+                    || in_array($source, $siteSources, true) || in_array($name, $siteText, true);
+                // An enum's values are the same on every site.
+                $idLike = preg_match('/(?:_slug|_id|_uuid|^type|^entry|^entries)$/', $field['name']) === 1;
+                if ($field['type'] !== 'enum' && $idLike) {
+                    self::assertTrue($site || in_array($name, $notSite, true), "{$name}: the site's or not?");
+                }
+                $known = IdShapes::in([$field['name'] => 'x'], []) === [$field['name']];
+                self::assertSame($site, $known, $site ? "{$name} is not known by its name."
+                    : "{$name} is known by its name but is no choice of the site.");
                 if ($site) {
-                    $picks[] = "{$definition['slug']}.{$field['name']}";
-                    self::assertSame(
-                        [$field['name']],
-                        IdShapes::in([$field['name'] => 'x'], []),
-                        "{$definition['slug']}.{$field['name']}"
-                    );
+                    $picks[] = $name;
                 }
             }
         }
-        self::assertGreaterThanOrEqual(12, count($picks), implode(', ', $picks));
+        self::assertGreaterThanOrEqual(16, count($picks), implode(', ', $picks));
+    }
+
+    /** @return array<string,list<array<string,mixed>>> Thallo's blocks and every pack's in the repository. */
+    private static function thalloBlocks(): array
+    {
+        $blocks = [];
+        foreach (\Thallo\Core\Content\Blocks\StarterBlockTypes::definitions() as $definition) {
+            $blocks[$definition['slug']] = $definition['schema'] ?? [];
+        }
+        $root = dirname(__DIR__, 3) . '/packages';
+        $contributors = 0;
+        foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root)) as $file) {
+            $path = (string) $file;
+            if (!str_ends_with($path, '.php') || !str_contains($path, '/src/')) {
+                continue;
+            }
+            $text = (string) file_get_contents($path);
+            if (
+                !preg_match('/\bimplements\b[^{]*\bStarterBlockTypeContributor\b/', $text)
+                || !preg_match('/^namespace (.+);$/m', $text, $namespace)
+                || !preg_match('/^(?:final |abstract |readonly )*class (\w+)/m', $text, $class)
+            ) {
+                continue;
+            }
+            $contributor = new ($namespace[1] . '\\' . $class[1])();
+            self::assertInstanceOf(\Thallo\Contracts\Starter\StarterBlockTypeContributor::class, $contributor);
+            $contributors++;
+            foreach ($contributor->blockTypeDefinitions() as $definition) {
+                $blocks[$definition->slug] = $definition->schema;
+            }
+        }
+        self::assertGreaterThanOrEqual(5, $contributors);
+        return $blocks;
     }
 
     public function testHostileFilesEndInTimeAndMemory(): void

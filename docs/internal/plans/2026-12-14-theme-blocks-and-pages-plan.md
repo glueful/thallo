@@ -399,7 +399,7 @@ Read with a size cap before `json_decode(…, depth: 64)`; a pattern is compiled
 
 `IdShapes` knows an id by its field (`reference`, `asset`, a style class list, a product, category, menu or form option) and, in `json` and nested settings, by form: 12 characters of `[A-Za-z0-9_-]` mixed as the id maker does, or a UUID. A block file is searched whole: `starter_content`, each `default`, each field's settings.
 
-> **Revised 2026-12-19 (spec "`pages/{name}.json`"):** no check by form. `IdShapes` refuses by place only — reference, picture and site-options fields, style classes, uploaded typefaces, at any depth; Thallo's and the packs' fields by name, held by a test over every contributor. Text of any form passes; the export's `WorkspaceIds` is what keeps this workspace's ids out.
+> **Revised 2026-12-19 (spec "`pages/{name}.json`"):** no check by form. `IdShapes` refuses by place only — in data: reference, picture (unless only `theme_asset`/`alt`) and site-options fields (products, categories, menus, forms, tags); in settings: `classes` and uploaded typefaces; nested blocks only where a field holds blocks. Thallo's and the packs' fields by name, held both ways by a test over every contributor. `PagePortability` empties by the same rules. Text of any form passes; the export's `WorkspaceIds` is what keeps this workspace's ids out.
 
 - [ ] **Step 1: Write the failing tests**
 

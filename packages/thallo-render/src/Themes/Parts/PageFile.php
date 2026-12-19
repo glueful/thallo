@@ -117,8 +117,8 @@ final class PageFile extends PartFile
                 $this->checkBlocks($value, "{$at}.data.{$key}", $depth + 1);
                 unset($data[$key]);
             }
-            self::portable(IdShapes::in($data, $fields), "{$at}.data.");
-            self::portable(IdShapes::in($block['settings'], []), "{$at}.settings.");
+            self::portable(IdShapes::in($data, $fields, $this->definitions), "{$at}.data.");
+            self::portable(IdShapes::inSettings($block['settings']), "{$at}.settings.");
         }
     }
 }

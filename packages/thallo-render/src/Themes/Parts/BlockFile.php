@@ -114,7 +114,6 @@ final class BlockFile extends PartFile
                 throw new InvalidArgumentException("fields.{$i}.default contains an id that belongs to one site.");
             }
         }
-        self::portable(IdShapes::inDefinition(self::arrays($file)));
         return new BlockDefinition(
             $slug,
             $file->label,

@@ -8,25 +8,38 @@ use Thallo\Contracts\Style\FontStacks;
 
 /**
  * What in a theme's file points at one site's own things, known by where it is, never by how a word looks
- * (theme blocks spec, "What a page file holds"): a value in a reference, picture or site-options field, a
- * style class, an uploaded typeface. A block the theme does not define is a block of Thallo or a pack; its
- * fields are known by their names (every such field of theirs is among them: ThemePartsReaderTest). Text,
- * codes and addresses of other websites pass whatever their form. That no id of the exporting workspace is
- * left in ordinary text is for the export, which knows its ids (WorkspaceIds).
+ * (theme blocks spec, "`pages/{name}.json`"):
+ *
+ * - in a block's data, any value of a reference field, of a picture field that is not a packed `theme_asset`,
+ *   and of a field whose options are the site's products, categories, menus, forms or tags;
+ * - in a block's settings, its style classes and a typeface that was uploaded to the site.
+ *
+ * Blocks inside blocks are judged the same way, at any depth, where a field holds blocks. A block the theme
+ * does not define is a block of Thallo or a pack: its fields are known by their names, and every such field of
+ * theirs is among them (ThemePartsReaderTest). Anything else is text and passes whatever its form, also in
+ * free JSON. That no id of the exporting workspace is left in text is for the export, which knows its ids
+ * (WorkspaceIds).
  */
 final class IdShapes
 {
-    private const CHOICES = [
-        'product', 'products', 'product_slug', 'category', 'categories', 'category_slug', 'menu', 'form',
+    /** Fields of Thallo's and the packs' blocks that pick one of the site's things, by their names. */
+    public const CHOICES = [
+        'product', 'products', 'product_slug', 'category', 'categories', 'category_slug', 'menu', 'form', 'tags',
         'product_id', 'category_id', 'menu_id', 'form_id', 'product_uuid', 'category_uuid', 'menu_uuid', 'form_uuid',
     ];
-    private const OPTIONS = '/(?:^|[._-])(products?|categor(?:y|ies)|menus?|forms?)$/';
 
-    private const MEDIA = [
+    /** Where a field's options come from, when they are the site's own things. */
+    public const OPTIONS = '/(?:^|[._-])(products?|categor(?:y|ies)|menus?|forms?|tags?)$/';
+
+    /** Picture, video and file fields of Thallo's and the packs' blocks, by their names. */
+    public const MEDIA = [
         'image', 'images', 'video', 'audio', 'poster', 'file', 'background_image', 'background_video',
     ];
 
     /**
+     * A block's data, and the blocks inside it.
+     *
+     * @param array<string,mixed> $value
      * @param list<array<string,mixed>> $fields
      * @param array<string,\Thallo\Contracts\ThemeBlocks\BlockDefinition> $definitions
      * @return list<string>
@@ -36,76 +49,116 @@ final class IdShapes
         $schema = array_column($fields, null, 'name');
         $paths = [];
         foreach ($value as $key => $item) {
+            $key = (string) $key;
             $field = $schema[$key] ?? [];
-            $source = $field['options_source'] ?? '';
             $type = $field['type'] ?? null;
-            $choice = $type === 'reference' || ($field === [] && in_array($key, self::CHOICES, true))
-                || (is_string($source) && preg_match(self::OPTIONS, $source));
-            $asset = $type === 'asset' || ($field === [] && in_array($key, self::MEDIA, true));
-            self::scan($item, (string) $key, $paths, $choice || $key === 'classes', $asset, $definitions);
-        }
-        return $paths;
-    }
-
-    /** Skip display text only in the declaration. The same keys in settings can hold site data. */
-    public static function inDefinition(array $file): array
-    {
-        unset($file['label'], $file['description'], $file['category'], $file['icon']);
-        foreach ($file['fields'] ?? [] as $i => $field) {
-            unset($field['label'], $field['help'], $field['group'], $field['enum_labels']);
-            $file['fields'][$i] = $field;
-        }
-        $paths = [];
-        foreach ($file as $key => $value) {
-            if ($key !== 'starter_content') {
-                self::scan($value, $key, $paths, false, false, []);
-            }
-        }
-        return $paths;
-    }
-
-    private static function scan(
-        mixed $value,
-        string $path,
-        array &$paths,
-        bool $choice,
-        bool $asset,
-        array $definitions,
-    ): void {
-        if ($value === null || $value === '' || $value === []) {
-            return;
-        }
-        if (is_array($value)) {
-            if ($asset && isset($value['theme_asset']) && PartFile::asset($value['theme_asset'])) {
-                $asset = false;
-            }
-            if (self::uploadedFont($value)) {
-                $paths[] = "{$path}.value";
-                return;
-            }
-            foreach ($value as $key => $child) {
-                $at = "{$path}.{$key}";
-                if ($key === 'data' && is_array($child) && is_string($value['type'] ?? null)) {
-                    $fields = $definitions[$value['type']]->fields ?? [];
-                    foreach (self::in($child, $fields, $definitions) as $found) {
-                        $paths[] = "{$at}.{$found}";
+            if ($type === 'blocks' || ($field === [] && self::blockList($item))) {
+                foreach (is_array($item) ? $item : [] as $i => $record) {
+                    if (is_array($record)) {
+                        array_push($paths, ...self::record($record, "{$key}.{$i}", $definitions));
                     }
-                } else {
-                    self::scan($child, $at, $paths, $choice || $key === 'classes', $asset, $definitions);
+                }
+                continue;
+            }
+            if ($item === null || $item === '' || $item === []) {
+                continue;
+            }
+            $source = $field['options_source'] ?? '';
+            if (
+                $type === 'reference'
+                || ($field === [] && in_array($key, self::CHOICES, true))
+                || (is_string($source) && preg_match(self::OPTIONS, $source))
+            ) {
+                $paths[] = $key;
+            } elseif ($type === 'asset' || ($field === [] && in_array($key, self::MEDIA, true))) {
+                if (!self::packed($item)) {
+                    $paths[] = $key;
                 }
             }
-            return;
         }
-        if ($asset || $choice) {
-            $paths[] = $path;
-        }
+        return $paths;
     }
 
-    /** A typeface token naming a family uploaded to one site; every site has the theme's and the named ones. */
-    private static function uploadedFont(array $value): bool
+    /**
+     * A block's settings: its style classes, and a typeface uploaded to the site, wherever its style has one.
+     *
+     * @param array<string,mixed> $settings
+     * @return list<string>
+     */
+    public static function inSettings(array $settings): array
+    {
+        $paths = [];
+        if (($settings['classes'] ?? []) !== [] && ($settings['classes'] ?? null) !== null) {
+            $paths[] = 'classes';
+        }
+        unset($settings['classes']);
+        self::fonts($settings, '', $paths);
+        return $paths;
+    }
+
+    /**
+     * @param array<string,mixed> $record
+     * @param array<string,\Thallo\Contracts\ThemeBlocks\BlockDefinition> $definitions
+     * @return list<string>
+     */
+    private static function record(array $record, string $at, array $definitions): array
+    {
+        $type = $record['type'] ?? null;
+        $fields = is_string($type) ? ($definitions[$type]->fields ?? []) : [];
+        $paths = [];
+        if (is_array($record['data'] ?? null)) {
+            foreach (self::in($record['data'], $fields, $definitions) as $found) {
+                $paths[] = "{$at}.data.{$found}";
+            }
+        }
+        if (is_array($record['settings'] ?? null)) {
+            foreach (self::inSettings($record['settings']) as $found) {
+                $paths[] = "{$at}.settings.{$found}";
+            }
+        }
+        return $paths;
+    }
+
+    /** A list of blocks where no field says so: as PageFile knows one. */
+    private static function blockList(mixed $value): bool
+    {
+        return is_array($value) && $value !== [] && array_is_list($value)
+            && isset($value[0]['type'], $value[0]['data']);
+    }
+
+    /** A picture the theme brings: its file in `assets/` and its text, nothing else. One or a list of them. */
+    private static function packed(mixed $value): bool
+    {
+        if (!is_array($value)) {
+            return false;
+        }
+        if (array_is_list($value)) {
+            foreach ($value as $one) {
+                if (!self::packed($one)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return isset($value['theme_asset']) && PartFile::asset($value['theme_asset'])
+            && array_diff(array_keys($value), ['theme_asset', 'alt']) === [];
+    }
+
+    /** @param list<string> $paths */
+    private static function fonts(array $value, string $path, array &$paths): void
     {
         $font = $value['value'] ?? null;
-        return ($value['type'] ?? null) === 'font' && is_string($font)
-            && !in_array($font, ['theme', 'inherit'], true) && FontStacks::named($font) === null;
+        if (
+            ($value['type'] ?? null) === 'font' && is_string($font) && $font !== 'theme'
+            && FontStacks::named($font) === null
+        ) {
+            $paths[] = "{$path}value";
+            return;
+        }
+        foreach ($value as $key => $child) {
+            if (is_array($child)) {
+                self::fonts($child, "{$path}{$key}.", $paths);
+            }
+        }
     }
 }

@@ -111,18 +111,30 @@ An image in a page is `{"theme_asset": "img/shop.jpg", "alt": "…"}` wherever a
 media id, an entry id or a style class id is a problem, in a page file and anywhere in a block file: no other
 site can resolve it.
 
-The check knows what points at one site by **where it is, never by its form** (revised 2026-12-19). It
-refuses any value, known to this site or not, in a reference field, in a picture field that is not a
-`theme_asset`, and in a field whose options are the site's products, categories, menus or forms; a style
-class anywhere (`classes`, also in a part's settings and in field settings); and a typeface token that names
-an uploaded family rather than the theme's or one every site has. A block the theme does not define is
-Thallo's or a pack's: its fields are known by name (`menu`, `products`, `product_slug`, `category`, the
-picture and video fields), and a test holds that every such field of Thallo's and the packs' is among them.
-This goes all the way down: inner blocks, starter content and nested settings. Everything else is text. A
-date, a discount code such as `SPRING2026AB`, or an address on another website passes whatever its form: a
-check by form refused ordinary words, so a theme Thallo made could be refused by another Thallo. That no id
-of the exporting workspace is left in ordinary text is the export's to make sure of, since only it knows its
-own ids (see "No id leaves the site").
+The check knows what points at one site by **where it is, never by its form** (revised 2026-12-19):
+
+- **In a block's data** it refuses any value, known to the receiving site or not, of a reference field; of a
+  picture field, unless it is a packed picture (`theme_asset` and `alt`, nothing else); and of a field whose
+  options are the site's own things, known by the end of its `options_source` (`…products`, `…categories`,
+  `…menus`, `…forms`, `…tags`).
+- **In a block's settings** it refuses its style classes (`settings.classes`) and a typeface token that names
+  an uploaded family rather than `theme` or one every site has, wherever the block's or a part's style has one.
+- **Blocks inside blocks** are judged the same way, at any depth, where a field holds blocks (a `blocks`
+  field, or on a block the theme does not define, a list of `{type, data}`). The same goes for a block
+  file's starter content and each field's default.
+- A block the theme does not define is Thallo's or a pack's. Its fields are known by name: `menu`,
+  `products`, `product_slug`, `category`, `categories`, `tags`, and the picture, video and file fields. A
+  test reads every block of Thallo and of each pack in the repository, and holds both ways that a field
+  picks a site's thing exactly when its name is known. A field that only looks like one, such as
+  `blog_posts.type` (a content type's name, kept as a reference field's `reference_type` is), is decided
+  there by name.
+
+Everything else is the theme's text and passes whatever its form or name: a date, a discount code such as
+`SPRING2026AB`, an address on another website, a field of the theme's own called `classes`, free JSON
+shaped like a block or a typeface, and field settings. A check by form refused ordinary words, so a theme
+Thallo made could be refused by another Thallo. That no id of the exporting workspace is left in text is
+the export's to make sure of, since only it knows its own ids (see "No id leaves the site"). The export
+empties exactly what the check refuses, by the same rules.
 
 ### Limits
 
