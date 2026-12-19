@@ -82,6 +82,7 @@ use Thallo\Render\Http\Controllers\ThemesAdminController;
 use Thallo\Render\Http\ThemeRefusals;
 use Thallo\Render\Http\ThemeUploadRequest;
 use Thallo\Contracts\ThemeBlocks\ThemeBlocksOfChoice;
+use Thallo\Contracts\ThemeBlocks\ContentExport;
 use Thallo\Render\Themes\BlocksOfChoice;
 use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
 use Thallo\Contracts\ThemeBlocks\BlockRegistry;
@@ -630,6 +631,9 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ThemeArchiveWriter::class),
             self::workspace($container, 'theme download'),
             $logger,
+            $container->has(ContentExport::class) ? $container->get(ContentExport::class) : null,
+            $container->get(BlockTemplates::class),
+            static fn (): string => (string) config($container->get(ApplicationContext::class), 'app.key', ''),
         );
     }
 

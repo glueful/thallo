@@ -8,6 +8,13 @@ as the next release, never a mutated tag.
 ## [Unreleased]
 
 ### Added
+- **Choosing pages and blocks for a theme's download, over the API.** The theme in effect lists
+  the pages of this workspace that are built from blocks, as published or as their draft, and the
+  blocks you made that the theme has a template for. A review of what you chose comes first, and
+  the download reads and checks everything again: a page or block changed since the review gets no
+  download, and says which. All of it needs the right to view content as well as the right to
+  manage templates; without it, a page or block is answered as if it were not there. The plain
+  download is as it was. The admin's dialog for this follows.
 - **A theme's starter pages are in the Templates library.** The pages a theme brings in its
   `pages/` folder are listed after Thallo's and the extensions' pages, while the theme is in use.
   Choosing one copies its pictures into your media library once, and inserts the page as an

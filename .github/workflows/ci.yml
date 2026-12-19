@@ -116,9 +116,11 @@ env:
   INTEGRATION_SHARD_O: >-
     tests/Integration/ThemeBlocksLive
   # A theme's blocks once it is live: which are offered, the repair, and a version left waiting. They left
-  # O (2026-12-18), which had reached three minutes with them.
+  # O (2026-12-18), which had reached three minutes with them. Putting a workspace's pages and blocks into a
+  # theme's zip joined it (2026-12-19).
   INTEGRATION_SHARD_P: >-
     tests/Integration/ThemeBlocksUpkeep
+    tests/Integration/ThemeExport
   # A live theme replaced or restored, block by block, by the rules for a new version of a block (~80s alone,
   # 2026-12-18). It would have taken O past three minutes. A theme's starter pages joined it (~12s): N was at
   # three minutes.

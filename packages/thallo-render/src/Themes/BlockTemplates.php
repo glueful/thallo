@@ -65,6 +65,38 @@ final class BlockTemplates
     }
 
     /**
+     * Those of the blocks that the theme itself has a template for, as the site would draw it: the file
+     * `blocks/{slug}.twig` in its own folder, or an edit of that path that the site draws. What the packs and the
+     * default theme have is not counted: it does not go with the theme.
+     *
+     * @param array<string,string> $overrides path => source, the edits of the workspace
+     * @param list<string> $slugs
+     * @return list<string> sorted
+     */
+    public function ownOf(string $themeDir, array $overrides, array $slugs): array
+    {
+        $linter = null;
+        $drawn = [];
+        foreach ($slugs as $slug) {
+            $path = "blocks/{$slug}.twig";
+            if (!self::isDrawnByName($slug)) {
+                continue;
+            }
+            $isDrawn = is_file("{$themeDir}/templates/{$path}");
+            if (!$isDrawn && $this->areRendered && isset($overrides[$path])) {
+                $source = $overrides[$path];
+                $isDrawn = TemplateLimits::problems($source) === []
+                    && ($linter ??= ($this->linter)())->lintPolicy($source, $path) === [];
+            }
+            if ($isDrawn) {
+                $drawn[] = $slug;
+            }
+        }
+        sort($drawn, SORT_STRING);
+        return $drawn;
+    }
+
+    /**
      * Asked by name, as the site asks: a folder may be open to that and not to a list of what is in it.
      *
      * @param ?string $themeDir the folder that holds theme.json; null = the default theme itself

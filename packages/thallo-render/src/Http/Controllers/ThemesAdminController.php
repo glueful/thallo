@@ -13,10 +13,16 @@ use Glueful\Routing\Attributes\QueryParam;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
+use Thallo\Contracts\ThemeBlocks\ContentExport;
+use Thallo\Contracts\ThemeBlocks\ExportedContent;
+use Thallo\Contracts\ThemeBlocks\ExportSelection;
+use Thallo\Contracts\ThemeBlocks\NothingToExport;
 use Thallo\Contracts\Themes\ThemeChangeAuthority;
 use Thallo\Render\Http\ThemeDeleteBody;
 use Thallo\Render\Http\ThemeDuplicateBody;
 use Thallo\Render\Http\ThemeDuplicateReviewBody;
+use Thallo\Render\Http\ThemeExportBody;
+use Thallo\Render\Http\ThemeExportReviewBody;
 use Thallo\Render\Http\ThemeInstallBody;
 use Thallo\Render\Http\ThemeRefusals;
 use Thallo\Render\Http\ThemeReplaceBody;
@@ -25,11 +31,15 @@ use Thallo\Render\Http\ThemeRestoreBody;
 use Thallo\Render\Http\ThemeReviewBody;
 use Thallo\Render\Http\ThemeUploadRequest;
 use Thallo\Render\Http\ThemeZip;
+use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\ThemeConfigError;
+use Thallo\Render\Themes\Archive\ExportReviewToken;
 use Thallo\Render\Themes\Archive\ThemeArchiveWriter;
+use Thallo\Render\Themes\BlockTemplates;
 use Thallo\Render\Themes\Check\ThemeProblem;
 use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeManifest;
+use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeChangeRefused;
 use Thallo\Render\Themes\ThemeChanges;
@@ -64,7 +74,10 @@ final class ThemesAdminController
     private const SERVER_FIRST = 'With the reason `update` or `memory` the server has to be put right first, and the '
         . 'message says how: the migrations of an update have not run, or PHP has too little memory for the list.';
 
-    /** @param \Closure(): string $workspace the uuid of the one that asks; '' on a single site */
+    /**
+     * @param \Closure(): string $workspace the uuid of the one that asks; '' on a single site
+     * @param ?\Closure(): string $key what the site signs with; a review of what goes into a zip needs it
+     */
     public function __construct(
         private readonly ThemeChangeAuthority $authority,
         private readonly ThemeUploadRequest $sent,
@@ -79,6 +92,9 @@ final class ThemesAdminController
         private readonly ThemeArchiveWriter $writer,
         private readonly \Closure $workspace,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?ContentExport $export = null,
+        private readonly ?BlockTemplates $templates = null,
+        private readonly ?\Closure $key = null,
     ) {
     }
 
@@ -407,6 +423,235 @@ final class ThemesAdminController
                 ],
             ]);
         });
+    }
+
+    #[ApiOperation(
+        summary: 'The pages and blocks of this workspace that may go into the zip of the theme in effect',
+        tags: ['Thallo Templates'],
+    )]
+    #[ApiResponse(200, description: '`{in_effect, may_choose, pages, blocks, more}`. `may_choose` is false without '
+        . '`content.view` and for a theme that is not in effect: there is nothing to choose. `pages`: '
+        . '`{uuid, title, locale, draft}`, one for each language, '
+        . 'built from blocks, as published or, where it never was in that language, its draft. `blocks`: '
+        . '`{slug, label}`, the '
+        . 'site\'s own that the theme has a template for. Both empty without `content.view`, and for a theme that is '
+        . 'not in effect. `more`: how many pages are not in the list.')]
+    #[ApiResponse(404, description: 'No such theme.')]
+    public function exportContent(Request $request, string $name): Response
+    {
+        if ($this->resolved($name) === null) {
+            return Response::error('There is no such theme, or it cannot be read.', 404);
+        }
+        $inEffect = $this->isInEffect($name);
+        $choices = $inEffect && $this->export !== null ? $this->export->choices($request, $name) : null;
+        $drawn = $choices === null ? [] : $this->drawn($name, array_column($choices->blocks, 'slug'));
+        return Response::success([
+            'in_effect' => $inEffect,
+            'may_choose' => $choices?->mayChoose ?? false,
+            'pages' => $choices?->pages ?? [],
+            'blocks' => array_values(array_filter(
+                $choices?->blocks ?? [],
+                static fn (array $block): bool => in_array($block['slug'], $drawn, true),
+            )),
+            'more' => $choices?->more ?? 0,
+        ]);
+    }
+
+    #[ApiOperation(
+        summary: 'Review the pages and blocks chosen for the zip of the theme in effect',
+        description: 'Reads everything chosen, as `content.view` allows it in this workspace. The token is for '
+            . 'what was chosen and for everything read for it, for an hour.',
+        tags: ['Thallo Templates'],
+    )]
+    #[ApiRequestBody(schema: ThemeExportReviewBody::class)]
+    #[ApiResponse(200, description: '`{review: {token, pages, blocks}}`.')]
+    #[ApiResponse(404, description: 'No such theme, or something chosen is not there or may not be read.')]
+    #[ApiResponse(422, description: 'What was sent is not a choice, the theme is not in effect, or a block has no '
+        . 'template in it.')]
+    public function reviewExport(Request $request, string $name): Response
+    {
+        $user = self::userUuid($request);
+        if ($user === null || $this->resolved($name) === null) {
+            return Response::error('There is no such theme, or it cannot be read.', 404);
+        }
+        $body = self::body($request);
+        try {
+            $selection = ExportSelection::fromArray($body['pages'] ?? null, $body['blocks'] ?? null);
+            $read = $this->exported($request, $name, $selection);
+        } catch (NothingToExport $e) {
+            return Response::error($e->getMessage(), 404);
+        } catch (\InvalidArgumentException $e) {
+            return Response::error($e->getMessage(), 422);
+        }
+        $key = $this->signingKey();
+        if ($key === null) {
+            return $this->withoutKey();
+        }
+        $token = new ExportReviewToken(
+            $user,
+            ($this->workspace)(),
+            $name,
+            ($body['overrides'] ?? null) === true,
+            $selection,
+            $read?->sources ?? [],
+            time() + ExportReviewToken::LIFETIME,
+        );
+        return Response::success(['review' => [
+            'token' => $token->mint($key),
+            'pages' => array_map(
+                static fn (array $page): array => array_intersect_key(
+                    $page,
+                    array_flip(['uuid', 'locale', 'name', 'label', 'title', 'draft']),
+                ),
+                $read?->pages ?? [],
+            ),
+            'blocks' => array_map(static fn (array $block): array => [
+                'slug' => $block['slug'],
+                'label' => $block['label'],
+            ], array_values($read?->blocks ?? [])),
+        ]]);
+    }
+
+    #[ApiOperation(
+        summary: 'Download the theme in effect with the pages and blocks that were reviewed',
+        description: 'Everything is read and asked again: a right taken away since the review, or anything '
+            . 'changed since it, gets no zip.',
+        tags: ['Thallo Templates'],
+    )]
+    #[ApiRequestBody(schema: ThemeExportBody::class)]
+    #[ApiResponse(200, description: 'The zip.', contentType: 'application/zip', body: 'binary')]
+    #[ApiResponse(404, description: 'No such theme, no such review, or something chosen is not there or may not '
+        . 'be read any more.')]
+    #[ApiResponse(409, description: '`EXPORT_CHANGED`: something changed since the review. `error.details.list` '
+        . 'names what. Review again.')]
+    public function export(Request $request, string $name): HttpResponse
+    {
+        $body = self::body($request);
+        $user = self::userUuid($request);
+        $key = $this->signingKey();
+        if ($key === null) {
+            return $this->withoutKey();
+        }
+        $review = $user === null || $this->resolved($name) === null || !is_string($body['review'] ?? null)
+            ? null
+            : ExportReviewToken::find(
+                $body['review'],
+                $key,
+                $user,
+                ($this->workspace)(),
+                $name,
+                time(),
+            );
+        if ($review === null) {
+            return Response::error(
+                'There is no such review: it is over an hour old, or another\'s. Review again.',
+                404,
+            );
+        }
+        try {
+            $read = $this->exported($request, $name, $review->selection);
+        } catch (NothingToExport $e) {
+            return Response::error($e->getMessage(), 404);
+        } catch (\InvalidArgumentException $e) {
+            return ThemeRefusals::say(409, 'changed', $e->getMessage(), more: ['code' => 'EXPORT_CHANGED']);
+        }
+        $changed = $read?->changedSince($review->sources) ?? array_keys($review->sources);
+        if ($changed !== []) {
+            return ThemeRefusals::say(
+                409,
+                'changed',
+                'Something changed since the review. Nothing was downloaded. Review again.',
+                $changed,
+                more: ['code' => 'EXPORT_CHANGED'],
+            );
+        }
+        $request->query->set('overrides', $review->withOverrides ? '1' : '0');
+        return $this->download($request, $name);
+    }
+
+    /**
+     * What was chosen, read as this request may read it; null for nothing chosen, which is the theme alone.
+     *
+     * @throws NothingToExport
+     * @throws \InvalidArgumentException where it cannot be put into this theme's zip
+     */
+    private function exported(Request $request, string $name, ExportSelection $selection): ?ExportedContent
+    {
+        if ($selection->isEmpty()) {
+            return null;
+        }
+        if (!$this->isInEffect($name)) {
+            throw new \InvalidArgumentException(
+                'Pages and blocks go only into the zip of the theme the site uses now. Choose nothing, or download '
+                    . 'that theme.',
+            );
+        }
+        foreach ($selection->pages as $file) {
+            // As the theme's own pages are read: pages/{name}.json.
+            ThemeRecord::isName($file['name']) && strlen($file['name']) <= TemplateRepository::LONGEST_THEME
+                ?: throw new \InvalidArgumentException(
+                    "\"{$file['name']}\" cannot be the name of a page. Use small letters without accents, numbers, "
+                        . 'hyphens and underscores, starting with a letter or number, and not "default".',
+                );
+        }
+        $export = $this->export ?? throw new NothingToExport();
+        $read = $export->read($request, $name, $selection);
+        $undrawn = array_diff(array_keys($read->blocks), $this->drawn($name, array_keys($read->blocks)));
+        if ($undrawn !== []) {
+            throw new \InvalidArgumentException(
+                'The theme has no template for ' . implode(', ', $undrawn)
+                    . '. A block goes into its zip only with one.',
+            );
+        }
+        return $read;
+    }
+
+    /**
+     * Those of the blocks that the theme has a template for: in its own folder, or as this workspace edited it.
+     *
+     * @param list<string> $slugs
+     * @return list<string>
+     */
+    private function drawn(string $name, array $slugs): array
+    {
+        $theme = $this->resolved($name);
+        if ($theme === null || $slugs === [] || $this->templates === null) {
+            return [];
+        }
+        $edits = $this->usage->overrideSources($name, ($this->workspace)());
+        return $this->templates->ownOf($theme->dir, $edits, $slugs);
+    }
+
+    private function isInEffect(string $name): bool
+    {
+        $inEffect = $this->usage->inEffect($this->usage->choiceOf(($this->workspace)()));
+        return strtolower($inEffect) === strtolower($name);
+    }
+
+    private function resolved(string $name): ?ResolvedTheme
+    {
+        try {
+            return $this->themes->resolve($name);
+        } catch (ThemeConfigError) {
+            return null;
+        }
+    }
+
+    /** What the site signs with; null where it has nothing to sign with. */
+    private function signingKey(): ?string
+    {
+        $key = $this->key === null ? '' : ($this->key)();
+        return $key !== '' ? $key : null;
+    }
+
+    private function withoutKey(): Response
+    {
+        $this->logger?->error('[Thallo] A review of a theme\'s download cannot be signed: APP_KEY is not set.');
+        return ThemeRefusals::say(
+            500,
+            'server',
+            'The server has no APP_KEY, so it cannot sign the review. Set one, then try again.',
+        );
     }
 
     /** @param \Closure(string): Response $do gets the user's uuid */
