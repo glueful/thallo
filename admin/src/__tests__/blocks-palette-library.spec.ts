@@ -146,13 +146,13 @@ describe('the section and page library in the Blocks tab', () => {
     })
     const w = mountPalette({
       patterns: [
-        theme('theme:shop:home', '/theme-assets/img%2Fhome.png?t=shop'),
+        theme('theme:shop:home', '/_thallo/theme-page-preview/shop/home?v=1'),
         theme('theme:shop:about', null),
       ],
     })
     await view(w, 'pages').trigger('click')
     const home = w.find('[data-test="pattern-card-theme:shop:home"]')
-    expect(home.find('img').attributes('src')).toBe('/theme-assets/img%2Fhome.png?t=shop')
+    expect(home.find('img').attributes('src')).toBe('/_thallo/theme-page-preview/shop/home?v=1')
     const about = w.find('[data-test="pattern-card-theme:shop:about"]')
     expect(about.find('img').exists()).toBe(false)
     expect(about.find('[data-test="pattern-thumb-missing"]').exists()).toBe(true)

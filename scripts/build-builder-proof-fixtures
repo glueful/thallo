@@ -253,7 +253,7 @@ $json('patterns', (string) $container->get(\Thallo\Core\Content\Http\Controllers
 // the page uses Thallo's own blocks, so nothing is installed or written — and the editor may not
 // upload, so the answer comes without its picture (copying is proved in tests/Integration/StarterPages).
 (static function () use ($container, $json, $out): void {
-    $picture = $out . '/theme-assets/hero.png';
+    $picture = $out . '/theme-page-preview/hero.png';
     @mkdir(dirname($picture), 0777, true);
     $image = imagecreatetruecolor(120, 160);
     imagefill($image, 0, 0, (int) imagecolorallocate($image, 40, 90, 160));
@@ -286,9 +286,9 @@ $json('patterns', (string) $container->get(\Thallo\Core\Content\Http\Controllers
             return $path === 'hero.png' ? $this->file : null;
         }
 
-        public function assetUrl(string $path): ?string
+        public function previewUrl(string $page): ?string
         {
-            return '/theme-assets/' . rawurlencode($path) . '?t=e2e-shop';
+            return '/_thallo/theme-page-preview/e2e-shop/' . rawurlencode($page) . '?v=1';
         }
     };
     $pages = new \Thallo\Core\Content\Patterns\ThemePages(

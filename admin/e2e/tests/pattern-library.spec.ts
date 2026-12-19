@@ -161,7 +161,7 @@ test('a theme’s starter page shows its picture, lands whole, and lists what to
   const card = page.locator(STARTER)
   await card.scrollIntoViewIfNeeded()
   await expect(card).toContainText('Shop home')
-  // The theme's own picture of the page, from /theme-assets.
+  // The theme's own picture of the page, found by the theme's name.
   await expect
     .poll(() => card.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBe(120)

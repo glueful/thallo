@@ -83,7 +83,7 @@ export interface World {
   /**
    * A theme with a starter page is in effect: the library and the page's insert answer are the
    * server's own (api/patterns-starter.json, api/starter-page-insert.json), and the card's picture
-   * is the theme's (theme-assets/hero.png). `insertFails` answers the insert as a copy that failed.
+   * is the theme's (theme-page-preview/hero.png). `insertFails` answers the insert as a copy that failed.
    */
   starterPage?: { insertFails?: boolean }
   /** The page holds a block that the theme has no template for, of a block type of its own (undrawn/). */
@@ -165,12 +165,12 @@ export async function routeWorld(page: Page, world: World = {}): Promise<Recorde
       'text/javascript',
     ),
   )
-  // The starter page's own picture (its card in the library), as /theme-assets serves it.
-  await page.route('**/theme-assets/hero.png*', (route) =>
+  // The starter page's own picture (its card in the library), by the theme's and the page's name.
+  await page.route('**/_thallo/theme-page-preview/e2e-shop/home*', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'image/png',
-      body: readFileSync(resolve(FIXTURES, 'theme-assets/hero.png')),
+      body: readFileSync(resolve(FIXTURES, 'theme-page-preview/hero.png')),
     }),
   )
   await page.route('**/_thallo/runtime/runtime.js*', (route) =>

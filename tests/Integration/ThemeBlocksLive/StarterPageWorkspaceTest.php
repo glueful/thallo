@@ -58,7 +58,7 @@ final class StarterPageWorkspaceTest extends RetrofittedTenantTestCase
                 return $path === 'a.png' ? $this->file : null;
             }
 
-            public function assetUrl(string $path): ?string
+            public function previewUrl(string $page): ?string
             {
                 return null;
             }

@@ -15,7 +15,8 @@ use Thallo\Render\Themes\Parts\PartLimits;
 /** Checks that need the rest of the folder, or the site's installed packs. */
 final class ThemePartsCheck
 {
-    private const PICTURES = [
+    /** The pictures a page may use, and what they are served as. */
+    public const PICTURES = [
         'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png',
         'gif' => 'image/gif', 'webp' => 'image/webp',
     ];

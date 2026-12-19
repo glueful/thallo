@@ -15,6 +15,9 @@ interface ThemeFolder
     /** The file of a picture in its `assets/`, by the path a page names; null where there is none. */
     public function asset(string $path): ?string;
 
-    /** Where a browser of this workspace fetches that picture; null where there is none. */
-    public function assetUrl(string $path): ?string;
+    /**
+     * Where a browser fetches the picture of a page's card, by the page's name; null where it has none. The
+     * address names the theme, because a picture carries no workspace and the admin may edit another one.
+     */
+    public function previewUrl(string $page): ?string;
 }

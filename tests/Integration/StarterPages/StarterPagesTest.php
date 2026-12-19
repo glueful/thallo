@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\StarterPages;
 
+use Glueful\Application;
 use Glueful\Helpers\Utils;
 use Glueful\Validation\ValidationException;
 use Psr\Log\AbstractLogger;
@@ -240,6 +241,34 @@ final class StarterPagesTest extends AppTestCase
         ];
     }
 
+    /**
+     * A picture carries no workspace, and the admin may edit another one than its address belongs to: the
+     * card's picture is found by the theme's name, whichever theme that address's site draws.
+     */
+    public function testTheCardsPictureIsFoundByTheThemesNameWhateverTheSiteDraws(): void
+    {
+        $name = $this->live(self::shop(['pages/plain.json' => self::home(['label' => 'Plain', 'preview' => null])]));
+        $url = $this->offered()["theme:{$name}:home"]['preview'];
+        self::assertNull($this->offered()["theme:{$name}:plain"]['preview']);
+        $this->choose('default');
+        $this->nextRequest();
+        $answer = self::ask(new Application($this->appContext()), $url);
+        self::assertSame(200, $answer->getStatusCode());
+        self::assertSame('image/png', $answer->headers->get('Content-Type'));
+        self::assertSame('nosniff', $answer->headers->get('X-Content-Type-Options'));
+        self::assertSame(self::png(200, 0, 0), $answer->getContent());
+
+        foreach (
+            [
+                "/_thallo/theme-page-preview/{$name}/plain", "/_thallo/theme-page-preview/{$name}/nosuch",
+                '/_thallo/theme-page-preview/nosuchtheme/home', "/_thallo/theme-page-preview/{$name}/..%2Fhome",
+            ] as $none
+        ) {
+            $this->nextRequest();
+            self::assertSame(404, self::ask(new Application($this->appContext()), $none)->getStatusCode(), $none);
+        }
+    }
+
     public function testItIsInTheLibraryOfItsWorkspaceOnlyAndAfterThePacks(): void
     {
         $name = $this->live(self::shop());
@@ -262,7 +291,10 @@ final class StarterPagesTest extends AppTestCase
         self::assertSame('page', $entry['scope']);
         self::assertTrue($entry['insert']);
         self::assertSame(self::home()['placeholders'], $entry['placeholders']);
-        self::assertSame("/theme-assets/img/a.png?t={$name}", $entry['preview']);
+        self::assertMatchesRegularExpression(
+            "~^/_thallo/theme-page-preview/{$name}/home\\?v=\\d+$~",
+            $entry['preview'],
+        );
         self::assertSame([], self::ids($entry['blocks']));
         self::assertNull($entry['blocks'][2]['data']['image'], 'no pictures in the list');
 

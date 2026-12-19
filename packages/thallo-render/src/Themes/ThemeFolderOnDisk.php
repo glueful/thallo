@@ -7,11 +7,14 @@ namespace Thallo\Render\Themes;
 use Thallo\Contracts\ThemeBlocks\ThemeFolder;
 use Thallo\Contracts\ThemeBlocks\ThemeParts;
 use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
+use Thallo\Render\Themes\Check\ThemePartsCheck;
 use Thallo\Render\Themes\Parts\PartFile;
 
 /** One look at a theme's folder: its parts read at most once, its pictures found inside its `assets/`. */
 final class ThemeFolderOnDisk implements ThemeFolder
 {
+    public const PREVIEW_ROUTE = '/_thallo/theme-page-preview';
+
     private ?ThemeParts $parts = null;
 
     /** @var array<string,?string> */
@@ -48,13 +51,24 @@ final class ThemeFolderOnDisk implements ThemeFolder
             && is_file($real) && is_readable($real) ? $real : null;
     }
 
-    public function assetUrl(string $path): ?string
+    public function previewUrl(string $page): ?string
     {
-        if ($this->asset($path) === null) {
+        $file = $this->previewFile($page);
+        if ($file === null) {
             return null;
         }
-        // As asset() in a template has it: the theme's name tells a browser that a switch is new.
-        $encoded = implode('/', array_map('rawurlencode', explode('/', $path)));
-        return '/theme-assets/' . $encoded . '?t=' . rawurlencode($this->name);
+        // Its time tells a browser that a new version has another picture.
+        return self::PREVIEW_ROUTE . '/' . rawurlencode($this->name) . '/' . rawurlencode($page)
+            . '?v=' . (int) filemtime($file);
+    }
+
+    /** The picture of a page's card, if the page names one in `assets/` that may be served as a picture. */
+    public function previewFile(string $page): ?string
+    {
+        $path = ($this->parts()->pages[$page] ?? null)?->preview;
+        $file = $path === null ? null : $this->asset($path);
+        return $file !== null && isset(ThemePartsCheck::PICTURES[strtolower(pathinfo($file, PATHINFO_EXTENSION))])
+            ? $file
+            : null;
     }
 }

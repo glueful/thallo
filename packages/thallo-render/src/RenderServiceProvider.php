@@ -76,6 +76,7 @@ use Thallo\Render\Http\Controllers\RenderController;
 use Thallo\Render\Http\Controllers\RenderAdminController;
 use Thallo\Render\Http\Controllers\StyleSchemaController;
 use Thallo\Render\Http\Controllers\RuntimeAssetController;
+use Thallo\Render\Http\Controllers\ThemePagePreviewController;
 use Thallo\Render\Http\Controllers\ThemeScreenshotController;
 use Thallo\Render\Http\Controllers\ThemesAdminController;
 use Thallo\Render\Http\ThemeRefusals;
@@ -406,6 +407,11 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ],
             ThemeScreenshotController::class => [
                 'class' => ThemeScreenshotController::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            ThemePagePreviewController::class => [
+                'class' => ThemePagePreviewController::class,
                 'shared' => true,
                 'autowire' => true,
             ],

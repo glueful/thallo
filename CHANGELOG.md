@@ -20,7 +20,8 @@ as the next release, never a mutated tag.
   you to its block and field, wherever you have moved the block since. Each is marked done once you
   give it a value of your own. The list is not saved: it goes when you leave the page. A required field left empty
   still stops the page from being published, and says which one. The library shows the theme's own
-  picture of each page.
+  picture of each page, also when you edit another workspace than the one the site's address
+  belongs to.
 - **The guide to making a theme shows how to bring blocks and starter pages.** A complete small
   example of each file, the keys a field takes, what a later version may change and what it may
   not, why a block needs a prefix, and why a field is never renamed. A block file that lists style
