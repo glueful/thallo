@@ -16,18 +16,27 @@ use Thallo\Core\Content\Patterns\PatternLibrary;
 use Thallo\Core\Content\Patterns\StarterPageInserter;
 use Thallo\Core\Content\Patterns\ThemePages;
 use Thallo\Core\Content\Validation\FieldValidator;
+use Thallo\Core\Tests\Integration\Themes\InstalledThemes;
 use Thallo\Core\Tests\Support\RetrofittedTenantTestCase;
 use Thallo\Tenancy\Retrofit\SchemaIntrospector;
 
 /** A starter page's pictures are copied into each workspace's own library. */
 final class StarterPageWorkspaceTest extends RetrofittedTenantTestCase
 {
+    use InstalledThemes;
+
     private string $picture = '';
 
     protected function tearDown(): void
     {
         @unlink($this->picture);
+        $this->removeInstalledThemes();
         parent::tearDown();
+    }
+
+    protected static function servesPublicPages(): bool
+    {
+        return true;
     }
 
     private function theme(): ThemeInEffect
@@ -115,6 +124,34 @@ final class StarterPageWorkspaceTest extends RetrofittedTenantTestCase
         }
         self::assertSame(['pagepic00001', 'pagepic00002', 'pagepic00001'], $got);
         self::assertSame(2, $n);
+    }
+
+    /**
+     * The card's picture is asked for by an img, which carries no workspace: whichever workspace the address
+     * belongs to, the installed theme's picture is the answer.
+     */
+    public function testTheCardsPictureIsServedOnTheAddressOfEveryWorkspace(): void
+    {
+        ob_start();
+        imagepng(imagecreatetruecolor(3, 3));
+        $png = (string) ob_get_clean();
+        $record = $this->installed([
+            'pages/home.json' => (string) json_encode([
+                'format' => 1, 'label' => 'Home', 'preview' => 'img/a.png', 'blocks' => [],
+            ]),
+            'assets/img/a.png' => $png,
+        ]);
+        $url = "/_thallo/theme-page-preview/{$record->name}/home";
+
+        foreach ([self::$tenantAUuid, self::$tenantBUuid, self::$defaultTenantUuid] as $workspace) {
+            $this->nextRequest();
+            $answer = $this->visitAsTenant($workspace, Request::create($url));
+            self::assertSame(200, $answer->getStatusCode(), "{$workspace}: " . $answer->getContent());
+            self::assertSame($png, $answer->getContent(), $workspace);
+        }
+        $this->nextRequest();
+        $missing = $this->visitAsTenant(self::$tenantBUuid, Request::create("{$url}x"));
+        self::assertSame(404, $missing->getStatusCode());
     }
 
     public function testTheRealUploadBelongsToTheWorkspaceAndKeepsItsAltText(): void

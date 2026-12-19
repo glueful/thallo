@@ -7,8 +7,10 @@ namespace Thallo\Render\Themes;
 use Thallo\Contracts\ThemeBlocks\ThemeFolder;
 use Thallo\Contracts\ThemeBlocks\ThemeParts;
 use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
+use Thallo\Render\Themes\Archive\ThemeArchiveRules;
 use Thallo\Render\Themes\Check\ThemePartsCheck;
 use Thallo\Render\Themes\Parts\PartFile;
+use Thallo\Render\Themes\Parts\PartLimits;
 
 /** One look at a theme's folder: its parts read at most once, its pictures found inside its `assets/`. */
 final class ThemeFolderOnDisk implements ThemeFolder
@@ -62,13 +64,30 @@ final class ThemeFolderOnDisk implements ThemeFolder
             . '?v=' . (int) filemtime($file);
     }
 
-    /** The picture of a page's card, if the page names one in `assets/` that may be served as a picture. */
+    /**
+     * The picture of a page's card, if the page names one in `assets/` that may be served as a picture. A public
+     * request asks this, so it reads that page's file alone, and only as far as its `preview`.
+     */
     public function previewFile(string $page): ?string
     {
-        $path = ($this->parts()->pages[$page] ?? null)?->preview;
+        $path = $this->parts?->pages[$page]->preview ?? self::previewIn($this->dir, $page);
         $file = $path === null ? null : $this->asset($path);
         return $file !== null && isset(ThemePartsCheck::PICTURES[strtolower(pathinfo($file, PATHINFO_EXTENSION))])
             ? $file
             : null;
+    }
+
+    private static function previewIn(string $dir, string $page): ?string
+    {
+        $file = "{$dir}/pages/{$page}.json";
+        if (
+            ThemeArchiveRules::refusal("pages/{$page}.json") !== null || is_link("{$dir}/pages") || is_link($file)
+            || !is_file($file) || (int) @filesize($file) > (new PartLimits())->bytes
+        ) {
+            return null;
+        }
+        $json = json_decode((string) @file_get_contents($file), false, 64);
+        $preview = $json instanceof \stdClass && ($json->format ?? null) === 1 ? ($json->preview ?? null) : null;
+        return is_string($preview) ? $preview : null;
     }
 }

@@ -390,6 +390,31 @@ describe('choosing a starter page: what the review asked for', () => {
     unmount()
   })
 
+  it('a page still being prepared when another page or language opens never lands there', async () => {
+    const { editor, unmount } = await ready()
+    await editor.insertPage('theme:shop:home')
+    await flushPromises()
+    expect(editor.placeholders.value).toHaveLength(2)
+    notify.warning.mockClear()
+    let release!: (page: StarterPage) => void
+    starter.insert.mockImplementationOnce(() => new Promise((r) => (release = r)))
+    const before = JSON.stringify(editor.fields.value)
+    const pending = editor.insertPage('theme:shop:home')
+    await flushPromises()
+    editor.leaveDocument() // the author opens another language meanwhile
+    expect(editor.placeholders.value).toHaveLength(0)
+    release(answer())
+    await pending
+    await flushPromises()
+    expect(JSON.stringify(editor.fields.value)).toBe(before)
+    expect(editor.placeholders.value).toHaveLength(0)
+    expect(notify.warning).toHaveBeenCalledWith(
+      'The page was not inserted',
+      expect.stringContaining('another page or language'),
+    )
+    unmount()
+  })
+
   it('a second page adds its placeholders to the first page’s', async () => {
     const { editor, unmount } = await ready()
     await editor.insertPage('theme:shop:home')

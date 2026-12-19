@@ -39,9 +39,14 @@ final class ThemePagePreviewController
         } catch (ThemeConfigError) {
             $dir = null;
         }
+        // The page's own file alone: a request from anybody never reads the rest of the theme.
         $file = $dir === null ? null : (new ThemeFolderOnDisk($theme, $dir, $this->reader))->previewFile($page);
         if ($file === null) {
-            return new Response('Not Found', 404, ['Content-Type' => 'text/plain; charset=UTF-8']);
+            // Not kept: the theme or its page may be there a moment later.
+            return new Response('Not Found', 404, [
+                'Content-Type' => 'text/plain; charset=UTF-8',
+                'Cache-Control' => 'no-store',
+            ]);
         }
         return new Response((string) file_get_contents($file), 200, [
             'Content-Type' => ThemePartsCheck::PICTURES[strtolower(pathinfo($file, PATHINFO_EXTENSION))],

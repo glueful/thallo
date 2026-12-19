@@ -9,11 +9,48 @@ use Thallo\Core\Content\Http\Controllers\BlockTypeController;
 use Thallo\Core\Content\Http\DTOs\BlockTypeData;
 use Thallo\Core\Content\Http\DTOs\FieldDefinitionData;
 use Thallo\Core\Content\Http\DTOs\UpdateBlockTypeData;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Core\Tests\Support\Rbac\SignsInWithApiKeys;
 use Symfony\Component\HttpFoundation\Request;
 
 final class BlockTypeApiTest extends AppTestCase
 {
+    use SignsInWithApiKeys;
+
+    /**
+     * @return iterable<string,array{array<string,mixed>}> the kinds of field a default is refused on; a token
+     *     field is not among them only because the admin cannot make one (it takes no domain)
+     */
+    public static function noDefault(): iterable
+    {
+        yield 'rich text' => [['type' => 'text', 'format' => 'rich']];
+        yield 'blocks' => [['type' => 'blocks']];
+        yield 'media' => [['type' => 'asset']];
+        yield 'reference' => [['type' => 'reference', 'reference_type' => 'page']];
+        yield 'json' => [['type' => 'json']];
+        yield 'box' => [['type' => 'box']];
+        yield 'multiple' => [['type' => 'string', 'multiple' => true]];
+    }
+
+    /** As a theme's block file refuses it (ThemePartsReaderTest), through the admin's own request. */
+    #[DataProvider('noDefault')]
+    public function testTheAdminRefusesADefaultWhereNoneIsAllowed(array $field): void
+    {
+        $headers = $this->signIn('defaults-editor', ['content.manage', 'content.view'])['headers'];
+        $answer = $this->handle(Request::create(
+            '/v1/admin/block-types',
+            'POST',
+            server: $headers + ['CONTENT_TYPE' => 'application/json'],
+            content: (string) json_encode(['slug' => 'sample', 'label' => 'Sample', 'schema' => [
+                $field + ['name' => 'f', 'required' => true, 'default' => 'Headline'],
+            ]]),
+        ));
+        self::assertSame(422, $answer->getStatusCode(), (string) $answer->getContent());
+        self::assertStringContainsString('default', (string) $answer->getContent());
+        self::assertNull($this->container()->get(BlockTypeRepository::class)->findBySlug('sample'));
+    }
+
     private function api(): BlockTypeController
     {
         return $this->container()->get(BlockTypeController::class);

@@ -996,6 +996,8 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
   const insertTarget = ref<InsertTarget | null>(null)
   const targetStale = ref(false)
   let insertAttempt = 0
+  // Bumped when another page or language opens in this view (leaveDocument).
+  let documentGeneration = 0
   const paletteTypes = computed(() =>
     visibleTypes(
       allBlockTypes.value ?? [],
@@ -1174,6 +1176,7 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
     const intent = effectiveTarget()
     if (!intent) return
     const attempt = ++insertAttempt
+    const opened = documentGeneration
     const pattern = patternBySlug(slug)
     // A starter page of the theme is asked for: the server copies its pictures into the media
     // library first. A copy that fails inserts nothing, and says why.
@@ -1194,7 +1197,9 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
       if (attempt !== insertAttempt) {
         warning(
           'The page was not inserted',
-          'The selection changed while it was being prepared. Choose it again: its pictures are already in your media library.',
+          opened !== documentGeneration
+            ? 'You opened another page or language while it was being prepared. Choose it again there: its pictures are already in your media library.'
+            : 'The selection changed while it was being prepared. Choose it again: its pictures are already in your media library.',
         )
         return
       }
@@ -1288,6 +1293,15 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
   function dismissPlaceholders(): void {
     placeholderList.value = []
     placeholderFocus.value = null
+  }
+  /**
+   * Another page or language is open: what was left to fill in belonged to the last one, and a page
+   * still being prepared for it never lands in this one.
+   */
+  function leaveDocument(): void {
+    documentGeneration++
+    insertAttempt++
+    dismissPlaceholders()
   }
   /**
    * A template (the header's or footer's whole): every block in the root list removed and the
@@ -2596,6 +2610,7 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
     pageInserting,
     goToPlaceholder,
     dismissPlaceholders,
+    leaveDocument,
     // the document and history
     fields,
     historyState,

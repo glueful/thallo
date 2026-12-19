@@ -11,8 +11,8 @@ as the next release, never a mutated tag.
 - **A theme's starter pages are in the Templates library.** The pages a theme brings in its
   `pages/` folder are listed after Thallo's and the extensions' pages, while the theme is in use.
   Choosing one copies its pictures into your media library once, and inserts the page as an
-  ordinary edit: nothing is saved or published until you do it. Without the right to upload, the
-  page comes without its pictures, and the editor says so. Replacing or deleting the theme leaves
+  ordinary edit: nothing is saved or published until you do it. Where uploads are switched off,
+  the page comes without its pictures, and the editor says so. Replacing or deleting the theme leaves
   pages you made from it, and their pictures, as they are. A page that needs a feature you have
   switched off appears when you switch it on.
 - **After choosing a starter page, the editor lists what is left to fill in.** A theme's page can

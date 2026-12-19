@@ -429,7 +429,7 @@ function reloadPage(): void {
 // A new entry or locale gets its own stage: scroll, load and reconciliation start over.
 // Another page (or locale) in the same view: the last page's placeholders are not this one's.
 watch([uuid, locale], () => {
-  dismissPlaceholders()
+  editor.leaveDocument()
   editor.resetStage()
 })
 

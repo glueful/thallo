@@ -180,6 +180,19 @@ final class ThemePartsReaderTest extends TestCase
         yield 'invalid default' => [[$b => ['fields' => [[
             'type' => 'number', 'name' => 'n', 'required' => true, 'min' => 1, 'default' => 0,
         ]]] + self::BLOCK], $b, 'default'];
+        // Each kind of field that may not have a default, in a theme's block file as in the admin.
+        $refused = [
+            'rich text' => ['type' => 'text', 'format' => 'rich'], 'blocks' => ['type' => 'blocks'],
+            'media' => ['type' => 'asset'], 'reference' => ['type' => 'reference', 'reference_type' => 'page'],
+            'json' => ['type' => 'json'], 'box' => ['type' => 'box'],
+            'token' => ['type' => 'token', 'domain' => 'color'],
+            'multiple' => ['type' => 'string', 'multiple' => true],
+        ];
+        foreach ($refused as $kind => $field) {
+            yield "default on {$kind}" => [[$b => ['fields' => [$field + [
+                'name' => 'f', 'required' => true, 'default' => 'Headline',
+            ]]] + self::BLOCK], $b, 'default'];
+        }
         $at = ['at' => [0, 'data', 'link'], 'kind' => 'link', 'label' => 'Shop'];
         $page = ['blocks' => [['data' => ['link' => null]] + self::ITEM]] + self::PAGE;
         yield 'placeholder' => [[$p => $page + ['placeholders' => [['kind' => 'bad'] + $at]]], $p, 'kind'];

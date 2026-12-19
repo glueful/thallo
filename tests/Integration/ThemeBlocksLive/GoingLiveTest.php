@@ -181,6 +181,34 @@ final class GoingLiveTest extends AppTestCase
         self::assertFalse($this->hasTile());
     }
 
+    /** A copy made by Duplicate shares the original's block: choosing it, or deleting the original, hides nothing. */
+    public function testADuplicateSharesTheBlockAndDeletingTheOriginalHidesNothing(): void
+    {
+        $original = $this->installed(self::FILES)->name;
+        $this->choose($original);
+        $this->container()->get(BlockTypeController::class)->index(new Request());
+        self::assertTrue($this->hasTile());
+
+        $copy = $this->free();
+        $review = $this->services($original)->reviews()->duplicate($original, self::ADA, $copy);
+        $this->services($original)->changes()->duplicate($review->token, self::ADA, false);
+        $answer = $this->save(['theme' => $copy], $this->container()->get(GeneralSettingsController::class));
+        self::assertSame(200, $answer->getStatusCode(), (string) $answer->getContent());
+        self::assertTrue($this->container()->get(BlockRegistry::class)->knows($copy));
+
+        $gone = $this->services($copy)->reviews()->delete($original, self::ADA);
+        $this->services($copy)->changes()->delete($gone->token, self::ADA);
+
+        $this->nextRequest();
+        $list = $this->container()->get(BlockTypeController::class)->index(new Request());
+        $offered = json_decode((string) $list->getContent(), true)['data']['block_types'];
+        $tile = array_values(array_filter($offered, static fn (array $t): bool => $t['slug'] === 'shop_tile'));
+        self::assertCount(1, $tile);
+        self::assertTrue($tile[0]['offered'], 'the copy still offers the block');
+        self::assertNull($this->recordOf($original), 'the original is gone');
+        self::assertSame(1, $this->connection()->table('block_types')->where('slug', '=', 'shop_tile')->count());
+    }
+
     public function testAConflictRefusesTheWholeSettingsSave(): void
     {
         $name = $this->installed(self::FILES)->name;

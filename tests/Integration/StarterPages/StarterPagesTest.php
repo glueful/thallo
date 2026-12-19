@@ -6,6 +6,7 @@ namespace Thallo\Core\Tests\Integration\StarterPages;
 
 use Glueful\Application;
 use Glueful\Helpers\Utils;
+use Glueful\Storage\StorageManager;
 use Glueful\Validation\ValidationException;
 use Psr\Log\AbstractLogger;
 use Thallo\Core\Content\Http\DTOs\Responses\Patterns\StarterPageData;
@@ -265,7 +266,11 @@ final class StarterPagesTest extends AppTestCase
             ] as $none
         ) {
             $this->nextRequest();
-            self::assertSame(404, self::ask(new Application($this->appContext()), $none)->getStatusCode(), $none);
+            $missing = self::ask(new Application($this->appContext()), $none);
+            self::assertSame(404, $missing->getStatusCode(), $none);
+            if (!str_contains($none, '%2F')) { // a path never reaches the route: the router answers it
+                self::assertStringContainsString('no-store', (string) $missing->headers->get('Cache-Control'), $none);
+            }
         }
     }
 
@@ -463,6 +468,52 @@ final class StarterPagesTest extends AppTestCase
         self::assertSame(2, $this->connection()->table('theme_page_images')->count());
     }
 
+    /** A copy that cannot be noted would never be found again: it goes, and the editor is told to try again. */
+    public function testACopyThatCannotBeNotedIsTakenOutAndTheNextTryMakesOneCopy(): void
+    {
+        $slug = 'theme:' . $this->live(self::shop()) . ':home';
+        $disk = (string) config($this->appContext(), 'thallo.media_disk', 'local');
+        $db = $this->connection();
+        $made = [];
+        $store = function (string $file, string $name, bool $breakNoting) use (&$made, $disk, $db): string {
+            $made[] = $uuid = substr(md5($file . count($made)), 0, 12);
+            $db->table('blobs')->insert([
+                'uuid' => $uuid, 'name' => $name, 'mime_type' => 'image/png', 'size' => 1,
+                'url' => "uploads/{$uuid}-{$name}", 'storage_type' => $disk, 'visibility' => 'public',
+                'status' => 'active', 'created_by' => 'user00000001', 'created_at' => gmdate('Y-m-d H:i:s'),
+            ]);
+            $this->container()->get(StorageManager::class)->put("uploads/{$uuid}-{$name}", 'png', $disk);
+            if ($breakNoting) {
+                $db->getPDO()->exec('ALTER TABLE theme_page_images RENAME TO theme_page_images_away');
+            }
+            return $uuid;
+        };
+        try {
+            $this->inserter(static fn (string $f, string $n): string => $store($f, $n, true))
+                ->insert($slug, true, self::ADA);
+            self::fail('a copy that is not noted is no answer');
+        } catch (StarterPageNotReady $e) {
+            self::assertSame(503, $e->status);
+            self::assertStringContainsString('Try again', $e->getMessage());
+        } finally {
+            $db->getPDO()->exec('ALTER TABLE IF EXISTS theme_page_images_away RENAME TO theme_page_images');
+        }
+        self::assertCount(1, $made);
+        $taken = $db->getPDO()->prepare('SELECT status FROM blobs WHERE uuid = ?');
+        $taken->execute([$made[0]]);
+        self::assertSame('deleted', $taken->fetchColumn(), 'the copy that was not noted is taken out');
+        self::assertFalse(
+            $this->container()->get(StorageManager::class)->fileExists("uploads/{$made[0]}-a.png", $disk),
+            'and its file out of storage',
+        );
+        self::assertSame(0, $db->table('theme_page_images')->count());
+
+        $this->inserter(static fn (string $f, string $n): string => $store($f, $n, false))
+            ->insert($slug, true, self::ADA);
+        self::assertCount(3, $made, 'one copy of each of the two pictures');
+        self::assertSame(2, $db->table('theme_page_images')->count());
+    }
+
     public function testItAppearsWhenWhatItNeedsIsSwitchedOn(): void
     {
         $name = $this->live(self::shop(['pages/shop.json' => self::home([
@@ -543,6 +594,64 @@ final class StarterPagesTest extends AppTestCase
         $count = count($this->logged);
         $this->offered();
         self::assertCount($count, $this->logged, 'said once');
+    }
+
+    /** A json field may hold a list of objects with a `type` of their own: they are its value, not blocks. */
+    public function testAJsonFieldWithTypedItemsIsItsValueAndNotInnerBlocks(): void
+    {
+        $items = [['type' => 'faq', 'id' => 'q1', 'q' => 'Why?'], ['type' => 'image', 'id' => 'q2']];
+        $slug = 'theme:' . $this->live(self::shop([
+            'pages/home.json' => self::home(['placeholders' => [], 'blocks' => [
+                ['type' => 'shop_list', 'data' => ['items' => $items, 'inner' => [
+                    ['type' => 'shop_note', 'data' => ['text' => 'Hi'], 'settings' => []],
+                ]], 'settings' => []],
+            ]]),
+        ]) + [
+            'blocks/shop_list.json' => self::json([
+                'label' => 'List', 'fields' => [
+                    ['name' => 'items', 'type' => 'json'], ['name' => 'inner', 'type' => 'blocks'],
+                ],
+            ]),
+            'templates/blocks/shop_list.twig'
+                => "<ul{{ slot_attrs('inner') }}>{{ blocks(data.inner|default([])) }}</ul>",
+        ]) . ':home';
+
+        self::assertArrayHasKey($slug, $this->offered(), implode("\n", $this->logged));
+        $page = $this->insert($slug);
+        $data = json_decode((string) json_encode($page['blocks'][0]['data']), true);
+        self::assertSame($items, $data['items'], 'the items as the file has them, ids too');
+        self::assertSame('shop_note', $data['inner'][0]['type']);
+        self::assertSame(['text' => 'Hi'], $data['inner'][0]['data']);
+    }
+
+        /** A folder copied onto the server by hand: the library writes its blocks first, as the block list does. */
+    public function testAFolderDeployedByHandOffersItsPagesOnTheFirstList(): void
+    {
+        $this->replaceWorld();
+        $theme = $this->copiedByHand('hand', self::shop());
+        $this->choose($theme);
+        $this->nextRequest();
+
+        $answer = $this->container()->get(PatternController::class)->index(Request::create('/api/patterns'));
+
+        $slugs = array_column((array) json_decode((string) $answer->getContent(), true)['data']['patterns'], 'slug');
+        self::assertContains("theme:{$theme}:home", $slugs, implode("\n", $this->logged));
+    }
+
+        /** The container's starter pages ask the site's own registry what is switched on, not a stand-in. */
+    public function testWhatAPageNeedsIsAskedOfTheSitesOwnRegistry(): void
+    {
+        $registry = $this->container()->get(CapabilityRegistry::class);
+        self::assertTrue($registry->isEnabled('thallo.commerce'), 'this test needs Commerce switched on');
+        $name = $this->live(self::shop([
+            'pages/shop.json' => self::home(['label' => 'Shop', 'needs' => ['thallo.commerce']]),
+            'pages/later.json' => self::home(['label' => 'Later', 'needs' => ['thallo.nosuch']]),
+        ]));
+
+        $offered = $this->offered($this->library($this->container()->get(ThemePages::class)));
+
+        self::assertArrayHasKey("theme:{$name}:shop", $offered);
+        self::assertArrayNotHasKey("theme:{$name}:later", $offered);
     }
 
     public function testASlugOfAnotherThemeOrAPathIs404(): void

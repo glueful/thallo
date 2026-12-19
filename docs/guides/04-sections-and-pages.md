@@ -78,8 +78,8 @@ the theme's picture on the card, and only while the site has what they need: a s
 Choosing one copies its pictures into the media library first, and the card says **Copying its
 pictures…**. Each picture is copied once: insert the page again, here or on another page, and the
 same copy is used while it is in the library. If a picture cannot be copied, nothing is inserted,
-and the editor says why; the next try uses what was copied already. If you may edit the page but not
-upload files, it goes in without its pictures, and the editor says so.
+and the editor says why; the next try uses what was copied already. Where uploads are switched off
+on the site, it goes in without its pictures, and the editor says so.
 
 The page is then yours. Changing, replacing or deleting the theme never touches it, and its pictures
 stay in the media library, also if you do not save.
