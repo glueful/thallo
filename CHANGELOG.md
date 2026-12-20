@@ -162,6 +162,9 @@ as the next release, never a mutated tag.
   site installed or updated since then, uploading a theme failed with "Something on this line is not
   allowed in a template", even for a theme downloaded from another Thallo site, and a template edited
   in the Theme editor that uses `??` stopped loading. Thallo now uses Twig 3.32 and accepts it.
+- **A page from the Templates library goes into a new, empty page.** On a page with no blocks yet,
+  every page in the library was greyed out with "That slot no longer exists". It now goes in as on a
+  page with blocks.
 
 ## [1.0.0-beta.122] - 2026-12-14 — Developer Preview
 

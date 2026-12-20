@@ -428,7 +428,8 @@ export function insertCandidate(
   let field: string | null = null
   if (position.parent === null) {
     field = position.slot
-    if (field === null || !(field in fields)) return null
+    // A page field holds nothing yet on a new page: it is an empty list, as the insert takes it.
+    if (field === null || !(field in fields || field in ctx.rootSlots())) return null
   } else {
     for (const name of Object.keys(ctx.rootSlots())) {
       if (ops.findById(asList(fields[name]), position.parent)) {
