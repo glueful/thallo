@@ -157,6 +157,11 @@ as the next release, never a mutated tag.
   dashboard**, in both test and live mode. It now ends in `/payvia/webhooks/paystack` or
   `/payvia/webhooks/stripe`. For orders that were paid before this, send the payment event again from
   the provider's dashboard, or check the payment there and mark the order paid.
+- **Templates with `??` are accepted again on a new install.** Twig 3.32, released on 19 December,
+  holds the left side of `??` in a new kind of node that Thallo's template check did not know. On a
+  site installed or updated since then, uploading a theme failed with "Something on this line is not
+  allowed in a template", even for a theme downloaded from another Thallo site, and a template edited
+  in the Theme editor that uses `??` stopped loading. Thallo now uses Twig 3.32 and accepts it.
 
 ## [1.0.0-beta.122] - 2026-12-14 — Developer Preview
 

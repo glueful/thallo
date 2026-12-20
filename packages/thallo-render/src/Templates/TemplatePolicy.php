@@ -146,6 +146,12 @@ final class TemplatePolicy
      *   - Expression\ArrowFunctionExpression      — how map/filter/reduce stay out
      *   - MethodCallExpression, InlinePrint, VariadicExpression, ListExpression,
      *     Test\ConstantTest, Filter\RawFilter
+     *   - Test\SameAsTrueTest/SameAsFalseTest     — Twig 3.32's `is true` / `is false`: a theme
+     *     using them would not compile on a site still on Twig 3.31; `is same as(true)` says it
+     *
+     * Every node class of the installed Twig is either here or named as refused in
+     * TemplatePolicyTest, so a Twig release that adds one fails that test instead of a
+     * fresh install refusing templates: Twig 3.32 wrapped every `??` in a new class.
      *
      * Gate-audit amendment (admin-contributed-templates task 7): ForElseNode (`{% for %}
      * … {% else %}`), ImportNode, MacroNode and Expression\MacroReferenceExpression joined
@@ -195,6 +201,10 @@ final class TemplatePolicy
         \Twig\Node\Expression\TestExpression::class,
         \Twig\Node\Expression\ConditionalExpression::class,
         \Twig\Node\Expression\NullCoalesceExpression::class,
+        // Twig 3.32+: what `a ?? b` holds its left side in, so that it is read once. Twig makes it
+        // itself; the expression it holds is still a child node, and is checked like any other.
+        // Named as a string: Twig below 3.32 has no such class.
+        'Twig\Node\Expression\CoalescedValueExpression',
         \Twig\Node\Expression\ParentExpression::class,
         \Twig\Node\Expression\BlockReferenceExpression::class,
         \Twig\Node\Expression\EmptyExpression::class,
