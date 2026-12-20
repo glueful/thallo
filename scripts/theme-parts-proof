@@ -1,0 +1,655 @@
+#!/usr/bin/env php
+<?php
+/**
+ * The two sites of admin/e2e/tests/theme-parts-journey.spec.ts: a theme with blocks and a page goes from one
+ * installation to a fresh one.
+ *
+ * Installation A is this checkout on the test database and PHP's own web server, as scripts/theme-upload-proof
+ * serves it: two blocks made in the admin, one holding the other, with the templates the Theme editor gave
+ * them, and a published page with them, a picture, a style class and a link to another page of A.
+ *
+ * Installation B is made from the packages as `composer test:skeleton` makes one, in a folder of its own
+ * under the system's temporary folder, with a database of its own, its own disk and media, its own admin,
+ * made with its own `thallo:create-admin`, and its own API key. Nothing of A is handed to it: its processes
+ * get no variable of this one but PATH and HOME, and its `.env` names only the database server.
+ *
+ *   DB_PGSQL_DATABASE=app_test APP_ENV=testing CACHE_DRIVER=array \
+ *     php scripts/theme-parts-proof {port of A} {port of B}
+ *
+ * B's database is THEME_PARTS_B_DATABASE, app_b_test unless set. Both names must end in `_test`: A's is
+ * cleared as the suite clears it, and B's schema is emptied before B is installed into it. Where the
+ * database user may not create a database, make B's once: `createdb -O {user} app_b_test`. Composer runs
+ * as THEME_PARTS_COMPOSER says, `composer` unless set (`php /path/to/composer.phar` where `composer` runs
+ * another PHP).
+ *
+ * Writes one line of JSON when both sites answer: `{"a": {...}, "b": {...}}`. Then it answers one line of
+ * JSON to each line it reads:
+ *   leaks                 every id that A made, its pictures' file names and its address, looked for in each
+ *                         row of each of B's tables and in each of B's files but its vendor folder
+ *   newer {zip} {to}      a copy of the theme's zip at {to}, its card block with one field more
+ *   kept {entry}          what B holds of one of its pages now: the types of its blocks, and for each picture
+ *                         whether the media library and the disk still have it
+ * It runs until its input is closed, which it also is when the proof dies, and then removes A's rows and
+ * files and B's folder. B's database stays, emptied again at the next start. One such proof at a time: it
+ * takes the same turn on the test database as scripts/theme-upload-proof.
+ */
+
+declare(strict_types=1);
+
+use Glueful\Storage\StorageManager;
+use Thallo\Contracts\Style\StyleClassProvider;
+use Thallo\Core\Content\Repositories\RouteRepository;
+use Thallo\Core\Content\Style\Classes\StyleClassRepository;
+use Thallo\Core\Settings\SettingsStore;
+use Thallo\Core\Tests\Integration\ThemeBlocksLive\ChangesOfTheme;
+use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Core\Tests\Support\Rbac\SignsInWithApiKeys;
+use Thallo\Render\Templates\TemplateRepository;
+
+require __DIR__ . '/../vendor/autoload.php';
+
+foreach (getenv() as $key => $value) {
+    $_ENV[$key] ??= $value;
+}
+$_ENV['DB_POOLING_ENABLED'] = 'false';
+$root = dirname(__DIR__);
+if (is_file($root . '/.env')) {
+    Dotenv\Dotenv::createImmutable($root)->safeLoad();
+}
+if (($_ENV['APP_ENV'] ?? 'development') !== 'testing') {
+    fwrite(STDERR, "Refusing to run outside APP_ENV=testing (it clears the test database).\n");
+    exit(1);
+}
+$database = (string) ($_ENV['DB_PGSQL_DATABASE'] ?? '');
+$databaseB = (string) (getenv('THEME_PARTS_B_DATABASE') ?: 'app_b_test');
+foreach ([$database, $databaseB] as $name) {
+    if (!str_ends_with($name, '_test') || !preg_match('/\A[a-z0-9_]+\z/', $name)) {
+        fwrite(STDERR, "Refusing to clear non-test database '{$name}'.\n");
+        exit(1);
+    }
+}
+if ($database === $databaseB) {
+    fwrite(STDERR, "The two sites need a database each.\n");
+    exit(1);
+}
+$portA = (int) ($argv[1] ?? 0);
+$portB = (int) ($argv[2] ?? 0);
+foreach ([$portA, $portB] as $port) {
+    if ($port < 1024 || $port > 65535 || $portA === $portB) {
+        fwrite(STDERR, "Usage: php scripts/theme-parts-proof {port of A} {port of B}\n");
+        exit(1);
+    }
+}
+
+/** The ids a database holds: every value of a column for ids, which Thallo names `uuid`, `…_uuid` or `id`. */
+final class IdsOf
+{
+    /** @return array<string,true> */
+    public static function in(\PDO $pdo): array
+    {
+        $columns = $pdo->query(
+            "SELECT table_name, column_name FROM information_schema.columns
+             WHERE table_schema = current_schema()
+               AND (column_name IN ('uuid', 'id') OR column_name LIKE '%\\_uuid' ESCAPE '\\')
+               AND data_type IN ('text', 'character varying', 'character', 'uuid')",
+        )->fetchAll(\PDO::FETCH_NUM);
+        $out = [];
+        foreach ($columns as [$table, $column]) {
+            $values = $pdo->query(sprintf('SELECT DISTINCT "%s"::text FROM "%s" WHERE "%1$s" IS NOT NULL', $column, $table))
+                ->fetchAll(\PDO::FETCH_COLUMN);
+            foreach ($values as $value) {
+                if (strlen((string) $value) >= 8) {
+                    $out[(string) $value] = true;
+                }
+            }
+        }
+        return $out;
+    }
+}
+
+/** A picture of its own size and colours, so that the copy on B can be told from anything else. */
+final class Picture
+{
+    public static function png(int $width, int $height): string
+    {
+        $rows = '';
+        for ($y = 0; $y < $height; $y++) {
+            $rows .= "\0";
+            for ($x = 0; $x < $width; $x++) {
+                $rows .= chr(40 + intdiv(180 * $x, $width)) . chr(90) . chr(200 - intdiv(150 * $y, $height));
+            }
+        }
+        $chunk = static fn (string $type, string $data): string
+            => pack('N', strlen($data)) . $type . $data . pack('N', crc32($type . $data));
+        return "\x89PNG\r\n\x1a\n" . $chunk('IHDR', pack('NNCCCCC', $width, $height, 8, 2, 0, 0, 0))
+            . $chunk('IDAT', (string) gzcompress($rows)) . $chunk('IEND', '');
+    }
+}
+
+/** Installation A: the suite's own set-up and clean-up, for a process that is no test. */
+final class ThemePartsSiteA extends AppTestCase
+{
+    use ChangesOfTheme;
+    use SignsInWithApiKeys;
+
+    public const MARK = 'Meadow card';
+    public const THEME = 'default';
+    private const TEMPLATES = [
+        'blocks/lostcard.twig' => '<article class="card"><h3>{{ data.title }}</h3></article>',
+        'blocks/lostnest.twig' => '<div class="nest"{{ slot_attrs(\'inner\') }}>{{ blocks(data.inner) }}</div>',
+    ];
+
+    /** @var array<string,true> the ids the test database held before this */
+    private array $before = [];
+
+    private string $picture = '';
+    private string $file = '';
+
+    /** @return array<string,mixed> */
+    public function begin(): array
+    {
+        self::setUpBeforeClass();
+        $this->setUp();
+        $this->before = IdsOf::in($this->connection()->getPDO());
+        // The two blocks, made in the admin: `lostcard` and `lostnest`, which holds others.
+        $this->blocksToLose();
+        $this->choose(self::THEME);
+        $templates = new TemplateRepository($this->connection());
+        foreach (self::TEMPLATES as $path => $source) {
+            $templates->save(self::THEME, $path, $source, null);
+        }
+        $this->picture = $this->upload();
+        $class = (string) $this->container()->get(StyleClassRepository::class)->create(['name' => 'Journey dark',
+            'style' => ['colors' => ['text' => ['type' => 'token', 'value' => 'color.text']]]])['id'];
+        $this->container()->get(StyleClassProvider::class)->refresh();
+
+        $about = $this->publishedWith([['id' => 'jabout000001', 'type' => 'heading',
+            'data' => ['text' => 'About A', 'level' => 'h2'], 'settings' => []]], 'About us');
+        (new RouteRepository($this->connection()))->assign($about, $this->replaceType, 'en', 'about');
+        $page = $this->publishedWith([
+            ['id' => 'jhead0000001', 'type' => 'heading', 'data' => ['text' => 'A journey', 'level' => 'h2'],
+                'settings' => ['classes' => [$class]]],
+            ['id' => 'jnest0000001', 'type' => 'lostnest', 'data' => ['inner' => [
+                ['id' => 'jcard0000001', 'type' => 'lostcard', 'data' => ['title' => self::MARK], 'settings' => []],
+                ['id' => 'jimag0000001', 'type' => 'image', 'data' => ['image' => $this->picture], 'settings' => []],
+            ]], 'settings' => []],
+            ['id' => 'jbutt0000001', 'type' => 'button', 'data' => ['label' => 'About us', 'url' => '/about',
+                'variant' => 'outline', 'color' => 'primary', 'size' => 'lg'], 'settings' => []],
+        ], 'Shop');
+        (new RouteRepository($this->connection()))->assign($page, $this->replaceType, 'en', 'shop');
+        $this->container()->get(SettingsStore::class)->putMany(['homepage_entry' => $page]);
+        $user = $this->signIn('theme-parts-proof', ['templates.manage', 'content.manage', 'content.view']);
+        return [
+            'key' => $user['headers']['HTTP_X_API_KEY'],
+            'theme' => self::THEME,
+            'page' => $page,
+            'title' => 'Shop',
+            'mark' => self::MARK,
+            'picture' => $this->picture,
+        ];
+    }
+
+    /** @return list<string> every id this proof made in A, and the name of its picture's file */
+    public function ids(): array
+    {
+        $made = array_diff_key(IdsOf::in($this->connection()->getPDO()), $this->before);
+        return [...array_map('strval', array_keys($made)), $this->picture, $this->file];
+    }
+
+    public function end(): void
+    {
+        $this->signEveryoneOut();
+        $made = $this->connection()->table('render_templates')->where('theme', '=', self::THEME)
+            ->whereIn('path', array_keys(self::TEMPLATES))->get();
+        $uuids = array_column(array_map(static fn ($row): array => (array) $row, $made), 'uuid');
+        if ($uuids !== []) {
+            $this->connection()->table('render_templates')->whereIn('uuid', $uuids)
+                ->update(['current_version_uuid' => null]);
+            $this->connection()->table('render_template_versions')->whereIn('template_uuid', $uuids)->delete();
+            $this->connection()->table('render_templates')->whereIn('uuid', $uuids)->delete();
+        }
+        if ($this->file !== '') {
+            $this->container()->get(StorageManager::class)->disk('uploads')->delete('/uploads/' . $this->file);
+        }
+        $this->tearDown();
+        self::tearDownAfterClass();
+    }
+
+    /** A picture in A's media library, as an upload leaves it. */
+    private function upload(): string
+    {
+        $uuid = \Glueful\Helpers\Utils::generateNanoID(12);
+        $this->file = 'journey-a-' . strtolower($uuid) . '.png';
+        $bytes = Picture::png(96, 48);
+        $this->connection()->table('blobs')->insert([
+            'uuid' => $uuid, 'name' => $this->file, 'mime_type' => 'image/png', 'size' => strlen($bytes),
+            'url' => '/uploads/' . $this->file, 'storage_type' => 'uploads', 'visibility' => 'public',
+            'status' => 'active', 'created_by' => self::USER, 'created_at' => gmdate('Y-m-d H:i:s'),
+        ]);
+        $this->container()->get(StorageManager::class)->disk('uploads')->write('/uploads/' . $this->file, $bytes);
+        return $uuid;
+    }
+}
+
+/** Installation B: made from the packages into a folder and a database of its own. */
+final class ThemePartsSiteB
+{
+    private string $dir = '';
+    /** @var resource|null */
+    private $server = null;
+    /** @var array<string,true> the ids B held before the journey: its own, from its install */
+    private array $own = [];
+    private ?\PDO $pdo = null;
+
+    public function __construct(
+        private readonly string $root,
+        private readonly string $database,
+        private readonly int $port,
+    ) {
+    }
+
+    /** @return array<string,mixed> */
+    public function make(): array
+    {
+        $this->database();
+        $this->dir = rtrim(sys_get_temp_dir(), '/') . '/thallo-parts-b-' . bin2hex(random_bytes(4));
+        $this->run(['cp', '-R', $this->root . '/skeleton/.', $this->dir . '/'], $this->root, 'copy the skeleton');
+        $composer = preg_split('/\s+/', trim((string) (getenv('THEME_PARTS_COMPOSER') ?: 'composer'))) ?: [];
+        foreach ([
+            ['config', 'repositories.core', 'path', $this->root . '/core'],
+            ['config', 'repositories.packages', 'path', $this->root . '/packages/*'],
+            ['config', 'minimum-stability', 'dev'],
+            ['config', 'prefer-stable', 'true'],
+            ['require', '--no-update', 'glueful/thallo-core:*'],
+            ['install', '--no-dev', '--no-interaction', '--prefer-dist', '--no-progress'],
+        ] as $arguments) {
+            $this->run([...$composer, ...$arguments], $this->dir, 'composer ' . $arguments[0]);
+        }
+        $this->writeEnv();
+        $this->run([PHP_BINARY, 'glueful', 'thallo:provision', '--no-interaction'], $this->dir, 'provision');
+        $password = 'Pf-' . bin2hex(random_bytes(12)) . '!';
+        $made = $this->run([PHP_BINARY, 'glueful', 'thallo:create-admin', '--no-interaction',
+            '--admin-email=owner@b.test', '--admin-password=' . $password, '--site-name=Site B'],
+            $this->dir,
+            'create the admin'
+        );
+        if (!preg_match('/Account uuid: (\S+)/', $made, $found)) {
+            throw new \RuntimeException("B's admin has no uuid:\n{$made}");
+        }
+        $keyed = $this->run([PHP_BINARY, 'glueful', 'apikey:create', '--user=' . $found[1],
+            '--name=theme-parts-proof', '--scopes=*'], $this->dir, 'make an API key');
+        if (!preg_match('/^│\s+(\S{16,})\s*$/mu', $keyed, $key)) {
+            throw new \RuntimeException("B's API key was not shown:\n{$keyed}");
+        }
+        $this->own = IdsOf::in($this->pdo());
+        $this->serve();
+        return ['url' => "http://127.0.0.1:{$this->port}", 'key' => $key[1]];
+    }
+
+    /**
+     * Each of $ids that B holds and did not hold before the journey: in a row of a table, or in a file.
+     *
+     * @param list<string> $ids
+     * @return array{leaks: list<array{id:string,in:string}>, looked: array{ids:int,rows:int,files:int}}
+     */
+    public function leaks(array $ids): array
+    {
+        $ids = array_values(array_filter(array_unique($ids), fn (string $id): bool
+            => strlen($id) >= 8 && !isset($this->own[$id])));
+        $leaks = [];
+        $rows = 0;
+        $pdo = $this->pdo();
+        $tables = $pdo->query("SELECT table_name FROM information_schema.tables
+            WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'")->fetchAll(\PDO::FETCH_COLUMN);
+        foreach ($tables as $table) {
+            foreach ($pdo->query(sprintf('SELECT t::text FROM "%s" t', $table)) as [$row]) {
+                $rows++;
+                foreach ($ids as $id) {
+                    if (str_contains((string) $row, $id)) {
+                        $leaks[] = ['id' => $id, 'in' => "table {$table}"];
+                    }
+                }
+            }
+        }
+        $files = 0;
+        $all = new \RecursiveIteratorIterator(new \RecursiveCallbackFilterIterator(
+            new \RecursiveDirectoryIterator($this->dir, \FilesystemIterator::SKIP_DOTS),
+            fn (\SplFileInfo $file): bool => !in_array(
+                substr($file->getPathname(), strlen($this->dir) + 1),
+                ['vendor', 'public/admin', 'docs'],
+                true,
+            ),
+        ));
+        foreach ($all as $file) {
+            if (!$file->isFile() || $file->getSize() > 32 * 1024 * 1024) {
+                continue;
+            }
+            $files++;
+            $bytes = (string) @file_get_contents($file->getPathname());
+            foreach ($ids as $id) {
+                if (str_contains($bytes, $id) || str_contains($file->getFilename(), $id)) {
+                    $leaks[] = ['id' => $id, 'in' => 'file ' . substr($file->getPathname(), strlen($this->dir) + 1)];
+                }
+            }
+        }
+        return ['leaks' => $leaks, 'looked' => ['ids' => count($ids), 'rows' => $rows, 'files' => $files]];
+    }
+
+    /**
+     * What B holds of one of its pages, published: its blocks' types, and its pictures.
+     *
+     * @return array{blocks: list<string>, pictures: list<array{id:string,library:bool,disk:bool}>}
+     */
+    public function kept(string $entry): array
+    {
+        $find = $this->pdo()->prepare('SELECT v.fields FROM entry_publications p
+            JOIN entry_versions v ON v.uuid = p.version_uuid WHERE p.entry_uuid = ?');
+        $find->execute([$entry]);
+        $body = json_decode((string) $find->fetchColumn(), true)['body'] ?? [];
+        $types = [];
+        $pictures = [];
+        $walk = function (array $blocks) use (&$walk, &$types, &$pictures): void {
+            foreach ($blocks as $block) {
+                $types[] = (string) ($block['type'] ?? '');
+                foreach ($block['data'] ?? [] as $value) {
+                    if (is_array($value) && array_is_list($value) && isset($value[0]['type'])) {
+                        $walk($value);
+                    }
+                }
+                if (($block['type'] ?? '') === 'image' && is_string($block['data']['image'] ?? null)) {
+                    $pictures[] = $block['data']['image'];
+                }
+            }
+        };
+        $walk($body);
+        $out = [];
+        foreach ($pictures as $id) {
+            $row = $this->pdo()->prepare('SELECT url FROM blobs WHERE uuid = ? AND deleted_at IS NULL');
+            $row->execute([$id]);
+            $url = $row->fetchColumn();
+            $out[] = ['id' => $id, 'library' => $url !== false,
+                'disk' => is_string($url) && $this->hasFile(basename($url))];
+        }
+        return ['blocks' => $types, 'pictures' => $out];
+    }
+
+    /** Whether B's folder, but its vendor folder, has a file of that name. */
+    private function hasFile(string $name): bool
+    {
+        foreach (['storage', 'public'] as $top) {
+            if (!is_dir("{$this->dir}/{$top}")) {
+                continue;
+            }
+            $all = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator("{$this->dir}/{$top}", \FilesystemIterator::SKIP_DOTS),
+            );
+            foreach ($all as $file) {
+                if ($file->getFilename() === $name && $file->isFile()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public function end(): void
+    {
+        if (is_resource($this->server)) {
+            proc_terminate($this->server);
+            proc_close($this->server);
+        }
+        $this->pdo = null;
+        if ($this->dir !== '' && str_starts_with(basename($this->dir), 'thallo-parts-b-')) {
+            exec('rm -rf ' . escapeshellarg($this->dir));
+        }
+    }
+
+    /** B's database exists, and its schema is empty. */
+    private function database(): void
+    {
+        $env = $_ENV;
+        $dsn = static fn (string $name): string => sprintf(
+            'pgsql:host=%s;port=%s;dbname=%s',
+            $env['DB_PGSQL_HOST'] ?? '127.0.0.1',
+            $env['DB_PGSQL_PORT'] ?? '5432',
+            $name,
+        );
+        try {
+            new \PDO($dsn($this->database), $env['DB_PGSQL_USERNAME'] ?? '', $env['DB_PGSQL_PASSWORD'] ?? '');
+        } catch (\PDOException) {
+            try {
+                (new \PDO($dsn((string) $env['DB_PGSQL_DATABASE']), $env['DB_PGSQL_USERNAME'] ?? '',
+                    $env['DB_PGSQL_PASSWORD'] ?? '', [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]))
+                    ->exec('CREATE DATABASE ' . $this->database);
+            } catch (\PDOException $e) {
+                throw new \RuntimeException("B needs a database of its own, {$this->database}, and this user may "
+                    . "not make one. Make it once, as a superuser: createdb -O {user} {$this->database}\n"
+                    . $e->getMessage());
+            }
+        }
+        $this->run([PHP_BINARY, 'scripts/reset-test-db.php'], $this->root, "empty B's database", [
+            'APP_ENV' => 'testing', 'DB_PGSQL_DATABASE' => $this->database,
+        ] + array_intersect_key($env, array_flip([
+            'DB_DRIVER', 'DB_PGSQL_HOST', 'DB_PGSQL_PORT', 'DB_PGSQL_USERNAME', 'DB_PGSQL_PASSWORD',
+        ])));
+    }
+
+    /** B's `.env`: its example, with the database server and B's own database, and nothing of A. */
+    private function writeEnv(): void
+    {
+        $env = (string) file_get_contents($this->dir . '/.env.example');
+        $set = [
+            'APP_ENV' => 'testing',
+            'APP_URL' => "http://127.0.0.1:{$this->port}",
+            'DB_PGSQL_HOST' => $_ENV['DB_PGSQL_HOST'] ?? '127.0.0.1',
+            'DB_PGSQL_PORT' => $_ENV['DB_PGSQL_PORT'] ?? '5432',
+            'DB_PGSQL_USERNAME' => $_ENV['DB_PGSQL_USERNAME'] ?? '',
+            'DB_PGSQL_PASSWORD' => $_ENV['DB_PGSQL_PASSWORD'] ?? '',
+            'DB_PGSQL_DATABASE' => $this->database,
+            'DB_POOLING_ENABLED' => 'false',
+            // As a new install has it: the preview keeps the working copy there, from one request to the next.
+            'CACHE_DRIVER' => 'file',
+        ];
+        foreach ($set as $key => $value) {
+            $line = $key . '=' . $value;
+            $env = preg_match("/^#? ?{$key}=.*$/m", $env)
+                ? (string) preg_replace("/^#? ?{$key}=.*$/m", addcslashes($line, '\\$'), $env, 1)
+                : $env . "\n" . $line . "\n";
+        }
+        file_put_contents($this->dir . '/.env', $env);
+    }
+
+    private function serve(): void
+    {
+        $log = fopen(self::log(), 'w') ?: throw new \RuntimeException('B has no log.');
+        $this->server = proc_open(
+            [PHP_BINARY, '-d', 'upload_max_filesize=32M', '-d', 'post_max_size=33M', '-d', 'variables_order=EGPCS',
+                '-S', "127.0.0.1:{$this->port}", '-t', $this->dir . '/public', $this->dir . '/public/index.php'],
+            // B's own log, outside its folder, so that what stopped it is still there after the clean-up.
+            [['file', '/dev/null', 'r'], $log, $log],
+            $pipes,
+            $this->dir,
+            self::own(),
+        );
+        if (!self::answers("http://127.0.0.1:{$this->port}/")) {
+            throw new \RuntimeException('B did not answer.');
+        }
+    }
+
+    /** Where B's web server writes: its requests, warnings and the reason it stopped, if it did. */
+    public static function log(): string
+    {
+        return sys_get_temp_dir() . '/thallo-parts-b-server.log';
+    }
+
+    /** Whether a web server answers there, with whatever status. */
+    public static function answers(string $url): bool
+    {
+        $context = stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 30]]);
+        for ($i = 0; $i < 100; $i++) {
+            if (@file_get_contents($url, false, $context) !== false) {
+                return true;
+            }
+            usleep(200_000);
+        }
+        return false;
+    }
+
+    private function pdo(): \PDO
+    {
+        return $this->pdo ??= new \PDO(
+            sprintf(
+                'pgsql:host=%s;port=%s;dbname=%s',
+                $_ENV['DB_PGSQL_HOST'] ?? '127.0.0.1',
+                $_ENV['DB_PGSQL_PORT'] ?? '5432',
+                $this->database,
+            ),
+            $_ENV['DB_PGSQL_USERNAME'] ?? '',
+            $_ENV['DB_PGSQL_PASSWORD'] ?? '',
+            [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION],
+        );
+    }
+
+    /** The variables B's processes get: none of this one's but where programs and home are. */
+    private static function own(): array
+    {
+        return array_filter([
+            'PATH' => getenv('PATH') ?: '/usr/bin:/bin',
+            'HOME' => getenv('HOME') ?: sys_get_temp_dir(),
+            'TMPDIR' => getenv('TMPDIR') ?: null,
+            'COMPOSER_HOME' => getenv('COMPOSER_HOME') ?: null,
+            'COMPOSER_CACHE_DIR' => getenv('COMPOSER_CACHE_DIR') ?: null,
+        ], static fn (?string $value): bool => $value !== null);
+    }
+
+    /**
+     * @param list<string> $command
+     * @param array<string,string> $env more than B's own variables
+     */
+    private function run(array $command, string $cwd, string $what, array $env = []): string
+    {
+        $process = proc_open($command, [['file', '/dev/null', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes, $cwd,
+            self::own() + $env);
+        if (!is_resource($process)) {
+            throw new \RuntimeException("Could not {$what}.");
+        }
+        $out = (string) stream_get_contents($pipes[1]);
+        $err = (string) stream_get_contents($pipes[2]);
+        if (proc_close($process) !== 0) {
+            throw new \RuntimeException("Could not {$what}:\n" . substr($out . $err, -4000));
+        }
+        return $out . $err;
+    }
+}
+
+/** A copy of the theme's zip whose card block has one field more: the newer version of step 6. */
+function newer(string $zip, string $to): array
+{
+    if (!copy($zip, $to)) {
+        throw new \RuntimeException('The zip could not be copied.');
+    }
+    $archive = new \ZipArchive();
+    if ($archive->open($to) !== true) {
+        throw new \RuntimeException('The zip could not be opened.');
+    }
+    $path = null;
+    for ($i = 0; $i < $archive->numFiles; $i++) {
+        $name = (string) $archive->getNameIndex($i);
+        if (preg_match('~(^|/)blocks/lostcard\.json$~', $name)) {
+            $path = $name;
+        }
+    }
+    if ($path === null) {
+        throw new \RuntimeException('The zip has no card block.');
+    }
+    $definition = json_decode((string) $archive->getFromName($path), true, 512, JSON_THROW_ON_ERROR);
+    $definition['fields'][] = ['name' => 'note', 'type' => 'string', 'label' => 'Note'];
+    $archive->addFromString($path, (string) json_encode($definition, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+    $archive->close();
+    return ['zip' => $to, 'block' => $path];
+}
+
+// Held until this process ends, after its clean-up. Not handed down to the web servers (`e`).
+$turn = fopen(sys_get_temp_dir() . "/thallo-theme-proof-{$database}.lock", 'ce');
+if ($turn === false || !flock($turn, LOCK_EX)) {
+    fwrite(STDERR, "Cannot tell whether another proof uses the test database.\n");
+    exit(1);
+}
+foreach ([$portA, $portB] as $port) {
+    if (is_resource($taken = @fsockopen('127.0.0.1', $port))) {
+        fclose($taken);
+        fwrite(STDERR, "Something answers on port {$port} already. Stop it, or set THEME_PARTS_PORTS.\n");
+        exit(1);
+    }
+}
+
+$a = new ThemePartsSiteA('proof');
+$b = new ThemePartsSiteB($root, $databaseB, $portB);
+$server = null;
+register_shutdown_function(static function () use ($a, $b, &$server): void {
+    if (is_resource($server)) {
+        proc_terminate($server);
+        proc_close($server);
+    }
+    $b->end();
+    $a->end();
+});
+if (function_exists('pcntl_async_signals')) {
+    pcntl_async_signals(true);
+    foreach ([SIGINT, SIGTERM, SIGHUP] as $signal) {
+        pcntl_signal($signal, static function (): void {
+            exit(130); // runs the clean-up above
+        });
+    }
+}
+
+$aboutA = $a->begin();
+$server = proc_open(
+    [PHP_BINARY, '-d', 'upload_max_filesize=32M', '-d', 'post_max_size=33M', '-d', 'variables_order=EGPCS',
+        '-S', "127.0.0.1:{$portA}", '-t', $root . '/public', $root . '/public/index.php'],
+    [['file', '/dev/null', 'r'], STDERR, STDERR],
+    $pipes,
+    $root,
+    array_diff_key(getenv(), ['PHP_CLI_SERVER_WORKERS' => 1]) + ['DB_POOLING_ENABLED' => 'false'],
+);
+$urlA = "http://127.0.0.1:{$portA}";
+for ($i = 0; $i < 100 && ($home = @file_get_contents($urlA . '/')) === false; $i++) {
+    usleep(200_000);
+}
+if ($i === 100 || !str_contains((string) $home, ThemePartsSiteA::MARK)) {
+    fwrite(STDERR, "A does not answer, or not from the test database.\n");
+    exit(1);
+}
+try {
+    $aboutB = $b->make();
+} catch (\Throwable $e) {
+    fwrite(STDERR, $e->getMessage() . "\n");
+    exit(1);
+}
+fwrite(STDOUT, json_encode(['a' => ['url' => $urlA] + $aboutA, 'b' => $aboutB], JSON_UNESCAPED_SLASHES) . "\n");
+
+// The test closes the input when it is done: only that ends the proof. A read that a signal interrupts
+// returns false too, with the input still open, and ending then would stop both sites under the test.
+while (true) {
+    $line = fgets(STDIN);
+    if ($line === false) {
+        if (feof(STDIN)) {
+            break;
+        }
+        fwrite(STDERR, "A read of the input was interrupted; reading on.\n");
+        usleep(100_000);
+        continue;
+    }
+    $words = preg_split('/\s+/', trim($line)) ?: [];
+    try {
+        $answer = match ($words[0] ?? '') {
+            'leaks' => $b->leaks([...$a->ids(), "127.0.0.1:{$portA}"]),
+            'newer' => newer((string) ($words[1] ?? ''), (string) ($words[2] ?? '')),
+            'kept' => $b->kept((string) ($words[1] ?? '')),
+            default => ['error' => 'unknown: ' . ($words[0] ?? '')],
+        };
+    } catch (\Throwable $e) {
+        $answer = ['error' => $e->getMessage()];
+    }
+    fwrite(STDOUT, json_encode(['answer' => $answer], JSON_UNESCAPED_SLASHES) . "\n");
+}

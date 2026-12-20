@@ -13,6 +13,10 @@ on:
       - 'core/src/Http/Controllers/GeneralSettingsController.php'
       - 'packages/thallo-contracts/src/Themes/**'
       - 'scripts/theme-upload-proof'
+      - 'scripts/theme-parts-proof'
+      - 'scripts/reset-test-db.php'
+      - 'skeleton/**'
+      - 'core/src/Setup/**'
       - 'tests/Support/**'
       - 'tests/Integration/Seo/Concerns/**'
       - 'tests/Integration/ThemeBlocks/LiveContentWriters.php'
@@ -36,6 +40,10 @@ on:
       - 'core/src/Http/Controllers/GeneralSettingsController.php'
       - 'packages/thallo-contracts/src/Themes/**'
       - 'scripts/theme-upload-proof'
+      - 'scripts/theme-parts-proof'
+      - 'scripts/reset-test-db.php'
+      - 'skeleton/**'
+      - 'core/src/Setup/**'
       - 'tests/Support/**'
       - 'tests/Integration/Seo/Concerns/**'
       - 'tests/Integration/ThemeBlocks/LiveContentWriters.php'
@@ -170,6 +178,8 @@ jobs:
 
       - name: Run the proofs
         working-directory: admin/e2e
+        # theme-parts-journey.spec.ts installs a second site from the packages, into app_b_test, which
+        # scripts/theme-parts-proof makes (the postgres user may).
         run: pnpm test
 
       - uses: actions/upload-artifact@v4
