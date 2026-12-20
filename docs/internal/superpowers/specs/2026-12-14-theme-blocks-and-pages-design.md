@@ -706,8 +706,10 @@ fit to release. Part 2 starts after Part 1 is approved.
 - The preview of an exported page with no placeholders matches the original, pixel for pixel.
 
 **2B, the acceptance test,** in CI, in a real browser:
-1. In installation A, make two blocks in the admin, one holding the other, with templates. Build a page with
-   them, with pictures, a style class and an internal link. Download the theme.
+1. In installation A, two blocks of its own, one holding the other, with templates. A page with them, with
+   a picture and its alt text, a style class that visibly changes a block, and an internal link. These are
+   made through the services the admin's own requests call, not by clicking: the admin's screens for
+   making them have proofs of their own. Download the theme in the admin.
 2. Create installation B from the packages, with its own database, disk and media, and no contact with A.
 3. Upload the theme in B's admin and make it live. Both blocks are offered.
 4. Use the starter page, fill in the placeholder for the link, publish.

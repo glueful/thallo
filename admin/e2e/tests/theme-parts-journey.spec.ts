@@ -9,9 +9,20 @@ import { routeAllTo, routeSite, startProof, START_TIMEOUT, type Site } from '../
 // one under test; its requests go to A's server and then to B's. The zip is what the browser downloaded.
 const expect = baseExpect.configure({ timeout: 60_000 })
 
-type A = Site<{ theme: string; page: string; title: string; mark: string; picture: string }>
+type A = Site<{
+  theme: string
+  page: string
+  title: string
+  mark: string
+  picture: string
+  alt: string
+}>
 type B = Site<Record<string, never>>
-type Kept = { blocks: string[]; pictures: { id: string; library: boolean; disk: boolean }[] }
+type Kept = {
+  blocks: string[]
+  card: string[]
+  pictures: { id: string; library: boolean; disk: boolean; alt: string | null }[]
+}
 
 const PORTS = (process.env.THEME_PARTS_PORTS || '4795,4796').split(',')
 const NAME = 'journey'
@@ -22,7 +33,8 @@ let b: B
 let ask: (line: string) => Promise<unknown>
 let stop: (() => Promise<void>) | undefined
 
-test.describe.configure({ mode: 'serial', timeout: 600_000 })
+// No second try: a journey that passes only once in two is not proven.
+test.describe.configure({ mode: 'serial', timeout: 600_000, retries: 0 })
 test.use({ actionTimeout: 60_000 })
 
 test.beforeAll(async () => {
@@ -84,6 +96,23 @@ async function blocksOf(page: Page, url: string): Promise<Buffer> {
   return nest.screenshot({ animations: 'disabled', caret: 'hide' })
 }
 
+/**
+ * What is around the nest, read before blocksOf() takes it out of the page: the heading that has the style
+ * class, as it is drawn, and the button with the link.
+ */
+async function around(page: Page, url: string) {
+  await page.goto(url)
+  const heading = page.getByRole('heading', { name: 'A journey' })
+  await expect(heading).toBeVisible()
+  const look = await heading.evaluate((el) => {
+    const style = getComputedStyle(el)
+    return { color: style.color, top: style.paddingTop, left: style.paddingLeft }
+  })
+  const button = page.getByRole('link', { name: 'About us' })
+  await expect(button).toBeVisible()
+  return { look, href: await button.getAttribute('href') }
+}
+
 /** A page of B's own, with a URL, for the starter page to go into. */
 async function pageOnB(page: Page): Promise<{ type: string; uuid: string }> {
   const read = (await (
@@ -122,8 +151,19 @@ async function pageOnB(page: Page): Promise<{ type: string; uuid: string }> {
 test('a theme with blocks and a page goes from one site to a fresh one', async ({ page }, info) => {
   let zip = ''
   let original: Buffer = Buffer.alloc(0)
+  let onA: Awaited<ReturnType<typeof around>> | undefined
+  let pictures: string[] = []
 
   await test.step('1. A: the page, with both blocks, a picture, a style class and a link, is downloaded', async () => {
+    onA = await around(page, `${a.url}/`)
+    expect(onA.href).toBe('/about')
+    // The class does something to see: the same heading without it, on the same page, looks otherwise.
+    const plain = await page.getByRole('heading', { name: 'Plain' }).evaluate((el) => {
+      const style = getComputedStyle(el)
+      return { color: style.color, top: style.paddingTop, left: style.paddingLeft }
+    })
+    expect(plain.color).not.toBe(onA.look.color)
+    expect(plain.top).not.toBe(onA.look.top)
     original = await blocksOf(page, `${a.url}/`)
     await expect(page.locator('.nest .card')).toHaveText(a.mark)
     await routeSite(page, a)
@@ -216,6 +256,10 @@ test('a theme with blocks and a page goes from one site to a fresh one', async (
     // As a visitor, as A was seen: cookies go by host, not port, so the editor's preview session (on
     // 127.0.0.1, by Vite) would otherwise reach B's site and show the working copy, as it is meant to.
     await page.context().clearCookies()
+    // The heading looks as the class made it look on A, with no class of A's; the link is B's own.
+    const onB = await around(page, `${b.url}/${NAME}`)
+    expect(onB.look).toEqual(onA!.look)
+    expect(onB.href).toBe('/')
     const shown = await blocksOf(page, `${b.url}/${NAME}`)
     await expect(page.locator('.nest .card')).toHaveText(a.mark)
     const sources = await page
@@ -230,8 +274,11 @@ test('a theme with blocks and a page goes from one site to a fresh one', async (
     }
     const kept = (await ask(`kept ${uuid}`)) as Kept
     expect(kept.pictures.length).toBeGreaterThan(0)
+    // Each a copy in B's library, with the words A gave it.
     for (const picture of kept.pictures)
-      expect(picture).toMatchObject({ library: true, disk: true })
+      expect(picture).toMatchObject({ library: true, disk: true, alt: a.alt })
+    pictures = kept.pictures.map((picture) => picture.id)
+    expect(kept.card).not.toContain('note')
 
     const found = (await ask('leaks')) as {
       leaks: { id: string; in: string }[]
@@ -253,6 +300,7 @@ test('a theme with blocks and a page goes from one site to a fresh one', async (
   await test.step('6. B: a version with a field more replaces it; switched away and deleted, the page stays', async () => {
     const newer = (await ask(`newer ${zip} ${info.outputPath(`${NAME}-newer.zip`)}`)) as {
       zip: string
+      version: string
     }
     await routeAllTo(page, b)
     await page.goto('/admin/appearance')
@@ -265,6 +313,9 @@ test('a theme with blocks and a page goes from one site to a fresh one', async (
     await at(page, 'theme-live-tick').click()
     await page.getByRole('button', { name: 'Replace live theme' }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(at(page, `theme-option-${NAME}`)).toContainText(newer.version)
+    // The newer card has its field more on B.
+    expect(((await ask(`kept ${uuid}`)) as Kept).card).toContain('note')
 
     await at(page, 'theme-option-default').click()
     // Default does not draw the two blocks: saving names them, and nothing is hidden until the owner
@@ -283,6 +334,9 @@ test('a theme with blocks and a page goes from one site to a fresh one', async (
 
     const kept = (await ask(`kept ${uuid}`)) as Kept
     expect(kept.blocks).toEqual(expect.arrayContaining(['lostnest', 'lostcard', 'image']))
+    expect(kept.card).toContain('note')
+    // The same pictures as before, still in the library and on the disk.
+    expect(kept.pictures.map((picture) => picture.id)).toEqual(pictures)
     for (const picture of kept.pictures)
       expect(picture).toMatchObject({ library: true, disk: true })
   })

@@ -5,8 +5,10 @@
  * installation to a fresh one.
  *
  * Installation A is this checkout on the test database and PHP's own web server, as scripts/theme-upload-proof
- * serves it: two blocks made in the admin, one holding the other, with the templates the Theme editor gave
- * them, and a published page with them, a picture, a style class and a link to another page of A.
+ * serves it: two blocks of its own, one holding the other, with templates saved as the Theme editor saves
+ * them, and a published page with them, a picture with its alt text, a style class and a link to another
+ * page of A. These are made here through the services the admin's own requests use, not by clicking: what
+ * the admin does to make them is proven by its own proofs. From the download on, the journey is the admin's.
  *
  * Installation B is made from the packages as `composer test:skeleton` makes one, in a folder of its own
  * under the system's temporary folder, with a database of its own, its own disk and media, its own admin,
@@ -133,6 +135,10 @@ final class ThemePartsSiteA extends AppTestCase
     use SignsInWithApiKeys;
 
     public const MARK = 'Meadow card';
+    public const ALT = 'A meadow at dusk';
+    /** The ids of the page's blocks: none may reach B, where every block is given a new one. */
+    private const BLOCK_IDS = ['jabout000001', 'jhead0000001', 'jnest0000001', 'jcard0000001', 'jimag0000001',
+        'jbutt0000001', 'jplain000001'];
     public const THEME = 'default';
     private const TEMPLATES = [
         'blocks/lostcard.twig' => '<article class="card"><h3>{{ data.title }}</h3></article>',
@@ -160,7 +166,14 @@ final class ThemePartsSiteA extends AppTestCase
         }
         $this->picture = $this->upload();
         $class = (string) $this->container()->get(StyleClassRepository::class)->create(['name' => 'Journey dark',
-            'style' => ['colors' => ['text' => ['type' => 'token', 'value' => 'color.text']]]])['id'];
+            // What it does is seen: a colour and padding a heading does not have of itself.
+            'style' => [
+                'colors' => ['text' => ['type' => 'token', 'value' => 'color.accent']],
+                'spacing' => ['padding' => [
+                    'top' => ['base' => ['type' => 'token', 'value' => 'spacing.lg']],
+                    'left' => ['base' => ['type' => 'token', 'value' => 'spacing.lg']],
+                ]],
+            ]])['id'];
         $this->container()->get(StyleClassProvider::class)->refresh();
 
         $about = $this->publishedWith([['id' => 'jabout000001', 'type' => 'heading',
@@ -175,6 +188,9 @@ final class ThemePartsSiteA extends AppTestCase
             ]], 'settings' => []],
             ['id' => 'jbutt0000001', 'type' => 'button', 'data' => ['label' => 'About us', 'url' => '/about',
                 'variant' => 'outline', 'color' => 'primary', 'size' => 'lg'], 'settings' => []],
+            // The same heading without the class: what the class changes is seen beside it.
+            ['id' => 'jplain000001', 'type' => 'heading', 'data' => ['text' => 'Plain', 'level' => 'h2'],
+                'settings' => []],
         ], 'Shop');
         (new RouteRepository($this->connection()))->assign($page, $this->replaceType, 'en', 'shop');
         $this->container()->get(SettingsStore::class)->putMany(['homepage_entry' => $page]);
@@ -186,6 +202,7 @@ final class ThemePartsSiteA extends AppTestCase
             'title' => 'Shop',
             'mark' => self::MARK,
             'picture' => $this->picture,
+            'alt' => self::ALT,
         ];
     }
 
@@ -193,7 +210,7 @@ final class ThemePartsSiteA extends AppTestCase
     public function ids(): array
     {
         $made = array_diff_key(IdsOf::in($this->connection()->getPDO()), $this->before);
-        return [...array_map('strval', array_keys($made)), $this->picture, $this->file];
+        return [...array_map('strval', array_keys($made)), ...self::BLOCK_IDS, $this->picture, $this->file];
     }
 
     public function end(): void
@@ -227,6 +244,9 @@ final class ThemePartsSiteA extends AppTestCase
             'status' => 'active', 'created_by' => self::USER, 'created_at' => gmdate('Y-m-d H:i:s'),
         ]);
         $this->container()->get(StorageManager::class)->disk('uploads')->write('/uploads/' . $this->file, $bytes);
+        $this->connection()->table('media_meta')->insert([
+            'blob_uuid' => $uuid, 'alt_text' => self::ALT, 'created_at' => gmdate('Y-m-d H:i:s'),
+        ]);
         return $uuid;
     }
 }
@@ -338,7 +358,8 @@ final class ThemePartsSiteB
     /**
      * What B holds of one of its pages, published: its blocks' types, and its pictures.
      *
-     * @return array{blocks: list<string>, pictures: list<array{id:string,library:bool,disk:bool}>}
+     * @return array{blocks: list<string>, card: list<string>,
+     *         pictures: list<array{id:string,library:bool,disk:bool,alt:?string}>}
      */
     public function kept(string $entry): array
     {
@@ -364,13 +385,18 @@ final class ThemePartsSiteB
         $walk($body);
         $out = [];
         foreach ($pictures as $id) {
-            $row = $this->pdo()->prepare('SELECT url FROM blobs WHERE uuid = ? AND deleted_at IS NULL');
+            $row = $this->pdo()->prepare('SELECT b.url, m.alt_text FROM blobs b
+                LEFT JOIN media_meta m ON m.blob_uuid = b.uuid WHERE b.uuid = ? AND b.deleted_at IS NULL');
             $row->execute([$id]);
-            $url = $row->fetchColumn();
+            [$url, $alt] = $row->fetch(\PDO::FETCH_NUM) ?: [false, null];
             $out[] = ['id' => $id, 'library' => $url !== false,
-                'disk' => is_string($url) && $this->hasFile(basename($url))];
+                'disk' => is_string($url) && $this->hasFile(basename($url)), 'alt' => $alt];
         }
-        return ['blocks' => $types, 'pictures' => $out];
+        // The card's fields as B holds them now: a newer version's field more is there.
+        $schema = $this->pdo()->query("SELECT schema::text FROM block_types WHERE slug = 'lostcard'")->fetchColumn();
+        $schema = is_string($schema) ? json_decode($schema, true) : [];
+        $fields = is_array($schema['fields'] ?? null) ? $schema['fields'] : (is_array($schema) ? $schema : []);
+        return ['blocks' => $types, 'card' => array_values(array_column($fields, 'name')), 'pictures' => $out];
     }
 
     /** Whether B's folder, but its vendor folder, has a file of that name. */
@@ -519,6 +545,8 @@ final class ThemePartsSiteB
             'TMPDIR' => getenv('TMPDIR') ?: null,
             'COMPOSER_HOME' => getenv('COMPOSER_HOME') ?: null,
             'COMPOSER_CACHE_DIR' => getenv('COMPOSER_CACHE_DIR') ?: null,
+            // Copies, not links into this checkout: B has nothing of A's folder.
+            'COMPOSER_MIRROR_PATH_REPOS' => '1',
         ], static fn (?string $value): bool => $value !== null);
     }
 
@@ -564,9 +592,27 @@ function newer(string $zip, string $to): array
     }
     $definition = json_decode((string) $archive->getFromName($path), true, 512, JSON_THROW_ON_ERROR);
     $definition['fields'][] = ['name' => 'note', 'type' => 'string', 'label' => 'Note'];
-    $archive->addFromString($path, (string) json_encode($definition, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-    $archive->close();
-    return ['zip' => $to, 'block' => $path];
+    $json = JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES;
+    $written = $archive->addFromString($path, (string) json_encode($definition, $json));
+    // A newer version says so: one more in the last place of its version.
+    $about = (string) preg_replace('~blocks/lostcard\.json$~', 'theme.json', $path);
+    $theme = json_decode((string) $archive->getFromName($about), true, 512, JSON_THROW_ON_ERROR);
+    $parts = explode('.', (string) ($theme['version'] ?? '1.0.0'));
+    $parts[count($parts) - 1] = (string) ((int) end($parts) + 1);
+    $theme['version'] = implode('.', $parts);
+    $written = $written && $archive->addFromString($about, (string) json_encode($theme, $json));
+    if (!$written || !$archive->close()) {
+        throw new \RuntimeException('The newer zip could not be written.');
+    }
+    // Read back, as B will read it.
+    $check = new \ZipArchive();
+    $read = $check->open($to) === true ? json_decode((string) $check->getFromName($path), true) : null;
+    $version = json_decode((string) $check->getFromName($about), true)['version'] ?? null;
+    $check->close();
+    if (!in_array('note', array_column($read['fields'] ?? [], 'name'), true) || $version !== $theme['version']) {
+        throw new \RuntimeException('The newer zip does not hold what was written.');
+    }
+    return ['zip' => $to, 'block' => $path, 'version' => $theme['version']];
 }
 
 // Held until this process ends, after its clean-up. Not handed down to the web servers (`e`).
