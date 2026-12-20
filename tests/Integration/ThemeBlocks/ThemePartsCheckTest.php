@@ -116,11 +116,12 @@ final class ThemePartsCheckTest extends AppTestCase
             self::PAGE => self::page([$image]), 'assets/img/tile.png' => 'not an image',
         ], self::PAGE, 'picture'];
         yield 'bad preview' => [[self::PAGE => self::page([], ['preview' => 'lost.png'])], self::PAGE, 'lost.png'];
+        // Nothing copies a theme's picture in for a new block, as a page's insert does: refused, whatever file.
         yield 'block asset' => [[
             self::DEF => self::definition([['name' => 'art', 'type' => 'asset']], [
                 'starter_content' => ['art' => ['theme_asset' => 'gone.jpg']],
             ]), self::VIEW => 'x',
-        ], self::DEF, 'gone.jpg'];
+        ], self::DEF, 'starter_content.art holds a picture'];
     }
 
     #[DataProvider('refusals')]

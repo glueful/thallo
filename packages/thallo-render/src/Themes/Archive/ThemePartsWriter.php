@@ -63,6 +63,9 @@ final class ThemePartsWriter
             self::put($folder, $path, $contents);
             $written[] = $path;
         }
+        $missing = array_values(array_filter($this->templates, static fn (string $path): bool
+            => !is_file("{$folder}/{$path}")));
+        $missing === [] ?: throw ThemePartsRefused::missing($missing);
         $found = [];
         foreach ([...array_keys($this->files), ...$this->templates] as $path) {
             // Not looked at is not "none found".

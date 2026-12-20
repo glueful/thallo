@@ -64,10 +64,16 @@ final class ThemePartsReaderFromFiles implements ThemePartsReader
                 $valid = $blocks;
                 foreach ($blocks as $slug => $block) {
                     $ids = IdShapes::in($block->starterContent ?? [], $block->fields, $blocks);
-                    if ($ids !== []) {
+                    // Nothing copies a picture of the theme in for a new block: only a page's insert does.
+                    $pictures = $ids === []
+                        ? IdShapes::in($block->starterContent ?? [], $block->fields, $blocks, false) : [];
+                    if ($ids !== [] || $pictures !== []) {
                         $problems[] = [
                             'file' => "blocks/{$slug}.json",
-                            'message' => "starter_content.{$ids[0]} contains an id that belongs to one site.",
+                            'message' => $ids !== []
+                                ? "starter_content.{$ids[0]} contains an id that belongs to one site."
+                                : "starter_content.{$pictures[0]} holds a picture. A block's starter content takes "
+                                    . 'none: leave it empty, or put the picture in a starter page.',
                         ];
                         unset($valid[$slug]);
                     }

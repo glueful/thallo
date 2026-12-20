@@ -15,10 +15,12 @@ as the next release, never a mutated tag.
 - **Download a theme with the blocks and pages you made.** On the Appearance page, the download of
   the theme your site uses has a step called Blocks and pages. Tick pages and blocks, and the zip
   holds them as the theme's own blocks and starter pages, with the templates your site draws them
-  with, edits from the Theme editor included. A review comes first and says what becomes of
-  everything only your site has: links to your other pages, products, menus and forms become
-  placeholders to fill in, style classes are written into each block's own style, and pictures go
-  along as copies, which you can leave out when the zip would be too large. The zip is exactly what
+  with, edits from the Theme editor included (an edit the site no longer draws leaves the theme's
+  own file in its place). A review comes first and says what becomes of everything only your site
+  has: links to your other pages, products, menus and forms become placeholders to fill in, style
+  classes are written into each block's own style, and pictures go along as copies, which you can
+  leave out when the zip would be too large. An address of your site inside plain text is listed,
+  to check. The zip is exactly what
   was reviewed: if anything changed since, nothing is downloaded and the review is made again. If a
   file would still hold an id of your site, nothing is downloaded either, and the dialog names the
   place. Choosing content needs the right to view content as well as the right to manage templates.
@@ -84,7 +86,8 @@ as the next release, never a mutated tag.
   each theme version and warns you if the check takes too long.
 - **Theme archives can carry block definitions and starter pages.** Upload and download keep
   one JSON file per block in `blocks/` and per page in `pages/`. The default limits are
-  100 block files, 50 page files and 256 KiB per file. Use absolute dates for block field
+  100 block files, 50 page files and 256 KiB per file. A block's starter content takes no
+  picture: only a starter page's pictures are copied in. Use absolute dates for block field
   defaults in theme files. Thallo converts them to UTC.
 - **Required block fields can have a default.** In Settings → Block types, set a default for a
   required text, number, date and time, yes or no, or choice field. An empty field uses that value

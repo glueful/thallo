@@ -13,6 +13,7 @@ use Thallo\Core\Tests\Integration\ThemeBlocksLive\HidingThemes;
 use Thallo\Core\Tests\Integration\ThemeChanges\ThemesApi;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Render\Templates\TemplateLimits;
+use Thallo\Render\Templates\TemplateRepository;
 
 /**
  * Downloading a theme takes templates.manage; putting the workspace's pages and blocks into it also takes
@@ -299,6 +300,42 @@ final class ExportPermissionTest extends AppTestCase
         self::assertSame(['lostcard', 'lostnest'], $offered());
     }
 
+    public function testTheTemplateThatGoesIsTheOneTheSiteDraws(): void
+    {
+        $who = $this->signIn('export-who', ['templates.manage', 'content.view']);
+        $zipped = function () use ($who): string {
+            $review = $this->review($who, ['pages' => [], 'blocks' => ['lostcard']]);
+            $zip = $this->zipOf($who, $review['token']);
+            self::assertSame(200, $zip->getStatusCode(), (string) $zip->getContent());
+            return $this->fileIn($zip, 'templates/blocks/lostcard.twig');
+        };
+        // An edit the policy refuses is not drawn: the site falls through to the theme's file, and so does the zip.
+        (new TemplateRepository($this->connection()))->save($this->theme, 'blocks/lostcard.twig', '{% do 1 %}', null);
+        self::assertSame('card', $zipped());
+        (new TemplateRepository($this->connection()))->save($this->theme, 'blocks/lostcard.twig', 'edited', null);
+        self::assertSame('edited', $zipped());
+    }
+
+    public function testATemplateReachedThroughALinkIsNoneAZipCanHold(): void
+    {
+        $who = $this->signIn('export-who', ['templates.manage', 'content.view']);
+        $file = "{$this->themesDir()}/{$this->theme}/templates/blocks/lostcard.twig";
+        $elsewhere = (string) tempnam(sys_get_temp_dir(), 'card');
+        file_put_contents($elsewhere, 'card');
+        try {
+            unlink($file);
+            symlink($elsewhere, $file);
+            $this->nextRequest();
+            $answer = $this->reviewing($who, ['pages' => [], 'blocks' => ['lostcard']]);
+            self::assertSame(422, $answer->getStatusCode());
+            self::assertStringContainsString('no template for lostcard', (string) $answer->getContent());
+        } finally {
+            @unlink($file);
+            file_put_contents($file, 'card');
+            unlink($elsewhere);
+        }
+    }
+
     /**
      * @param array{uuid: string, headers: array<string,string>} $who
      * @param array<string,mixed> $chosen
@@ -416,6 +453,19 @@ final class ExportPermissionTest extends AppTestCase
         ob_start();
         $answer->sendContent();
         return (string) ob_get_clean();
+    }
+
+    private function fileIn(Response $answer, string $name): string
+    {
+        $path = (string) tempnam(sys_get_temp_dir(), 'zip');
+        file_put_contents($path, $this->bytes($answer));
+        $zip = new \ZipArchive();
+        $zip->open($path);
+        $bytes = $zip->getFromName($name);
+        $zip->close();
+        unlink($path);
+        self::assertIsString($bytes, "{$name} is in the zip");
+        return $bytes;
     }
 
     /** @return list<string> */

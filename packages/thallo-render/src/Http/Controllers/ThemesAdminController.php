@@ -33,6 +33,7 @@ use Thallo\Render\Http\ThemeUploadRequest;
 use Thallo\Render\Http\ThemeZip;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\ThemeConfigError;
+use Thallo\Render\Themes\Archive\ExportChoiceRefused;
 use Thallo\Render\Themes\Archive\ExportReviewToken;
 use Thallo\Render\Themes\Archive\ThemeArchiveWriter;
 use Thallo\Render\Themes\Archive\ThemePartsRefused;
@@ -637,16 +638,15 @@ final class ThemesAdminController
             $overrides = $withOverrides ? $edits : [];
             $sources = $read?->sources ?? [];
             $templates = [];
-            // Where the site draws no edits, the theme's file is what it draws.
-            $drawnEdits = $this->templates?->drawnEdits($edits) ?? $edits;
             foreach (array_keys($read?->blocks ?? []) as $slug) {
-                // The template the site really uses goes with its block, edits included.
+                // The template the site really uses goes with its block: an edit it draws, else the file.
                 $path = "blocks/{$slug}.twig";
-                $source = $drawnEdits[$path] ?? @file_get_contents("{$theme->dir}/templates/{$path}");
-                if (isset($drawnEdits[$path])) {
-                    $overrides[$path] = $drawnEdits[$path];
+                $own = $this->templates?->ownTemplate($theme->dir, $edits, $slug)
+                    ?? throw ExportChoiceRefused::noTemplate([$slug]);
+                if ($own['isEdit']) {
+                    $overrides[$path] = $own['source'];
                 }
-                $sources["template {$path}"] = hash('sha256', is_string($source) ? $source : '');
+                $sources["template {$path}"] = hash('sha256', $own['source']);
                 $templates[] = "templates/{$path}";
             }
             $parts = $read === null ? null : new ThemePartsWriter(
@@ -672,10 +672,12 @@ final class ThemesAdminController
             return match (true) {
                 $e instanceof NothingToExport => Response::error($e->getMessage(), 404),
                 // Read again for the zip, a choice that was fine is not any more: it changed.
-                $e instanceof \InvalidArgumentException => $reviewed === null
+                $e instanceof ExportChoiceRefused => $reviewed === null
                     ? Response::error($e->getMessage(), 422)
                     : ThemeRefusals::say(409, 'changed', $e->getMessage(), more: ['code' => 'EXPORT_CHANGED']),
                 $e instanceof ThemePartsRefused && $e->isChange => self::changedSinceReview($e->list),
+                $e instanceof ThemePartsRefused && $e->isMissing
+                    => ThemeRefusals::say(422, 'not_zipped', $e->getMessage(), $e->list),
                 $e instanceof ThemePartsRefused => ThemeRefusals::say(422, 'holds_ids', $e->getMessage(), $e->list),
                 $e::class === \RuntimeException::class => $this->notZipped($name, $e),
                 default => throw $e,
@@ -724,7 +726,7 @@ final class ThemesAdminController
      * What was chosen, read as this request may read it; null for nothing chosen, which is the theme alone.
      *
      * @throws NothingToExport
-     * @throws \InvalidArgumentException where it cannot be put into this theme's zip
+     * @throws ExportChoiceRefused where it cannot be put into this theme's zip
      */
     private function exported(Request $request, string $name, ExportSelection $selection): ?ExportedContent
     {
@@ -732,7 +734,7 @@ final class ThemesAdminController
             return null;
         }
         if (!$this->isInEffect($name)) {
-            throw new \InvalidArgumentException(
+            throw new ExportChoiceRefused(
                 'Pages and blocks go only into the zip of the theme the site uses now. Choose nothing, or download '
                     . 'that theme.',
             );
@@ -740,14 +742,14 @@ final class ThemesAdminController
         foreach ($selection->pages as $file) {
             // As the theme's own pages are read: pages/{name}.json.
             ThemeRecord::isName($file['name']) && strlen($file['name']) <= TemplateRepository::LONGEST_THEME
-                ?: throw new \InvalidArgumentException(
+                ?: throw new ExportChoiceRefused(
                     "\"{$file['name']}\" cannot be the name of a page. Use small letters without accents, numbers, "
                         . 'hyphens and underscores, starting with a letter or number, and not "default".',
                 );
             // The theme's own starter page is never taken out of its zip for another.
             $theme = $this->resolved($name);
             if ($theme !== null && is_file("{$theme->dir}/pages/{$file['name']}.json")) {
-                throw new \InvalidArgumentException(
+                throw new ExportChoiceRefused(
                     "The theme has a starter page of its own called \"{$file['name']}\". Give this page another name.",
                 );
             }
@@ -756,12 +758,11 @@ final class ThemesAdminController
         $read = $export->read($request, $name, $selection);
         $undrawn = array_diff(array_keys($read->blocks), $this->drawn($name, array_keys($read->blocks)));
         if ($undrawn !== []) {
-            $named = array_map(static fn (string $slug): string => $slug . (isset($read->usedBy[$slug])
-                ? ' (used by ' . implode(', ', $read->usedBy[$slug]) . ')' : ''), array_values($undrawn));
-            throw new \InvalidArgumentException(
-                'The theme has no template for ' . implode(', ', $named)
-                    . '. A block goes into its zip only with one.',
-            );
+            throw ExportChoiceRefused::noTemplate(array_map(
+                static fn (string $slug): string => $slug . (isset($read->usedBy[$slug])
+                    ? ' (used by ' . implode(', ', $read->usedBy[$slug]) . ')' : ''),
+                array_values($undrawn),
+            ));
         }
         return $read;
     }

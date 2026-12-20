@@ -15,6 +15,8 @@ use Thallo\Render\Themes\Check\TemplateLayers;
  */
 final class BlockTemplates
 {
+    private ?TemplateLinter $lint = null;
+
     /**
      * @param list<string> $contributedTemplateDirs the active packs' templates folders, in order
      * @param string $defaultThemeDir the shipped default theme's folder
@@ -65,20 +67,9 @@ final class BlockTemplates
     }
 
     /**
-     * The edits the site draws: none where it renders no edits at all.
-     *
-     * @param array<string,string> $overrides path => source
-     * @return array<string,string>
-     */
-    public function drawnEdits(array $overrides): array
-    {
-        return $this->areRendered ? $overrides : [];
-    }
-
-    /**
-     * Those of the blocks that the theme itself has a template for, as the site would draw it: the file
-     * `blocks/{slug}.twig` in its own folder, or an edit of that path that the site draws. What the packs and the
-     * default theme have is not counted: it does not go with the theme.
+     * Those of the blocks that the theme itself has a template for, as the site would draw it and its zip can
+     * hold it: see {@see ownTemplate()}. What the packs and the default theme have is not counted: it does not go
+     * with the theme.
      *
      * @param array<string,string> $overrides path => source, the edits of the workspace
      * @param list<string> $slugs
@@ -86,25 +77,43 @@ final class BlockTemplates
      */
     public function ownOf(string $themeDir, array $overrides, array $slugs): array
     {
-        $linter = null;
-        $drawn = [];
-        foreach ($slugs as $slug) {
-            $path = "blocks/{$slug}.twig";
-            if (!self::isDrawnByName($slug)) {
-                continue;
-            }
-            $isDrawn = is_file("{$themeDir}/templates/{$path}");
-            if (!$isDrawn && $this->areRendered && isset($overrides[$path])) {
-                $source = $overrides[$path];
-                $isDrawn = TemplateLimits::problems($source) === []
-                    && ($linter ??= ($this->linter)())->lintPolicy($source, $path) === [];
-            }
-            if ($isDrawn) {
-                $drawn[] = $slug;
-            }
-        }
+        $drawn = array_values(array_filter(
+            $slugs,
+            fn (string $slug): bool => $this->ownTemplate($themeDir, $overrides, $slug) !== null,
+        ));
         sort($drawn, SORT_STRING);
         return $drawn;
+    }
+
+    /**
+     * The template `blocks/{slug}.twig` the site draws for the theme, as it goes into the theme's zip: an edit the
+     * site draws, which passes the limits and the policy, else the theme's own file. A refused edit is not drawn:
+     * the site falls through to the file, and so does this. A file reached through a link is not the theme's own,
+     * because a zip holds no link.
+     *
+     * @param array<string,string> $overrides path => source, the edits of the workspace
+     * @return ?array{source: string, isEdit: bool} null where the theme has none of its own
+     */
+    public function ownTemplate(string $themeDir, array $overrides, string $slug): ?array
+    {
+        if (!self::isDrawnByName($slug)) {
+            return null;
+        }
+        $path = "blocks/{$slug}.twig";
+        if ($this->areRendered && isset($overrides[$path])) {
+            $source = $overrides[$path];
+            if (
+                TemplateLimits::problems($source) === []
+                && ($this->lint ??= ($this->linter)())->lintPolicy($source, $path) === []
+            ) {
+                return ['source' => $source, 'isEdit' => true];
+            }
+        }
+        $root = realpath($themeDir);
+        $file = "{$themeDir}/templates/{$path}";
+        $source = $root !== false && !is_link($file) && realpath($file) === "{$root}/templates/{$path}"
+            && is_file($file) ? @file_get_contents($file) : false;
+        return is_string($source) ? ['source' => $source, 'isEdit' => false] : null;
     }
 
     /**

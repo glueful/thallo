@@ -42,9 +42,11 @@ final class IdShapes
      * @param array<string,mixed> $value
      * @param list<array<string,mixed>> $fields
      * @param array<string,\Thallo\Contracts\ThemeBlocks\BlockDefinition> $definitions
+     * @param bool $mayPack whether a packed picture may stand there: a page's, which its insert copies into the media
+     *        library; not a block's starter content, which nothing copies
      * @return list<string>
      */
-    public static function in(array $value, array $fields, array $definitions = []): array
+    public static function in(array $value, array $fields, array $definitions = [], bool $mayPack = true): array
     {
         $schema = array_column($fields, null, 'name');
         $paths = [];
@@ -55,7 +57,7 @@ final class IdShapes
             if ($type === 'blocks' || ($field === [] && self::blockList($item))) {
                 foreach (is_array($item) ? $item : [] as $i => $record) {
                     if (is_array($record)) {
-                        array_push($paths, ...self::record($record, "{$key}.{$i}", $definitions));
+                        array_push($paths, ...self::record($record, "{$key}.{$i}", $definitions, $mayPack));
                     }
                 }
                 continue;
@@ -71,7 +73,7 @@ final class IdShapes
             ) {
                 $paths[] = $key;
             } elseif ($type === 'asset' || ($field === [] && in_array($key, self::MEDIA, true))) {
-                if (!self::packed($item)) {
+                if (!$mayPack || !self::packed($item)) {
                     $paths[] = $key;
                 }
             }
@@ -101,13 +103,13 @@ final class IdShapes
      * @param array<string,\Thallo\Contracts\ThemeBlocks\BlockDefinition> $definitions
      * @return list<string>
      */
-    private static function record(array $record, string $at, array $definitions): array
+    private static function record(array $record, string $at, array $definitions, bool $mayPack): array
     {
         $type = $record['type'] ?? null;
         $fields = is_string($type) ? ($definitions[$type]->fields ?? []) : [];
         $paths = [];
         if (is_array($record['data'] ?? null)) {
-            foreach (self::in($record['data'], $fields, $definitions) as $found) {
+            foreach (self::in($record['data'], $fields, $definitions, $mayPack) as $found) {
                 $paths[] = "{$at}.data.{$found}";
             }
         }

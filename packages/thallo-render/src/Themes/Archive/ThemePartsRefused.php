@@ -8,9 +8,26 @@ namespace Thallo\Render\Themes\Archive;
 final class ThemePartsRefused extends \RuntimeException
 {
     /** @param list<string> $list what, one by one */
-    private function __construct(string $message, public readonly bool $isChange, public readonly array $list)
-    {
+    private function __construct(
+        string $message,
+        public readonly bool $isChange,
+        public readonly array $list,
+        public readonly bool $isMissing = false,
+    ) {
         parent::__construct($message);
+    }
+
+    /** @param list<string> $paths files the zip was to hold and does not */
+    public static function missing(array $paths): self
+    {
+        sort($paths, SORT_STRING);
+        return new self(
+            'A file the blocks need did not go into the zip, so nothing was downloaded. Put the file itself in its '
+                . 'place, not a link to it, and review again.',
+            false,
+            $paths,
+            true,
+        );
     }
 
     /** @param list<string> $sources what was read again and is not as it was */

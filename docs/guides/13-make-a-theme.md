@@ -396,6 +396,7 @@ inserted.
   (`theme_asset` and `alt`), and in a field whose options are the site's products, categories, menus,
   forms or tags. In a block's settings it refuses style classes and a typeface you uploaded. This holds
   for blocks inside blocks at any depth, in a page, in a block's starter content and in a default.
+  A block's starter content takes no picture at all, packed or not: only a page's insert copies one in.
   Everything else is your text and is never refused for its form: a date, a discount code, an
   address on another website, or free JSON.
 - **`preview`** is a picture in `assets/` for the page's card in the library.

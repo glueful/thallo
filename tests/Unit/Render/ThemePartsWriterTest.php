@@ -112,9 +112,10 @@ final class ThemePartsWriterTest extends TestCase
         try {
             $writer->into($this->folder);
             self::fail('A template that was never read was taken for one without ids.');
-        } catch (\RuntimeException $e) {
-            self::assertNotInstanceOf(ThemePartsRefused::class, $e);
-            self::assertStringContainsString('gone.twig to look for ids', $e->getMessage());
+        } catch (ThemePartsRefused $e) {
+            // Not in the zip, as a link the copy leaves out is not: named, so the owner can put the file there.
+            self::assertTrue($e->isMissing);
+            self::assertSame(['templates/blocks/gone.twig'], $e->list);
         }
         self::assertSame(['blocks/card.json'], $writer->replaced());
     }

@@ -300,6 +300,13 @@ final class ThemePartsReaderTest extends TestCase
         yield 'starter' => [
             ['blocks/tile.json' => $tile + ['starter_content' => ['cover' => 'local']]], 'starter_content.cover',
         ];
+        // Nothing copies a theme's picture in for a new block, as a page's insert does.
+        yield 'a packed picture in starter content' => [['blocks/tile.json' => $tile + ['starter_content' => [
+            'cover' => ['theme_asset' => 'img/a.jpg', 'alt' => ''],
+        ]]], 'starter_content.cover'];
+        yield 'a packed picture nested in starter content' => [['blocks/tile.json' => $tile + ['starter_content' => [
+            'items' => [['type' => 'image', 'data' => ['image' => ['theme_asset' => 'img/a.jpg']], 'settings' => []]],
+        ]]], 'starter_content.items.0.data.image'];
         $grid = ['type' => 'product-grid', 'data' => ['tags' => ['summer-sale']], 'settings' => []];
         yield "a product grid's tags" => [['pages/home.json' => ['blocks' => [$grid]] + self::PAGE],
             'blocks.0.data.tags'];

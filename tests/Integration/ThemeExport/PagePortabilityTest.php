@@ -68,6 +68,7 @@ final class PagePortabilityTest extends AppTestCase
             ['name' => 'shelves', 'type' => 'string', 'options_source' => 'thallo-commerce.categories'],
             ['name' => 'labels', 'type' => 'string', 'multiple' => true, 'options_source' => 'thallo-commerce.tags'],
             ['name' => 'classes', 'type' => 'text'],
+            ['name' => 'blurb', 'type' => 'text', 'format' => 'plain'],
             ['name' => 'chart', 'type' => 'json'],
             ['name' => 'inner', 'type' => 'blocks'],
         ]]);
@@ -454,6 +455,24 @@ final class PagePortabilityTest extends AppTestCase
         self::assertContains('4 videos, sounds or files of this site in the text.', array_column($page->notes, 'what'));
     }
 
+    public function testThisSitesAddressInPlainTextIsMadeALinkOrSaid(): void
+    {
+        $page = $this->portability()->page([
+            self::block('promo', ['blurb' => 'https://shop.test/sale']),
+            self::block('promo', ['blurb' => 'See https://shop.test/sale or /uploads/list.pdf today']),
+            self::block('promo', ['blurb' => 'See https://example.org/sale today']),
+        ], ['shop.test']);
+        // The whole of it an address of this site: a link, with a placeholder as for a string.
+        self::assertSame('#', $page->blocks[0]['data']['blurb']);
+        self::assertContains([0, 'data', 'blurb'], array_column($page->placeholders, 'at'));
+        // Words around it go as written, and are said; another website's address is nothing to say.
+        self::assertSame('See https://shop.test/sale or /uploads/list.pdf today', $page->blocks[1]['data']['blurb']);
+        self::assertSame('See https://example.org/sale today', $page->blocks[2]['data']['blurb']);
+        $written = array_filter($page->notes, static fn (array $n): bool => $n['kind'] === 'as written');
+        $said = array_column($written, 'place');
+        self::assertSame(['1.data.blurb'], array_values($said));
+    }
+
     /** What the export empties and keeps is what the other site's check refuses and takes, word for word. */
     public function testTheExportsListsAreTheChecks(): void
     {
@@ -782,6 +801,20 @@ final class PagePortabilityTest extends AppTestCase
     }
 
     /** An id at the end of a long name, or in the middle of one, is found all the same. */
+    public function testAnIdWrittenEscapedIsFound(): void
+    {
+        foreach (["https://example.org/?next=%2F{$this->entry}", "go&#x2F;{$this->entry}"] as $text) {
+            $file = (string) json_encode(['format' => 1, 'label' => 'P', 'blocks' => [
+                self::block('heading', ['text' => $text], [], false),
+            ]]);
+            self::assertSame(
+                [['kind' => 'entry', 'id' => $this->entry, 'at' => 'blocks.0.data.text']],
+                $this->ids()->in($file),
+                $text,
+            );
+        }
+    }
+
     public function testAnIdInsideALongNameIsFound(): void
     {
         $long = 'a-photo-of-the-new-spring-collection-in-the-shop-window';
