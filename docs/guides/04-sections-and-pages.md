@@ -265,6 +265,12 @@ the type back on and both return. The shop sections and templates need
 [Commerce](18-commerce.md) on as well. See
 [switching a block type off](../concepts/02-blocks.md#switching-a-block-type-off).
 
+A [theme's own page](#a-themes-own-pages) is offered only while that theme is the one your site uses,
+and only while every extension the page needs is on. A theme's shop page waits for Commerce: switch it
+on and the page appears, with no new upload. The theme's other pages are offered either way. When you
+upload a theme, its review says what each page needs and whether that is on here
+([upload a theme](01-appearance.md#upload-a-theme)).
+
 A card that is present but dimmed is one the armed place refuses. Its tooltip says why —
 `Would nest deeper than 5 levels`, for a place too far down the tree to hold the whole section.
 Clicking it does nothing; the same card is fine somewhere shallower.
