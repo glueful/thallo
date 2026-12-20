@@ -38,7 +38,7 @@ final class TemplateLimits
     public const MAX_PARTS = 80_000;
 
     /** The longest name. PHP has that of a block again in the name of each value set in it. */
-    private const MAX_NAME = 500;
+    public const MAX_NAME = 500;
 
     /** The most `{{`, or any other opening sign, for Twig to make a list of. */
     private const MAX_SIGNS = 100_000;

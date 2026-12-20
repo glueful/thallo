@@ -78,6 +78,16 @@ $router->whenEnabled('render.db_templates', function (Router $router): void {
             $router->get('/themes/{name}/download/check', [ThemesAdminController::class, 'checkDownload'])
                 ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
                 ->middleware('content_permission:templates.manage');
+            // With the workspace's pages and blocks: the controller also asks for content.view, for each of them.
+            $router->get('/themes/{name}/export/content', [ThemesAdminController::class, 'exportContent'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes/{name}/export/review', [ThemesAdminController::class, 'reviewExport'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
+            $router->post('/themes/{name}/export', [ThemesAdminController::class, 'export'])
+                ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')
+                ->middleware('content_permission:templates.manage');
 
             $router->post('/themes/{name}/replace/review', [ThemesAdminController::class, 'reviewReplace'])
                 ->where('name', '[A-Za-z0-9][A-Za-z0-9_-]*')

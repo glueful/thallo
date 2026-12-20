@@ -445,8 +445,8 @@ final class LayoutEntryRenderTest extends AppTestCase
 
     /**
      * A post whose body holds a block type since removed (Review Focus 5): the layout renders around
-     * the missing-template fallback on the site and on the post's own Design view, and the rest of
-     * the body still shows.
+     * the missing-template fallback on the site, and around a labelled box on the post's own Design
+     * view, and the rest of the body still shows.
      */
     public function testAMissingBlockTypeInTheBodyLeavesTheLayoutOnTheSiteAndTheDesignView(): void
     {
@@ -484,7 +484,8 @@ final class LayoutEntryRenderTest extends AppTestCase
         self::assertSame(200, $stage->getStatusCode());
         $canvas = (string) $stage->getContent();
         self::assertStringContainsString('LAYOUT-MARKER', $canvas);
-        self::assertMatchesRegularExpression($fallback, $canvas);
+        self::assertStringContainsString('<div class="thallo-preview-block" data-thallo-block="goneblock001">'
+            . '<div class="thallo-undrawn">gone_block: the current theme cannot show this block</div></div>', $canvas);
         // The body stays editable around the gap; the layout's own blocks are inert here.
         self::assertStringContainsString('data-thallo-block="bodytext0011"', $canvas);
         self::assertStringNotContainsString('data-thallo-block="layhead00001"', $canvas);

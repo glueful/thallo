@@ -4,17 +4,23 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Unit\Render;
 
+use Glueful\Database\Connection;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Core\Tests\Support\ChildProcesses;
 use Thallo\Core\Tests\Support\ThemeStoreFolder;
 use Thallo\Render\ThemeConfigError;
+use Thallo\Render\Themes\Store\ThemeCleanup;
+use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeRecords;
+use Thallo\Render\Themes\Store\WaitingVersion;
+use Thallo\Render\Themes\Store\WaitingVersions;
 
 /**
- * The one file that says which version of a theme is served. Replacing it is the moment a change
- * takes effect, so it is whole or it is the old one, and one that cannot be read is an error.
+ * The settled record and the separate note for a version waiting on its database transaction.
+ * Both are replaced atomically. A record that cannot be read is an error.
  */
 final class ThemeRecordsTest extends TestCase
 {
@@ -28,6 +34,95 @@ final class ThemeRecordsTest extends TestCase
     private function records(): ThemeRecords
     {
         return new ThemeRecords($this->themes);
+    }
+
+    public static function changes(): iterable
+    {
+        foreach (['install', 'replace', 'restore', 'hand-copied', 'missing current'] as $what) {
+            yield $what => [$what];
+        }
+    }
+
+    #[DataProvider('changes')]
+    public function testAnOlderThalloServesWhatItServedBefore(string $what): void
+    {
+        // beta.122 from git, with only the namespace changed to load both readers together.
+        require_once dirname(__DIR__, 2) . '/fixtures/theme-beta122/ThemeRecord.php.fixture';
+        require_once dirname(__DIR__, 2) . '/fixtures/theme-beta122/ThemeRecords.php.fixture';
+        $legacy = new \ThalloControlledBeta122\ThemeRecords($this->themes);
+        $a = ThemeRecord::installed('aurora', self::A);
+        $b = $a->replacedBy(self::B);
+        [$old, $new] = match ($what) {
+            'install' => [null, $a],
+            'replace' => [$a, $b],
+            'restore' => [$b, $b->restored()],
+            'hand-copied' => [null, ThemeRecord::installed('aurora', ThemeRecord::FOLDER)->replacedBy(self::A)],
+            'missing current' => [$b, $b->replacedBy(self::C, true)],
+        };
+        $records = $this->records();
+        if ($old !== null) {
+            $records->write($old);
+        }
+        $before = $legacy->read('aurora');
+        $note = WaitingVersion::fromRecord($new, $what !== 'restore');
+        $note = $records->note($note);
+        self::assertSame($old?->revision, $note->baseRevision);
+        self::assertEquals($before, $legacy->read('aurora'));
+        self::assertSame($old === null ? [] : ['aurora'], $legacy->names());
+        self::assertSame(['aurora'], $records->waitingNames());
+        $read = $records->waiting('Aurora');
+        self::assertEquals($note, $read);
+        $after = ThemeRecord::withWaiting($old, $read);
+        self::assertSame($new->revision, $after->revision);
+        self::assertSame($new->revisions, $after->revisions);
+        self::assertSame($new->previous, $after->previous);
+        self::assertSame(array_keys($new->retired), array_keys($after->retired));
+        self::assertEquals($after, ThemeRecord::withWaiting($after, $read));
+    }
+
+    public function testNoWaitingChangesCostNoExtraDatabaseQueriesUnderTheLock(): void
+    {
+        $this->records()->write(ThemeRecord::installed('aurora', self::A));
+        $lock = $this->createMock(ThemeChangeLock::class);
+        $lock->expects(self::never())->method('assertHeld'); // Asks pg_locks on every call.
+        $db = $this->createMock(Connection::class);
+        $db->expects(self::never())->method('newPdo');
+        self::assertSame([], (new WaitingVersions($this->themes, $db, $lock))->settle());
+    }
+
+    public function testNoRowReturnedByTheDatabaseIsNotProofOfRollback(): void
+    {
+        $statement = $this->createStub(\PDOStatement::class);
+        $statement->method('execute')->willReturn(false);
+        $statement->method('fetchColumn')->willReturn(false);
+        $pdo = $this->createStub(\PDO::class);
+        $pdo->method('prepare')->willReturn($statement);
+        $db = $this->createStub(Connection::class);
+        $db->method('hasActiveTransaction')->willReturn(true);
+        $waiting = new WaitingVersions(
+            $this->themes,
+            $db,
+            $this->createStub(ThemeChangeLock::class),
+            static fn () => $pdo,
+        );
+        self::assertNull($waiting->isConfirmed(str_repeat('a', 32)));
+    }
+
+    public function testCleanupLeavesAWaitingFolderEvenWhenOldEnoughToDrop(): void
+    {
+        $waiting = $this->version('aurora', self::A);
+        $other = $this->version('birch', self::B);
+        $next = ThemeRecord::installed('aurora', self::A);
+        $this->records()->note(WaitingVersion::fromRecord($next, true));
+        $cleanup = new ThemeCleanup(
+            $this->themes,
+            $this->base . '/twig',
+            new ThemeIncoming($this->themes),
+            $this->createStub(ThemeChangeLock::class),
+        );
+        $cleanup->run(time() + 7200);
+        self::assertDirectoryExists($waiting);
+        self::assertDirectoryDoesNotExist($other);
     }
 
     public function testANewRecordNamesItsVersionAndOneRevision(): void

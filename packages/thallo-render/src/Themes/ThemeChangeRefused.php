@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes;
 
+use Thallo\Contracts\Themes\ContentLoss;
+use Thallo\Contracts\Themes\ThemeChangeBlocked;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeRights;
 
 /** A change to the themes was not made, and everything is as it was. The message is for the owner. */
-final class ThemeChangeRefused extends \RuntimeException
+final class ThemeChangeRefused extends ThemeChangeBlocked
 {
     /** It is not as reviewed any more, or the review is no longer valid: look again. */
     public const CHANGED = 'changed';
@@ -16,6 +18,8 @@ final class ThemeChangeRefused extends \RuntimeException
     public const TAKEN = 'taken';
     /** It would change what visitors see, and nobody said that it may. */
     public const LIVE = 'live';
+    /** Visitors would lose content, and nobody confirmed the whole list of it. */
+    public const WOULD_HIDE = 'would_hide';
     /** Somebody shows the theme that is to be deleted, or another theme has a part of itself in it. */
     public const IN_USE = 'in_use';
     /** The theme itself has some. */
@@ -39,6 +43,8 @@ final class ThemeChangeRefused extends \RuntimeException
      * @param list<string> $list what to show with it: who uses the name or the theme, the problems, or the conflicts
      * @param ?ThemeReview $review the one that was to be confirmed, for {@see ThemeReviews::again()}, which
      *        is called once the lock on theme changes is released; null when there was none
+     * @param ?ContentLoss $loss only with {@see WOULD_HIDE}: what was found so far. It names content, so whoever
+     *        shows it asks first what may be read
      */
     public function __construct(
         public readonly string $reason,
@@ -46,6 +52,7 @@ final class ThemeChangeRefused extends \RuntimeException
         public readonly array $list = [],
         public readonly ?ThemeReview $review = null,
         ?\Throwable $previous = null,
+        public readonly ?ContentLoss $loss = null,
     ) {
         parent::__construct($message, 0, $previous);
     }

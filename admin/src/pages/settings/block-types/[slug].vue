@@ -194,6 +194,22 @@ async function onToggleActive() {
               </template>
 
               <div class="space-y-4">
+                <div
+                  v-if="blockType.theme"
+                  class="space-y-1 text-sm text-muted"
+                  data-test="block-type-theme"
+                >
+                  <p>
+                    From the theme “{{ blockType.theme.label }}”<template
+                      v-if="blockType.theme.changed_here"
+                      >&ensp;·&ensp;<span class="text-default">Changed here</span></template
+                    >
+                  </p>
+                  <p v-if="blockType.offered === false">
+                    The current theme cannot show this block, so Add block leaves it out. Blocks
+                    already on your pages still open.
+                  </p>
+                </div>
                 <UFormField
                   label="Slug"
                   description="Immutable — it names the blocks/{slug}.twig template"

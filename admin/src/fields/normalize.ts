@@ -14,6 +14,7 @@ export function toFieldDef(f: ContentTypeField): FieldDef {
     label: f.label ?? undefined,
     type: (f.type ?? 'string') as FieldDef['type'],
     required: f.required ?? undefined,
+    ...(f.default !== undefined ? { default: f.default } : {}),
     enum: f.enum ?? undefined,
     enumLabels: f.enum_labels ?? undefined,
     format: (f.format ?? undefined) as FieldDef['format'],

@@ -38,6 +38,9 @@ final class RawPdoWriteAudit implements StaticWriteAudit
         // The upgrade adoption: system tables only (flags, activation rows, its own record), on the
         // database provision is installing against.
         'core/src/Setup/CapabilityAdoption.php',
+        // The doctor's look for blocks the theme cannot show: only a statement timeout is set by hand; what is
+        // read goes through the builder, in one workspace at a time.
+        'core/src/Setup/Doctor/UndrawnBlocksCheck.php',
         // The update backup's size estimate: pg_database_size(current_database()) — no table read.
         'core/src/Updates/Console/UpdateBackupCommand.php',
         'packages/thallo-analytics/src/Query/AnalyticsQuery.php',
@@ -72,9 +75,17 @@ final class RawPdoWriteAudit implements StaticWriteAudit
         // The layout write locks: the same shape (type layouts spec §5.5); layout rows are written
         // through the builder under them.
         'core/src/Content/Layouts/LayoutWriteLock.php',
+        // The lock on live content: advisory locks and a pg_locks read only; what it covers is written
+        // through the builder.
+        'core/src/Content/Live/PgLiveContentLock.php',
         // The palette row's hold: getPDO() is an identity check only (is this still the connection the
         // row was taken on?); no statement runs through it, and the row is written through the builder.
         'core/src/Content/Palette/PaletteState.php',
+        // The palette fence: sets the isolation level of the transaction it opens, and touches no table.
+        'core/src/Content/Palette/PaletteFence.php',
+        // A theme's export: sets its transaction to one read-only snapshot, and touches no table; what it
+        // reads goes through the builder.
+        'core/src/Content/Export/ExportableContent.php',
         // The font library's blob lock: a row lock on the framework's (unowned) blobs table only.
         'core/src/Content/Fonts/FontLibrary.php',
         // Storefront-rendering slice 2, Tasks 8/10: PackSlugLifecycleAuthority/

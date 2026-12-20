@@ -39,8 +39,10 @@ Open **Settings › Payments**. With Payments on it shows **Default gateway** an
 provider's dashboard, and **Webhook secret**. Keys are stored encrypted and write-only: a stored
 key shows as `•••••••• (stored)` and can be replaced or cleared, never read back.
 
-Paste the **Webhook URL** into the provider's dashboard. A payment counts as paid only when the
-provider's webhook lands, never because the buyer came back from the payment page.
+Paste the **Webhook URL** into the provider's dashboard. For Paystack it is
+`https://your-site.example/payvia/webhooks/paystack`; for Stripe it ends in `/stripe`. A payment
+counts as paid only when the provider's webhook lands, never because the buyer came back from the
+payment page.
 
 [Sell products](18-commerce.md) covers checkout and payment links, and
 [charge for plans](19-subscriptions.md) covers a workspace buying a plan.

@@ -10,6 +10,179 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [1.0.0-beta.123] - 2026-12-20 — Developer Preview
+
+A theme can bring blocks and whole starter pages, and you can download your theme with the blocks
+and pages you made, to install on another site. New installs accept templates with `??` again, after
+Twig 3.32 refused them, and order emails get the header and footer of your other emails.
+
+### Added
+- **The theme upload review names what each starter page needs.** Under Starter pages, a page that
+  needs an extension, such as Commerce, says so, and says when that extension is off on your site:
+  the page then appears in the Templates library as soon as you switch the extension on, with no
+  new upload. The theme's other pages are offered either way.
+- **Download a theme with the blocks and pages you made.** On the Appearance page, the download of
+  the theme your site uses has a step called Blocks and pages. Tick pages and blocks, and the zip
+  holds them as the theme's own blocks and starter pages, with the templates your site draws them
+  with, edits from the Theme editor included (an edit the site no longer draws leaves the theme's
+  own file in its place). A review comes first and says what becomes of everything only your site
+  has: links to your other pages, products, menus and forms become placeholders to fill in, style
+  classes are written into each block's own style, and pictures go along as copies, which you can
+  leave out when the zip would be too large. An address of your site inside plain text is listed,
+  to check. The zip is exactly what
+  was reviewed: if anything changed since, nothing is downloaded and the review is made again. If a
+  file would still hold an id of your site, nothing is downloaded either, and the dialog names the
+  place. Choosing content needs the right to view content as well as the right to manage templates.
+  Nothing is written to the theme on the server, and with nothing ticked the zip is as before.
+- **A theme's starter pages are in the Templates library.** The pages a theme brings in its
+  `pages/` folder are listed after Thallo's and the extensions' pages, while the theme is in use.
+  Choosing one copies its pictures into your media library once, and inserts the page as an
+  ordinary edit: nothing is saved or published until you do it. Where uploads are switched off,
+  the page comes without its pictures, and the editor says so. Replacing or deleting the theme leaves
+  pages you made from it, and their pictures, as they are. A page that needs a feature you have
+  switched off appears when you switch it on.
+- **After choosing a starter page, the editor lists what is left to fill in.** A theme's page can
+  leave places for your own links, pictures, products and the like. The list shows each one and takes
+  you to its block and field, wherever you have moved the block since. Each is marked done once you
+  give it a value of your own. The list is not saved: it goes when you leave the page. A required field left empty
+  still stops the page from being published, and says which one. The library shows the theme's own
+  picture of each page, also when you edit a workspace other than the one the site's address
+  belongs to.
+- **The guide to making a theme shows how to bring blocks and starter pages.** A complete small
+  example of each file, the keys a field takes, what a later version may change and what it may
+  not, why a block needs a prefix, and why a field is never renamed. A block file that lists style
+  settings without saying where they go puts them on the block's outer element, as a block made in
+  the admin does, and the check holds the template to that. A block you made is shared with a
+  theme's block of the same name when their style settings are the same, in whatever order they
+  are listed. The configuration reference lists the limits for these files, and the command
+  reference `render:theme:blocks`.
+- **A new version of a theme updates its blocks and keeps what was entered.** Replace and Restore
+  previous now say, block by block, which blocks are new, which change and how, which fields the site
+  migrated away, and which published pages lack a field that is now required. A version whose block
+  does not fit the one the site has is refused with the block, the field and both ways out. Pages
+  are asked about before a version stops showing the blocks held in a field it drops.
+- **A theme's blocks are offered while the theme can show them.** After a switch to a theme that
+  has no template for a block the old theme brought, Add block leaves it out. Switching back, or
+  adding a template in the Theme editor, offers it again. Nothing is saved for this, and blocks
+  already on your pages still open. A block you made yourself is always offered. Settings › Block
+  types says which theme a block is from, and **Changed here** once you have edited it.
+- **Themes bring their blocks when they go live.** Choosing a theme saves its blocks with
+  your choice. Installing, replacing or restoring a live theme updates all active workspaces
+  that use it in one step. A conflict in any workspace stops the change for all of them.
+  The review names conflicting blocks and any inactive workspaces that will be skipped.
+- **A theme that goes live without a save brings its blocks too.** After a change of
+  `RENDER_THEME`, a deploy that changes a theme's files, or a workspace that is new or active
+  again, the theme's missing blocks are added by provision, by a task every five minutes, or when
+  Settings › Block types opens. `php glueful render:theme:blocks <name>` does it now, and
+  `--dry-run` shows what it would change. A block you deleted stays deleted, and a field a block
+  migration renamed stays renamed. A block that clashes with one you made changes nothing: a
+  warning stays at the top of every admin page for whoever can solve it, and the theme's card on
+  Appearance and the doctor name it.
+- **Theme changes can wait for their blocks.** Visitors keep seeing the old theme until the
+  database confirms the change. The doctor reports a missing confirmed version or a change
+  still waiting after 15 minutes. If a previous change cannot be checked, Appearance
+  explains why it could not save and leaves all settings unchanged. If you switch back to
+  an older release and change a theme, an earlier pending change cannot undo your choice.
+  A change still being saved keeps its files even if the process that started it stops.
+  Appearance offers Restore as soon as the first replacement goes live.
+- **Theme blocks keep their definitions** if an extension later uses the same names.
+  The doctor lists the clashes so you can resolve them. During an upgrade it still reports
+  published blocks the theme cannot show, even before the new tables are ready.
+- **See the blocks and starter pages a theme brings** before you install it. The upload review
+  names them and points out problems by file. A problem in these files keeps a zip from being
+  installed; a page that needs a switched-off extension does not. A theme you copied to the server stays live without the blocks and starter pages.
+  Its card and the doctor tell you when that happens. Appearance remembers the result for
+  each theme version and warns you if the check takes too long.
+- **Theme archives can carry block definitions and starter pages.** Upload and download keep
+  one JSON file per block in `blocks/` and per page in `pages/`. The default limits are
+  100 block files, 50 page files and 256 KiB per file. A block's starter content takes no
+  picture: only a starter page's pictures are copied in. Use absolute dates for block field
+  defaults in theme files. Thallo converts them to UTC.
+- **Required block fields can have a default.** In Settings → Block types, set a default for a
+  required text, number, date and time, yes or no, or choice field. An empty field uses that value
+  on the site and in the delivery API. Changing the default updates published pages without
+  rewriting their content. A value an author entered always wins. Icon and colour pickers show
+  the default too. Opening text on the canvas and leaving it unchanged keeps the default in use.
+  Dates are fixed when you save the default. Older block definitions with unsupported defaults
+  keep working and ignore those values. Defaults also apply to blocks inside other blocks and
+  to entries included by reference. The delivery API refreshes archives when either the term
+  or a listed entry uses a changed default.
+
+### Changed
+- **The review of a theme change lists what it does to blocks in a section of its own.** The API's
+  review answer has `blocks` in place of `block_conflicts` and `lacking`, and block notices and
+  conflicts are no longer in `notices`.
+- **A theme that would hide content asks first.** If the theme you choose does not show a block that your
+  site uses, Thallo now looks for that block in your pages, layouts, header and footer, in every language.
+  A block whose type was deleted counts too, if your pages still show it. The save is refused with the list of
+  what visitors would no longer see, and nothing of it is stored until you confirm that list. A draft that is
+  scheduled counts too; other drafts and saved sections are listed, and do not need confirming. If something is
+  published in the meantime, you are asked again. Your content itself is never changed, so choosing the old
+  theme again brings everything back. Choosing a theme that shows all your blocks works as before. Run the
+  migrations of this release first: until then a theme that would hide content is refused, and the message
+  names the command. It is refused too where your host gives the site only one database connection, and the
+  message says what to ask your host for. **If you have a script that switches themes over the API, it may now
+  be refused** with a 409 and the code `CONTENT_WOULD_DISAPPEAR`: go on with the search it names until
+  that is complete, then send the same settings again with its id as `hide_blocks`.
+- **Replacing a live theme asks before it hides content.** The same question now comes when you install,
+  replace, restore or duplicate a theme where visitors get it at once: if it does not show a block they see
+  now, nothing is changed until the whole list is confirmed. With workspaces on, the list has the places of
+  every workspace that uses the theme, and says which one each is in. A workspace that is not active asks for
+  nothing, and the review names it and the blocks it would lose. In a terminal, `render:theme:install`,
+  `render:theme:replace`, `render:theme:restore` and `render:theme:clone` print every place and ask about it
+  separately. **A script that does this needs the new option `--hide-blocks`** where content would be hidden;
+  `--yes` and `--live` do not stand in for it. Over the API the change is refused with a 409 and the same
+  code, and its confirmation takes `hide_blocks` too. An API key that belongs to one workspace is refused where
+  another workspace would lose content, because it cannot read it: use a key that belongs to no workspace, the
+  admin, or the command on the server. A theme that shows all your blocks is changed as before.
+  A site with very many places needs more memory for the list than PHP may allow. The change is then refused, and
+  the message says what to do.
+  The review also says when the version in use is gone from the server, so that it cannot be restored later.
+- **A block that the theme cannot show can still be edited.** It used to be missing from the Design view
+  without a word. The stage now has a box in its place that names it and says that the current theme cannot
+  show it. Select the box to edit the block's fields, to move it or to delete it. A block whose type was
+  deleted can only be deleted. Visitors never get the box: your pages are exactly what they were.
+- **`thallo:doctor` counts blocks that visitors should see and the theme cannot show.** The new row
+  `undrawn-blocks` looks at published pages, scheduled drafts, layouts, the header and the footer. It warns
+  with the number of places and the blocks, for each workspace, and says what to do. It looks for about 10
+  seconds, and says when that was not enough for all your content. The row is about content, so it never fails
+  the command, not even with `--strict`: no deploy stops because of it.
+- **The usage of a block type counts every place it is used.** Settings › Block types showed only drafts and
+  published pages. It now counts layouts, the header and footer, and saved sections too. A block type that
+  is used only in one of those can no longer be deleted, because that place would lose the block: take it
+  out there first. **If you have a script that reads the usage over the API,** its `total` counts those places
+  too, so it can be higher than before for the same content.
+- **`thallo:account:retire-account-link` also stops for layouts and saved sections.** They can hold the
+  block it removes, and it does not clean them. It now changes nothing there, and says what still uses it.
+
+### Fixed
+- Appearance can save a theme choice even when the previous or fallback theme has a damaged
+  record. A theme with saved blocks still requires the theme change lock.
+- When a theme's block conflicts with one in the current workspace, Appearance says
+  “This workspace” instead of showing an internal ID.
+- **A brand colour changed while Appearance is saving stays unsaved.** If you changed a brand colour again
+  before a slow save had finished, the page took the new colour for saved, and leaving the page lost it. It
+  now says that there is something left to save.
+- **The webhook URL in Settings › Payments is the right one.** It left out `/payvia`, so Paystack and
+  Stripe could not reach the site, and paid orders stayed on "pending payment". **If you take online
+  payments, copy the Webhook URL from Settings › Payments again and paste it into your provider's
+  dashboard**, in both test and live mode. It now ends in `/payvia/webhooks/paystack` or
+  `/payvia/webhooks/stripe`. For orders that were paid before this, send the payment event again from
+  the provider's dashboard, or check the payment there and mark the order paid.
+- **Templates with `??` are accepted again on a new install.** Twig 3.32, released on 19 December,
+  holds the left side of `??` in a new kind of node that Thallo's template check did not know. On a
+  site installed or updated since then, uploading a theme failed with "Something on this line is not
+  allowed in a template", even for a theme downloaded from another Thallo site, and a template edited
+  in the Theme editor that uses `??` stopped loading. Thallo now uses Twig 3.32 and accepts it.
+- **A page from the Templates library goes into a new, empty page.** On a page with no blocks yet,
+  every page in the library was greyed out with "That slot no longer exists". It now goes in as on a
+  page with blocks.
+- **Order emails have the header and footer of your other emails.** The order emails and the payment
+  request had neither, so they showed no logo. They now use the header, footer and button style from
+  Settings › Email, and the footer names your store. An email you edited in Commerce › Settings ›
+  Emails stays as you wrote it: reset it to get the new layout, or add `{{> header}}` and
+  `{{> footer}}` to it yourself. The logo is the one in `MAIL_LOGO_URL`.
+
 ## [1.0.0-beta.122] - 2026-12-14 — Developer Preview
 
 Upload a theme in the admin, replace it with a newer version, go back, download it or delete it.

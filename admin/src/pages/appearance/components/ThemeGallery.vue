@@ -151,6 +151,17 @@ function onKeydown(event: KeyboardEvent, index: number): void {
           <span v-if="card.tags.length" class="truncate text-[11px] text-dimmed">
             {{ card.tags.join(' · ') }}
           </span>
+          <span v-if="card.parts_warning" class="mt-1 text-xs text-warning wrap-anywhere">
+            {{ card.parts_warning }}
+          </span>
+          <span
+            v-for="conflict in card.block_conflicts ?? []"
+            :key="conflict"
+            class="mt-1 text-xs text-warning wrap-anywhere"
+            data-test="theme-block-conflict"
+          >
+            {{ conflict }}
+          </span>
           <span
             v-if="card.hidden_folder"
             class="mt-1 text-[11px] text-muted wrap-anywhere"

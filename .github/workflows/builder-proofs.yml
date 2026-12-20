@@ -10,7 +10,23 @@ on:
       - 'core/src/Content/**'
       - 'core/src/Http/Controllers/Region*'
       - 'scripts/build-builder-proof-fixtures'
+      - 'core/src/Http/Controllers/GeneralSettingsController.php'
+      - 'packages/thallo-contracts/src/Themes/**'
+      - 'packages/thallo-contracts/src/ThemeBlocks/**'
       - 'scripts/theme-upload-proof'
+      - 'scripts/theme-parts-proof'
+      - 'scripts/reset-test-db.php'
+      - 'skeleton/**'
+      - 'core/src/Setup/**'
+      - 'tests/Support/**'
+      - 'tests/Integration/Seo/Concerns/**'
+      - 'tests/Integration/ThemeBlocks/LiveContentWriters.php'
+      - 'tests/Integration/ThemeBlocks/LostBlocks.php'
+      - 'tests/Integration/ThemeBlocksLive/ChangesOfTheme.php'
+      - 'tests/Integration/ThemeChanges/ReviewedThemes.php'
+      - 'tests/Integration/ThemeChanges/ThemesApi.php'
+      - 'tests/Integration/Themes/InstalledThemes.php'
+      - 'tests/Integration/Themes/ThemeFolders.php'
       - 'tests/fixtures/composition/**'
       - '.github/workflows/builder-proofs.yml'
   pull_request:
@@ -22,7 +38,23 @@ on:
       - 'core/src/Content/**'
       - 'core/src/Http/Controllers/Region*'
       - 'scripts/build-builder-proof-fixtures'
+      - 'core/src/Http/Controllers/GeneralSettingsController.php'
+      - 'packages/thallo-contracts/src/Themes/**'
+      - 'packages/thallo-contracts/src/ThemeBlocks/**'
       - 'scripts/theme-upload-proof'
+      - 'scripts/theme-parts-proof'
+      - 'scripts/reset-test-db.php'
+      - 'skeleton/**'
+      - 'core/src/Setup/**'
+      - 'tests/Support/**'
+      - 'tests/Integration/Seo/Concerns/**'
+      - 'tests/Integration/ThemeBlocks/LiveContentWriters.php'
+      - 'tests/Integration/ThemeBlocks/LostBlocks.php'
+      - 'tests/Integration/ThemeBlocksLive/ChangesOfTheme.php'
+      - 'tests/Integration/ThemeChanges/ReviewedThemes.php'
+      - 'tests/Integration/ThemeChanges/ThemesApi.php'
+      - 'tests/Integration/Themes/InstalledThemes.php'
+      - 'tests/Integration/Themes/ThemeFolders.php'
       - 'tests/fixtures/composition/**'
       - '.github/workflows/builder-proofs.yml'
 
@@ -148,6 +180,8 @@ jobs:
 
       - name: Run the proofs
         working-directory: admin/e2e
+        # theme-parts-journey.spec.ts installs a second site from the packages, into app_b_test, which
+        # scripts/theme-parts-proof makes (the postgres user may).
         run: pnpm test
 
       - uses: actions/upload-artifact@v4

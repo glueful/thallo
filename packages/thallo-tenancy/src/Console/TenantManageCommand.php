@@ -39,7 +39,17 @@ final class TenantManageCommand extends BaseCommand
                     $admin->suspend($context, $this->required($input, 'uuid'));
                 }),
                 'reactivate' => $this->done(function () use ($admin, $input, $context): void {
-                    $admin->reactivate($context, $this->required($input, 'uuid'));
+                    $uuid = $this->required($input, 'uuid');
+                    $admin->reactivate($context, $uuid);
+                    // Active again: its theme brings its blocks. Never fails the command: it has reactivated.
+                    try {
+                        $repairs = \Thallo\Contracts\ThemeBlocks\ThemeBlockRepairs::class;
+                        if ($this->getContainer()->has($repairs)) {
+                            $this->getService($repairs)->forWorkspace($uuid);
+                        }
+                    } catch (\Throwable) {
+                        // the scheduled repair brings them
+                    }
                 }),
                 default => throw new \InvalidArgumentException('Unknown tenant action.'),
             };

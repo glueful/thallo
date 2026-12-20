@@ -197,6 +197,15 @@ use Thallo\Core\Content\Blocks\BlockMigrationGate;
 use Thallo\Core\Content\Blocks\BlockRestoreProjector;
 use Thallo\Core\Content\Blocks\EngineBlockEditableFieldResolver;
 use Thallo\Core\Content\Blocks\BlockTypeRepository;
+use Thallo\Contracts\ThemeBlocks\BlockDefaults;
+use Thallo\Contracts\ThemeBlocks\BlockRegistry;
+use Thallo\Core\Content\Blocks\Theme\EngineBlockRegistry;
+use Thallo\Core\Content\Blocks\Theme\ThemeBlockPlanner;
+use Thallo\Core\Content\Blocks\Theme\ThemeBlockRepository;
+use Thallo\Core\Content\Blocks\Theme\ThemeBlockWriter;
+use Thallo\Core\Content\Blocks\BlockDefaultResolver;
+use Thallo\Core\Content\Events\BlockTypeDefaultsChanged;
+use Thallo\Core\Content\Pipeline\Listeners\PurgeBlockDefaults;
 use Thallo\Core\Content\Blocks\BlockUsageScanner;
 use Thallo\Core\Content\Blocks\Migration\BlockBackfillRunner;
 use Thallo\Core\Content\Regions\EngineRegionReader;
@@ -721,6 +730,40 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
                 'shared' => true,
                 'autowire' => true,
             ],
+            ThemeBlockRepository::class => [
+                'class' => ThemeBlockRepository::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            // A theme's blocks for a workspace that has it live without a save (theme blocks spec, repair).
+            \Thallo\Contracts\ThemeBlocks\ThemeBlockRepairs::class => [
+                'factory' => [self::class, 'makeThemeBlockRepairs'],
+                'shared' => true,
+            ],
+            \Thallo\Core\Content\Blocks\Theme\ThemeBlocksScheduleStep::class => [
+                'factory' => [self::class, 'makeThemeBlocksScheduleStep'],
+                'shared' => true,
+            ],
+            ThemeBlockPlanner::class => [
+                'class' => ThemeBlockPlanner::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            ThemeBlockWriter::class => [
+                'class' => ThemeBlockWriter::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            BlockRegistry::class => [
+                'class' => EngineBlockRegistry::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            BlockDefaults::class => [
+                'class' => BlockDefaultResolver::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
             BlockTypeRepository::class => [
                 'class' => BlockTypeRepository::class,
                 'shared' => true,
@@ -751,6 +794,61 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
                 'shared' => true,
                 'autowire' => true,
             ],
+            \Thallo\Core\Content\Blocks\Loss\BlockPlaceSearch::class => [
+                'class' => \Thallo\Core\Content\Blocks\Loss\BlockPlaceSearch::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            \Thallo\Core\Content\Blocks\Loss\SearchRepository::class => [
+                'class' => \Thallo\Core\Content\Blocks\Loss\SearchRepository::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            \Thallo\Core\Content\Blocks\Loss\LossWorkspaces::class => [
+                'class' => \Thallo\Core\Content\Blocks\Loss\LossWorkspaces::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            \Thallo\Core\Setup\Doctor\UndrawnBlocksCheck::class => [
+                'class' => \Thallo\Core\Setup\Doctor\UndrawnBlocksCheck::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            \Thallo\Contracts\Themes\ContentLossSearch::class => [
+                'class' => \Thallo\Core\Content\Blocks\Loss\DbContentLossSearch::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            \Thallo\Contracts\ThemeBlocks\ContentExport::class => [
+                'class' => \Thallo\Core\Content\Export\ExportableContent::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            \Thallo\Core\Content\Export\WorkspaceIds::class => [
+                'class' => \Thallo\Core\Content\Export\WorkspaceIds::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            \Thallo\Core\Content\Export\PagePortability::class => [
+                'class' => \Thallo\Core\Content\Export\PagePortability::class,
+                'shared' => false,
+                'autowire' => true,
+            ],
+            \Thallo\Core\Content\Export\WorkspaceHosts::class => [
+                'class' => \Thallo\Core\Content\Export\WorkspaceHosts::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            \Thallo\Contracts\Themes\ContentLossTitles::class => [
+                'class' => \Thallo\Core\Content\Blocks\Loss\DbContentLossTitles::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            \Thallo\Core\Content\Http\Controllers\ContentLossController::class => [
+                'class' => \Thallo\Core\Content\Http\Controllers\ContentLossController::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
             \Thallo\Core\Content\Blocks\BlockFactory::class => [
                 'class' => \Thallo\Core\Content\Blocks\BlockFactory::class,
                 'shared' => true,
@@ -758,6 +856,18 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
             ],
             \Thallo\Core\Content\Patterns\PatternLibrary::class => [
                 'class' => \Thallo\Core\Content\Patterns\PatternLibrary::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            // A theme's starter pages (theme blocks and pages design, Starter pages): those of the theme in
+            // effect, when the render pack says which that is.
+            \Thallo\Core\Content\Patterns\ThemePages::class => [
+                'class' => \Thallo\Core\Content\Patterns\ThemePages::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            \Thallo\Core\Content\Patterns\StarterPageInserter::class => [
+                'class' => \Thallo\Core\Content\Patterns\StarterPageInserter::class,
                 'shared' => true,
                 'autowire' => true,
             ],
@@ -1330,6 +1440,11 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
                 'shared' => true,
                 'autowire' => true,
             ],
+            PurgeBlockDefaults::class => [
+                'class' => PurgeBlockDefaults::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
             InvalidateCacheTagsListener::class => [
                 'class' => InvalidateCacheTagsListener::class,
                 'shared' => true,
@@ -1419,6 +1534,11 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
             ],
             BlockEditableFieldResolver::class => [
                 'class' => EngineBlockEditableFieldResolver::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            \Thallo\Contracts\Content\BlockTypeLabels::class => [
+                'class' => \Thallo\Core\Content\Blocks\DbBlockTypeLabels::class,
                 'shared' => true,
                 'autowire' => true,
             ],
@@ -1593,19 +1713,21 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
     ): \Thallo\Core\Content\Style\Conversion\SettingsConversion {
         $db = $container->get(Connection::class);
         $types = $container->get(\Thallo\Core\Content\Blocks\Sources\BlockContentTypes::class);
+        $live = $container->get(\Thallo\Contracts\Content\LiveContentLock::class);
         return new \Thallo\Core\Content\Style\Conversion\SettingsConversion(
             // The shared sources, and the trashed entries' drafts and publications, which only the
             // conversion reads (every other walker leaves the trash alone).
             new \Thallo\Core\Content\Blocks\Sources\BlockDocumentSources(
                 ...$container->get(\Thallo\Core\Content\Blocks\Sources\BlockDocumentSources::class)->all(),
                 ...[
-                    new \Thallo\Core\Content\Blocks\Sources\EntryDraftsSource($db, $types, true),
+                    new \Thallo\Core\Content\Blocks\Sources\EntryDraftsSource($db, $types, true, $live),
                     new \Thallo\Core\Content\Blocks\Sources\PublishedEntriesSource(
                         $db,
                         $types,
                         $container->get(\Thallo\Core\Content\Repositories\VersionRepository::class),
                         $container->get(\Thallo\Core\Content\Repositories\ReferenceProjectionRepository::class),
                         true,
+                        $live,
                     ),
                 ],
             ),
@@ -1672,6 +1794,7 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
             $container->get(\Thallo\Core\Content\Palette\PaletteFence::class),
             $container->get(\Thallo\Core\Content\Palette\PaletteState::class),
             $container->get(\Thallo\Core\Content\Palette\PaletteNormalizer::class),
+            $container->get(\Thallo\Contracts\Content\LiveContentLock::class),
         );
     }
 
@@ -1779,6 +1902,55 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
         );
     }
 
+    /**
+     * Never throws: without the render pack, or with a service it needs that cannot be built here, the repair
+     * does nothing, so it never fails the block list, a new workspace or provision.
+     */
+    public static function makeThemeBlockRepairs(
+        ContainerInterface $container,
+    ): \Thallo\Contracts\ThemeBlocks\ThemeBlockRepairs {
+        $rendered = [
+            \Thallo\Contracts\Themes\ThemeActivationCheck::class,
+            \Thallo\Contracts\ThemeBlocks\ThemeBlocksOfChoice::class,
+            \Thallo\Contracts\Themes\ThemeChangeLock::class,
+            \Thallo\Contracts\Themes\UndrawnBlocks::class,
+        ];
+        foreach ($rendered as $id) {
+            if (!$container->has($id)) {
+                return new \Thallo\Core\Content\Blocks\Theme\NoThemeBlockRepairs();
+            }
+        }
+        $runner = \Glueful\Extensions\Contracts\Tenancy\TenantContextRunner::class;
+        try {
+            return new \Thallo\Core\Content\Blocks\Theme\ThemeBlockRepair(
+                $container->get(\Glueful\Bootstrap\ApplicationContext::class),
+                $container->get(\Thallo\Core\Settings\SettingsStore::class),
+                $container->get(\Thallo\Contracts\Themes\ThemeActivationCheck::class),
+                $container->get(\Thallo\Contracts\ThemeBlocks\ThemeBlocksOfChoice::class),
+                $container->get(\Thallo\Contracts\Themes\ThemeChangeLock::class),
+                $container->get(\Glueful\Database\Connection::class),
+                $container->get(\Thallo\Core\Content\Blocks\BlockTypeRepository::class),
+                $container->get(\Thallo\Core\Content\Blocks\Migration\BlockMigrationRepository::class),
+                $container->get(\Thallo\Tenancy\Cache\TenantCacheSegment::class),
+                $container->get(\Glueful\Cache\CacheStore::class),
+                $container->get(\Thallo\Contracts\Themes\UndrawnBlocks::class),
+                $container->has($runner) ? $container->get($runner) : null,
+            );
+        } catch (\Throwable $e) {
+            return new \Thallo\Core\Content\Blocks\Theme\NoThemeBlockRepairs(
+                "A theme's blocks cannot be repaired here: " . $e->getMessage(),
+            );
+        }
+    }
+
+    public static function makeThemeBlocksScheduleStep(
+        ContainerInterface $container,
+    ): \Thallo\Core\Content\Blocks\Theme\ThemeBlocksScheduleStep {
+        return new \Thallo\Core\Content\Blocks\Theme\ThemeBlocksScheduleStep(
+            $container->get(\Glueful\Bootstrap\ApplicationContext::class),
+        );
+    }
+
     public static function makeFontLibraryReader(
         ContainerInterface $container,
     ): \Thallo\Contracts\Fonts\FontLibraryReader {
@@ -1865,6 +2037,7 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
             $container->has(\Thallo\Contracts\Tenancy\WriteBarrier::class)
                 ? $container->get(\Thallo\Contracts\Tenancy\WriteBarrier::class)
                 : null,
+            $container->get(\Thallo\Contracts\Content\LiveContentLock::class),
         );
     }
 
@@ -2293,6 +2466,11 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
             \Thallo\Core\Content\Fonts\FontLibraryUpgradeStep::class => [
                 'factory' => [self::class, 'makeFontLibraryUpgradeStep'],
                 'shared' => true,
+            ],
+            \Thallo\Contracts\Content\LiveContentLock::class => [
+                'class' => \Thallo\Core\Content\Live\PgLiveContentLock::class,
+                'shared' => true,
+                'arguments' => ['@' . Connection::class],
             ],
             \Thallo\Core\Content\Layouts\LayoutWriteLock::class => [
                 'class' => \Thallo\Core\Content\Layouts\LayoutWriteLock::class,
@@ -3698,6 +3876,7 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
             // The palette fence (custom palette spec §4.3): publish and rollback normalise under it.
             $c->get(\Thallo\Core\Content\Palette\PaletteFence::class),
             $c->get(\Thallo\Core\Content\Palette\PaletteNormalizer::class),
+            $c->get(\Thallo\Contracts\Content\LiveContentLock::class),
         );
     }
 
@@ -4013,6 +4192,7 @@ final class CoreServiceProvider extends ServiceProvider implements \Thallo\Contr
                 DispatchWebhookListener::class,
                 PurgeCdnListener::class,
             ],
+            BlockTypeDefaultsChanged::class => [PurgeBlockDefaults::class],
             ModelUpdated::class => [
                 InvalidateCacheTagsListener::class,
                 DispatchWebhookListener::class,

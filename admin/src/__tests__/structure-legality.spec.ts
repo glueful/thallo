@@ -262,6 +262,30 @@ describe('checkInsertSequence', () => {
     )
     expect(verdict.ok ? '' : verdict.reason).toBe('no-slot')
   })
+
+  it('takes a page field that holds nothing yet as an empty list', () => {
+    // A new page's draft has no fields at all: a whole page of the Templates library goes into its
+    // first blocks field, and the second block into the first one, as on a page with blocks.
+    const doc = { fields: {} }
+    const verdict = checkInsertSequence(
+      doc,
+      [
+        { position: { parent: null, slot: 'body', index: 0 }, block: container('c1') },
+        { position: { parent: 'c1', slot: 'content', index: 0 }, block: heading('h') },
+        { position: { parent: null, slot: 'body', index: 1 }, block: heading('h2') },
+      ],
+      ctx,
+    )
+    expect(verdict).toEqual({ ok: true })
+    const made = insertCandidate(doc, { parent: null, slot: 'body', index: 0 }, heading('h'), ctx)
+    expect(made?.fields.body).toEqual([heading('h')])
+    // A field the page does not have is still nowhere.
+    const elsewhere = { position: { parent: null, slot: 'sidebar', index: 0 }, block: heading('h') }
+    expect(checkInsertSequence(doc, [elsewhere], ctx)).toMatchObject({
+      ok: false,
+      reason: 'no-slot',
+    })
+  })
 })
 
 describe('legality messages', () => {

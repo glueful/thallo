@@ -12,8 +12,15 @@ export function useNotify() {
     toast.add({ title, description, color: 'success', icon: 'i-lucide-circle-check' })
   }
 
-  function warning(title: string, description?: string) {
-    toast.add({ title, description, color: 'warning', icon: 'i-lucide-triangle-alert' })
+  /** @param how `stays`: until it is closed, for what nobody would learn of in another way */
+  function warning(title: string, description?: string, how: { stays?: boolean } = {}) {
+    toast.add({
+      title,
+      description,
+      color: 'warning',
+      icon: 'i-lucide-triangle-alert',
+      ...(how.stays ? { duration: 0 } : {}),
+    })
   }
 
   function error(err: unknown, title = 'Something went wrong') {

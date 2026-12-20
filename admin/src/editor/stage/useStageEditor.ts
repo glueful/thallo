@@ -50,7 +50,21 @@ import {
   type Legality,
   type LegalityContext,
 } from '@/editor/structure/legality'
-import { instantiate, isPatternKey, patternSlug, previewIds, usePatterns } from '@/queries/patterns'
+import {
+  insertStarterPage,
+  instantiate,
+  isPatternKey,
+  patternSlug,
+  previewIds,
+  usePatterns,
+} from '@/queries/patterns'
+import { allocateIds } from '@/queries/blockFactory'
+import {
+  findBlockById,
+  isDone,
+  placeholderTargets,
+  type PlaceholderTarget,
+} from '@/editor/starter/placeholders'
 import {
   EMPTY_SELECTION,
   extend,
@@ -982,6 +996,8 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
   const insertTarget = ref<InsertTarget | null>(null)
   const targetStale = ref(false)
   let insertAttempt = 0
+  // Bumped when another page or language opens in this view (leaveDocument).
+  let documentGeneration = 0
   const paletteTypes = computed(() =>
     visibleTypes(
       allBlockTypes.value ?? [],
@@ -1159,14 +1175,47 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
   async function insertPage(slug: string): Promise<void> {
     const intent = effectiveTarget()
     if (!intent) return
-    insertAttempt++
+    const attempt = ++insertAttempt
+    const opened = documentGeneration
+    const pattern = patternBySlug(slug)
+    // A starter page of the theme is asked for: the server copies its pictures into the media
+    // library first. A copy that fails inserts nothing, and says why.
+    let starter: Awaited<ReturnType<typeof insertStarterPage>> | null = null
+    if (pattern?.insert === true) {
+      // Copying pictures can take seconds: the card shows it is under way.
+      pageInserting.value = slug
+      try {
+        starter = await insertStarterPage(slug)
+      } catch (err) {
+        // A failure of a request the author has since moved on from is not theirs to read.
+        if (attempt === insertAttempt) notifyError(err, 'Couldn’t insert the page')
+        return
+      } finally {
+        if (pageInserting.value === slug) pageInserting.value = null
+      }
+      // The author chose somewhere else meanwhile: no substitute, but said, not silently dropped.
+      if (attempt !== insertAttempt) {
+        warning(
+          'The page was not inserted',
+          opened !== documentGeneration
+            ? 'You opened another page or language while it was being prepared. Choose it again there: its pictures are already in your media library.'
+            : 'The selection changed while it was being prepared. Choose it again: its pictures are already in your media library.',
+        )
+        return
+      }
+    }
     const at = resolveTarget(intent, currentDoc(), legalityContext(), historySequence.value)
     if (!at) {
       insertTarget.value = null
       targetStale.value = true
       return
     }
-    const inserts = pageInserts(slug, at.position)
+    const inserts = starter
+      ? starter.blocks.map((block, k) => ({
+          position: { ...at.position, index: at.position.index + k },
+          block: allocateIds(block),
+        }))
+      : pageInserts(slug, at.position)
     if (inserts.length === 0) return
     const verdict = checkInsertSequence(currentDoc(), inserts, legalityContext())
     if (!verdict.ok) {
@@ -1192,6 +1241,67 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
     fieldEditorRef.value?.selectBlockById(first.id)
     ringSelection()
     revealAfterPaint = first.id
+    if (starter) {
+      // A second page adds its own: the first page's unfilled placeholders stay listed.
+      placeholderList.value = [
+        ...placeholderList.value,
+        ...placeholderTargets(
+          inserts.map((i) => i.block),
+          starter.placeholders,
+        ),
+      ]
+      if (starter.without_pictures)
+        warning(
+          'Inserted without its pictures',
+          'You may not upload files here, so the page’s pictures were left out.',
+        )
+    }
+  }
+
+  // ── A starter page's placeholders: listed after it is inserted, each taking the author to its
+  // block and field, marked done once it has a value of the author's. Held here only — they go when
+  // the page is left, and one whose block was taken out (an undo, a delete) leaves the list.
+  const placeholderList = ref<PlaceholderTarget[]>([])
+  /** The starter page being asked for, while its pictures are copied. */
+  const pageInserting = ref<string | null>(null)
+  /** The field to take the author to: one visit, cleared once the selection moves off its block. */
+  const placeholderFocus = ref<{ block: string; field: string; n: number } | null>(null)
+  let focusCount = 0
+  watch(selected, (id) => {
+    if (placeholderFocus.value !== null && id !== placeholderFocus.value.block)
+      placeholderFocus.value = null
+  })
+  const placeholders = computed(() => {
+    const doc = fields.value as Record<string, unknown>
+    return placeholderList.value.flatMap((target) => {
+      const block = findBlockById(doc, target.block)
+      return block ? [{ ...target, done: isDone(block, target) }] : []
+    })
+  })
+  function goToPlaceholder(key: string): void {
+    const target = placeholderList.value.find((p) => p.key === key)
+    if (!target || !findBlockById(fields.value as Record<string, unknown>, target.block)) return
+    selectOne(target.block)
+    fieldEditorRef.value?.selectBlockById(target.block)
+    ringSelection()
+    inspectorTab.value = 'block'
+    bridge.scrollTo(target.block)
+    // One that points into the block's settings goes to the block only.
+    placeholderFocus.value =
+      target.field === null ? null : { block: target.block, field: target.field, n: ++focusCount }
+  }
+  function dismissPlaceholders(): void {
+    placeholderList.value = []
+    placeholderFocus.value = null
+  }
+  /**
+   * Another page or language is open: what was left to fill in belonged to the last one, and a page
+   * still being prepared for it never lands in this one.
+   */
+  function leaveDocument(): void {
+    documentGeneration++
+    insertAttempt++
+    dismissPlaceholders()
   }
   /**
    * A template (the header's or footer's whole): every block in the root list removed and the
@@ -1412,7 +1522,10 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
    * both paths use: prose rich field -> 'rich'; schema string -> 'string';
    * schema plain text -> 'text'; everything else -> null (deny).
    */
-  function editableKindOf(id: string, field: string): EditKind | null {
+  function editableFieldOf(
+    id: string,
+    field: string,
+  ): { kind: EditKind; inherited?: boolean } | null {
     const slug = fieldEditorRef.value?.blockTypeOfBlock(id)
     const blockType = slug ? allBlockTypes.value?.find((t) => t.slug === slug) : undefined
     if (!blockType) return null
@@ -1421,11 +1534,15 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
     const type = schemaField.type
     const format = (schemaField as { format?: string }).format
     if (type === 'text' && format === 'rich') {
-      return proseRichFieldName(blockType) === field ? 'rich' : null
+      return proseRichFieldName(blockType) === field ? { kind: 'rich' } : null
     }
-    if (type === 'string') return 'string'
-    if (type === 'text') return 'text'
-    return null
+    if (type !== 'string' && type !== 'text') return null
+    if (schemaField.default === undefined) return { kind: type }
+    const value = fieldEditorRef.value?.blockById(id)?.data[field]
+    return {
+      kind: type,
+      inherited: value == null || value === '' || (Array.isArray(value) && !value.length),
+    }
   }
 
   /** The block whose text is being edited on the stage, or null: one text has one owner at a time. */
@@ -1433,13 +1550,14 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
 
   /** Grants an edit when the field is editable now; false when it is not (or not known yet). */
   function grantEdit(id: string, field: string): boolean {
-    const kind = editableKindOf(id, field)
-    if (kind === null) return false
+    const edit = editableFieldOf(id, field)
+    if (!edit) return false
     // The stage takes over from the panel, and nothing has to be handed across: the panel's editor
     // writes every change as it is made, so there is nothing to flush, and the double-click that asked
     // for this moved the browser's focus into the stage, so the panel no longer holds a caret. The
     // panel goes read-only when the session starts (edit-start) and writable again when it ends.
-    bridge.editGrant(id, field, kind)
+    if (edit.inherited) bridge.editGrant(id, field, edit.kind, true)
+    else bridge.editGrant(id, field, edit.kind)
     return true
   }
 
@@ -1478,8 +1596,8 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
   bridge.onTextChanged((id, field, payload) => {
     // Re-validate (v3 pin, matrix-shaped): edit messages are requests, not
     // authority — the payload key must match the re-derived kind.
-    const kind = editableKindOf(id, field)
-    if (kind === null) return
+    const kind = editableFieldOf(id, field)?.kind
+    if (!kind) return
     if (kind === 'rich' && typeof payload.html === 'string') {
       fieldEditorRef.value?.patchBlockDataById(id, field, payload.html)
     } else if (kind !== 'rich' && typeof payload.text === 'string') {
@@ -2486,6 +2604,13 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
   )
 
   return {
+    // a starter page's placeholders
+    placeholders,
+    placeholderFocus,
+    pageInserting,
+    goToPlaceholder,
+    dismissPlaceholders,
+    leaveDocument,
     // the document and history
     fields,
     historyState,

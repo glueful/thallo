@@ -4,8 +4,13 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Setup\Console;
 
+use Thallo\Contracts\ThemeBlocks\ThemeBlockRepairs;
+use Thallo\Contracts\Capability\CapabilityRegistry;
+use Thallo\Contracts\ThemeBlocks\ThemePartsStatus;
+use Thallo\Contracts\Themes\ThemeVersionConfirmation;
 use Thallo\Core\Setup\Doctor\Check;
 use Thallo\Core\Setup\Doctor\Doctor;
+use Thallo\Core\Setup\Doctor\UndrawnBlocksCheck;
 use Thallo\Core\Settings\GeneralSettings;
 use Thallo\Core\Settings\SettingsStore;
 use Thallo\Core\Setup\PgsqlDatabaseConfigFactory;
@@ -36,7 +41,7 @@ final class DoctorCommand extends BaseCommand
             'strict',
             null,
             InputOption::VALUE_NONE,
-            'Treat warnings (e.g. absent security keys) as failures',
+            'Treat warnings (e.g. absent security keys) as failures, except undrawn-blocks, which is about content',
         );
     }
 
@@ -58,6 +63,7 @@ final class DoctorCommand extends BaseCommand
         // The Appearance page's theme wins over RENDER_THEME at runtime, so check that one when
         // the database can say what it is.
         if ($reachability?->status === Check::OK) {
+            $container = $this->getContext()->getContainer();
             $doctor = new Doctor(
                 $basePath,
                 PHP_VERSION,
@@ -65,6 +71,11 @@ final class DoctorCommand extends BaseCommand
                 storedTheme: $this->storedTheme(),
                 environment: $environment,
                 workspaceThemes: $this->workspaceThemes(),
+                confirmations: self::optional($container, ThemeVersionConfirmation::class),
+                parts: self::optional($container, ThemePartsStatus::class),
+                themeBlockRepairs: $container->has(ThemeBlockRepairs::class)
+                    ? static fn (): array => $container->get(ThemeBlockRepairs::class)->statusEverywhere()
+                    : null,
             );
         }
 
@@ -76,6 +87,10 @@ final class DoctorCommand extends BaseCommand
         if ($workspaces !== null) {
             $checks[] = $workspaces;
         }
+        $blocks = $reachability?->status === Check::OK ? $this->blocksCheck() : null;
+        if ($blocks !== null) {
+            $checks[] = $blocks;
+        }
         $declarations = $this->capabilityDeclarationsCheck();
         if ($declarations !== null) {
             $checks[] = $declarations;
@@ -85,10 +100,9 @@ final class DoctorCommand extends BaseCommand
         $failed = false;
         foreach ($checks as $check) {
             $rows[] = [$this->badge($check->status), $check->name, $check->message];
-            // A FAIL always fails; under --strict a WARN (e.g. missing keys) fails too.
-            $failed = $failed
-                || $check->status === Check::FAIL
-                || ($strict && $check->status === Check::WARN);
+            // A FAIL always fails; under --strict a WARN (e.g. missing keys) fails too, unless it is about
+            // the content.
+            $failed = $failed || $check->fails($strict);
         }
         $this->table(['', 'Check', 'Detail'], $rows);
 
@@ -105,6 +119,24 @@ final class DoctorCommand extends BaseCommand
      * The raw stored theme row, empty when there is none. Null when no one theme can be named:
      * before migrations run, when settings cannot be read, or when each workspace has its own.
      */
+    /**
+     * A service the doctor can do without. One that cannot be built here, as on a fresh install
+     * without an encryption key, leaves its rows out: the doctor reports what is wrong, it never
+     * dies of it.
+     *
+     * @template T of object
+     * @param class-string<T> $id
+     * @return ?T
+     */
+    private static function optional(\Psr\Container\ContainerInterface $container, string $id): ?object
+    {
+        try {
+            return $container->has($id) ? $container->get($id) : null;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
     private function storedTheme(): ?string
     {
         try {
@@ -176,6 +208,25 @@ final class DoctorCommand extends BaseCommand
 
         return Check::warn('workspaces', 'Turning workspaces ' . ($off ? 'off' : 'on') . ' is not finished. '
             . $readOnly . 'Run php glueful thallo:tenancy:' . ($off ? 'disable' : 'enable') . '.');
+    }
+
+    /**
+     * Blocks that visitors should see and the theme cannot show. Null before the migrations, and where Thallo
+     * renders no pages.
+     */
+    private function blocksCheck(): ?Check
+    {
+        try {
+            return $this->getService(CapabilityRegistry::class)->isEnabled('thallo.render')
+                ? $this->getService(UndrawnBlocksCheck::class)->run()
+                : null;
+        } catch (\Throwable $e) {
+            $isBeforeSetup = $e instanceof \PDOException && ($e->errorInfo[0] ?? null) === '42P01';
+            return $isBeforeSetup ? null : Check::warnOfContent(
+                'undrawn-blocks',
+                'Could not look for blocks that the theme cannot show: ' . $e->getMessage(),
+            );
+        }
     }
 
     private function badge(string $status): string

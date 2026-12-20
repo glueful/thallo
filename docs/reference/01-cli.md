@@ -98,12 +98,15 @@ Check that this host can run a Thallo instance: PHP, extensions, paths, database
 
 | Option | What it does |
 |---|---|
-| `--strict` | Treat warnings (e.g. absent security keys) as failures |
+| `--strict` | Treat warnings (e.g. absent security keys) as failures, except `undrawn-blocks`, which is about content |
 
 One row per check, each OK, WARN or FAIL. Any FAIL fails the command. The `schedule` row warns when
 `config/schedule.php` is missing a job Thallo runs on (`schedules_run`, `render_availability_purge`,
 `search_reconcile`, `search_reconcile_full`): the file is your own copy, so a job a release adds runs
-only once you list it. `thallo:provision` repeats the warning when it finishes.
+only once you list it. `thallo:provision` repeats the warning when it finishes. The `undrawn-blocks` row
+warns when content that visitors see, or will see when a scheduled draft is published, has blocks that the
+theme cannot show. It is about content, which can change at any time, so it never fails the command, not
+even with `--strict`. It is absent where Thallo does not render the site.
 
 ```bash
 $ php glueful thallo:doctor --strict
@@ -877,6 +880,7 @@ workspace or `RENDER_THEME` already uses the name, the copy would be live at onc
 |---|---|
 | `--from=FROM` | Source theme to copy [default: `"default"`] |
 | `--live` | Allow a name that is in use: the theme is live there at once |
+| `--hide-blocks` | Allow it where visitors lose content, because the theme does not show a block that they see now. Every place is printed first, with its title |
 | `--yes` | Do not ask |
 
 ```bash
@@ -901,9 +905,16 @@ installed.
 |---|---|
 | `--name=NAME` | The name to install it under, in place of the one in its `theme.json` |
 | `--live` | Allow a name that is in use: the theme is live there at once |
+| `--hide-blocks` | Allow it where visitors lose content, because the theme does not show a block that they see now. Every place is printed first, with its title |
 | `--yes` | Do not ask. Without a terminal to ask in, nothing is installed unless you add it |
 
 `--yes` does not stand in for `--live`: a name that is in use takes `--live` as well.
+
+Where the theme does not show a block that your content uses, the command looks through all of it, however
+long that takes, and prints every place. If visitors would lose any of them, it asks about that separately.
+In a script that takes `--hide-blocks`, and `--yes` does not stand in for it: without it nothing is changed,
+and the command says how many places there are. With workspaces on, the places and titles of **every**
+workspace that uses the theme are printed, since whoever can run commands on the server can read all of it.
 
 ```bash
 $ php glueful render:theme:install my-theme.zip --name=my-theme
@@ -929,9 +940,11 @@ nothing was changed.
 | Option | What it does |
 |---|---|
 | `--live` | Allow it where the theme is live: visitors get the new version at once |
+| `--hide-blocks` | Allow it where visitors lose content, because the theme does not show a block that they see now. Every place is printed first, with its title |
 | `--yes` | Do not ask. Without a terminal to ask in, nothing is changed unless you add it |
 
-`--yes` does not stand in for `--live`.
+`--yes` does not stand in for `--live`, nor for `--hide-blocks`, which is explained at
+[`render:theme:install`](#renderthemeinstall).
 
 ```bash
 $ php glueful render:theme:replace my-theme my-theme-2.zip
@@ -950,6 +963,7 @@ nothing was changed.
 | Option | What it does |
 |---|---|
 | `--live` | Allow it where the theme is live: visitors get the previous version at once |
+| `--hide-blocks` | Allow it where visitors lose content, because the theme does not show a block that they see now. Every place is printed first, with its title |
 | `--yes` | Do not ask. Without a terminal to ask in, nothing is changed unless you add it |
 
 ```bash
@@ -997,6 +1011,32 @@ $ php glueful render:theme:check my-theme.zip
 A zip is unpacked in the system's temporary folder, and removed again when the command ends.
 
 [Check the theme](../guides/13-make-a-theme.md#check-the-theme) explains what it looks for.
+
+### render:theme:blocks
+
+Bring the blocks a live theme brings to every active workspace that has it live, as the scheduled task
+`theme_blocks` does every five minutes. **Writes**, unless you add `--dry-run`. In each workspace it is all
+or nothing: a block that clashes with one the site made changes nothing there, and the command names both.
+It exits 1 for a clash, for a workspace it could not repair, while another change of theme runs, and while a
+block migration of one of the theme's blocks runs or has failed. Where no active workspace has the theme live,
+it says so and exits 0.
+
+| Argument | What it is |
+|---|---|
+| `name` | The theme |
+
+| Option | What it does |
+|---|---|
+| `--dry-run` | Say what would be added and changed, and change nothing |
+| `--restore-deleted` | Bring back the theme's blocks that the site deleted |
+
+```bash
+$ php glueful render:theme:blocks my-shop --dry-run
+$ php glueful render:theme:blocks my-shop
+```
+
+[Bring blocks and starter pages](../guides/13-make-a-theme.md#bring-blocks-and-starter-pages) says what a
+theme's blocks are.
 
 ### thallo:forms:prune
 

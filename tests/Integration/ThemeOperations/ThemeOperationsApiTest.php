@@ -53,7 +53,7 @@ final class ThemeOperationsApiTest extends AppTestCase
 
         $body += ['trust' => true];
         $done = $this->said(200, $this->ada, 'POST', "/themes/{$name}/replace", $body);
-        self::assertSame(['theme', 'themes'], array_keys($done));
+        self::assertSame(['theme', 'themes', 'notice'], array_keys($done));
         self::assertSame($name, $done['theme']);
         self::assertContains($name, $done['themes']);
         self::assertSame('new', $this->homeOf($name));

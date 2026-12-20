@@ -137,7 +137,45 @@ $cases = [
     'footer-border-left' => ['block' => 'footer', 'settings' => ['style' => [
         'border' => ['width' => $choice('thick'), 'style' => $choice('solid'), 'sides' => $choice('left')],
     ]], 'classes' => []],
+    // A theme's zip holds no style class (theme blocks spec, Part 2): each is written into the block, one after
+    // the other in their order. The twin made so must look the same at every width.
+    'classes-made-portable' => ['block' => 'heading', 'portable' => true, 'settings' => ['classes' => ['a', 'b'],
+        'style' => ['spacing' => ['padding' => [
+            'top' => ['md' => $reset], 'bottom' => ['base' => $token('spacing.sm')],
+        ]]]],
+        'classes' => [
+            ['id' => 'a', 'style' => ['spacing' => ['padding' => [
+                'top' => ['base' => $token('spacing.lg'), 'lg' => $token('spacing.xl')],
+                'bottom' => ['md' => $token('spacing.xl')],
+            ]], 'colors' => ['text' => $token('color.accent')]]],
+            ['id' => 'b', 'style' => ['spacing' => ['padding' => [
+                'top' => ['base' => $token('spacing.sm')], 'bottom' => ['lg' => $token('spacing.lg')],
+            ]]]],
+        ]],
+    // The same for a block with two styled elements: what lands on the button's own control.
+    'classes-made-portable-button' => ['block' => 'button', 'portable' => true, 'settings' => [
+        'classes' => ['a', 'b'],
+        'style' => ['spacing' => ['padding' => ['top' => ['md' => $token('spacing.sm')]]]],
+    ], 'classes' => [
+        ['id' => 'a', 'style' => ['radius' => $token('radius.full'), 'colors' => ['surface' => $token('color.accent')],
+            'spacing' => ['padding' => ['top' => ['base' => $token('spacing.lg')]]]]],
+        ['id' => 'b', 'style' => ['radius' => $token('radius.none')]],
+    ]],
 ];
+$caps = [];
+foreach (StarterBlockTypes::definitions() as $definition) {
+    $caps[$definition['slug']] = \Thallo\Contracts\Style\StyleCapabilities::fromDeclaration(
+        $definition['style_capabilities'],
+    );
+}
+/** The case as a theme's zip has it: its classes written into its own style (PagePortability). */
+$portable = static fn (array $case): array => ['block' => $case['block'], 'classes' => [], 'settings' => [
+    'style' => \Thallo\Core\Content\Export\PagePortability::withoutClasses(
+        $case['classes'],
+        $case['settings']['style'] ?? [],
+        $caps[$case['block']],
+    ),
+]];
 
 $h = static fn (string $s): string => htmlspecialchars($s, ENT_QUOTES);
 $classes = static function (array $case, string $target) use ($emitter, $targets, $h): string {
@@ -150,6 +188,10 @@ foreach ($cases as $name => $case) {
         $markup = '<h2 class="thallo-block thallo-block-heading' . $classes($case, 'root')
             . '" data-target="root">Heading</h2>';
         $control = '<h2 class="thallo-block thallo-block-heading" data-control="root">Heading</h2>';
+        if ($case['portable'] ?? false) {
+            $control .= '<h2 class="thallo-block thallo-block-heading' . $classes($portable($case), 'root')
+                . '" data-portable="root">Heading</h2>';
+        }
         // Nested inside the real wrappers a five-deep composition renders (section, columns,
         // card body, container inner), so the theme's nested rules apply to both sides.
         $wrappers = [
@@ -199,6 +241,12 @@ foreach ($cases as $name => $case) {
             . '" data-target="root">' . $link($classes($case, 'control'), 'data-target="control"') . '</div>';
         $control = '<div class="thallo-block thallo-block-button thallo-block-button--left" data-control="root">'
             . $link('', 'data-control="control"') . '</div>';
+        if ($case['portable'] ?? false) {
+            $twin = $portable($case);
+            $control .= '<div class="thallo-block thallo-block-button thallo-block-button--left'
+                . $classes($twin, 'root') . '" data-portable="root">'
+                . $link($classes($twin, 'control'), 'data-portable="control"') . '</div>';
+        }
     }
     $sections .= "<section data-case=\"{$h($name)}\">{$markup}{$control}</section>\n";
 }

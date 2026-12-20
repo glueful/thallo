@@ -7,9 +7,12 @@ namespace Thallo\Render\Themes;
 use Glueful\Events\EventService;
 use Psr\Log\LoggerInterface;
 use Thallo\Contracts\Settings\ThemeChanged;
+use Thallo\Contracts\ThemeBlocks\ThemeChoicePlan;
+use Thallo\Contracts\Themes\ContentLoss;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Contracts\Themes\ThemeFilesChanged;
+use Thallo\Contracts\Themes\WorkspaceOutOfReach;
 use Thallo\Render\ThemeConfigError;
 use Thallo\Render\Themes\Check\CheckTime;
 use Thallo\Render\Themes\Check\ThemeCheck;
@@ -33,10 +36,14 @@ use Thallo\Render\Themes\Store\ThemeRights;
  *
  * The files are copied before the lock on theme changes is taken. Everything that the change depends on is
  * then read under it: the review's facts, the copy against the files that were reviewed, who uses the
- * name, and the checks. One rename is the change itself: of the folder for a copy, and of the theme's record
+ * name, and the checks. Where blocks change, the database commit makes the waiting version live.
+ * Otherwise one rename is the change itself: of the folder for a copy, and of the theme's record
  * for all else. Restore copies nothing, its record only names the previous version again. Delete's record says
  * that the theme is deleted, and what goes after it is {@see ThemeCleanup::finishDeleting()}'s. Until then the
  * site is as it was, whatever goes wrong, and from then on the change stands, whatever goes wrong after it.
+ *
+ * Where visitors would lose content, that rename is made while nobody can publish any, and only if the owner has
+ * confirmed all of it ({@see HiddenContent}).
  */
 final class ThemeChanges
 {
@@ -97,14 +104,17 @@ final class ThemeChanges
      * @param string $token the review's
      * @param string $userUuid whose review it is; {@see TERMINAL} there
      * @param bool $live whether it may be live at once where its name is chosen already
+     * @param ?string $hideBlocks the search whose list of content was confirmed, where visitors would lose some
      * @throws ThemeChangeRefused
      * @throws \Thallo\Contracts\Themes\ThemeChangeBusy
      * @throws ThemeChangeLockUnavailable
      * @throws \Thallo\Contracts\Themes\ThemeChangeLockLost
+     * @throws \Thallo\Contracts\Content\LiveContentBusy
+     * @throws \Thallo\Contracts\Content\LiveContentLost
      */
-    public function install(string $token, string $userUuid, bool $live): ResolvedTheme
+    public function install(string $token, string $userUuid, bool $live, ?string $hideBlocks = null): ResolvedTheme
     {
-        return $this->useUpload('install', $token, $userUuid, $live);
+        return $this->useUpload('install', $token, $userUuid, $live, $hideBlocks);
     }
 
     /**
@@ -114,14 +124,17 @@ final class ThemeChanges
      * @param string $token the review's
      * @param string $userUuid whose review it is; {@see TERMINAL} there
      * @param bool $live whether visitors may get it at once, where the theme is live or would be once it works
+     * @param ?string $hideBlocks the search whose list of content was confirmed, where visitors would lose some
      * @throws ThemeChangeRefused
      * @throws \Thallo\Contracts\Themes\ThemeChangeBusy
      * @throws ThemeChangeLockUnavailable
      * @throws \Thallo\Contracts\Themes\ThemeChangeLockLost
+     * @throws \Thallo\Contracts\Content\LiveContentBusy
+     * @throws \Thallo\Contracts\Content\LiveContentLost
      */
-    public function replace(string $token, string $userUuid, bool $live): ResolvedTheme
+    public function replace(string $token, string $userUuid, bool $live, ?string $hideBlocks = null): ResolvedTheme
     {
-        return $this->useUpload('replace', $token, $userUuid, $live);
+        return $this->useUpload('replace', $token, $userUuid, $live, $hideBlocks);
     }
 
     /**
@@ -131,17 +144,21 @@ final class ThemeChanges
      * @param string $token the review's
      * @param string $userUuid whose review it is; {@see TERMINAL} there
      * @param bool $live whether visitors may get it at once, where the theme is live or would be once it works
+     * @param ?string $hideBlocks the search whose list of content was confirmed, where visitors would lose some
      * @throws ThemeChangeRefused
      * @throws \Thallo\Contracts\Themes\ThemeChangeBusy
      * @throws ThemeChangeLockUnavailable
      * @throws \Thallo\Contracts\Themes\ThemeChangeLockLost
+     * @throws \Thallo\Contracts\Content\LiveContentBusy
+     * @throws \Thallo\Contracts\Content\LiveContentLost
      */
-    public function restore(string $token, string $userUuid, bool $live): ResolvedTheme
+    public function restore(string $token, string $userUuid, bool $live, ?string $hideBlocks = null): ResolvedTheme
     {
         $review = $this->find($token, $userUuid, 'restore');
         $this->step('found');
         try {
-            return $this->lock->exclusive(fn (): ResolvedTheme => $this->restoreNow($review, $live));
+            return $this->withWhatItHides($review, fn (?ContentLoss $found): ResolvedTheme
+                => $this->lock->exclusive(fn () => $this->restoreNow($review, $live, $hideBlocks, $found)));
         } finally {
             $this->incoming->tidy();
         }
@@ -175,17 +192,31 @@ final class ThemeChanges
     }
 
     /** @param 'install'|'replace' $action */
-    private function useUpload(string $action, string $token, string $userUuid, bool $live): ResolvedTheme
-    {
+    private function useUpload(
+        string $action,
+        string $token,
+        string $userUuid,
+        bool $live,
+        ?string $hideBlocks,
+    ): ResolvedTheme {
         $review = $this->find($token, $userUuid, $action);
         $from = fn (): ?string => $this->uploads->dir((string) $review->upload, $review->userUuid);
-        $copy = $this->copy($review, $from);
-        try {
-            return $this->lock->exclusive(fn (): ResolvedTheme => $this->useUploadNow($review, $copy, $from, $live));
-        } finally {
-            $copy->remove();
-            $this->incoming->tidy();
-        }
+        return $this->withWhatItHides($review, function (?ContentLoss $found) use (
+            $review,
+            $from,
+            $live,
+            $hideBlocks,
+        ): ResolvedTheme {
+            $copy = $this->copy($review, $from);
+            try {
+                return $this->lock->exclusive(
+                    fn (): ResolvedTheme => $this->useUploadNow($review, $copy, $from, $live, $hideBlocks, $found),
+                );
+            } finally {
+                $copy->remove();
+                $this->incoming->tidy();
+            }
+        });
     }
 
     /**
@@ -199,39 +230,164 @@ final class ThemeChanges
      * @param string $token the review's
      * @param string $userUuid whose review it is; {@see TERMINAL} there
      * @param bool $live whether it may be live at once where its name is chosen already
+     * @param ?string $hideBlocks the search whose list of content was confirmed, where visitors would lose some
      * @throws ThemeChangeRefused
      * @throws \Thallo\Contracts\Themes\ThemeChangeBusy
      * @throws \Thallo\Contracts\Themes\ThemeChangeLockLost
+     * @throws \Thallo\Contracts\Content\LiveContentBusy
+     * @throws \Thallo\Contracts\Content\LiveContentLost
      */
-    public function duplicate(string $token, string $userUuid, bool $live): ResolvedTheme
+    public function duplicate(string $token, string $userUuid, bool $live, ?string $hideBlocks = null): ResolvedTheme
     {
         $review = $this->find($token, $userUuid, 'duplicate');
         $from = fn (): ?string => $this->sourceOf($review);
-        $copy = $this->copy($review, $from);
-        try {
-            return $this->lock->exclusive(fn (): ResolvedTheme => $this->duplicateNow($review, $copy, $from, $live));
-        } catch (ThemeChangeLockUnavailable) {
-            return $this->duplicateWithoutTheLock($review, $copy, $from);
-        } finally {
-            $copy->remove();
-            $this->incoming->tidy();
+        return $this->withWhatItHides($review, function (?ContentLoss $found) use (
+            $review,
+            $from,
+            $live,
+            $hideBlocks,
+        ): ResolvedTheme {
+            $copy = $this->copy($review, $from);
+            try {
+                return $this->lock->exclusive(
+                    fn (): ResolvedTheme => $this->duplicateNow($review, $copy, $from, $live, $hideBlocks, $found),
+                );
+            } catch (ThemeChangeLockUnavailable) {
+                return $this->duplicateWithoutTheLock($review, $copy, $from);
+            } finally {
+                $copy->remove();
+                $this->incoming->tidy();
+            }
+        });
+    }
+
+    /**
+     * Makes the change, and looks for the content that visitors would lose where that is not known: after the lock
+     * on theme changes was released, since it takes seconds. Where it finds nothing that visitors see, the change
+     * is made all over again, once.
+     *
+     * @param \Closure(?ContentLoss): ResolvedTheme $change gets what was found for this very confirmation
+     * @throws ThemeChangeRefused
+     */
+    private function withWhatItHides(ThemeReview $review, \Closure $change): ResolvedTheme
+    {
+        $found = null;
+        while (true) {
+            try {
+                try {
+                    return $change($found);
+                } catch (ContentToLookFor $e) {
+                    $loss = ($e->search)();
+                }
+            } catch (WorkspaceOutOfReach) {
+                throw $this->changed($review, 'A workspace that uses this theme has changed since you opened this '
+                    . 'review.');
+            }
+            if ($found !== null || !$loss->complete || $loss->asks) {
+                throw $this->wouldHide($review, $loss);
+            }
+            $found = $loss;
         }
     }
 
-    /** @param \Closure(): ?string $from */
-    private function useUploadNow(ThemeReview $review, ThemeCopy $copy, \Closure $from, bool $live): ResolvedTheme
+    private function wouldHide(ThemeReview $review, ContentLoss $loss): ThemeChangeRefused
     {
+        $blocks = array_values($loss->blocks);
+        $seen = $loss->totals['seen'];
+        $message = match (true) {
+            !$loss->complete => 'Thallo is still looking for content that this theme would hide. Nothing was changed '
+                . 'yet.',
+            $loss->asks => 'Visitors would lose content in ' . $seen . ($seen === 1 ? ' place' : ' places')
+                . ', because this theme does not show these blocks: ' . self::listed($blocks) . '. Nothing was changed '
+                . 'yet.',
+            default => 'Content was changed meanwhile, so nothing was changed. Try again.',
+        };
+        return new ThemeChangeRefused(ThemeChangeRefused::WOULD_HIDE, $message, $blocks, $review, loss: $loss);
+    }
+
+    /**
+     * Makes the change, which is one rename, if what it takes from visitors is still what was confirmed.
+     *
+     * @param ?ConfirmedLoss $confirmed null: visitors lose nothing, and nobody who publishes has to wait
+     * @param \Closure(): mixed $change
+     * @return ?string what its owner should know of it
+     */
+    private function commit(
+        ThemeReview $review,
+        ?ConfirmedLoss $confirmed,
+        \Closure $change,
+        ?ThemeGoingLivePlan $blocks = null,
+        ?\Closure $note = null,
+    ): ?string {
+        $isAsReviewed = function () use ($review): void {
+            if (!$this->reviews->losesTheSame($review)) {
+                throw $this->changed($review, 'The blocks that visitors would no longer see are not the ones they were '
+                    . 'when you opened this review.');
+            }
+        };
+        if ($blocks?->needsDatabase()) {
+            $check = function () use ($review, $confirmed, $isAsReviewed): void {
+                if ($confirmed !== null) {
+                    $this->reviews->hidden->assertConfirmed($review, $confirmed);
+                }
+                $isAsReviewed();
+            };
+            return $this->reviews->goingLive->commit($blocks, $review, $confirmed, $note, $check, $this->step(...));
+        }
+        if ($confirmed === null) {
+            $isAsReviewed();
+            $this->lock->assertHeld();
+            $change();
+            return null;
+        }
+        $mayWrite = function () use ($isAsReviewed): void {
+            $this->step('confirmed');
+            $isAsReviewed();
+            $this->lock->assertHeld();
+        };
+        return $this->reviews->hidden?->change($review, $confirmed, $mayWrite, $change);
+    }
+
+    /** @param list<WorkspaceEffect> $effects */
+    private function blocksOf(ThemeReview $review, string $dir, array $effects): ThemeGoingLivePlan
+    {
+        $plan = $this->reviews->goingLive?->plan($review->destination, $dir, $effects, $review->action)
+            ?? new ThemeGoingLivePlan();
+        if ($plan->liveDuplicate) {
+            throw $this->refused($review, ThemeChangeRefused::LIVE, ThemeGoingLive::DUPLICATE);
+        }
+        if ($plan->conflicts !== []) {
+            $list = array_map(ThemeChoicePlan::explain(...), $plan->conflicts);
+            throw $this->refused($review, ThemeChangeRefused::CONFLICT, implode(' ', $list), $list);
+        }
+        if (($review->binding()['block_marks'] ?? []) !== $plan->marks()) {
+            throw $this->changed($review, 'The blocks changed since you opened this review.');
+        }
+        return $plan;
+    }
+
+    /** @param \Closure(): ?string $from */
+    private function useUploadNow(
+        ThemeReview $review,
+        ThemeCopy $copy,
+        \Closure $from,
+        bool $live,
+        ?string $hideBlocks,
+        ?ContentLoss $found,
+    ): ResolvedTheme {
         $this->clearAway();
         $effects = $this->compare($review, $copy, $from, $live);
         $time = new CheckTime($this->seconds);
         $problems = $this->check->check($copy->dir, $review->destination, $time)->problems;
         $this->refuseProblems($review, $copy->dir, $problems);
         $this->refuseConflicts($review, $copy->dir, $effects, $time);
+        $blocks = $this->blocksOf($review, $copy->dir, $effects);
         $this->refuseUnlessInstallable($review);
         // It is this copy that was checked.
         $this->refuseUnlessTrue($review, $copy, $from);
+        $confirmed = $this->reviews->hidden?->confirmed($review, $hideBlocks, $found);
         $this->step('checked');
-        $theme = $this->putInstalled($review, $copy);
+        $theme = $this->putInstalled($review, $copy, $confirmed, $blocks);
         $this->step('recorded');
         $this->finish($review, $theme, $effects);
         return $theme;
@@ -241,8 +397,12 @@ final class ThemeChanges
      * An installed version is held to what an upload is. A hand-copied folder only has to load, as it did
      * before it was replaced ({@see ThemeReviews::restore()}).
      */
-    private function restoreNow(ThemeReview $review, bool $live): ResolvedTheme
-    {
+    private function restoreNow(
+        ThemeReview $review,
+        bool $live,
+        ?string $hideBlocks,
+        ?ContentLoss $found,
+    ): ResolvedTheme {
         $this->clearAway();
         $effects = $this->compare($review, null, null, $live);
         $name = $review->destination;
@@ -253,12 +413,28 @@ final class ThemeChanges
             ? array_merge(...array_values($this->check->stops($previous->dir, $name)))
             : $this->check->check($previous->dir, $name, $time)->problems);
         $this->refuseConflicts($review, $previous->dir, $effects, $time);
+        // A hand-copied version can come back without the parts the review left out.
+        $omitted = false;
+        if ($previous->source === 'folder' && is_dir($previous->dir . '/blocks')) {
+            $checked = $this->check->check($previous->dir, $name, $time);
+            if ($checked->tookTooLong) {
+                throw $this->changed($review, 'Could not check the theme blocks in time.');
+            }
+            $omitted = $checked->partsOmitted;
+        }
+        $blocks = $this->blocksOf($review, $previous->dir, $omitted ? [] : $effects);
         $this->refuseUnlessInstallable($review);
+        $confirmed = $this->reviews->hidden?->confirmed($review, $hideBlocks, $found);
         $this->step('checked');
         $record = $this->recordAsReviewed($review)->restored();
-        $this->lock->assertHeld();
         try {
-            (new ThemeRecords($this->themesDir))->write($record);
+            $notice = $this->commit(
+                $review,
+                $confirmed,
+                fn () => (new ThemeRecords($this->themesDir))->write($record),
+                $blocks,
+                fn () => $this->placement->note($record, false),
+            );
         } catch (\RuntimeException $e) {
             throw $this->orUnwritable($review, $e);
         }
@@ -270,6 +446,7 @@ final class ThemeChanges
             $record->revision,
             $previous->version,
             $previous->source,
+            $notice,
         );
         $this->finish($review, $theme, $effects);
         return $theme;
@@ -368,20 +545,36 @@ final class ThemeChanges
      *
      * @param \Closure(): ?string $from
      */
-    private function duplicateNow(ThemeReview $review, ThemeCopy $copy, \Closure $from, bool $live): ResolvedTheme
-    {
+    private function duplicateNow(
+        ThemeReview $review,
+        ThemeCopy $copy,
+        \Closure $from,
+        bool $live,
+        ?string $hideBlocks,
+        ?ContentLoss $found,
+    ): ResolvedTheme {
         $this->clearAway();
         $effects = $this->compare($review, $copy, $from, $live);
         $this->checkSource($review, $copy, $from, $effects);
+        $this->blocksOf($review, $copy->dir, $effects);
         $this->refuseUnlessInstallable($review);
+        $confirmed = $this->reviews->hidden?->confirmed($review, $hideBlocks, $found);
         $this->step('checked');
-        $theme = $this->putFolder($review, $copy, $this->lock->assertHeld(...));
+        $theme = $this->putFolder(
+            $review,
+            $copy,
+            fn (\Closure $change): ?string => $this->commit($review, $confirmed, $change),
+        );
         $this->step('placed');
         $this->finish($review, $theme, $effects);
         return $theme;
     }
 
-    /** @param \Closure(): ?string $from */
+    /**
+     * It is refused wherever anybody would get the copy, so visitors can lose nothing by it.
+     *
+     * @param \Closure(): ?string $from
+     */
     private function duplicateWithoutTheLock(ThemeReview $review, ThemeCopy $copy, \Closure $from): ResolvedTheme
     {
         try {
@@ -391,7 +584,7 @@ final class ThemeChanges
             $this->compare($review, $copy, $from, false);
             $this->refuseUnlessInstallable($review);
             $this->step('checked');
-            $theme = $this->putFolder($review, $copy, static fn () => null);
+            $theme = $this->putFolder($review, $copy, static fn (\Closure $change): ?string => $change());
         } catch (ThemeChangeRefused $e) {
             // Neither of these has to do with the lock, and another name would not help.
             if ($e->reason === ThemeChangeRefused::UNWRITABLE || $this->isDoneAlready($review, $copy)) {
@@ -757,14 +950,24 @@ final class ThemeChanges
         );
     }
 
-    private function putInstalled(ThemeReview $review, ThemeCopy $copy): ResolvedTheme
-    {
+    private function putInstalled(
+        ThemeReview $review,
+        ThemeCopy $copy,
+        ?ConfirmedLoss $confirmed,
+        ThemeGoingLivePlan $blocks,
+    ): ResolvedTheme {
         $name = $review->destination;
         $record = fn (string $version): ThemeRecord => $review->action === 'install'
             ? ThemeRecord::installed($name, $version)
             : $this->replacedBy($review, $version);
         try {
-            return $this->placement->put($copy, $name, $record);
+            return $this->placement->put(
+                $copy,
+                $name,
+                $record,
+                fn (\Closure $write, \Closure $note): ?string =>
+                    $this->commit($review, $confirmed, $write, $blocks, $note),
+            );
         } catch (\Throwable $e) {
             throw $this->orUnwritable($review, $e);
         }
@@ -794,32 +997,34 @@ final class ThemeChanges
         return (new ThemeRecords($this->themesDir))->read($name) ?? ThemeRecord::installed($name, ThemeRecord::FOLDER);
     }
 
-    /** @param \Closure(): mixed $assertHeld */
-    private function putFolder(ThemeReview $review, ThemeCopy $copy, \Closure $assertHeld): ResolvedTheme
+    /** @param \Closure(\Closure(): void): ?string $commit calls what it is given, which puts the folder there */
+    private function putFolder(ThemeReview $review, ThemeCopy $copy, \Closure $commit): ResolvedTheme
     {
         $name = $review->destination;
         $dir = $this->themesDir . '/' . $name;
-        $assertHeld();
-        try {
-            ThemeRights::handOver($copy->dir, $this->themesDir);
-            $copy->moveTo($dir);
-        } catch (\RuntimeException $e) {
-            clearstatcache(true);
-            throw file_exists($dir) || is_link($dir)
-                ? $this->refused(
-                    $review,
-                    ThemeChangeRefused::TAKEN,
-                    "Something called \"{$name}\" has just been put in the themes folder. Choose another name.",
-                    previous: $e,
-                )
-                : $this->unwritable(
-                    $review,
-                    $e,
-                    'The finished copy could not be moved to the folder "themes" on the server, so nothing was '
-                        . 'changed. Something else may have moved or removed it at that moment. Try again.',
-                );
-        }
-        return new ResolvedTheme($name, $dir, null, null, 'folder');
+        $orRefuse = function (\Closure $do) use ($review, $name, $dir): void {
+            try {
+                $do();
+            } catch (\RuntimeException $e) {
+                clearstatcache(true);
+                throw file_exists($dir) || is_link($dir)
+                    ? $this->refused(
+                        $review,
+                        ThemeChangeRefused::TAKEN,
+                        "Something called \"{$name}\" has just been put in the themes folder. Choose another name.",
+                        previous: $e,
+                    )
+                    : $this->unwritable(
+                        $review,
+                        $e,
+                        'The finished copy could not be moved to the folder "themes" on the server, so nothing was '
+                            . 'changed. Something else may have moved or removed it at that moment. Try again.',
+                    );
+            }
+        };
+        $orRefuse(fn () => ThemeRights::handOver($copy->dir, $this->themesDir));
+        $notice = $commit(static fn () => $orRefuse(static fn () => $copy->moveTo($dir)));
+        return new ResolvedTheme($name, $dir, null, null, 'folder', $notice);
     }
 
     /**

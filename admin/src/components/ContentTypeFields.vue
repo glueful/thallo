@@ -5,6 +5,7 @@ import { fieldLabel } from '@/utils/fieldLabel'
 // Also reused by the BLOCK-TYPE builder (context="block-type"): block schemas reject nested
 // blocks/localized/filterable fields (block-builder spec §2), so those options disappear there.
 import { computed } from 'vue'
+import DateTimePicker from './DateTimePicker.vue'
 import {
   FIELD_TYPES,
   useContentTypes,
@@ -61,8 +62,29 @@ function removeField(index: number) {
   model.value = model.value.filter((_, i) => i !== index)
 }
 
+function allowsDefault(field: ContentTypeField) {
+  return (
+    props.context === 'block-type' &&
+    field.required &&
+    !field.multiple &&
+    ['string', 'text', 'number', 'boolean', 'datetime', 'enum'].includes(field.type) &&
+    field.format !== 'rich'
+  )
+}
+
 function patch(index: number, changes: Partial<ContentTypeField>) {
-  model.value = model.value.map((field, i) => (i === index ? { ...field, ...changes } : field))
+  model.value = model.value.map((field, i) => {
+    if (i !== index) return field
+    const next = { ...field, ...changes }
+    if (
+      next.type !== field.type ||
+      !allowsDefault(next) ||
+      next.default === '' ||
+      (next.type === 'enum' && !next.enum?.includes(String(next.default)))
+    )
+      delete next.default
+    return next
+  })
 }
 
 function onTypeChange(index: number, type: FieldType) {
@@ -253,6 +275,66 @@ function setEnum(index: number, text: string) {
           data-test="field-block-types"
           @update:model-value="patch(index, { block_types: ($event as string[]) ?? [] })"
         />
+      </UFormField>
+
+      <UFormField
+        v-if="allowsDefault(field)"
+        label="Default value"
+        help="Used when the author leaves this field empty."
+      >
+        <div class="flex items-center gap-2">
+          <USelect
+            v-if="field.type === 'boolean'"
+            :items="[
+              { label: 'Yes', value: 'yes' },
+              { label: 'No', value: 'no' },
+            ]"
+            :model-value="field.default === undefined ? undefined : field.default ? 'yes' : 'no'"
+            placeholder="No default"
+            data-test="block-default"
+            @update:model-value="patch(index, { default: $event === 'yes' })"
+          />
+          <USelect
+            v-else-if="field.type === 'enum'"
+            :items="field.enum ?? []"
+            :model-value="typeof field.default === 'string' ? field.default : undefined"
+            placeholder="No default"
+            data-test="block-default"
+            @update:model-value="patch(index, { default: $event })"
+          />
+          <DateTimePicker
+            v-else-if="field.type === 'datetime'"
+            :model-value="typeof field.default === 'string' ? field.default : undefined"
+            @update:model-value="patch(index, { default: $event })"
+          />
+          <UTextarea
+            v-else-if="field.type === 'text'"
+            data-test="block-default"
+            :model-value="String(field.default ?? '')"
+            placeholder="No default"
+            @update:model-value="patch(index, { default: String($event) })"
+          />
+          <UInput
+            v-else
+            data-test="block-default"
+            :type="field.type === 'number' ? 'number' : 'text'"
+            :model-value="String(field.default ?? '')"
+            placeholder="No default"
+            step="any"
+            @update:model-value="
+              patch(index, {
+                default: field.type === 'number' && $event !== '' ? Number($event) : String($event),
+              })
+            "
+          />
+          <UButton
+            v-if="field.default !== undefined"
+            variant="ghost"
+            color="neutral"
+            @click="patch(index, { default: undefined })"
+            >Remove default</UButton
+          >
+        </div>
       </UFormField>
 
       <div class="flex flex-wrap gap-4">

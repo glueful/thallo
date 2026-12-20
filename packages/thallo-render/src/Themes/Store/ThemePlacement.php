@@ -21,18 +21,28 @@ final class ThemePlacement
     ) {
     }
 
+    /** Write this once, before starting the transaction, including when restoring an existing version. */
+    public function note(ThemeRecord $next, bool $isCopied): WaitingVersion
+    {
+        $this->lock->assertHeld();
+        $note = WaitingVersion::fromRecord($next, $isCopied);
+        return (new ThemeRecords($this->themesDir))->note($note);
+    }
+
     /**
      * The version's folder first, with a lease on it that keeps every cleanup away, and then the record
      * that names it. Without the record it is nothing, and is cleared away in time.
      *
      * @param \Closure(string): ThemeRecord $record the theme's record once it has this version
-     * @throws \Throwable nothing was changed then
+     * @param ?\Closure(\Closure(): void, \Closure(): WaitingVersion): ?string $commit calls the first
+     *        callback to install immediately or the second to wait for the database. Returns the notice.
      */
-    public function put(ThemeCopy $copy, string $name, \Closure $record): ResolvedTheme
+    public function put(ThemeCopy $copy, string $name, \Closure $record, ?\Closure $commit = null): ResolvedTheme
     {
         $version = ThemeRecord::newId();
         $dir = $this->themes->versionDir($name, $version);
         $lease = null;
+        $noted = false;
         try {
             $records = new ThemeRecords($this->themesDir);
             $records->makeFolder();
@@ -47,9 +57,26 @@ final class ThemePlacement
             $this->move($copy, $dir);
             ($this->step)('placed');
             $new = $record($version);
-            $this->lock->assertHeld();
-            $records->write($new);
+            $commit ??= function (\Closure $write): ?string {
+                $this->lock->assertHeld();
+                $write();
+                return null;
+            };
+            $notice = $commit(
+                static fn () => $records->write($new),
+                function () use ($new, &$noted, &$lease): WaitingVersion {
+                    $change = $this->note($new, true);
+                    $noted = true;
+                    // The note now protects the copy. Settlement after a rollback needs it alone.
+                    $lease?->release();
+                    $lease = null;
+                    return $change;
+                },
+            );
         } catch (\Throwable $e) {
+            if ($noted) {
+                throw $e; // Even an exception from commit leaves the outcome for settlement to decide.
+            }
             foreach ([$dir, ThemeLease::file($dir)] as $left) {
                 try {
                     ThemeFiles::remove($left);
@@ -62,7 +89,7 @@ final class ThemePlacement
         } finally {
             $lease?->release();
         }
-        return new ResolvedTheme($name, $dir, $new->revision, $version, 'installed');
+        return new ResolvedTheme($name, $dir, $new->revision, $version, 'installed', $notice);
     }
 
     /**

@@ -1,7 +1,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { fixture, openDesignPage } from '../helpers'
+import { fixture, openDesignPage, signInAndOpen } from '../helpers'
+import { routeSite, startSite, START_TIMEOUT, type Site } from '../site'
 
 /** Opens an Appearance tab by its label (appearance tabs spec §2). */
 async function openTab(page: Page, name: string) {
@@ -41,6 +42,23 @@ const SETTINGS = {
   theme_color_mode: 'system',
   admin_url: '',
   listing_types: [],
+}
+
+/** Pictures of the page in both modes, for whoever asks for them: SHOTS is the folder. */
+async function shot(page: Page, name: string): Promise<void> {
+  if (!process.env.SHOTS) return
+  const isDark = () => page.evaluate(() => document.documentElement.classList.contains('dark'))
+  const before = await isDark()
+  for (const mode of ['light', 'dark']) {
+    await page.evaluate(
+      (dark) => document.documentElement.classList.toggle('dark', dark),
+      mode === 'dark',
+    )
+    await page.waitForTimeout(400) // the colours fade
+    const { width } = page.viewportSize()!
+    await page.screenshot({ path: resolve(process.env.SHOTS, `${name}-${width}-${mode}.png`) })
+  }
+  await page.evaluate((dark) => document.documentElement.classList.toggle('dark', dark), before)
 }
 
 /** The preview mint: records what look was asked for, and answers with a page to frame. */
@@ -429,5 +447,282 @@ test('a brand colour can be added and saved without an id, and the next save nam
       { id: 1, name: 'Gold', hex: '#8a6a2a' },
       { id: 2, name: 'Sky blue', hex: '#38bdf8' },
     ],
+  })
+})
+
+/** The themes, as the server lists them, for a proof that has none behind it. */
+async function routeThemes(page: Page, themes: { name: string; title: string }[]) {
+  await page.route('**/v1/admin/render/themes', (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          themes: themes.map((theme) => theme.name),
+          active: themes[0]!.name,
+          cards: themes.map((theme) => ({
+            version: null,
+            description: null,
+            author: null,
+            tags: [],
+            colors: { background: '#f5f1e8', text: '#1f2937', accent: '#0f766e' },
+            screenshot_url: null,
+            ...theme,
+          })),
+        },
+      }),
+    }),
+  )
+}
+
+const at = (page: Page, name: string) => page.locator(`[data-test="${name}"]`)
+
+test('the list of what a theme hides can be reached, read and answered by keyboard, on a phone too', async ({
+  page,
+}) => {
+  await openDesignPage(page)
+  await routePreview(page)
+  await routeThemes(page, [
+    { name: 'default', title: 'Default' },
+    { name: 'aurora', title: 'Aurora' },
+  ])
+  const place = (source: string, title: string | null, link: string | null, more = {}) => ({
+    source,
+    id: `${source}${title}`,
+    locale: source.startsWith('entry') ? 'en' : null,
+    blocks: ['Opening hours'],
+    seen: true,
+    scheduled_for: null,
+    title,
+    link,
+    ...more,
+  })
+  const pages = Array.from({ length: 52 }, (_, i) =>
+    place('entry_published', `Shop ${i + 1}`, `/content/page/shop${i + 1}?locale=en`),
+  )
+  const places = [
+    place('entry_published', 'About us', '/content/page/about0000001?locale=en', {
+      blocks: ['Opening hours', 'Price list with a rather long name'],
+    }),
+    place('entry_published', 'À propos de nous', '/content/page/about0000001?locale=fr', {
+      locale: 'fr',
+    }),
+    place('layout', 'Post', '/layouts/entry/post'),
+    place('region', 'Footer', '/regions'),
+    ...pages,
+    place('entry_draft', 'Winter sale', '/content/page/winter000001?locale=en', {
+      scheduled_for: '2030-01-01T09:30:00Z',
+    }),
+    place('entry_draft', 'Ideas', '/content/page/ideas0000001?locale=en', { seen: false }),
+    place('saved_section', 'Contact box', null, { seen: false }),
+  ]
+  const loss = (more: Record<string, unknown> = {}) => ({
+    search: 'search000001',
+    complete: true,
+    progress: 100,
+    asks: true,
+    blocks: { hours: 'Opening hours', prices: 'Price list with a rather long name' },
+    totals: { seen: places.length - 2, drafts: 1, saved_sections: 1 },
+    rows: places.slice(0, 50),
+    rows_hidden: 0,
+    ...more,
+  })
+  const saves: Record<string, unknown>[] = []
+  await page.route('**/v1/admin/settings/general', (route) => {
+    const isSave = route.request().method() === 'PUT'
+    if (isSave) saves.push(route.request().postDataJSON() as Record<string, unknown>)
+    if (!isSave || saves.at(-1)!.hide_blocks) {
+      return route.fulfill({ json: { success: true, data: { settings: SETTINGS } } })
+    }
+    return route.fulfill({
+      status: 409,
+      json: {
+        success: false,
+        message: 'Nothing was saved yet.',
+        error: {
+          code: 409,
+          details: {
+            code: 'CONTENT_WOULD_DISAPPEAR',
+            loss: loss({ complete: false, progress: 35, rows: [] }),
+          },
+        },
+      },
+    })
+  })
+  let finish = () => {}
+  const isFound = new Promise<void>((done) => (finish = done))
+  await page.route('**/v1/admin/content-loss/*/continue', async (route) => {
+    await isFound
+    await route.fulfill({ json: { success: true, data: { loss: loss() } } })
+  })
+  await page.route('**/v1/admin/content-loss/*?*', (route) => {
+    const offset = Number(new URL(route.request().url()).searchParams.get('offset'))
+    return route.fulfill({
+      json: { success: true, data: { loss: loss({ rows: places.slice(offset) }) } },
+    })
+  })
+  await page.route('**/i18n/locales', (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: {
+          locales: [
+            { code: 'en', name: 'English', enabled: true, is_default: true, direction: 'ltr' },
+            { code: 'fr', name: 'French', enabled: true, is_default: false, direction: 'ltr' },
+          ],
+        },
+      },
+    }),
+  )
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/admin/appearance')
+  await at(page, 'theme-option-aurora').click()
+  // Saved from another tab: the list opens the Theme tab, and the focus is on it.
+  await openTab(page, 'Design')
+  await at(page, 'appearance-save').click()
+  const notice = at(page, 'content-loss')
+  await expect(notice).toBeFocused()
+  await expect(notice).toBeInViewport()
+  await expect(notice.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '35')
+  await expect(at(page, 'appearance-save')).toBeDisabled()
+  await shot(page, 'searching')
+
+  finish()
+  await expect(notice.getByRole('listitem')).toHaveCount(50)
+  await at(page, 'content-loss-all').click()
+  await expect(notice.getByRole('listitem')).toHaveCount(places.length)
+  await expect(notice).toBeFocused()
+  // Nothing of it is wider than the phone.
+  expect(await notice.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  )
+  await shot(page, 'list')
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await shot(page, 'list')
+
+  // From another tab, the save bar leads back to it.
+  await openTab(page, 'Design')
+  await at(page, 'content-loss-show').click()
+  await expect(notice).toBeFocused()
+  const tick = page.getByRole('checkbox', { name: 'Hide these blocks from visitors' })
+  await expect(tick).not.toBeChecked()
+  await tick.focus()
+  await page.keyboard.press('Space')
+  await expect(tick).toBeChecked()
+  await at(page, 'appearance-save').click()
+  await expect(notice).toHaveCount(0)
+  expect(saves).toHaveLength(2)
+  expect(saves[1]).toEqual({ ...saves[0], hide_blocks: 'search000001' })
+})
+
+test.describe('a theme that does not show a block of a published page', () => {
+  let site: Site<{ shows: string; hides: string; mark: string }>
+  let stop: (() => Promise<void>) | undefined
+  // One real site, one proof of it at a time.
+  test.describe.configure({ mode: 'serial', timeout: 180_000 })
+  test.beforeAll(async () => {
+    test.setTimeout(START_TIMEOUT)
+    ;({ site, stop } = await startSite('blocks'))
+  })
+  test.afterAll(async () => {
+    await stop?.()
+  })
+
+  test('is saved once the list is confirmed, and the old theme brings the block back', async ({
+    page,
+  }) => {
+    const slow = expect.configure({ timeout: 60_000 })
+    const visitorsSee = async () => (await page.request.get(`${site.url}/`)).text()
+    const save = async () => {
+      await at(page, 'appearance-save').click()
+      await slow(page.getByText('Appearance saved', { exact: true }).first()).toBeVisible()
+    }
+    await routeSite(page, site)
+    await signInAndOpen(page, '/admin/appearance', '[data-test="theme-card"]', 'Appearance')
+    expect(await visitorsSee()).toContain(site.mark)
+
+    // Saving it is refused with the page that would lose its block.
+    await at(page, `theme-option-${site.hides}`).click()
+    await at(page, 'appearance-save').click()
+    const notice = at(page, 'content-loss')
+    await slow(notice).toContainText('This theme does not show the “Card” block.')
+    const link = notice.getByRole('link', { name: 'About us' }).first()
+    await expect(link).toHaveAttribute('target', '_blank')
+    await expect(link).toHaveAttribute('href', /^\/admin\/content\/pfrep\/[^/]+\?locale=en$/)
+    await expect(notice).toContainText('not visible to visitors now (1)')
+    await expect(at(page, 'appearance-save')).toBeDisabled()
+    expect(await visitorsSee()).toContain(site.mark)
+
+    await page.getByRole('checkbox', { name: 'Hide these blocks from visitors' }).click()
+    await save()
+    await expect(notice).toHaveCount(0)
+    const hidden = await visitorsSee()
+    expect(hidden).toContain('About us')
+    expect(hidden).not.toContain(site.mark)
+
+    // And back, in one press: nothing disappears by that.
+    await page.reload()
+    await slow(at(page, `theme-option-${site.hides}`)).toHaveAttribute('aria-checked', 'true')
+    await at(page, `theme-option-${site.shows}`).click()
+    await save()
+    await expect(notice).toHaveCount(0)
+    expect(await visitorsSee()).toContain(site.mark)
+  })
+  test('takes the place of the live one once the list is confirmed, and Restore previous undoes it', async ({
+    page,
+  }, info) => {
+    const slow = expect.configure({ timeout: 60_000 })
+    const visitorsSee = async () => (await page.request.get(`${site.url}/`)).text()
+    const openMenuItem = async (theme: string, name: string) => {
+      await at(page, `theme-menu-${theme}`).focus()
+      await page.keyboard.press('Enter')
+      await page.getByRole('menuitem', { name }).click()
+    }
+    const dialog = page.getByRole('dialog')
+    const notice = at(page, 'content-loss')
+    await routeSite(page, site)
+    await signInAndOpen(page, '/admin/appearance', '[data-test="theme-card"]', 'Appearance')
+    expect(await visitorsSee()).toContain(site.mark)
+
+    // The zip of a theme without the block: the other one, as it is downloaded.
+    await openMenuItem(site.hides, 'Download…')
+    const coming = page.waitForEvent('download')
+    await slow(at(page, 'theme-download')).toBeEnabled()
+    await at(page, 'theme-download').click()
+    const zip = info.outputPath('without-the-block.zip')
+    await (await coming).saveAs(zip)
+    await slow(dialog).toHaveCount(0)
+
+    // Its review names the page, and the other two ticks are not enough.
+    await openMenuItem(site.shows, 'Replace…')
+    await dialog.locator('input[type="file"]').setInputFiles(zip)
+    await slow(notice).toContainText('This version does not show the “Card” block.')
+    await expect(notice).toContainText('if you restore the previous version')
+    await expect(notice.getByRole('link', { name: 'About us' }).first()).toHaveAttribute(
+      'href',
+      /^\/admin\/content\/pfrep\/[^/]+\?locale=en$/,
+    )
+    const replace = page.getByRole('button', { name: 'Replace live theme' })
+    await at(page, 'theme-trust').click()
+    await at(page, 'theme-live-tick').click()
+    await expect(replace).toBeDisabled()
+    expect(await visitorsSee()).toContain(site.mark)
+    await page.getByRole('checkbox', { name: 'Hide these blocks from visitors' }).click()
+    await replace.click()
+    await slow(dialog).toHaveCount(0)
+    const hidden = await visitorsSee()
+    expect(hidden).toContain('About us')
+    expect(hidden).not.toContain(site.mark)
+
+    // Back: nothing disappears by that, so nothing more is asked.
+    await openMenuItem(site.shows, 'Restore previous')
+    await slow(at(page, 'theme-live-tick')).toBeVisible()
+    await expect(notice).toHaveCount(0)
+    await at(page, 'theme-live-tick').click()
+    await page.getByRole('button', { name: 'Restore live theme' }).click()
+    await slow(dialog).toHaveCount(0)
+    expect(await visitorsSee()).toContain(site.mark)
   })
 })

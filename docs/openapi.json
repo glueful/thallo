@@ -34438,6 +34438,16 @@
                                                             "drawn_over": {
                                                                 "type": "object",
                                                                 "description": "Part => the stacks of targets it is drawn over on one element, highest first."
+                                                            },
+                                                            "offered": {
+                                                                "type": "boolean"
+                                                            },
+                                                            "theme": {
+                                                                "type": [
+                                                                    "object",
+                                                                    "null"
+                                                                ],
+                                                                "description": "The theme that brought it (`name`, `label`, `changed_here`); null = the site's own."
                                                             }
                                                         }
                                                     }
@@ -34707,6 +34717,14 @@
                                                         "null"
                                                     ],
                                                     "description": "What the entry form calls the field (80 characters at most)."
+                                                },
+                                                "default": {
+                                                    "type": [
+                                                        "string",
+                                                        "number",
+                                                        "boolean"
+                                                    ],
+                                                    "description": "Used when a required block field has no value. Omit for no default."
                                                 }
                                             }
                                         }
@@ -35100,6 +35118,16 @@
                                                         "drawn_over": {
                                                             "type": "object",
                                                             "description": "Part => the stacks of targets it is drawn over on one element, highest first."
+                                                        },
+                                                        "offered": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "theme": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "The theme that brought it (`name`, `label`, `changed_here`); null = the site's own."
                                                         }
                                                     }
                                                 }
@@ -35111,6 +35139,122 @@
                                         "message",
                                         "data"
                                     ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/block-types\/theme-warning": {
+            "get": {
+                "operationId": "getV1AdminBlocktypesThemewarning",
+                "summary": "What keeps the live theme from bringing its blocks",
+                "tags": [
+                    "Thallo Admin"
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "The conflicts the last repair of this workspace met, each with what it clashes with and how to solve it. Empty when there are none. The admin shows them on every page until they are solved.",
+                "responses": {
+                    "200": {
+                        "description": "{conflicts: [{block, with, why, solve, site}]}; site is false when the fix is in the theme"
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -35373,6 +35517,16 @@
                                                         "drawn_over": {
                                                             "type": "object",
                                                             "description": "Part => the stacks of targets it is drawn over on one element, highest first."
+                                                        },
+                                                        "offered": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "theme": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "The theme that brought it (`name`, `label`, `changed_here`); null = the site's own."
                                                         }
                                                     }
                                                 }
@@ -35540,7 +35694,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Destructive cleanup for unused\/mistaken types only (block-migrations spec \u00a76): refuses while any current draft\/publication uses the type (the usage scan re-runs server-side) or while a migration is active. No force flag \u2014 deactivate is the editorial path.",
+                "description": "Destructive cleanup for unused\/mistaken types only (block-migrations spec \u00a76): refuses while any current draft\/publication, layout, region or saved section uses the type (the usage scan re-runs server-side) or while a migration is active. No force flag \u2014 deactivate is the editorial path.",
                 "responses": {
                     "200": {
                         "description": "Block type deleted."
@@ -35868,6 +36022,14 @@
                                                         "null"
                                                     ],
                                                     "description": "What the entry form calls the field (80 characters at most)."
+                                                },
+                                                "default": {
+                                                    "type": [
+                                                        "string",
+                                                        "number",
+                                                        "boolean"
+                                                    ],
+                                                    "description": "Used when a required block field has no value. Omit for no default."
                                                 }
                                             }
                                         }
@@ -36128,6 +36290,16 @@
                                                         "drawn_over": {
                                                             "type": "object",
                                                             "description": "Part => the stacks of targets it is drawn over on one element, highest first."
+                                                        },
+                                                        "offered": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "theme": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "The theme that brought it (`name`, `label`, `changed_here`); null = the site's own."
                                                         }
                                                     }
                                                 }
@@ -36561,6 +36733,16 @@
                                                         "drawn_over": {
                                                             "type": "object",
                                                             "description": "Part => the stacks of targets it is drawn over on one element, highest first."
+                                                        },
+                                                        "offered": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "theme": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "The theme that brought it (`name`, `label`, `changed_here`); null = the site's own."
                                                         }
                                                     }
                                                 }
@@ -36962,6 +37144,16 @@
                                                         "drawn_over": {
                                                             "type": "object",
                                                             "description": "Part => the stacks of targets it is drawn over on one element, highest first."
+                                                        },
+                                                        "offered": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "theme": {
+                                                            "type": [
+                                                                "object",
+                                                                "null"
+                                                            ],
+                                                            "description": "The theme that brought it (`name`, `label`, `changed_here`); null = the site's own."
                                                         }
                                                     }
                                                 }
@@ -37941,10 +38133,10 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "On-demand scan of current drafts + pinned publications (non-deleted entries, archived included, nested blocks counted). Historical versions never count. Content-type blockTypes picker allowlists are reported but never gate deletion.",
+                "description": "On-demand scan of current drafts + pinned publications (non-deleted entries, archived included, nested blocks counted), layouts, the header and footer, and saved sections. Historical versions never count. Content-type blockTypes picker allowlists are reported but never gate deletion.",
                 "responses": {
                     "200": {
-                        "description": "Usage counts per content type, samples, and allowlist appearances."
+                        "description": "Usage counts per content type with samples, counts of `layouts`, `regions` and `saved_sections`, the `total`, and allowlist appearances."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -39386,6 +39578,550 @@
                     },
                     "409": {
                         "description": "A newer decision exists (`superseded`), or it is running (`in_progress`)."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/content-loss\/{search}": {
+            "get": {
+                "operationId": "getV1AdminContentlossBySearch",
+                "summary": "The places where content would disappear",
+                "tags": [
+                    "Thallo Admin"
+                ],
+                "parameters": [
+                    {
+                        "name": "search",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "offset",
+                        "in": "query",
+                        "required": false,
+                        "description": "The first row, from 0. Default 0.",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "limit",
+                        "in": "query",
+                        "required": false,
+                        "description": "How many rows, 1 to 200. Default 50.",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "What a search has found so far, and the rows from `offset` on, those that visitors see first. Only for the user who started it, for an hour. Without `content.view` there are no rows, and `rows_hidden` says how many. Requires `content.manage` or `templates.manage`.",
+                "responses": {
+                    "200": {
+                        "description": "The search, and those rows.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "loss": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "search": {
+                                                            "type": "string",
+                                                            "description": "The search: to go on with, or to confirm as `hide_blocks`."
+                                                        },
+                                                        "complete": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "progress": {
+                                                            "type": "integer",
+                                                            "description": "0 to 100; 100 only when it is complete."
+                                                        },
+                                                        "asks": {
+                                                            "type": "boolean",
+                                                            "description": "Whether visitors see any of it, so that somebody has to confirm it."
+                                                        },
+                                                        "blocks": {
+                                                            "type": "object",
+                                                            "description": "Every block type that would not be shown any more: slug => label."
+                                                        },
+                                                        "totals": {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "seen": {
+                                                                    "type": "integer",
+                                                                    "description": "Those that visitors see, or will when a schedule publishes them."
+                                                                },
+                                                                "drafts": {
+                                                                    "type": "integer",
+                                                                    "description": "Drafts that no schedule publishes."
+                                                                },
+                                                                "saved_sections": {
+                                                                    "type": "integer"
+                                                                }
+                                                            }
+                                                        },
+                                                        "rows": {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "workspace": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ],
+                                                                        "description": "The name of the workspace it is in; null where that is the one of this request."
+                                                                    },
+                                                                    "source": {
+                                                                        "type": "string",
+                                                                        "description": "One of entry_published, entry_draft, layout, region, saved_section."
+                                                                    },
+                                                                    "id": {
+                                                                        "type": "string",
+                                                                        "description": "An entry's uuid, `surface:target` of a layout, a region's slug, or a section's id."
+                                                                    },
+                                                                    "locale": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ],
+                                                                        "description": "Null where the place is the same for every language."
+                                                                    },
+                                                                    "blocks": {
+                                                                        "type": "array",
+                                                                        "items": {
+                                                                            "type": "string"
+                                                                        },
+                                                                        "description": "The labels of the blocks that it would lose."
+                                                                    },
+                                                                    "seen": {
+                                                                        "type": "boolean"
+                                                                    },
+                                                                    "scheduled_for": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ],
+                                                                        "description": "When a schedule publishes this draft, in UTC; else null."
+                                                                    },
+                                                                    "title": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ],
+                                                                        "description": "Null for a saved section that is gone by now."
+                                                                    },
+                                                                    "link": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ],
+                                                                        "description": "Its path in the admin; null for a saved section, an entry that is gone, another workspace."
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                        "rows_hidden": {
+                                                            "type": "integer",
+                                                            "description": "How many of all the places have no row here, because you may not view content there."
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "No such search: unknown, another user's, or more than an hour old."
+                    },
+                    "409": {
+                        "description": "The server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/content-loss\/{search}\/continue": {
+            "post": {
+                "operationId": "postV1AdminContentlossBySearchContinue",
+                "summary": "Go on with a search for content that would disappear",
+                "tags": [
+                    "Thallo Admin"
+                ],
+                "parameters": [
+                    {
+                        "name": "search",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "A change of theme that would hide content is refused with a search. On a large site it takes several requests: send this until `complete` is true, and go on with the id of the last answer, which is another one where the block types have changed. Only for the user who started it, for an hour. Without `content.view` there are no rows, and `rows_hidden` says how many. Requires `content.manage` or `templates.manage`.",
+                "responses": {
+                    "200": {
+                        "description": "What it has found so far.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "loss": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "search": {
+                                                            "type": "string",
+                                                            "description": "The search: to go on with, or to confirm as `hide_blocks`."
+                                                        },
+                                                        "complete": {
+                                                            "type": "boolean"
+                                                        },
+                                                        "progress": {
+                                                            "type": "integer",
+                                                            "description": "0 to 100; 100 only when it is complete."
+                                                        },
+                                                        "asks": {
+                                                            "type": "boolean",
+                                                            "description": "Whether visitors see any of it, so that somebody has to confirm it."
+                                                        },
+                                                        "blocks": {
+                                                            "type": "object",
+                                                            "description": "Every block type that would not be shown any more: slug => label."
+                                                        },
+                                                        "totals": {
+                                                            "type": "object",
+                                                            "properties": {
+                                                                "seen": {
+                                                                    "type": "integer",
+                                                                    "description": "Those that visitors see, or will when a schedule publishes them."
+                                                                },
+                                                                "drafts": {
+                                                                    "type": "integer",
+                                                                    "description": "Drafts that no schedule publishes."
+                                                                },
+                                                                "saved_sections": {
+                                                                    "type": "integer"
+                                                                }
+                                                            }
+                                                        },
+                                                        "rows": {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "type": "object",
+                                                                "properties": {
+                                                                    "workspace": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ],
+                                                                        "description": "The name of the workspace it is in; null where that is the one of this request."
+                                                                    },
+                                                                    "source": {
+                                                                        "type": "string",
+                                                                        "description": "One of entry_published, entry_draft, layout, region, saved_section."
+                                                                    },
+                                                                    "id": {
+                                                                        "type": "string",
+                                                                        "description": "An entry's uuid, `surface:target` of a layout, a region's slug, or a section's id."
+                                                                    },
+                                                                    "locale": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ],
+                                                                        "description": "Null where the place is the same for every language."
+                                                                    },
+                                                                    "blocks": {
+                                                                        "type": "array",
+                                                                        "items": {
+                                                                            "type": "string"
+                                                                        },
+                                                                        "description": "The labels of the blocks that it would lose."
+                                                                    },
+                                                                    "seen": {
+                                                                        "type": "boolean"
+                                                                    },
+                                                                    "scheduled_for": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ],
+                                                                        "description": "When a schedule publishes this draft, in UTC; else null."
+                                                                    },
+                                                                    "title": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ],
+                                                                        "description": "Null for a saved section that is gone by now."
+                                                                    },
+                                                                    "link": {
+                                                                        "type": [
+                                                                            "string",
+                                                                            "null"
+                                                                        ],
+                                                                        "description": "Its path in the admin; null for a saved section, an entry that is gone, another workspace."
+                                                                    }
+                                                                }
+                                                            }
+                                                        },
+                                                        "rows_hidden": {
+                                                            "type": "integer",
+                                                            "description": "How many of all the places have no row here, because you may not view content there."
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "No such search: unknown, another user's, or more than an hour old."
+                    },
+                    "409": {
+                        "description": "The server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     }
                 }
             }
@@ -64663,6 +65399,14 @@
                                                         "null"
                                                     ],
                                                     "description": "What the entry form calls the field (80 characters at most)."
+                                                },
+                                                "default": {
+                                                    "description": "Used when a required field has no value. Omit for no default.",
+                                                    "type": [
+                                                        "string",
+                                                        "number",
+                                                        "boolean"
+                                                    ]
                                                 }
                                             }
                                         }
@@ -67137,6 +67881,14 @@
                                                         "null"
                                                     ],
                                                     "description": "What the entry form calls the field (80 characters at most)."
+                                                },
+                                                "default": {
+                                                    "description": "Used when a required field has no value. Omit for no default.",
+                                                    "type": [
+                                                        "string",
+                                                        "number",
+                                                        "boolean"
+                                                    ]
                                                 }
                                             }
                                         }
@@ -76719,6 +77471,232 @@
                 }
             }
         },
+        "\/v1\/admin\/patterns\/{slug}\/insert": {
+            "post": {
+                "operationId": "postV1AdminPatternsBySlugInsert",
+                "summary": "Get a starter page of the theme, ready to insert",
+                "tags": [
+                    "Thallo Admin"
+                ],
+                "parameters": [
+                    {
+                        "name": "slug",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "For a library entry with `insert` true: the page of the theme in effect, its pictures copied into the media library (once per workspace, by their content) and its blocks checked as a page save checks them. Answers the blocks without ids, the page's `placeholders`, and `without_pictures` when the user may not upload, so the pictures were left out. Makes no entry. When a picture cannot be copied nothing is given, and a second try uses what was copied.",
+                "responses": {
+                    "200": {
+                        "description": "The blocks, their placeholders, and whether the pictures were left out.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "blocks": {
+                                                    "type": "array",
+                                                    "items": {},
+                                                    "description": "Block trees with no ids, each picture a media id: the editor mints ids."
+                                                },
+                                                "placeholders": {
+                                                    "type": "array",
+                                                    "items": {},
+                                                    "description": "What is left for the site to fill in."
+                                                },
+                                                "without_pictures": {
+                                                    "type": "boolean"
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "success",
+                                        "message",
+                                        "data"
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "Too Many Requests.",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying.",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            },
+                            "X-RateLimit-Limit": {
+                                "description": "Request quota for the current window.",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            },
+                            "X-RateLimit-Remaining": {
+                                "description": "Requests remaining in the current window.",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            }
+                        },
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "No such page in the library of this workspace."
+                    },
+                    "422": {
+                        "description": "The page would not save on this site; nothing was given."
+                    },
+                    "503": {
+                        "description": "A picture could not be copied; nothing was given. Try again."
+                    }
+                }
+            }
+        },
         "\/v1\/admin\/rbac\/permissions": {
             "get": {
                 "operationId": "getV1AdminRbacPermissions",
@@ -81417,6 +82395,13 @@
                                     },
                                     "live": {
                                         "type": "boolean"
+                                    },
+                                    "hide_blocks": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "The search whose complete list of content that visitors lose is confirmed."
                                     }
                                 }
                             }
@@ -81425,7 +82410,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{theme, themes}`: its name, and every theme that can be chosen."
+                        "description": "`{theme, themes, notice}`: its name, every theme that can be chosen, and what to look at where content may have been published in that very moment; otherwise null."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -81495,7 +82480,7 @@
                         }
                     },
                     "409": {
-                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running."
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`. With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "Refused, and nothing was changed; `error.details.reason` says why."
@@ -81538,118 +82523,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{review}`."
-                    },
-                    "401": {
-                        "description": "Unauthenticated.",
-                        "content": {
-                            "application\/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "error": {
-                                            "type": "object",
-                                            "properties": {
-                                                "code": {
-                                                    "type": "integer"
-                                                },
-                                                "timestamp": {
-                                                    "type": "string"
-                                                },
-                                                "request_id": {
-                                                    "type": "string"
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    "403": {
-                        "description": "Not allowed to change themes."
-                    },
-                    "500": {
-                        "description": "Unexpected server error.",
-                        "content": {
-                            "application\/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {
-                                        "success": {
-                                            "type": "boolean"
-                                        },
-                                        "message": {
-                                            "type": "string"
-                                        },
-                                        "error": {
-                                            "type": "object",
-                                            "properties": {
-                                                "code": {
-                                                    "type": "integer"
-                                                },
-                                                "timestamp": {
-                                                    "type": "string"
-                                                },
-                                                "request_id": {
-                                                    "type": "string"
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    "422": {
-                        "description": "No such theme, or no theme may have this name."
-                    }
-                }
-            }
-        },
-        "\/v1\/admin\/render\/themes\/install": {
-            "post": {
-                "operationId": "postV1AdminRenderThemesInstall",
-                "summary": "Install the reviewed upload",
-                "tags": [
-                    "Thallo Templates"
-                ],
-                "security": [
-                    {
-                        "BearerAuth": []
-                    }
-                ],
-                "description": "Takes the review's token and the two boxes. The same confirmation sent again, because its answer was lost, gets the same answer while the theme is there as it was installed.",
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application\/json": {
-                            "schema": {
-                                "type": "object",
-                                "properties": {
-                                    "review": {
-                                        "type": "string"
-                                    },
-                                    "trust": {
-                                        "type": "boolean"
-                                    },
-                                    "live": {
-                                        "type": "boolean"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                "responses": {
-                    "200": {
-                        "description": "`{theme, themes}`: its name, and every theme that can be chosen."
+                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none. Its `keeps_current` is true where the version served now is kept and can be restored afterwards, false where it is gone from the server, and null where nothing is replaced or restored."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -81719,7 +82593,128 @@
                         }
                     },
                     "409": {
-                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running."
+                        "description": "With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
+                    },
+                    "422": {
+                        "description": "No such theme, or no theme may have this name."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/install": {
+            "post": {
+                "operationId": "postV1AdminRenderThemesInstall",
+                "summary": "Install the reviewed upload",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Takes the review's token and the two boxes. The same confirmation sent again, because its answer was lost, gets the same answer while the theme is there as it was installed.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "review": {
+                                        "type": "string"
+                                    },
+                                    "trust": {
+                                        "type": "boolean"
+                                    },
+                                    "live": {
+                                        "type": "boolean"
+                                    },
+                                    "hide_blocks": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "The search whose complete list of content that visitors lose is confirmed."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`{theme, themes, notice}`: its name, every theme that can be chosen, and what to look at where content may have been published in that very moment; otherwise null."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not allowed to change themes."
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`. With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "Refused, and nothing was changed; `error.details.reason` says why."
@@ -81835,6 +82830,9 @@
                     },
                     "201": {
                         "description": "`{upload, review}`."
+                    },
+                    "409": {
+                        "description": "With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "413": {
                         "description": "The zip is too large; the message has the limit."
@@ -81985,7 +82983,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{review}`."
+                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none. Its `keeps_current` is true where the version served now is kept and can be restored afterwards, false where it is gone from the server, and null where nothing is replaced or restored."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -82056,6 +83054,9 @@
                     },
                     "404": {
                         "description": "The upload is no longer there, or is another user's."
+                    },
+                    "409": {
+                        "description": "With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "No theme may have this name."
@@ -82574,6 +83575,461 @@
                 }
             }
         },
+        "\/v1\/admin\/render\/themes\/{name}\/export\/content": {
+            "get": {
+                "operationId": "getV1AdminRenderThemesByNameExportContent",
+                "summary": "The pages and blocks of this workspace that may go into the zip of the theme in effect",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "[A-Za-z0-9][A-Za-z0-9_-]*"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "`{in_effect, may_choose, pages, blocks, more}`. `may_choose` is false without `content.view` and for a theme that is not in effect: there is nothing to choose. `pages`: `{uuid, title, locale, draft}`, one for each language, built from blocks, as published or, where it never was in that language, its draft. `blocks`: `{slug, label}`, the site's own that the theme has a template for. Both empty without `content.view`, and for a theme that is not in effect. `more`: how many pages are not in the list."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "No such theme."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/{name}\/export\/review": {
+            "post": {
+                "operationId": "postV1AdminRenderThemesByNameExportReview",
+                "summary": "Review the pages and blocks chosen for the zip of the theme in effect",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "[A-Za-z0-9][A-Za-z0-9_-]*"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Reads everything chosen, as `content.view` allows it in this workspace, from one snapshot of the database, and makes every file of the zip. Nothing is written to the theme on the server. The token is for what was chosen and for the sha256 of everything read and made for it, for an hour.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "pages": {
+                                        "type": "array",
+                                        "items": {},
+                                        "description": "Each `{uuid, locale, name, label}`: a page and the page file it becomes."
+                                    },
+                                    "blocks": {
+                                        "type": "array",
+                                        "items": {},
+                                        "description": "The names of the site's own blocks."
+                                    },
+                                    "overrides": {
+                                        "type": "boolean",
+                                        "description": "Whether the Theme editor's changes of this workspace go in."
+                                    },
+                                    "without_pictures": {
+                                        "type": "array",
+                                        "items": {},
+                                        "description": "Pictures of the pages, by their id, that are left out as placeholders."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "`{review: {token, pages, blocks, notes, pictures, size, left_out, problems, more}}`. `blocks`: `{slug, label, chosen, used_by}`, those chosen and those a page or another block uses, which go with it. `notes`: `{file, place, kind, what, becomes}`, what became of each thing of this site that a file depended on, and first, with kind `replaces`, each block file of the theme's own that one made here takes the place of. `pictures`: `{uuid, path, size, files}`. `size`: `{zip, limit}` in bytes, the largest zip another site like this one takes. `left_out` and `problems` as the download's check has them."
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "No such theme, or something chosen is not there or may not be read."
+                    },
+                    "422": {
+                        "description": "What was sent is not a choice, the theme is not in effect, a block has no template in it, a page is named like one of the theme's own starter pages, or a file made for the zip still holds an id of this site: `error.details.list` names each place."
+                    }
+                }
+            }
+        },
+        "\/v1\/admin\/render\/themes\/{name}\/export": {
+            "post": {
+                "operationId": "postV1AdminRenderThemesByNameExport",
+                "summary": "Download the theme in effect with the pages and blocks that were reviewed",
+                "tags": [
+                    "Thallo Templates"
+                ],
+                "parameters": [
+                    {
+                        "name": "name",
+                        "in": "path",
+                        "required": true,
+                        "description": "",
+                        "schema": {
+                            "type": "string",
+                            "pattern": "[A-Za-z0-9][A-Za-z0-9_-]*"
+                        }
+                    }
+                ],
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Everything is read and asked again, from one snapshot of the database, and every file is made again and compared with the review before a byte is sent: a right taken away since the review, or anything changed since it, gets no zip.",
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application\/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "review": {
+                                        "type": "string"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "The zip.",
+                        "content": {
+                            "application\/zip": {
+                                "schema": {
+                                    "type": "string",
+                                    "format": "binary"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthenticated.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Unexpected server error.",
+                        "content": {
+                            "application\/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "success": {
+                                            "type": "boolean"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        },
+                                        "error": {
+                                            "type": "object",
+                                            "properties": {
+                                                "code": {
+                                                    "type": "integer"
+                                                },
+                                                "timestamp": {
+                                                    "type": "string"
+                                                },
+                                                "request_id": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "No such theme, no such review, or something chosen is not there or may not be read any more."
+                    },
+                    "409": {
+                        "description": "`EXPORT_CHANGED`: something changed since the review. `error.details.list` names what: `page {uuid} {locale}`, `draft {uuid} {locale}`, `block {slug}`, `picture {uuid}`, `template {path}`, `theme`, or a file of the zip by its path where only what it was made into changed. Review again."
+                    },
+                    "422": {
+                        "description": "A file made for the zip holds an id of this site: `error.details.list` names each place."
+                    }
+                }
+            }
+        },
         "\/v1\/admin\/render\/themes\/{name}\/replace": {
             "post": {
                 "operationId": "postV1AdminRenderThemesByNameReplace",
@@ -82614,6 +84070,13 @@
                                     },
                                     "live": {
                                         "type": "boolean"
+                                    },
+                                    "hide_blocks": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "The search whose complete list of content that visitors lose is confirmed."
                                     }
                                 }
                             }
@@ -82622,7 +84085,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{theme, themes}`: its name, and every theme that can be chosen."
+                        "description": "`{theme, themes, notice}`: its name, every theme that can be chosen, and what to look at where content may have been published in that very moment; otherwise null."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -82692,7 +84155,7 @@
                         }
                     },
                     "409": {
-                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running."
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`. With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "Refused, and nothing was changed; `error.details.reason` says why. `invalid`: the review is of another theme, or of something else, and can still be used for that."
@@ -82745,7 +84208,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{review}`."
+                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none. Its `keeps_current` is true where the version served now is kept and can be restored afterwards, false where it is gone from the server, and null where nothing is replaced or restored."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -82817,6 +84280,9 @@
                     "404": {
                         "description": "The upload is no longer there, or is another user's."
                     },
+                    "409": {
+                        "description": "With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
+                    },
                     "422": {
                         "description": "No such theme, or one that cannot be replaced."
                     }
@@ -82860,6 +84326,13 @@
                                     },
                                     "live": {
                                         "type": "boolean"
+                                    },
+                                    "hide_blocks": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "The search whose complete list of content that visitors lose is confirmed."
                                     }
                                 }
                             }
@@ -82868,7 +84341,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "`{theme, themes}`: its name, and every theme that can be chosen."
+                        "description": "`{theme, themes, notice}`: its name, every theme that can be chosen, and what to look at where content may have been published in that very moment; otherwise null."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -82938,7 +84411,7 @@
                         }
                     },
                     "409": {
-                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running."
+                        "description": "Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`. With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "Refused, and nothing was changed; `error.details.reason` says why. `invalid`: the review is of another theme, or of something else, and can still be used for that."
@@ -82975,7 +84448,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "`{review}`."
+                        "description": "`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none. Its `keeps_current` is true where the version served now is kept and can be restored afterwards, false where it is gone from the server, and null where nothing is replaced or restored."
                     },
                     "401": {
                         "description": "Unauthenticated.",
@@ -83043,6 +84516,9 @@
                                 }
                             }
                         }
+                    },
+                    "409": {
+                        "description": "With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list."
                     },
                     "422": {
                         "description": "No such theme, or it has no previous version."
@@ -84721,7 +86197,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Persists the submitted settings to settings (only supplied fields change). Applies on the next request \u2014 no restart. Requires `content.manage`.",
+                "description": "Persists the submitted settings to settings (only supplied fields change). Applies on the next request \u2014 no restart. A theme that would hide content that visitors see is refused until `hide_blocks` confirms the complete list. Requires `content.manage`.",
                 "requestBody": {
                     "required": false,
                     "content": {
@@ -84909,6 +86385,13 @@
                                             "type": "string"
                                         },
                                         "description": "Content types with public listings\/archives;"
+                                    },
+                                    "hide_blocks": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ],
+                                        "description": "Confirms what the theme hides: the `search` of the complete list in the last answer."
                                     }
                                 }
                             },
@@ -84939,7 +86422,8 @@
                                 "theme_dark_base": "example",
                                 "theme_brand_colors": "example",
                                 "admin_url": "example",
-                                "listing_types": "example"
+                                "listing_types": "example",
+                                "hide_blocks": "example"
                             }
                         }
                     }
@@ -85121,7 +86605,7 @@
                         "description": "Invalid value (non-positive page size, max < default, \u2026)."
                     },
                     "409": {
-                        "description": "A theme is being changed just now. Nothing was saved; try again."
+                        "description": "Nothing was saved. Either a theme or content is being changed just now: try again. Or the server has to be put right first, and the message says how. Or `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what the chosen theme would hide, as the content-loss routes answer it: go on with its `search` until it is complete, then send the same settings with it as `hide_blocks`."
                     }
                 }
             }

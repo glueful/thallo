@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes\Check;
 
+use Glueful\Cache\CacheStore;
+use Thallo\Contracts\ThemeBlocks\BlockDefinition;
+use Thallo\Contracts\ThemeBlocks\ThemePartsStatus;
 use Thallo\Render\Templates\TemplateLimits;
 use Thallo\Render\Templates\TemplateLinter;
 use Thallo\Render\Templates\TemplatePolicy;
@@ -15,8 +18,9 @@ use Thallo\Render\Templates\TemplatePolicy;
  *
  * Nothing the theme validator is built from may need this one (RenderServiceProvider).
  */
-final class ThemeCheck
+final class ThemeCheck implements ThemePartsStatus
 {
+    private const UNCHECKED = 'Could not check the blocks and starter pages.';
     private const TEMPLATES = 'templates/';
     private const FONTS = ['woff2', 'woff', 'ttf', 'otf'];
 
@@ -34,6 +38,9 @@ final class ThemeCheck
         private readonly string $defaultThemeDir,
         private readonly bool $pageCache = true,
         private readonly array $switchedOff = [],
+        public readonly ?ThemePartsCheck $parts = null,
+        private readonly ?CacheStore $cache = null,
+        private readonly float $warningSeconds = 2.0,
     ) {
     }
 
@@ -65,14 +72,76 @@ final class ThemeCheck
         ];
     }
 
+    public function partsWarning(string $dir, string $name, ?string $revision = null): ?string
+    {
+        if ($this->parts === null || (!file_exists($dir . '/blocks') && !file_exists($dir . '/pages'))) {
+            return null;
+        }
+        $time = new CheckTime($this->warningSeconds);
+        try {
+            $key = $this->cache === null ? null : $this->warningKey($dir, $name, $revision, $time);
+            if ($key !== null) {
+                try {
+                    $hit = $this->cache->get($key);
+                    if (in_array($hit, ['ok', self::UNCHECKED, ThemeCheckResult::LEFT_OUT], true)) {
+                        return $hit === 'ok' ? null : $hit;
+                    }
+                } catch (\Throwable) {
+                    $key = null; // No cache. The same time limit still applies.
+                }
+            }
+            $time->look();
+            $result = $this->check($dir, $name, $time);
+            $warning = match (true) {
+                $result->tookTooLong => self::UNCHECKED,
+                $result->partsOmitted => ThemeCheckResult::LEFT_OUT,
+                default => null,
+            };
+        } catch (\Throwable) {
+            return self::UNCHECKED;
+        }
+        if ($key !== null) {
+            try {
+                // Give an incomplete check another chance soon, without stalling every visit.
+                $this->cache->set($key, $warning ?? 'ok', $result->tookTooLong ? 60 : 86400);
+            } catch (\Throwable) {
+                // The answer is still useful on this request.
+            }
+        }
+        return $warning;
+    }
+
+    /** Only installed revisions are immutable. Copied themes can be edited between visits. */
+    private function warningKey(string $dir, string $name, ?string $revision, CheckTime $time): string
+    {
+        $stamp = [$dir, $name, $revision, $this->parts->cacheInputs()];
+        if ($revision === null) {
+            clearstatcache();
+            $stamp[] = $this->parts->digest($dir, $time);
+            foreach (['templates', 'assets'] as $folder) {
+                [$files, $closed] = self::files($dir, $folder, $time);
+                $stamp[] = $closed;
+                foreach ($files as $file) {
+                    $time->look();
+                    $path = $dir . '/' . $file;
+                    $size = @filesize($path);
+                    $stamp[$file] = $folder === 'templates' && $size <= TemplateLimits::MAX_BYTES
+                        ? @hash_file('xxh128', $path)
+                        : [$size, @filemtime($path), is_readable($path)];
+                }
+            }
+        }
+        return 'theme:parts:v1:' . hash('sha256', serialize($stamp));
+    }
+
     /** @throws CheckTookTooLong */
     private function whole(string $dir, ?string $name, ?CheckTime $time): ThemeCheckResult
     {
         if ($time !== null && self::sizeOfStylesheets($dir) > CheckTime::MOST_STYLES) {
             throw new CheckTookTooLong();
         }
-        [$assets, $closedAssets] = self::files($dir, 'assets');
-        [$inTemplates, , $links] = self::files($dir, 'templates');
+        [$assets, $closedAssets] = self::files($dir, 'assets', $time);
+        [$inTemplates, , $links] = self::files($dir, 'templates', $time);
         $files = [...$assets, ...$inTemplates];
         $diskOnly = [];
         $templates = [];
@@ -82,7 +151,13 @@ final class ThemeCheck
             }
         }
         // By place and message: the linter and the graph both report a target that is not constant.
-        $found = [];
+        [$parts, $found, $pageScripts, $needs] = $this->parts?->inspect($dir, $templates, $time, $name)
+            ?? [null, [], [], []];
+        $omit = array_filter($found, static fn (ThemeProblem $p): bool => $p->refuses) !== [];
+        $definitions = [];
+        foreach ($parts->blocks ?? [] as $slug => $block) {
+            $definitions["templates/blocks/{$slug}.twig"] = $block;
+        }
         $bytes = array_sum(array_map(static fn (string $file): int => (int) filesize($dir . '/' . $file), $templates));
         $tooMuch = TemplateLimits::ofTheme($bytes);
         if ($tooMuch !== null) {
@@ -99,8 +174,9 @@ final class ThemeCheck
             if ($tooMuch !== null) {
                 continue;
             }
-            $violations = is_readable($dir . '/' . $file)
-                ? $this->violations((string) file_get_contents($dir . '/' . $file), $template)
+            $path = $dir . '/' . $file;
+            $violations = is_readable($path)
+                ? $this->violations((string) file_get_contents($path), $template, $definitions[$file] ?? null)
                 : [['line' => 1, 'message' => 'cannot be read.']];
             foreach ($violations as ['line' => $line, 'message' => $message]) {
                 $found["{$file}:{$line}:{$message}"] = new ThemeProblem($file, $line, $message);
@@ -108,6 +184,27 @@ final class ThemeCheck
         }
         foreach ($tooMuch === null ? $this->dependencies($dir, $time) : [] as $problem) {
             $found["{$problem->file}:{$problem->line}:{$problem->message}"] ??= $problem;
+        }
+        foreach ($found as $problem) {
+            if ($problem->refuses && isset($definitions[$problem->file])) {
+                $omit = true;
+            }
+        }
+        $omit = $omit || ($tooMuch !== null && $definitions !== []);
+        $labels = ['blocks' => [], 'pages' => []];
+        if ($omit) {
+            $found[] = new ThemeProblem('theme', 1, ThemeCheckResult::LEFT_OUT, false);
+        } else {
+            foreach ($definitions as $block) {
+                $labels['blocks'][] = ['slug' => $block->slug, 'label' => $block->label];
+            }
+            foreach ($parts->pages ?? [] as $page) {
+                $labels['pages'][] = [
+                    'name' => $page->name,
+                    'label' => $page->label,
+                    'needs' => $this->parts?->named($page->needs) ?? [],
+                ];
+            }
         }
         $found = [...array_values($found), ...$links];
         usort($found, static fn (ThemeProblem $a, ThemeProblem $b): int
@@ -128,7 +225,7 @@ final class ThemeCheck
                 ...array_values(array_filter($found, static fn (ThemeProblem $p): bool => $p->refuses)),
             ],
             array_values(array_filter($found, static fn (ThemeProblem $p): bool => !$p->refuses)),
-            $scripts,
+            [...$scripts, ...$pageScripts],
             $diskOnly,
             [
                 'templates' => count($templates),
@@ -139,6 +236,9 @@ final class ThemeCheck
             array_slice($load, $always),
             self::styleWarnings($dir),
             $unread,
+            parts: $labels,
+            partsOmitted: $omit,
+            pageNeeds: $needs,
         );
     }
 
@@ -151,9 +251,9 @@ final class ThemeCheck
     }
 
     /** @return list<array{line:int,message:string}> */
-    private function violations(string $source, string $name): array
+    private function violations(string $source, string $name, ?BlockDefinition $as): array
     {
-        return TemplateLimits::problems($source) ?: $this->linter->lint($source, $name);
+        return TemplateLimits::problems($source) ?: $this->linter->lint($source, $name, $as);
     }
 
     /** @return list<ThemeProblem> in the stylesheets the site delivers as the theme's own */
@@ -209,7 +309,7 @@ final class ThemeCheck
      *
      * @return array{list<string>, list<string>, list<ThemeProblem>}
      */
-    private static function files(string $dir, string $folder): array
+    private static function files(string $dir, string $folder, ?CheckTime $time = null): array
     {
         $root = $dir . '/' . $folder;
         if (!is_dir($root)) {
@@ -227,6 +327,7 @@ final class ThemeCheck
             \RecursiveIteratorIterator::CATCH_GET_CHILD,
         );
         foreach ($entries as $entry) {
+            $time?->look();
             $path = str_replace('\\', '/', substr($entry->getPathname(), strlen($dir) + 1));
             if ($entry->isFile()) {
                 $files[] = $path;

@@ -55,6 +55,8 @@ const pairedSize = computed<boolean>(() => {
   const schema = props.type?.schema ?? []
   const i = schema.findIndex((f) => f.name === 'width')
   const next = i >= 0 ? schema[i + 1] : undefined
+  // The paired pixel widget assumes both values are optional and default to auto.
+  if (schema[i]?.default !== undefined || next?.default !== undefined) return false
   return i >= 0 && schema[i]!.type === 'number' && next?.name === 'height' && next.type === 'number'
 })
 
@@ -91,7 +93,13 @@ const menuOptions = computed(() =>
          toFieldDef: block schemas arrive snake_case; widgets consume camelCase
          FieldDef. Blocks-typed fields go to the host through the `blocks` slot. -->
     <DefineFieldRow v-slot="{ f }">
-      <template v-if="fieldVisible(f.name)">
+      <!-- data-block-field: where the inspector takes the author to one field (a placeholder). -->
+      <!-- space-y-3: the row's own parts (a field and its help) keep the gaps they had as siblings. -->
+      <div
+        v-if="fieldVisible(f.name) && !(pairedSize && f.name === 'height')"
+        class="space-y-3"
+        :data-block-field="f.name"
+      >
         <slot
           v-if="toFieldDef(f).type === 'blocks'"
           name="blocks"
@@ -121,7 +129,6 @@ const menuOptions = computed(() =>
           @update:width="(v: number | null) => patchData('width', v)"
           @update:height="(v: number | null) => patchData('height', v)"
         />
-        <template v-else-if="pairedSize && f.name === 'height'" />
         <UFormField
           v-else-if="block.type === 'navigation' && f.name === 'menu'"
           label="menu"
@@ -155,7 +162,7 @@ const menuOptions = computed(() =>
         >
           {{ toFieldDef(f).help }}
         </p>
-      </template>
+      </div>
     </DefineFieldRow>
 
     <template v-for="section in sections" :key="section.group ?? '__flat'">

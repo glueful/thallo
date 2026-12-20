@@ -11,6 +11,7 @@ use Thallo\Contracts\Authorization\PermissionRequirementAuthority;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
 use Thallo\Contracts\Themes\ThemeChangeAuthority;
 use Thallo\Contracts\Themes\ThemeChangeBusy;
+use Thallo\Contracts\ThemeBlocks\ThemeBlocksOfChoice;
 use Thallo\Contracts\Themes\ThemeChangeLock;
 use Thallo\Contracts\Themes\ThemeChangeLockUnavailable;
 use Thallo\Render\Http\TemplateSaveBody;
@@ -53,6 +54,7 @@ final class TemplatesAdminController
         private readonly ?ThemeChangeLock $themeLock = null,
         private readonly ?PermissionRequirementAuthority $permissions = null,
         private readonly ?ThemeChangeAuthority $themeAuthority = null,
+        private readonly ?ThemeBlocksOfChoice $themeBlocks = null,
     ) {
     }
 
@@ -69,15 +71,14 @@ final class TemplatesAdminController
     #[ApiResponse(200, description: 'Selectable themes + the currently active theme.')]
     public function themes(?Request $request = null): Response
     {
-        $cards = $this->gallery->cards();
+        $cards = array_map(static fn (ThemeCard $card): array => $card->toArray(), $this->gallery->cards());
+        $names = array_column($cards, 'name');
+        $about = $this->gallery->aboutEach($names);
         return Response::success([
-            'themes' => array_map(static fn (ThemeCard $card): string => $card->toArray()['name'], $cards),
+            'themes' => $names,
             'active' => $this->activeTheme->activePaths()['name'],
             // What each theme says about itself, for the Appearance page's gallery.
-            'cards' => array_map(function (ThemeCard $card): array {
-                $about = $card->toArray();
-                return $about + $this->gallery->about($about['name']);
-            }, $cards),
+            'cards' => array_map(static fn (array $card): array => $card + $about[$card['name']], $cards),
             'manage' => $this->manage($request),
         ]);
     }
@@ -266,7 +267,7 @@ final class TemplatesAdminController
     #[ApiResponse(409, description: 'A theme is being changed just now. Nothing was saved; try again.')]
     public function save(Request $request, string $path): Response
     {
-        return $this->whileNoThemeChanges(fn (): Response => $this->saveNow($request, $path));
+        return $this->whileNoThemeChanges($request, fn (): Response => $this->saveNow($request, $path));
     }
 
     private function saveNow(Request $request, string $path): Response
@@ -306,7 +307,7 @@ final class TemplatesAdminController
                 return Response::error($cssError, 422);
             }
         } else {
-            $violations = $this->violations($source, $path);
+            [$violations, $warnings] = $this->assess($theme, $source, $path);
             if ($violations !== []) {
                 return new Response([
                     'success' => false,
@@ -323,7 +324,7 @@ final class TemplatesAdminController
             'version_uuid' => $ids['version_uuid'],
             // Advisory, never a refusal (custom style values spec §3.6): the elements that will not
             // carry custom lengths until they move to style_element().
-            'warnings' => $this->isCustomCss($path) ? [] : $this->linter->customValueWarnings($source, $path),
+            'warnings' => $warnings ?? [],
         ], 'Template saved.');
     }
 
@@ -339,7 +340,7 @@ final class TemplatesAdminController
     #[ApiResponse(409, description: 'A theme is being changed just now. Nothing was saved; try again.')]
     public function delete(Request $request, string $path): Response
     {
-        return $this->whileNoThemeChanges(fn (): Response => $this->deleteNow($request, $path));
+        return $this->whileNoThemeChanges($request, fn (): Response => $this->deleteNow($request, $path));
     }
 
     private function deleteNow(Request $request, string $path): Response
@@ -409,7 +410,7 @@ final class TemplatesAdminController
     #[ApiResponse(409, description: 'A theme is being changed just now. Nothing was saved; try again.')]
     public function restore(Request $request, string $path, string $uuid): Response
     {
-        return $this->whileNoThemeChanges(fn (): Response => $this->restoreNow($request, $path, $uuid));
+        return $this->whileNoThemeChanges($request, fn (): Response => $this->restoreNow($request, $path, $uuid));
     }
 
     /** Why no edit of the theme can be stored, for the owner; null: one can. */
@@ -446,7 +447,7 @@ final class TemplatesAdminController
                 return Response::error($cssError, 422);
             }
         } else {
-            $violations = $this->violations($version['source'], $path);
+            [$violations, $warnings] = $this->assess($theme, $version['source'], $path);
             if ($violations !== []) {
                 return new Response([
                     'success' => false,
@@ -461,6 +462,7 @@ final class TemplatesAdminController
             'path' => $path,
             'theme' => $theme,
             'version_uuid' => $ids['version_uuid'],
+            'warnings' => $warnings ?? [],
         ], 'Version restored.');
     }
 
@@ -484,11 +486,27 @@ final class TemplatesAdminController
     /**
      * The limits come first: a template over one of them could end PHP in the linter.
      *
-     * @return list<array{line:int,message:string}>
+     * @return array{list<array{line:int,message:string}>,list<string>}
      */
-    private function violations(string $source, string $path): array
+    private function assess(string $theme, string $source, string $path): array
     {
-        return TemplateLimits::problems($source) ?: $this->linter->lint($source, $path);
+        $limits = TemplateLimits::problems($source);
+        if ($limits !== []) {
+            return [$limits, []];
+        }
+        $as = $this->gallery->definition($theme, $path);
+        $violations = $this->linter->lint($source, $path, $as);
+        if ($violations !== []) {
+            return [$violations, []];
+        }
+        $warnings = $this->linter->customValueWarnings($source, $path);
+        if ($as !== null) {
+            // The file passed. Only the stored type's extra obligations can differ.
+            foreach ($this->linter->lint($source, $path) as $extra) {
+                $warnings[] = 'Kept on this site but no longer required by this theme. ' . $extra['message'];
+            }
+        }
+        return [[], $warnings];
     }
 
     /**
@@ -499,7 +517,7 @@ final class TemplatesAdminController
      *
      * @param \Closure(): Response $write
      */
-    private function whileNoThemeChanges(\Closure $write): Response
+    private function whileNoThemeChanges(Request $request, \Closure $write): Response
     {
         if ($this->themeLock === null) {
             return $write();
@@ -509,6 +527,10 @@ final class TemplatesAdminController
         } catch (ThemeChangeBusy $e) {
             return Response::error($e->getMessage(), 409);
         } catch (ThemeChangeLockUnavailable) {
+            $theme = $this->theme($request);
+            if ($theme !== null && $this->themeBlocks?->concerns($theme)) {
+                return Response::error(ThemeBlocksOfChoice::UNSAFE, 409);
+            }
             return $write();
         }
     }

@@ -12,7 +12,7 @@ import {
   type DeletedTheme,
 } from '@/queries/themes'
 import { useThemeConfirmation } from '@/composables/useThemeConfirmation'
-import { isRefused, liveOn, toTick } from '@/utils/themeReview'
+import { isRefused, liveOn } from '@/utils/themeReview'
 import { focusBack, keepFocus } from '../focusBack'
 import ThemeConfirmMessage from './ThemeConfirmMessage.vue'
 import ThemeDownloadDialog from './ThemeDownloadDialog.vue'
@@ -44,10 +44,18 @@ const {
   unsure,
   isDone,
   mayBeConfirmed,
+  contentLoss,
+  whyNot,
   show,
   confirm,
   reset,
-} = useThemeConfirmation(readAgain)
+} = useThemeConfirmation({
+  onTaken: readAgain,
+  renew: () =>
+    void look('This review was out of date. Here is a new one: look at it, and confirm it.'),
+  goOn: (hide) => void make({ hide }),
+  button: () => label.value,
+})
 const panel = useTemplateRef('panel')
 
 // ── The review ─────────────────────────────────────────────────────────────────────────────────
@@ -87,11 +95,7 @@ async function look(why = ''): Promise<void> {
 
 // ── Confirming it ──────────────────────────────────────────────────────────────────────────────
 const isLive = computed(() => review.value !== null && liveOn(review.value).length > 0)
-const missing = computed(() =>
-  review.value === null || confirming.value
-    ? ''
-    : toTick(review.value, { live: live.value }, 'restore it'),
-)
+const missing = computed(() => whyNot('restore it'))
 /** Said for as long as the dialog is open: the theme is gone, and some of its files are not. */
 const left = ref('')
 /** It fades out, and its button is still there. */
@@ -99,18 +103,24 @@ let isOver = false
 const button = useTemplateRef<{ $el: HTMLElement }>('button')
 
 async function submit(): Promise<void> {
-  if (isOver) return
+  if (!isOver) await make()
+}
+
+/** @param goesOn after a press, by itself */
+async function make(goesOn?: { hide: string | null }): Promise<void> {
   const wasLive = isLive.value
-  const made = await confirm<ChangedThemes | DeletedTheme>((token, live) =>
-    isDelete.value
-      ? deleteTheme(props.card.name, token)
-      : restoreTheme(props.card.name, token, live),
+  const made = await confirm<ChangedThemes | DeletedTheme>(
+    (token, live, hide) =>
+      isDelete.value
+        ? deleteTheme(props.card.name, token)
+        : restoreTheme(props.card.name, token, live, hide),
+    goesOn,
   )
   if (made === 'again') {
     // It may have been done, so the page shows how things are, and this what doing it now would do.
     readAgain()
     await look(message.value)
-  } else if (made !== null && made !== 'changed') {
+  } else if (made !== null && made !== 'changed' && made !== 'listed') {
     unsure.value = false
     left.value = ('left_behind' in made && made.left_behind) || ''
     emit('done', { live: wasLive, left: left.value || null })
@@ -120,6 +130,8 @@ async function submit(): Promise<void> {
     }
     show(null)
   }
+  const isListed = made === 'changed' || made === 'listed'
+  if (isListed && (await panel.value?.focusLoss())) return
   await keepFocus(button.value?.$el)
 }
 
@@ -127,6 +139,7 @@ async function submit(): Promise<void> {
 /** What it says stays until it is opened again: it can be read while it fades out. */
 function end(): void {
   stop()
+  contentLoss.end()
   if (unsure.value) readAgain()
   unsure.value = false
   downloading.value = false
@@ -213,7 +226,13 @@ const label = computed(() =>
       </div>
       <!-- What the review said would happen has happened. -->
       <ThemeConfirmMessage v-else-if="isDone" :message="message" :list="list" done />
-      <ThemeReviewPanel v-else-if="review" ref="panel" v-model:live="live" :review="review">
+      <ThemeReviewPanel
+        v-else-if="review"
+        ref="panel"
+        v-model:live="live"
+        :review="review"
+        :content-loss="contentLoss"
+      >
         <div v-if="isDelete && !isRefused(review)" class="space-y-3">
           <p class="text-sm text-default">
             This deletes the theme for good, with every version of it. It cannot be undone.
@@ -230,8 +249,10 @@ const label = computed(() =>
           />
         </div>
         <p v-else-if="!isDelete && review.installable" class="text-sm text-default wrap-anywhere">
-          This is the version you had before{{ card.version ? ` ${card.version}` : '' }}. The one
-          you have now is kept, so “Restore previous” can undo this as well.
+          This is the version you had before{{ card.version ? ` ${card.version}` : '' }}.
+          <template v-if="review.keeps_current !== false"
+            >The one you have now is kept, so “Restore previous” can undo this as well.</template
+          >
         </p>
       </ThemeReviewPanel>
       <p v-else role="status" class="py-6 text-sm text-muted">

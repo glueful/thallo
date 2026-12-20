@@ -320,6 +320,7 @@ final class TemplateLinterTest extends AppTestCase
     /** Visual builder spec §5.4: a block type with blocks fields names each slot's element. */
     public function testALayoutItemTargetMustBeTheTemplatesOutermostElement(): void
     {
+        $this->syncBlockStyleDeclarations();
         // Container-layout spec §3.6: item properties land on the element that participates in the
         // parent's layout. The linter sees Twig, not HTML, so it holds the item target to being
         // styled first — the outermost element is rendered first in every block template.

@@ -55,16 +55,27 @@ What is proven, in Chromium:
   live theme is replaced with a newer zip, which the site shows at once, and put back; it cannot be
   deleted while it is live, and goes once the default theme is.
 
+- `appearance-page` — the settings of the look, against captured answers; and, against a real site, a
+  theme that does not show a block of the published homepage: the save is refused with a list that
+  names the page, goes through once the list is confirmed, and the block is gone from the page until
+  the old theme is chosen again.
+
+- `undrawn-block` — a page with a block that the theme has no template for: its labelled box on the
+  stage is selected, its field edited in the panel, the block is moved by the keyboard and by its
+  grip, and deleted. Nothing in the box can be typed in, and the box reads on a light page and a dark
+  one.
+
 - `workspace-switch` — a site with two workspaces, with made-up answers: on each page that saves
   something of a workspace, another one is selected by hand, with and without edits, and the workspace
   is lost. Nothing is ever written to the other workspace, edits are asked about or kept on the
   screen, and the page starts afresh.
 
-`theme-upload` is the one proof with a site behind it. It starts `scripts/theme-upload-proof`, which
-serves this checkout with PHP's own web server on port 4794 (`THEME_PROOF_PORT`) against the test
-database, makes the user who signs in, and takes everything away when the proof ends: the theme in
-`themes/`, the user, the key and the rows. It clears the test database as the integration suite
-does, so never run the two at once. It needs `php` on the path with the `zip` extension.
+`theme-upload` and the last proof of `appearance-page` have a site behind them. They start
+`scripts/theme-upload-proof` (`site.ts`), which serves this checkout with PHP's own web server on
+port 4794 (`THEME_PROOF_PORT`) against the test database, makes the user who signs in, and takes
+everything away when the proof ends: the themes in `themes/`, the user, the key and the rows. One
+such site waits until the other is gone. It clears the test database as the integration suite does,
+so never run it together with that. It needs `php` on the path with the `zip` extension.
 
 Two of the others drive the editor through the page's own test hooks rather than the stage. The stage
 here is the page captured at fixture-build time and an apply is answered with no fragments, so it

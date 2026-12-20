@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Templates;
 
+use Thallo\Contracts\ThemeBlocks\BlockDefinition;
 use Twig\Node\Expression\ConstantExpression;
 use Twig\Node\Expression\FunctionExpression;
 use Twig\Node\Node;
@@ -19,6 +20,15 @@ use Twig\Node\Node;
  */
 final class SlotLint
 {
+    /** @return list<string> */
+    public static function of(BlockDefinition $block): array
+    {
+        return array_keys(array_filter(
+            array_column($block->fields, 'type', 'name'),
+            static fn (string $type): bool => $type === 'blocks',
+        ));
+    }
+
     /**
      * @param list<string> $slots the type's blocks-field names
      * @return list<array{line:int,message:string}>

@@ -19,7 +19,7 @@ import {
 } from '@/queries/themes'
 import type { ThemeCard } from '@/queries/templates'
 import { useThemeConfirmation } from '@/composables/useThemeConfirmation'
-import { isRefused, liveOn, megabytes, toTick } from '@/utils/themeReview'
+import { isRefused, liveOn, megabytes } from '@/utils/themeReview'
 import { focusBack, keepFocus } from '../focusBack'
 import CopyButton from '@/components/CopyButton.vue'
 import ThemeConfirmMessage from './ThemeConfirmMessage.vue'
@@ -70,11 +70,19 @@ const {
   unsure,
   isDone,
   mayBeConfirmed,
+  contentLoss,
+  beginLoss,
+  whyNot,
   show,
   say,
   confirm,
   reset,
-} = useThemeConfirmation(() => void props.reload().catch(() => undefined))
+} = useThemeConfirmation({
+  onTaken: () => void props.reload().catch(() => undefined),
+  renew: () => void askAnew(),
+  goOn: (hide) => void make({ hide }),
+  button: () => label.value,
+})
 
 const step = computed(() => {
   if (review.value) return 'review'
@@ -91,15 +99,9 @@ const isOfName = computed(
     (props.replaces !== undefined || review.value?.destination === name.value.trim()),
 )
 const mayInstall = computed(() => isOfName.value && mayBeConfirmed.value && trust.value)
-/** What is still to be ticked, where that is all. The boxes may be out of sight on a small screen. */
+/** Why the button is off. What it is about may be out of sight on a small screen. */
 const missing = computed(() =>
-  review.value === null || !isOfName.value || confirming.value
-    ? ''
-    : toTick(
-        review.value,
-        { trust: trust.value, live: live.value },
-        props.replaces ? 'replace it' : 'install it',
-      ),
+  isOfName.value ? whyNot(props.replaces ? 'replace it' : 'install it', trust.value) : '',
 )
 const title = computed(() => {
   if (props.replaces) return `Replace ${props.replaces.title}`
@@ -220,12 +222,18 @@ function stopAsking(): void {
 }
 
 function onName(typed: string): void {
+  const wanted = typed.trim()
+  const isSame = wanted === name.value.trim()
   name.value = typed
+  if (isSame) return // what was asked about it still counts
   stopAsking()
   say()
-  const wanted = typed.trim()
-  if (wanted === review.value?.destination) return
+  if (wanted === review.value?.destination) {
+    if (contentLoss.loss.value === null) beginLoss() // it ended with the other name
+    return
+  }
   live.value = false
+  contentLoss.clear()
   if (wanted === '') return
   asking.value = true
   timer = setTimeout(() => void ask(), PAUSE)
@@ -253,6 +261,7 @@ async function ask(why = ''): Promise<boolean> {
     return true
   } catch (error) {
     if (asked !== mine) return false
+    contentLoss.clear()
     const said = themeRefusal(error)
     if (said.reason === 'gone') {
       upload.value = ''
@@ -278,26 +287,36 @@ async function ask(why = ''): Promise<boolean> {
 let confirmed = ''
 const button = useTemplateRef<{ $el: HTMLElement }>('button')
 
+/** The review on the screen is of no use any more. */
+async function askAnew(): Promise<boolean> {
+  trust.value = false
+  return ask(
+    props.replaces
+      ? 'This review was out of date. Here is a new one: look at it, and confirm it.'
+      : 'This review was out of date. Here is a new one: look at it, and install.',
+  )
+}
+
 async function install(): Promise<void> {
-  if (!mayInstall.value) return
+  if (mayInstall.value) await make()
+}
+
+/** @param goesOn after a press, by itself */
+async function make(goesOn?: { hide: string | null }): Promise<void> {
   const { destination, card } = review.value!
   const { replaces } = props
   const isLive = liveOn(review.value!).length > 0
   confirmed = destination
   const made = await confirm(
-    replaces ? (token, live) => replaceTheme(replaces.name, token, live) : installTheme,
+    replaces ? (token, live, hide) => replaceTheme(replaces.name, token, live, hide) : installTheme,
+    goesOn,
   )
   if (made === 'changed') {
     trust.value = false
     name.value = review.value!.destination
   } else if (made === 'again') {
-    trust.value = false
-    await ask(
-      replaces
-        ? 'This review was out of date. Here is a new one: look at it, and confirm it.'
-        : 'This review was out of date. Here is a new one: look at it, and install.',
-    )
-  } else if (made !== null) {
+    await askAnew()
+  } else if (made !== null && made !== 'listed') {
     upload.value = '' // it is the theme now
     unsure.value = false
     if (replaces) emit('replaced', { live: isLive })
@@ -305,6 +324,8 @@ async function install(): Promise<void> {
     leave()
     return
   }
+  const isListed = made === 'changed' || made === 'listed'
+  if (isListed && (await panel.value?.focusLoss())) return
   await keepFocus(button.value?.$el)
 }
 
@@ -455,11 +476,12 @@ const content = {
         v-model:trust="trust"
         v-model:live="live"
         :review="review"
+        :content-loss="contentLoss"
         :aria-busy="asking"
       >
         <!-- Where the version of now is not there any more, the review's notice says what is kept. -->
         <p
-          v-if="replaces && review.installable && !isDone && review.notices.length === 0"
+          v-if="replaces && review.installable && !isDone && review.keeps_current"
           class="text-sm text-default wrap-anywhere"
           data-test="theme-keeps"
         >

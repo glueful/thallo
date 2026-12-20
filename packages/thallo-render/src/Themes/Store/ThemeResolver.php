@@ -37,8 +37,15 @@ final class ThemeResolver
     /** @var ?list<string> */
     private ?array $names = null;
 
-    public function __construct(string $themesDir, string $packThemesDir)
-    {
+    /** @var array<string,?ThemeRecord> A waiting change is decided once, also when an asset is asked for first. */
+    private array $views = [];
+
+    /** @param ?\Closure(string): ?bool $isConfirmed */
+    public function __construct(
+        string $themesDir,
+        string $packThemesDir,
+        private readonly ?\Closure $isConfirmed = null,
+    ) {
         $this->themesDir = rtrim($themesDir, '/');
         $this->packThemesDir = rtrim($packThemesDir, '/');
         $this->records = new ThemeRecords($this->themesDir);
@@ -96,7 +103,7 @@ final class ThemeResolver
      */
     public function previous(string $name): ?ResolvedTheme
     {
-        $record = $this->records->read($this->recordName($name));
+        $record = $this->view($this->recordName($name));
         $revision = $record?->previous === null ? null : $record->revisionOf($record->previous);
         return $revision === null ? null : $this->resolveRevision($record->name, $revision);
     }
@@ -109,10 +116,16 @@ final class ThemeResolver
     public function previousAfterReplacing(ThemeRecord $record): ?string
     {
         return $record->previous !== null
-            && $this->isOnDisk($record->name, (string) $record->current) === false
+            && $this->isCurrentGone($record)
             && $this->isOnDisk($record->name, $record->previous) === true
             ? $record->previous
             : $record->current;
+    }
+
+    /** Whether the version served now has certainly gone from the disk, so that nobody can go back to it. */
+    public function isCurrentGone(ThemeRecord $record): bool
+    {
+        return $this->isOnDisk($record->name, (string) $record->current) === false;
     }
 
     /**
@@ -149,7 +162,7 @@ final class ThemeResolver
     public function replacedFolder(string $name, ?int $within = null): ?string
     {
         try {
-            $record = $this->records->read($this->recordName($name));
+            $record = $this->view($this->recordName($name));
         } catch (ThemeConfigError) {
             return null;
         }
@@ -181,7 +194,7 @@ final class ThemeResolver
     /** Whether a hand-copied folder of this name is hidden, or would be: a deleted theme has a record too. */
     public function hasRecord(string $name): bool
     {
-        return $this->records->read($name) !== null;
+        return $this->view($name) !== null;
     }
 
     /**
@@ -227,7 +240,7 @@ final class ThemeResolver
         foreach ($this->leases as $lease) {
             $lease->release();
         }
-        $this->paths = $this->recorded = $this->folders = $this->revisions = $this->leases = [];
+        $this->views = $this->paths = $this->recorded = $this->folders = $this->revisions = $this->leases = [];
         $this->names = null;
         $this->unit++;
         clearstatcache(true);
@@ -242,11 +255,7 @@ final class ThemeResolver
     /** Where an installed version is kept, whether or not it is there. */
     public function versionDir(string $name, string $version): string
     {
-        $name = strtolower($name);
-        if (!ThemeRecord::isName($name) || !ThemeRecord::isId($version)) {
-            throw new \InvalidArgumentException("'{$name}' and '{$version}' do not name an installed version.");
-        }
-        return "{$this->themesDir}/.installed/{$name}/{$version}";
+        return $this->records->versionDir($name, $version);
     }
 
     /**
@@ -264,11 +273,57 @@ final class ThemeResolver
             && !file_exists($templates) && !is_link($templates);
     }
 
+    /** @return list<string> Waiting first, since settlement removes the note last. */
+    private function recordNames(): array
+    {
+        return array_unique([...$this->records->waitingNames(), ...$this->records->names()]);
+    }
+
+    private function view(string $name): ?ThemeRecord
+    {
+        $name = strtolower($name);
+        if (array_key_exists($name, $this->views)) {
+            return $this->views[$name];
+        }
+        $note = $this->records->waiting($name);
+        if ($note === null) {
+            return $this->records->read($name);
+        }
+        // If the row has already gone, the record read after this query already includes the change.
+        $confirmed = $this->isConfirmed !== null && ($this->isConfirmed)($note->id) === true;
+        $record = $this->records->read($name);
+        return $this->views[$name] = $confirmed ? ThemeRecord::withWaiting($record, $note) : $record;
+    }
+
+    /** @return list<string> For the doctor, including themes that are not currently selected. */
+    public function waitingWarnings(): array
+    {
+        $warnings = [];
+        foreach ($this->records->waitingNames() as $name) {
+            try {
+                $note = $this->records->waiting($name);
+                if ($note === null) {
+                    continue;
+                }
+                $record = $this->view($name);
+                if ($record?->revision === $note->revision && $this->isCurrentGone($record)) {
+                    $warnings[] = "Theme {$name} is missing its confirmed version {$note->version}.";
+                } elseif (time() - $note->since >= 900) {
+                    // The schedule settles one every five minutes: this one it could not.
+                    $warnings[] = "Theme {$name} version {$note->version} has been waiting for more than 15 minutes.";
+                }
+            } catch (ThemeConfigError $e) {
+                $warnings[] = $e->getMessage();
+            }
+        }
+        return $warnings;
+    }
+
     /** The name a record would have for what is asked for; no record is found by a path that has none. */
     private function recordName(string $name): string
     {
         return str_contains($name, '/')
-            ? $this->paths[$name] ??= $this->themeAt($name, $this->records->names())
+            ? $this->paths[$name] ??= $this->themeAt($name, $this->recordNames())
             : strtolower($name);
     }
 
@@ -323,7 +378,7 @@ final class ThemeResolver
      */
     private function fromRecord(string $name, ?string $revision): ResolvedTheme|null|false
     {
-        $record = $this->records->read($name);
+        $record = $this->view($name);
         while (true) {
             if ($record === null) {
                 return false;
@@ -346,7 +401,12 @@ final class ThemeResolver
             clearstatcache(true, $dir);
             $isThere = is_dir($dir);
             try {
+                // A reader may have waited on a lease while cleanup dropped this version.
+                $note = $this->records->waiting($name);
                 $record = $this->records->read($name);
+                if ($note?->revision === $asked && $note->version === $version) {
+                    $record = $this->views[$name] ?? $record;
+                }
             } catch (ThemeConfigError $e) {
                 $lease?->release();
                 throw $e;
@@ -452,7 +512,7 @@ final class ThemeResolver
     /** @return list<string> */
     private function siteNames(): array
     {
-        $recorded = $this->records->names();
+        $recorded = $this->recordNames();
         $names = [];
         foreach ($this->folderNames() as $folder) {
             $isRecorded = in_array(strtolower($folder), $recorded, true);
@@ -464,10 +524,13 @@ final class ThemeResolver
             $folder = $this->folderInAnyCase($name);
             $listed = $folder === null ? $name : basename($folder);
             try {
-                $record = $this->records->read($name);
+                $record = $this->view($name);
             } catch (ThemeConfigError) {
                 $names[] = $listed;
                 continue;
+            }
+            if ($record === null && $folder !== null && $this->fromFolder($listed) !== null) {
+                $names[] = $listed;
             }
             $isGone = $record === null || $record->deleted
                 || ($record->current === ThemeRecord::FOLDER && $folder === null);

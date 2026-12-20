@@ -147,3 +147,72 @@ test('a section that would nest too deep where it would land is refused, with th
   await page.waitForTimeout(300)
   expect((await hooks(page)).history).toHaveLength(0)
 })
+
+// A theme's starter page (theme blocks and pages plan, Task 18): the library and the insert answer
+// are the server's own, from a boot with a one-page theme in effect and an editor who may not
+// upload — so the page comes without its picture, and says so.
+const STARTER = '[data-test="pattern-card-theme:e2e-shop:home"]'
+
+test('a theme’s starter page shows its picture, lands whole, and lists what to fill in', async ({
+  page,
+}) => {
+  await openDesignPage(page, { starterPage: {} })
+  await openView(page, 'pages')
+  const card = page.locator(STARTER)
+  await card.scrollIntoViewIfNeeded()
+  await expect(card).toContainText('Shop home')
+  // The theme's own picture of the page, found by the theme's name.
+  await expect
+    .poll(() => card.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBe(120)
+  await card.click()
+
+  const h = await historyLength(page, 1)
+  const all = h.history[0]!.ops as unknown as { type: string }[]
+  // Three blocks, one transaction: one undo takes the page back out.
+  expect(all.map((op) => op.type)).toEqual(Array(3).fill('InsertBlock'))
+  const blocks = (
+    all.filter((op) => op.type === 'InsertBlock') as unknown as {
+      block: { id: string; type: string; data: Record<string, unknown> }
+    }[]
+  ).map((op) => op.block)
+  expect(blocks.map((b) => b.type)).toEqual(['heading', 'button', 'image'])
+  for (const b of blocks) expect(b.id).toMatch(/^[A-Za-z0-9_-]{12}$/)
+  expect(new Set(blocks.map((b) => b.id)).size).toBe(3)
+  expect(idsIn(h.document, ['body'])).toEqual([...BODY, ...blocks.map((b) => b.id)])
+  await expect(page.getByText('Inserted without its pictures').first()).toBeVisible()
+
+  // What is left to fill in: each row takes the author to its block and field.
+  const list = page.locator('[data-test="placeholder-list"]')
+  await expect(list).toContainText('2 left')
+  await list.getByText('The shop front').click()
+  await expect.poll(async () => (await hooks(page)).selection.ids).toEqual([blocks[2]!.id])
+  await expect(
+    page.locator('[data-test="block-inspector"] [data-block-field="image"]'),
+  ).toBeVisible()
+
+  await list.getByText('Where “Shop now” goes').click()
+  await expect.poll(async () => (await hooks(page)).selection.ids).toEqual([blocks[1]!.id])
+  const url = page.locator('[data-test="block-inspector"] [data-block-field="url"]')
+  await expect(url).toBeVisible()
+  // The field has the focus: what the author types goes into it.
+  await expect.poll(() => url.evaluate((row) => row.contains(document.activeElement))).toBe(true)
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('/shop')
+  await expect(list).toContainText('1 left')
+
+  await list.locator('[data-test="placeholder-close"]').click()
+  await expect(list).toHaveCount(0)
+})
+
+test('a starter page whose picture cannot be copied inserts nothing, and says why', async ({
+  page,
+}) => {
+  await openDesignPage(page, { starterPage: { insertFails: true } })
+  await openView(page, 'pages')
+  await page.locator(STARTER).click()
+  await expect(page.getByText(/could not be copied/).first()).toBeVisible()
+  await page.waitForTimeout(300)
+  expect((await hooks(page)).history).toHaveLength(0)
+  await expect(page.locator('[data-test="placeholder-list"]')).toHaveCount(0)
+})

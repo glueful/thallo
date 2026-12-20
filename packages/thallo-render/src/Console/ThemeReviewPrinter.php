@@ -6,6 +6,7 @@ namespace Thallo\Render\Console;
 
 use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Output\OutputInterface;
+use Thallo\Contracts\Themes\ContentLoss;
 use Thallo\Render\Themes\ThemeReview;
 use Thallo\Render\Themes\ThemeText;
 
@@ -51,6 +52,7 @@ final class ThemeReviewPrinter
             // A version that came from a zip is held to the same when it is put back.
             $this->check($shown['check'], $isZip || ($review->action === 'restore' && !$review->installable()));
         }
+        $this->blocks($shown['blocks'] ?? null);
         $this->section('It is in use:', $shown['in_use']);
         $this->section('Left out of the zip, because a site uses its own:', $shown['left_out']);
         $this->section($review->action === 'duplicate' ? 'About the copy:' : 'Please note:', $shown['notices']);
@@ -74,6 +76,102 @@ final class ThemeReviewPrinter
     }
 
     /**
+     * What a change does to the theme's blocks.
+     *
+     * @param ?array<string,list<array<string,mixed>>> $blocks {@see \Thallo\Render\Themes\ThemeGoingLivePlan::review()}
+     */
+    public function blocks(?array $blocks): void
+    {
+        if ($blocks === null) {
+            return;
+        }
+        $more = $blocks['more'] ?? [];
+        $andMore = static fn (string $key, array $rows): array => ($more[$key] ?? 0) > 0
+            ? [...$rows, "And {$more[$key]} more."]
+            : $rows;
+        $in = static fn (?string $workspace): string => $workspace === null ? '' : " (in {$workspace})";
+        $this->section(
+            'Its blocks do not fit the ones the site has, so it cannot be used:',
+            $andMore('conflicts', array_map(
+                static fn (array $c): string => "{$c['why']} (in {$c['workspace']})",
+                $blocks['conflicts'],
+            )),
+        );
+        $this->section('New blocks:', $andMore('added', array_map(
+            static fn (array $b): string => $b['label'] . $in($b['workspace'] ?? null),
+            $blocks['added'],
+        )));
+        $this->section('Blocks that change:', $andMore('changed', array_merge(...array_map(
+            static fn (array $b): array => $b['notices'] === []
+                ? ["{$b['label']}: updated"]
+                : array_map(static fn (string $n): string => "{$b['label']}: {$n}", $b['notices']),
+            $blocks['changed'],
+        ))));
+        $this->section('Left out, because the site migrated them away:', $andMore('migrated_away', array_map(
+            static fn (array $a): string => "{$a['label']} › {$a['field']}" . $in($a['workspace'] ?? null),
+            $blocks['migrated_away'],
+        )));
+        $this->section('To fill in the next time they are published:', $andMore('lacking', array_map(
+            static fn (array $l): string => self::count($l['pages'], 'published page')
+                . ($l['pages'] === 1 ? ' has' : ' have') . " a {$l['label']} without a field that is now required"
+                . $in($l['workspace']) . '. They stay published.',
+            $blocks['lacking'],
+        )));
+    }
+
+    /**
+     * What the theme would hide: the blocks, and every place they are in.
+     *
+     * @param iterable<array<string,mixed>> $places as the rows of {@see ContentLoss} are
+     */
+    public function hidden(ContentLoss $loss, iterable $places): void
+    {
+        $this->section('This theme does not show these blocks, which the site shows now:', array_values($loss->blocks));
+        ['seen' => $seen, 'drafts' => $drafts, 'saved_sections' => $sections] = $loss->totals;
+        if ($seen + $drafts + $sections === 0) {
+            $this->line('No content uses them.');
+            return;
+        }
+        $this->out->writeln('');
+        $this->line('They are used in ' . self::count($seen, 'place') . ' that visitors see, '
+            . self::count($drafts, 'draft') . ' and ' . self::count($sections, 'saved section') . ':');
+        foreach ($places as $place) {
+            $this->line('  ' . implode('', [
+                $place['title'] ?? $place['id'],
+                $place['locale'] === null ? '' : " ({$place['locale']})",
+                $place['workspace_name'] === null ? '' : " in \"{$place['workspace_name']}\"",
+                ': ' . implode(', ', $place['blocks']),
+                match (true) {
+                    $place['scheduled_for'] !== null => ", to be published on {$place['scheduled_for']}",
+                    $place['seen'] => '',
+                    $place['source'] === 'saved_section' => ', a saved section',
+                    default => ', a draft',
+                },
+            ]));
+        }
+    }
+
+    /**
+     * A starter page by its label, with what it needs, as the admin review says it: one that needs an extension
+     * that is off here appears in the Templates library when it is switched on.
+     *
+     * @param array{label:string,needs?:list<array{label:string,enabled:bool}>} $page
+     */
+    public static function pageLine(array $page): string
+    {
+        $needs = $page['needs'] ?? [];
+        if ($needs === []) {
+            return $page['label'];
+        }
+        $named = implode(', ', array_column($needs, 'label'));
+        $off = array_column(array_filter($needs, static fn (array $n): bool => !$n['enabled']), 'label');
+        return $off === []
+            ? "{$page['label']}: needs {$named}"
+            : "{$page['label']}: needs {$named}. " . implode(', ', $off) . (count($off) === 1 ? ' is' : ' are')
+                . ' off here, so it appears in the Templates library when switched on';
+    }
+
+    /**
      * @param array<string,mixed> $check {@see \Thallo\Render\Themes\Check\ThemeCheckResult::toArray()}
      * @param bool $isZip it has yet to be installed, which any problem stops; a theme on the site stays with some
      */
@@ -85,10 +183,19 @@ final class ThemeReviewPrinter
             self::count($counts['stylesheets'], 'stylesheet'),
             self::count($counts['fonts'], 'font'),
         ]));
+        $this->section('Blocks this theme adds', array_column($check['parts']['blocks'] ?? [], 'label'));
+        $this->section('Starter pages', array_map(self::pageLine(...), $check['parts']['pages'] ?? []));
         $place = static fn (array $p): string => "{$p['file']}:{$p['line']} {$p['message']}";
         $more = $check['more'] ?? [];
         // The rest of the problems: these three come first among them.
         $others = count($check['stops']) + count($check['stops_with_page_cache']) + count($check['unread']);
+        $rules = 'Template rules';
+        foreach ($check['problems'] as $problem) {
+            if (preg_match('~^(blocks|pages)/~', $problem['file'])) {
+                $rules = 'Template, block and page rules';
+                break;
+            }
+        }
         foreach (
             [
                 ['Stops the site using this theme:', 'stops', $check['stops']],
@@ -106,8 +213,8 @@ final class ThemeReviewPrinter
                 ],
                 [
                     $isZip
-                        ? 'Template rules (a theme that breaks one cannot be installed):'
-                        : 'Template rules (these do not take a copied theme off the site):',
+                        ? $rules . ' (a theme that breaks one cannot be installed):'
+                        : $rules . ' (these do not take a copied theme off the site):',
                     'problems',
                     array_slice($check['problems'], $others),
                 ],

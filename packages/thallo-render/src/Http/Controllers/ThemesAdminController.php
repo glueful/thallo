@@ -13,10 +13,16 @@ use Glueful\Routing\Attributes\QueryParam;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
+use Thallo\Contracts\ThemeBlocks\ContentExport;
+use Thallo\Contracts\ThemeBlocks\ExportedContent;
+use Thallo\Contracts\ThemeBlocks\ExportSelection;
+use Thallo\Contracts\ThemeBlocks\NothingToExport;
 use Thallo\Contracts\Themes\ThemeChangeAuthority;
 use Thallo\Render\Http\ThemeDeleteBody;
 use Thallo\Render\Http\ThemeDuplicateBody;
 use Thallo\Render\Http\ThemeDuplicateReviewBody;
+use Thallo\Render\Http\ThemeExportBody;
+use Thallo\Render\Http\ThemeExportReviewBody;
 use Thallo\Render\Http\ThemeInstallBody;
 use Thallo\Render\Http\ThemeRefusals;
 use Thallo\Render\Http\ThemeReplaceBody;
@@ -25,11 +31,18 @@ use Thallo\Render\Http\ThemeRestoreBody;
 use Thallo\Render\Http\ThemeReviewBody;
 use Thallo\Render\Http\ThemeUploadRequest;
 use Thallo\Render\Http\ThemeZip;
+use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\ThemeConfigError;
+use Thallo\Render\Themes\Archive\ExportChoiceRefused;
+use Thallo\Render\Themes\Archive\ExportReviewToken;
 use Thallo\Render\Themes\Archive\ThemeArchiveWriter;
+use Thallo\Render\Themes\Archive\ThemePartsRefused;
+use Thallo\Render\Themes\Archive\ThemePartsWriter;
+use Thallo\Render\Themes\BlockTemplates;
 use Thallo\Render\Themes\Check\ThemeProblem;
 use Thallo\Render\Themes\Store\ResolvedTheme;
 use Thallo\Render\Themes\Store\ThemeManifest;
+use Thallo\Render\Themes\Store\ThemeRecord;
 use Thallo\Render\Themes\Store\ThemeResolver;
 use Thallo\Render\Themes\ThemeChangeRefused;
 use Thallo\Render\Themes\ThemeChanges;
@@ -50,7 +63,24 @@ final class ThemesAdminController
     /** The most rows of one list about a download. */
     private const MOST_ROWS = 500;
 
-    /** @param \Closure(): string $workspace the uuid of the one that asks; '' on a single site */
+    private const REVIEW = '`{review}`. Its `disappears` is the content that visitors would lose, as the content-loss '
+        . 'routes answer it, and not always complete yet; null where they lose none. Its '
+        . '`keeps_current` is true where the version served now is kept and can be restored afterwards, false where '
+        . 'it is gone from the server, and null where nothing is replaced or restored.';
+
+    private const ASK_AGAIN = 'Something changed since the review: `error.details.review` is a new one, or null '
+        . 'where it has to start again. With the reason `busy` another theme change is running, or content is being '
+        . 'published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` '
+        . 'is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is '
+        . 'complete, then confirm `error.details.review` with it as `hide_blocks`. ' . self::SERVER_FIRST;
+
+    private const SERVER_FIRST = 'With the reason `update` or `memory` the server has to be put right first, and the '
+        . 'message says how: the migrations of an update have not run, or PHP has too little memory for the list.';
+
+    /**
+     * @param \Closure(): string $workspace the uuid of the one that asks; '' on a single site
+     * @param ?\Closure(): string $key what the site signs with; a review of what goes into a zip needs it
+     */
     public function __construct(
         private readonly ThemeChangeAuthority $authority,
         private readonly ThemeUploadRequest $sent,
@@ -65,6 +95,9 @@ final class ThemesAdminController
         private readonly ThemeArchiveWriter $writer,
         private readonly \Closure $workspace,
         private readonly ?LoggerInterface $logger = null,
+        private readonly ?ContentExport $export = null,
+        private readonly ?BlockTemplates $templates = null,
+        private readonly ?\Closure $key = null,
     ) {
     }
 
@@ -85,6 +118,7 @@ final class ThemesAdminController
     )]
     #[ApiResponse(201, description: '`{upload, review}`.')]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
+    #[ApiResponse(409, description: self::SERVER_FIRST)]
     #[ApiResponse(413, description: 'The zip is too large; the message has the limit.')]
     #[ApiResponse(422, description: 'No zip, several, or one that is not a theme. `error.details` has '
         . '`{reason, message, list, review}`, as for every refusal here.')]
@@ -101,7 +135,10 @@ final class ThemesAdminController
                 $this->letGo($upload, $user); // nobody is told its id
                 throw $e;
             }
-            return Response::created(['upload' => $upload, 'review' => $review->toArray()], 'Theme uploaded.');
+            return Response::created([
+                'upload' => $upload,
+                'review' => $this->refusals->shown($review, $request),
+            ], 'Theme uploaded.');
         });
     }
 
@@ -111,9 +148,10 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeReviewBody::class)]
-    #[ApiResponse(200, description: '`{review}`.')]
+    #[ApiResponse(200, description: self::REVIEW)]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
     #[ApiResponse(404, description: 'The upload is no longer there, or is another user\'s.')]
+    #[ApiResponse(409, description: self::SERVER_FIRST)]
     #[ApiResponse(422, description: 'No theme may have this name.')]
     public function review(Request $request, string $id): Response
     {
@@ -123,7 +161,7 @@ final class ThemesAdminController
             }
             ThemeChanges::takeTime();
             $review = $this->reviews->install($id, $user, self::text(self::body($request), 'name'));
-            return Response::success(['review' => $review->toArray()]);
+            return Response::success(['review' => $this->refusals->shown($review, $request)]);
         });
     }
 
@@ -134,10 +172,10 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeInstallBody::class)]
-    #[ApiResponse(200, description: '`{theme, themes}`: its name, and every theme that can be chosen.')]
+    #[ApiResponse(200, description: '`{theme, themes, notice}`: its name, every theme that can be chosen, and '
+        . 'what to look at where content may have been published in that very moment; otherwise null.')]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
-    #[ApiResponse(409, description: 'Something changed since the review: `error.details.review` is a new one, or '
-        . 'null where it has to start again. With the reason `busy` another theme change is running.')]
+    #[ApiResponse(409, description: self::ASK_AGAIN)]
     #[ApiResponse(422, description: 'Refused, and nothing was changed; `error.details.reason` says why.')]
     #[ApiResponse(503, description: 'The database could not keep other theme changes out. Nothing was changed.')]
     public function install(Request $request): Response
@@ -146,7 +184,7 @@ final class ThemesAdminController
             $body = self::body($request);
             $token = self::token($body);
             return self::refusedWithoutTrust($body)
-                ?? $this->confirm('install', $token, $user, ($body['live'] ?? null) === true);
+                ?? $this->confirm('install', $token, $user, $body);
         });
     }
 
@@ -155,8 +193,9 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeDuplicateReviewBody::class)]
-    #[ApiResponse(200, description: '`{review}`.')]
+    #[ApiResponse(200, description: self::REVIEW)]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
+    #[ApiResponse(409, description: self::SERVER_FIRST)]
     #[ApiResponse(422, description: 'No such theme, or no theme may have this name.')]
     public function reviewDuplicate(Request $request): Response
     {
@@ -164,7 +203,7 @@ final class ThemesAdminController
             $body = self::body($request);
             ThemeChanges::takeTime();
             $review = $this->reviews->duplicate(self::text($body, 'from'), $user, self::text($body, 'name'));
-            return Response::success(['review' => $review->toArray()]);
+            return Response::success(['review' => $this->refusals->shown($review, $request)]);
         });
     }
 
@@ -175,10 +214,10 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeDuplicateBody::class)]
-    #[ApiResponse(200, description: '`{theme, themes}`: its name, and every theme that can be chosen.')]
+    #[ApiResponse(200, description: '`{theme, themes, notice}`: its name, every theme that can be chosen, and '
+        . 'what to look at where content may have been published in that very moment; otherwise null.')]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
-    #[ApiResponse(409, description: 'Something changed since the review: `error.details.review` is a new one, or '
-        . 'null where it has to start again. With the reason `busy` another theme change is running.')]
+    #[ApiResponse(409, description: self::ASK_AGAIN)]
     #[ApiResponse(422, description: 'Refused, and nothing was changed; `error.details.reason` says why.')]
     #[ApiResponse(503, description: 'The database could not keep other theme changes out. Nothing was changed.')]
     public function duplicate(Request $request): Response
@@ -194,7 +233,7 @@ final class ThemesAdminController
                         . 'and send its token here.',
                 );
             }
-            return $this->confirm('duplicate', self::token($body), $user, ($body['live'] ?? null) === true);
+            return $this->confirm('duplicate', self::token($body), $user, $body);
         });
     }
 
@@ -205,9 +244,10 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeReplaceReviewBody::class)]
-    #[ApiResponse(200, description: '`{review}`.')]
+    #[ApiResponse(200, description: self::REVIEW)]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
     #[ApiResponse(404, description: 'The upload is no longer there, or is another user\'s.')]
+    #[ApiResponse(409, description: self::SERVER_FIRST)]
     #[ApiResponse(422, description: 'No such theme, or one that cannot be replaced.')]
     public function reviewReplace(Request $request, string $name): Response
     {
@@ -220,7 +260,8 @@ final class ThemesAdminController
                 return ThemeRefusals::say(404, 'gone', 'The upload is no longer there. Upload the theme again.');
             }
             ThemeChanges::takeTime();
-            return Response::success(['review' => $this->reviews->replace($upload, $user, $name)->toArray()]);
+            $review = $this->reviews->replace($upload, $user, $name);
+            return Response::success(['review' => $this->refusals->shown($review, $request)]);
         });
     }
 
@@ -232,10 +273,10 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeReplaceBody::class)]
-    #[ApiResponse(200, description: '`{theme, themes}`: its name, and every theme that can be chosen.')]
+    #[ApiResponse(200, description: '`{theme, themes, notice}`: its name, every theme that can be chosen, and '
+        . 'what to look at where content may have been published in that very moment; otherwise null.')]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
-    #[ApiResponse(409, description: 'Something changed since the review: `error.details.review` is a new one, or '
-        . 'null where it has to start again. With the reason `busy` another theme change is running.')]
+    #[ApiResponse(409, description: self::ASK_AGAIN)]
     #[ApiResponse(422, description: 'Refused, and nothing was changed; `error.details.reason` says why. `invalid`: '
         . 'the review is of another theme, or of something else, and can still be used for that.')]
     #[ApiResponse(503, description: 'The database could not keep other theme changes out. Nothing was changed.')]
@@ -245,19 +286,21 @@ final class ThemesAdminController
             $body = self::body($request);
             $token = $this->tokenFor('replace', $name, $body, $user);
             return self::refusedWithoutTrust($body)
-                ?? $this->confirm('replace', $token, $user, ($body['live'] ?? null) === true, $name);
+                ?? $this->confirm('replace', $token, $user, $body, $name);
         });
     }
 
     #[ApiOperation(summary: 'Review going back to the previous version of a theme', tags: ['Thallo Templates'])]
-    #[ApiResponse(200, description: '`{review}`.')]
+    #[ApiResponse(200, description: self::REVIEW)]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
+    #[ApiResponse(409, description: self::SERVER_FIRST)]
     #[ApiResponse(422, description: 'No such theme, or it has no previous version.')]
     public function reviewRestore(Request $request, string $name): Response
     {
-        return $this->change($request, function (string $user) use ($name): Response {
+        return $this->change($request, function (string $user) use ($request, $name): Response {
             ThemeChanges::takeTime();
-            return Response::success(['review' => $this->reviews->restore($name, $user)->toArray()]);
+            $review = $this->reviews->restore($name, $user);
+            return Response::success(['review' => $this->refusals->shown($review, $request)]);
         });
     }
 
@@ -268,10 +311,10 @@ final class ThemesAdminController
         tags: ['Thallo Templates'],
     )]
     #[ApiRequestBody(schema: ThemeRestoreBody::class)]
-    #[ApiResponse(200, description: '`{theme, themes}`: its name, and every theme that can be chosen.')]
+    #[ApiResponse(200, description: '`{theme, themes, notice}`: its name, every theme that can be chosen, and '
+        . 'what to look at where content may have been published in that very moment; otherwise null.')]
     #[ApiResponse(403, description: 'Not allowed to change themes.')]
-    #[ApiResponse(409, description: 'Something changed since the review: `error.details.review` is a new one, or '
-        . 'null where it has to start again. With the reason `busy` another theme change is running.')]
+    #[ApiResponse(409, description: self::ASK_AGAIN)]
     #[ApiResponse(422, description: 'Refused, and nothing was changed; `error.details.reason` says why. `invalid`: '
         . 'the review is of another theme, or of something else, and can still be used for that.')]
     #[ApiResponse(503, description: 'The database could not keep other theme changes out. Nothing was changed.')]
@@ -280,7 +323,7 @@ final class ThemesAdminController
         return $this->change($request, function (string $user) use ($request, $name): Response {
             $body = self::body($request);
             $token = $this->tokenFor('restore', $name, $body, $user);
-            return $this->confirm('restore', $token, $user, ($body['live'] ?? null) === true, $name);
+            return $this->confirm('restore', $token, $user, $body, $name);
         });
     }
 
@@ -294,9 +337,10 @@ final class ThemesAdminController
     #[ApiResponse(422, description: 'No such theme, or one that cannot be deleted.')]
     public function reviewDelete(Request $request, string $name): Response
     {
-        return $this->change($request, function (string $user) use ($name): Response {
+        return $this->change($request, function (string $user) use ($request, $name): Response {
             ThemeChanges::takeTime();
-            return Response::success(['review' => $this->reviews->delete($name, $user)->toArray()]);
+            $review = $this->reviews->delete($name, $user);
+            return Response::success(['review' => $this->refusals->shown($review, $request)]);
         });
     }
 
@@ -384,6 +428,393 @@ final class ThemesAdminController
         });
     }
 
+    #[ApiOperation(
+        summary: 'The pages and blocks of this workspace that may go into the zip of the theme in effect',
+        tags: ['Thallo Templates'],
+    )]
+    #[ApiResponse(200, description: '`{in_effect, may_choose, pages, blocks, more}`. `may_choose` is false without '
+        . '`content.view` and for a theme that is not in effect: there is nothing to choose. `pages`: '
+        . '`{uuid, title, locale, draft}`, one for each language, '
+        . 'built from blocks, as published or, where it never was in that language, its draft. `blocks`: '
+        . '`{slug, label}`, the '
+        . 'site\'s own that the theme has a template for. Both empty without `content.view`, and for a theme that is '
+        . 'not in effect. `more`: how many pages are not in the list.')]
+    #[ApiResponse(404, description: 'No such theme.')]
+    public function exportContent(Request $request, string $name): Response
+    {
+        if ($this->resolved($name) === null) {
+            return Response::error('There is no such theme, or it cannot be read.', 404);
+        }
+        $inEffect = $this->isInEffect($name);
+        $choices = $inEffect && $this->export !== null ? $this->export->choices($request, $name) : null;
+        $drawn = $choices === null ? [] : $this->drawn($name, array_column($choices->blocks, 'slug'));
+        return Response::success([
+            'in_effect' => $inEffect,
+            'may_choose' => $choices?->mayChoose ?? false,
+            'pages' => $choices?->pages ?? [],
+            'blocks' => array_values(array_filter(
+                $choices?->blocks ?? [],
+                static fn (array $block): bool => in_array($block['slug'], $drawn, true),
+            )),
+            'more' => $choices?->more ?? 0,
+        ]);
+    }
+
+    #[ApiOperation(
+        summary: 'Review the pages and blocks chosen for the zip of the theme in effect',
+        description: 'Reads everything chosen, as `content.view` allows it in this workspace, from one snapshot of '
+            . 'the database, and makes every file of the zip. Nothing is written to the theme on the server. The '
+            . 'token is for what was chosen and for the sha256 of everything read and made for it, for an hour.',
+        tags: ['Thallo Templates'],
+    )]
+    #[ApiRequestBody(schema: ThemeExportReviewBody::class)]
+    #[ApiResponse(200, description: '`{review: {token, pages, blocks, notes, pictures, size, left_out, problems, '
+        . 'more}}`. `blocks`: `{slug, label, chosen, used_by}`, those chosen and those a page or another block uses, '
+        . 'which go with it. `notes`: `{file, place, kind, what, becomes}`, what became of each thing of this site '
+        . 'that a file depended on, and first, with kind `replaces`, each block file of the theme\'s own that one '
+        . 'made here takes the place of. `pictures`: `{uuid, path, size, files}`. `size`: `{zip, limit}` in bytes, the '
+        . 'largest zip another site like this one takes. `left_out` and `problems` as the download\'s check has '
+        . 'them.')]
+    #[ApiResponse(404, description: 'No such theme, or something chosen is not there or may not be read.')]
+    #[ApiResponse(422, description: 'What was sent is not a choice, the theme is not in effect, a block has no '
+        . 'template in it, a page is named like one of the theme\'s own starter pages, or a file made for the zip '
+        . 'still holds an id of this site: `error.details.list` names each place.')]
+    public function reviewExport(Request $request, string $name): Response
+    {
+        $user = self::userUuid($request);
+        if ($user === null || $this->resolved($name) === null) {
+            return Response::error('There is no such theme, or it cannot be read.', 404);
+        }
+        $body = self::body($request);
+        $withOverrides = ($body['overrides'] ?? null) === true;
+        try {
+            $selection = ExportSelection::fromArray(
+                $body['pages'] ?? null,
+                $body['blocks'] ?? null,
+                $body['without_pictures'] ?? null,
+            );
+        } catch (\InvalidArgumentException $e) {
+            return Response::error($e->getMessage(), 422);
+        }
+        $key = $this->signingKey();
+        if ($key === null) {
+            return $this->withoutKey();
+        }
+        $made = $this->made($request, $name, $selection, $withOverrides);
+        if ($made instanceof HttpResponse) {
+            return $made;
+        }
+        ['folder' => $folder, 'zip' => $zip, 'read' => $read, 'sources' => $sources, 'said' => $said] = $made;
+        $replaced = $made['replaced'];
+        $bytes = (int) @filesize($zip);
+        ThemeZip::remove($folder);
+        $token = new ExportReviewToken(
+            $user,
+            ($this->workspace)(),
+            $name,
+            $withOverrides,
+            $selection,
+            $sources,
+            time() + ExportReviewToken::LIFETIME,
+        );
+        $chosen = array_flip($selection->blocks);
+        $pictures = [];
+        foreach ($read?->pictures ?? [] as $path => $picture) {
+            $pictures[] = ['uuid' => $picture['uuid'], 'path' => $path, 'size' => $picture['size'],
+                'files' => $picture['files']];
+        }
+        // First, so that they are never among the notes not shown.
+        $notes = [...array_map(static fn (string $path): array => ['file' => $path, 'place' => '',
+            'kind' => 'replaces', 'what' => "The theme has a {$path} of its own.",
+            'becomes' => 'This one takes its place in the zip.'], $replaced), ...$read?->notes ?? []];
+        $problems = array_slice($said['problems'], 0, self::MOST_ROWS);
+        return Response::success(['review' => [
+            'token' => $token->mint($key),
+            'pages' => array_map(
+                static fn (array $page): array => array_intersect_key(
+                    $page,
+                    array_flip(['uuid', 'locale', 'name', 'label', 'title', 'draft']),
+                ),
+                $read?->pages ?? [],
+            ),
+            'blocks' => array_map(static fn (array $block): array => [
+                'slug' => $block['slug'],
+                'label' => $block['label'],
+                'chosen' => isset($chosen[$block['slug']]),
+                'used_by' => $read->usedBy[$block['slug']] ?? [],
+            ], array_values($read?->blocks ?? [])),
+            'notes' => array_slice($notes, 0, self::MOST_ROWS),
+            'pictures' => $pictures,
+            'size' => ['zip' => $bytes, 'limit' => $this->writer->largestZip()],
+            'left_out' => array_slice($said['leftOut'], 0, self::MOST_ROWS),
+            'problems' => array_map(static fn (ThemeProblem $p): array => $p->toArray(), $problems),
+            'more' => [
+                'notes' => max(0, count($notes) - self::MOST_ROWS),
+                'left_out' => max(0, count($said['leftOut']) - self::MOST_ROWS),
+                'problems' => max(0, count($said['problems']) - self::MOST_ROWS),
+            ],
+        ]]);
+    }
+
+    #[ApiOperation(
+        summary: 'Download the theme in effect with the pages and blocks that were reviewed',
+        description: 'Everything is read and asked again, from one snapshot of the database, and every file is made '
+            . 'again and compared with the review before a byte is sent: a right taken away since the review, or '
+            . 'anything changed since it, gets no zip.',
+        tags: ['Thallo Templates'],
+    )]
+    #[ApiRequestBody(schema: ThemeExportBody::class)]
+    #[ApiResponse(200, description: 'The zip.', contentType: 'application/zip', body: 'binary')]
+    #[ApiResponse(404, description: 'No such theme, no such review, or something chosen is not there or may not '
+        . 'be read any more.')]
+    #[ApiResponse(409, description: '`EXPORT_CHANGED`: something changed since the review. `error.details.list` '
+        . 'names what: `page {uuid} {locale}`, `draft {uuid} {locale}`, `block {slug}`, `picture {uuid}`, '
+        . '`template {path}`, `theme`, or a file of the zip by its path where only what it was made into changed. '
+        . 'Review again.')]
+    #[ApiResponse(422, description: 'A file made for the zip holds an id of this site: `error.details.list` names '
+        . 'each place.')]
+    public function export(Request $request, string $name): HttpResponse
+    {
+        $body = self::body($request);
+        $user = self::userUuid($request);
+        $key = $this->signingKey();
+        if ($key === null) {
+            return $this->withoutKey();
+        }
+        $review = $user === null || $this->resolved($name) === null || !is_string($body['review'] ?? null)
+            ? null
+            : ExportReviewToken::find(
+                $body['review'],
+                $key,
+                $user,
+                ($this->workspace)(),
+                $name,
+                time(),
+            );
+        if ($review === null) {
+            return Response::error(
+                'There is no such review: it is over an hour old, or another\'s. Review again.',
+                404,
+            );
+        }
+        if ($review->selection->isEmpty()) {
+            $request->query->set('overrides', $review->withOverrides ? '1' : '0');
+            return $this->download($request, $name);
+        }
+        $made = $this->made($request, $name, $review->selection, $review->withOverrides, $review->sources);
+        if ($made instanceof HttpResponse) {
+            return $made;
+        }
+        $changed = self::changed($made['sources'], $review->sources);
+        if ($changed !== []) {
+            ThemeZip::remove($made['folder']);
+            return self::changedSinceReview($changed);
+        }
+        return new ThemeZip($made['folder'], $made['zip'], $this->writer->fileName($made['theme']));
+    }
+
+    /**
+     * The zip of the theme with what was chosen, made as the review and the zip make it alike.
+     *
+     * @param ?array<string,string> $reviewed the review's sources, for the zip; null for the review itself
+     * @return HttpResponse|array{folder: string, zip: string, theme: ResolvedTheme, read: ?ExportedContent,
+     *         sources: array<string,string>, said: array{leftOut: list<string>, problems: list<ThemeProblem>},
+     *         replaced: list<string>}
+     *         the answer where there is no zip; else the zip, in a folder of its own that the caller removes
+     */
+    private function made(
+        Request $request,
+        string $name,
+        ExportSelection $selection,
+        bool $withOverrides,
+        ?array $reviewed = null,
+    ): HttpResponse|array {
+        $folder = null;
+        try {
+            $read = $this->exported($request, $name, $selection);
+            $read === null || $read->held === [] ?: throw ThemePartsRefused::holdsIds($read->held);
+            $theme = $this->resolved($name) ?? throw new NothingToExport();
+            $edits = $this->usage->overrideSources($name, ($this->workspace)());
+            $overrides = $withOverrides ? $edits : [];
+            $sources = $read?->sources ?? [];
+            $templates = [];
+            foreach (array_keys($read?->blocks ?? []) as $slug) {
+                // The template the site really uses goes with its block: an edit it draws, else the file.
+                $path = "blocks/{$slug}.twig";
+                $own = $this->templates?->ownTemplate($theme->dir, $edits, $slug)
+                    ?? throw ExportChoiceRefused::noTemplate([$slug]);
+                if ($own['isEdit']) {
+                    $overrides[$path] = $own['source'];
+                }
+                $sources["template {$path}"] = hash('sha256', $own['source']);
+                $templates[] = "templates/{$path}";
+            }
+            $parts = $read === null ? null : new ThemePartsWriter(
+                $read->files,
+                $read->pictures,
+                fn (string $file): array => ($this->export ?? throw new \LogicException('No export.'))->idsIn($file),
+                $templates,
+            );
+            $folder = ThemeZip::newFolder();
+            $zip = "{$folder}/theme.zip";
+            $said = $this->writer->write($theme, $overrides, $zip, $parts);
+            $made = array_flip([...array_keys($read?->files ?? []), ...array_keys($read?->pictures ?? [])]);
+            $digests = $parts?->digests() ?? [];
+            $sources['theme'] = hash('sha256', (string) json_encode(array_diff_key($digests, $made)));
+            foreach (array_intersect_key($digests, $made) as $path => $sha) {
+                $sources["file {$path}"] = $sha;
+            }
+            ksort($sources, SORT_STRING);
+            return ['folder' => $folder, 'zip' => $zip, 'theme' => $theme, 'read' => $read, 'sources' => $sources,
+                'said' => $said, 'replaced' => $parts?->replaced() ?? []];
+        } catch (\Throwable $e) {
+            $folder === null ?: ThemeZip::remove($folder);
+            return match (true) {
+                $e instanceof NothingToExport => Response::error($e->getMessage(), 404),
+                // Read again for the zip, a choice that was fine is not any more: it changed.
+                $e instanceof ExportChoiceRefused => $reviewed === null
+                    ? Response::error($e->getMessage(), 422)
+                    : ThemeRefusals::say(409, 'changed', $e->getMessage(), more: ['code' => 'EXPORT_CHANGED']),
+                $e instanceof ThemePartsRefused && $e->isChange => self::changedSinceReview($e->list),
+                $e instanceof ThemePartsRefused && $e->isMissing
+                    => ThemeRefusals::say(422, 'not_zipped', $e->getMessage(), $e->list),
+                $e instanceof ThemePartsRefused => ThemeRefusals::say(422, 'holds_ids', $e->getMessage(), $e->list),
+                $e::class === \RuntimeException::class => $this->notZipped($name, $e),
+                default => throw $e,
+            };
+        }
+    }
+
+    /**
+     * What changed: what was read from, and only where nothing of that changed, the files made of it.
+     *
+     * @param array<string,string> $now
+     * @param array<string,string> $before
+     * @return list<string>
+     */
+    private static function changed(array $now, array $before): array
+    {
+        $changed = array_keys(array_diff_assoc($now, $before) + array_diff_assoc($before, $now));
+        sort($changed, SORT_STRING);
+        $read = array_values(array_filter($changed, static fn (string $key): bool => !str_starts_with($key, 'file ')));
+        return $read !== [] ? $read : array_map(static fn (string $key): string => substr($key, 5), $changed);
+    }
+
+    /** @param list<string> $changed */
+    private static function changedSinceReview(array $changed): Response
+    {
+        return ThemeRefusals::say(
+            409,
+            'changed',
+            'Something changed since the review. Nothing was downloaded. Review again.',
+            $changed,
+            more: ['code' => 'EXPORT_CHANGED'],
+        );
+    }
+
+    private function notZipped(string $name, \RuntimeException $e): Response
+    {
+        $this->logger?->error("[Thallo] The theme {$name} could not be zipped: {$e->getMessage()}");
+        return Response::error(
+            'The server could not make the zip: its temporary folder may be full, or the theme was just removed. '
+                . 'Try again. If it happens again, the server\'s log says more.',
+            500,
+        );
+    }
+
+    /**
+     * What was chosen, read as this request may read it; null for nothing chosen, which is the theme alone.
+     *
+     * @throws NothingToExport
+     * @throws ExportChoiceRefused where it cannot be put into this theme's zip
+     */
+    private function exported(Request $request, string $name, ExportSelection $selection): ?ExportedContent
+    {
+        if ($selection->isEmpty()) {
+            return null;
+        }
+        if (!$this->isInEffect($name)) {
+            throw new ExportChoiceRefused(
+                'Pages and blocks go only into the zip of the theme the site uses now. Choose nothing, or download '
+                    . 'that theme.',
+            );
+        }
+        foreach ($selection->pages as $file) {
+            // As the theme's own pages are read: pages/{name}.json.
+            ThemeRecord::isName($file['name']) && strlen($file['name']) <= TemplateRepository::LONGEST_THEME
+                ?: throw new ExportChoiceRefused(
+                    "\"{$file['name']}\" cannot be the name of a page. Use small letters without accents, numbers, "
+                        . 'hyphens and underscores, starting with a letter or number, and not "default".',
+                );
+            // The theme's own starter page is never taken out of its zip for another.
+            $theme = $this->resolved($name);
+            if ($theme !== null && is_file("{$theme->dir}/pages/{$file['name']}.json")) {
+                throw new ExportChoiceRefused(
+                    "The theme has a starter page of its own called \"{$file['name']}\". Give this page another name.",
+                );
+            }
+        }
+        $export = $this->export ?? throw new NothingToExport();
+        $read = $export->read($request, $name, $selection);
+        $undrawn = array_diff(array_keys($read->blocks), $this->drawn($name, array_keys($read->blocks)));
+        if ($undrawn !== []) {
+            throw ExportChoiceRefused::noTemplate(array_map(
+                static fn (string $slug): string => $slug . (isset($read->usedBy[$slug])
+                    ? ' (used by ' . implode(', ', $read->usedBy[$slug]) . ')' : ''),
+                array_values($undrawn),
+            ));
+        }
+        return $read;
+    }
+
+    /**
+     * Those of the blocks that the theme has a template for: in its own folder, or as this workspace edited it.
+     *
+     * @param list<string> $slugs
+     * @return list<string>
+     */
+    private function drawn(string $name, array $slugs): array
+    {
+        $theme = $this->resolved($name);
+        if ($theme === null || $slugs === [] || $this->templates === null) {
+            return [];
+        }
+        $edits = $this->usage->overrideSources($name, ($this->workspace)());
+        return $this->templates->ownOf($theme->dir, $edits, $slugs);
+    }
+
+    private function isInEffect(string $name): bool
+    {
+        $inEffect = $this->usage->inEffect($this->usage->choiceOf(($this->workspace)()));
+        return strtolower($inEffect) === strtolower($name);
+    }
+
+    private function resolved(string $name): ?ResolvedTheme
+    {
+        try {
+            return $this->themes->resolve($name);
+        } catch (ThemeConfigError) {
+            return null;
+        }
+    }
+
+    /** What the site signs with; null where it has nothing to sign with. */
+    private function signingKey(): ?string
+    {
+        $key = $this->key === null ? '' : ($this->key)();
+        return $key !== '' ? $key : null;
+    }
+
+    private function withoutKey(): Response
+    {
+        $this->logger?->error('[Thallo] A review of a theme\'s download cannot be signed: APP_KEY is not set.');
+        return ThemeRefusals::say(
+            500,
+            'server',
+            'The server has no APP_KEY, so it cannot sign the review. Set one, then try again.',
+        );
+    }
+
     /** @param \Closure(string): Response $do gets the user's uuid */
     private function change(Request $request, \Closure $do): Response
     {
@@ -399,7 +830,7 @@ final class ThemesAdminController
         try {
             return $do($user);
         } catch (\Throwable $e) {
-            return $this->refusals->answer($e);
+            return $this->refusals->answer($e, $request);
         }
     }
 
@@ -444,12 +875,15 @@ final class ThemesAdminController
 
     /**
      * @param 'install'|'duplicate'|'replace'|'restore' $action
+     * @param array<string,mixed> $body with the boxes that were ticked
      * @param ?string $name the theme that it has to be of; null: whichever was reviewed
      */
-    private function confirm(string $action, string $token, string $user, bool $live, ?string $name = null): Response
+    private function confirm(string $action, string $token, string $user, array $body, ?string $name = null): Response
     {
+        $live = ($body['live'] ?? null) === true;
+        $hideBlocks = self::text($body, 'hide_blocks');
         try {
-            $theme = $this->changes->$action($token, $user, $live);
+            $theme = $this->changes->$action($token, $user, $live, $hideBlocks === '' ? null : $hideBlocks);
         } catch (ThemeChangeRefused $e) {
             // Sent again, because the answer to the first one never came.
             $theme = $this->confirmations->made($token, $user, $action) ?? throw $e;
@@ -458,7 +892,11 @@ final class ThemesAdminController
         $names = $this->gallery->names();
         // As the list has it, which may be with capitals.
         $listed = array_filter($names, static fn (string $one): bool => strtolower($one) === strtolower($theme->name));
-        return Response::success(['theme' => array_values($listed)[0] ?? $theme->name, 'themes' => $names], [
+        return Response::success([
+            'theme' => array_values($listed)[0] ?? $theme->name,
+            'themes' => $names,
+            'notice' => $theme->notice,
+        ], [
             'install' => 'Theme installed.',
             'duplicate' => 'Theme created.',
             'replace' => 'Theme replaced.',

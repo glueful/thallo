@@ -34,6 +34,8 @@ const props = defineProps<{
   clickable: (slug: string) => Legality
   /** Whether a page may be inserted whole at the effective target. */
   pageClickable?: (slug: string) => Legality
+  /** A theme's starter page being prepared (its pictures copied): its card says so, once at a time. */
+  pageInserting?: string | null
   /** A category shown before the rest (a layout's Fields). */
   leadCategory?: string
 }>()
@@ -123,6 +125,7 @@ const missingThumbs = reactive(new Set<string>())
 
 function insertPattern(p: Pattern): void {
   if (patternReason(p) !== undefined) return
+  if (p.kind === 'page' && props.pageInserting) return // one page at a time while one is prepared
   if (p.kind === 'page') emit('insert-page', p.slug)
   else emit('insert', patternKey(p.slug))
 }
@@ -261,6 +264,7 @@ function onTilePointerDown(slug: string, event: PointerEvent): void {
                 p.kind === 'section' ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
               ]"
               :aria-disabled="patternReason(p) !== undefined ? 'true' : undefined"
+              :aria-busy="pageInserting === p.slug ? 'true' : undefined"
               :title="patternReason(p) ?? p.description"
               :data-test="`pattern-card-${p.slug}`"
               @click="(e: MouseEvent) => onPatternClick(p, e)"
@@ -283,8 +287,20 @@ function onTilePointerDown(slug: string, event: PointerEvent): void {
                 class="block w-full overflow-hidden border-b border-default bg-white"
                 :class="isCard(p) ? 'aspect-[3/4]' : 'max-h-44'"
               >
+                <!-- A theme's starter page brings its own picture, when it has one. -->
                 <img
-                  v-if="!missingThumbs.has(p.slug)"
+                  v-if="p.preview && !missingThumbs.has(p.slug)"
+                  :src="p.preview"
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  draggable="false"
+                  class="pointer-events-none block h-full w-full object-cover object-top"
+                  :data-test="`pattern-preview-${p.slug}`"
+                  @error="missingThumbs.add(p.slug)"
+                />
+                <img
+                  v-else-if="!p.insert && !missingThumbs.has(p.slug)"
                   :src="patternThumbnail(p.slug)"
                   :width="patternThumbnailSize(p.slug)?.[0]"
                   :height="patternThumbnailSize(p.slug)?.[1]"
@@ -305,6 +321,19 @@ function onTilePointerDown(slug: string, event: PointerEvent): void {
                 </span>
               </span>
               <span v-if="!p.saved" class="truncate px-2 py-1.5 font-medium">{{ p.label }}</span>
+              <span
+                v-if="pageInserting === p.slug"
+                class="-mt-1 flex items-center gap-1.5 px-2 pb-1.5 text-muted"
+                role="status"
+                data-test="pattern-inserting"
+              >
+                <UIcon
+                  name="i-lucide-loader-circle"
+                  class="size-3.5 animate-spin"
+                  aria-hidden="true"
+                />
+                Copying its pictures…
+              </span>
               <!-- A shop part's product is chosen after inserting it: the card says so up front. -->
               <span
                 v-if="p.requires === 'product'"

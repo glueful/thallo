@@ -7,6 +7,7 @@ use Thallo\Core\Content\Http\Controllers\BlockTypeController;
 use Thallo\Core\Content\Http\Controllers\DocsSetupController;
 use Thallo\Core\Content\Http\Controllers\PatternController;
 use Thallo\Core\Content\Http\Controllers\StyleClassController;
+use Thallo\Core\Content\Http\Controllers\ContentLossController;
 use Thallo\Core\Content\Http\Controllers\ContentTypeController;
 use Thallo\Core\Content\Http\Controllers\EntryController;
 use Thallo\Core\Content\Http\Controllers\LocaleAdminController;
@@ -116,6 +117,10 @@ $router->group(['prefix' => '/v1/admin'], function (Router $router): void {
         $router->post('/block-types', [BlockTypeController::class, 'store'])
         ->middleware('content_permission:content.manage');
 
+        // Before {slug}: what keeps the live theme from bringing its blocks, for whoever can solve it.
+        $router->get('/block-types/theme-warning', [BlockTypeController::class, 'themeWarning'])
+        ->middleware('content_permission:content.manage,templates.manage');
+
         $router->get('/block-types/{slug}', [BlockTypeController::class, 'show'])
         ->middleware('content_permission:content.view');
 
@@ -134,6 +139,14 @@ $router->group(['prefix' => '/v1/admin'], function (Router $router): void {
         // content; inserting a pattern is an ordinary page edit.
         $router->get('/patterns', [PatternController::class, 'index'])
         ->middleware('content_permission:content.view');
+
+        // A theme's starter page, ready to insert: its pictures copied into the media library. It saves no
+        // entry, so the right to edit content is enough; whether the pictures come is the upload's own rule.
+        // Limited as the upload route is: one ask may copy several pictures.
+        $router->post('/patterns/{slug}/insert', [PatternController::class, 'insert'])
+        ->middleware('content_permission:content.edit')
+        ->rateLimit(30, 1)
+        ->middleware('rate_limit');
 
         // Saved sections: a block saved from the stage into that library, reused as a copy. Any editor
         // reaches them; the controller decides by the section's scope (sections and templates design §5)
@@ -439,6 +452,12 @@ $router->group(['prefix' => '/v1/admin'], function (Router $router): void {
 
         $router->put('/settings/general', [GeneralSettingsController::class, 'update'])
             ->middleware('content_permission:content.manage');
+
+        // What a change of theme would hide. The save above refuses with such a search.
+        $router->post('/content-loss/{search}/continue', [ContentLossController::class, 'advance'])
+            ->middleware('content_permission:content.manage,templates.manage');
+        $router->get('/content-loss/{search}', [ContentLossController::class, 'show'])
+            ->middleware('content_permission:content.manage,templates.manage');
     });
 
     $router->group(['middleware' => ['tenant_system', 'auth']], function (Router $router): void {

@@ -21,6 +21,8 @@ themes/my-theme/
   screenshot.jpg
   templates/
   assets/
+  blocks/       optional: block types the theme brings
+  pages/        optional: starter pages
 ```
 
 `theme.json` is the manifest. Two of its keys are required: `vocabulary`, which maps every name
@@ -31,6 +33,10 @@ that is not there, fails to load, cannot be switched to, and is reported by
 `php glueful thallo:doctor`. The rest of `theme.json` is optional and describes the theme's card
 in the admin: `title`, `description`, `author`, `tags`, `screenshot` and `colors`. A wrong value
 there is left off the card rather than treated as an error.
+
+A theme may also bring block types, in `blocks/`, and whole starter pages, in `pages/`. When it goes
+live, the site offers its blocks and lists its pages in the Templates library. That is how a block made on
+one site reaches another: [bring blocks and starter pages](../guides/13-make-a-theme.md#bring-blocks-and-starter-pages).
 
 A site's own themes live in `themes/` at the root of the project. They get there in three ways:
 

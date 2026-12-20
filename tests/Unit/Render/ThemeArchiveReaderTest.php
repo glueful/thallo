@@ -522,6 +522,40 @@ final class ThemeArchiveReaderTest extends TestCase
         self::assertSame([], $this->written());
     }
 
+    public function testTheZipRulesTakeThemAndStillRefuseOthers(): void
+    {
+        $paths = ['blocks/tile-1.json', 'pages/our_shop.json', 'theme.json'];
+        $files = array_map(static fn (string $path): array => ['name' => "site/{$path}", 'data' => '{}'], $paths);
+        self::assertSame([], $this->extract(HandMadeZip::bytes($files)));
+        self::assertSame($paths, $this->written());
+        foreach (['blocks/a.txt', 'pages/a/b.json', 'blocks/a.twig', 'blocks/9.json', 'pages/ab.JSON'] as $name) {
+            self::assertNotNull(ThemeArchiveRules::refusal($name), $name);
+        }
+    }
+
+    public function testPartLimitsAlsoApplyDuringExtraction(): void
+    {
+        $reader = new ThemeArchiveReader(1_000_000, 1_000_000, 200);
+        foreach (['pages' => 51, 'blocks' => 101, 'large' => 1] as $folder => $count) {
+            $files = [['name' => 'theme.json']];
+            for ($i = 0; $i < $count; $i++) {
+                $files[] = $folder === 'large'
+                    ? ['name' => 'blocks/big.json', 'data' => str_repeat(' ', 262145)]
+                    : ['name' => "{$folder}/item{$i}.json"];
+            }
+            try {
+                $reader->extract($this->zip(HandMadeZip::bytes($files)), $this->into);
+                self::fail('Expected a limit on ' . $folder);
+            } catch (ThemeArchiveRefused $e) {
+                self::assertStringContainsString(end($files)['name'], $e->getMessage());
+                if ($folder === 'large') {
+                    self::assertStringContainsString('256 KiB', $e->getMessage());
+                }
+                self::assertSame([], $this->written());
+            }
+        }
+    }
+
     public function testEveryFileOfTheShippedThemeIsAllowed(): void
     {
         $root = dirname(__DIR__, 3) . '/packages/thallo-render/themes/default/';

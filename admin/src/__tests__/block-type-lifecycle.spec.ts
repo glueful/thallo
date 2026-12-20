@@ -42,7 +42,14 @@ import BlockTypeLifecycle from '@/pages/settings/block-types/components/BlockTyp
 import { ApiError, apiErrorCode, apiErrorDetails } from '@/api/errors'
 import { fetchBlockTypeUsage, fetchBlockTypeMigrations } from '@/queries/blockTypes'
 
-const zeroUsage = (): BlockTypeUsage => ({ total: 0, per_type: [], allowlists: [] })
+const zeroUsage = (): BlockTypeUsage => ({
+  total: 0,
+  per_type: [],
+  allowlists: [],
+  layouts: 0,
+  regions: 0,
+  saved_sections: 0,
+})
 const someUsage = (): BlockTypeUsage => ({
   total: 3,
   per_type: [
@@ -54,6 +61,9 @@ const someUsage = (): BlockTypeUsage => ({
     },
   ],
   allowlists: ['landing'],
+  layouts: 0,
+  regions: 0,
+  saved_sections: 0,
 })
 const runningMigration = (): BlockTypeMigration => ({
   uuid: 'm1',
@@ -131,6 +141,19 @@ describe('BlockTypeLifecycle component', () => {
     const del = wrapper.find('[data-testid="block-delete"]')
     expect(del.attributes('disabled')).toBeDefined()
     expect(wrapper.text()).toContain('landing') // allowlist reported
+  })
+
+  it('counts layouts, the header and footer, and saved sections as places', async () => {
+    usage.value = { ...zeroUsage(), total: 4, regions: 1, saved_sections: 3 }
+    const wrapper = mountLifecycle()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="block-usage-total"]').text()).toBe('Used in 4 places.')
+    const places = wrapper.findAll('[data-testid="block-usage-other"]')
+    expect(places.map((place) => place.text())).toEqual([
+      'Header and footer: 1',
+      'Saved sections: 3',
+    ])
+    expect(wrapper.find('[data-testid="block-delete"]').attributes('disabled')).toBeDefined()
   })
 
   it('deletes at zero usage after confirmation and navigates back', async () => {

@@ -134,8 +134,9 @@ and **Layout** show the groups you ticked.
 Nothing breaks. The block is skipped and the page renders without it: in production the page
 carries an HTML comment in its place, and with `APP_DEBUG=true` it carries a dashed red box
 naming the missing template. Either way a warning is logged, once per block type per process.
-The block is not selectable on the stage either, so a missing template shows up the first time
-you insert the block.
+On the stage the block is a box that says **Testimonial: the current theme cannot show this block**,
+so a missing template shows up the first time you insert the block. You can still select it, edit its
+fields, move it and delete it.
 
 ## Change the type later
 

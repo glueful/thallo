@@ -6,12 +6,13 @@ import type { FieldDef } from '../types'
 // with a hex input so the value is both easy to pick and precise to type. The stored
 // value is a hex string ('#rrggbb'); empty means "unset" (the swatch shows a neutral
 // default but does not write until the user actually picks or types).
-defineProps<{ field: FieldDef }>()
+const props = defineProps<{ field: FieldDef }>()
 const model = defineModel<string>()
 
-const swatch = computed<string>(() =>
-  model.value && /^#[0-9a-fA-F]{6}$/.test(model.value) ? model.value : '#000000',
-)
+const swatch = computed<string>(() => {
+  const value = model.value || props.field.default
+  return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#000000'
+})
 </script>
 
 <template>
@@ -25,7 +26,11 @@ const swatch = computed<string>(() =>
         data-test="color-swatch"
         @input="model = ($event.target as HTMLInputElement).value"
       />
-      <UInput v-model="model" placeholder="#000000" class="flex-1" />
+      <UInput
+        v-model="model"
+        :placeholder="field.default !== undefined ? 'Default: ' + field.default : '#000000'"
+        class="flex-1"
+      />
       <UButton
         v-if="model"
         icon="i-lucide-x"

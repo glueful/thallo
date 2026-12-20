@@ -2,12 +2,26 @@
 // What a change to the themes would do, before it is made: what the theme is, what is wrong with it, where
 // it would be live, and what its owner has to agree to. Every text here may be the theme's own and is shown
 // as text; the screenshot is the picture the server read and checked itself, never an address.
-import { computed } from 'vue'
-import type { ThemeProblem, ThemeReview } from '@/queries/themes'
-import { hasProblems, isRefused, liveOn, notShown, place, workspaceName } from '@/utils/themeReview'
+import { computed, nextTick, useTemplateRef } from 'vue'
+import ContentLossNotice from '@/components/ContentLossNotice.vue'
+import type { ContentLossState } from '@/composables/useContentLoss'
+import type { ThemeProblem, ThemeReview, ThemeReviewBlocks } from '@/queries/themes'
+import {
+  hasProblems,
+  isRefused,
+  liveOn,
+  notShown,
+  place,
+  subjectOf,
+  workspaceName,
+} from '@/utils/themeReview'
 import ThemeFindings from './ThemeFindings.vue'
 
-const props = defineProps<{ review: ThemeReview }>()
+const props = defineProps<{
+  review: ThemeReview
+  /** The content that visitors would lose, as it is known by now, and the tick for that. */
+  contentLoss: ContentLossState
+}>()
 /** "I trust where this theme came from." Only asked for what comes from outside. */
 const trust = defineModel<boolean>('trust', { default: false })
 /** "Make it live on: …" */
@@ -35,7 +49,12 @@ const ofOther = (version: string) => ({
   notices: 'Worth knowing first:',
 })
 const WORDS = {
-  install: { ...ofNew, cannot: 'This theme cannot be installed.', has: '', notices: '' },
+  install: {
+    ...ofNew,
+    cannot: 'This theme cannot be installed.',
+    has: '',
+    notices: 'Worth knowing first:',
+  },
   duplicate: {
     ...ofNew,
     cannot: 'This theme cannot be copied.',
@@ -57,6 +76,30 @@ const WORDS = {
   },
 }
 const words = computed(() => WORDS[props.review.action])
+
+/** How the content comes back; it is said of one block, or of several. */
+const later = computed(() => {
+  const isOne = Object.keys(props.contentLoss.loss.value?.blocks ?? {}).length === 1
+  const again = isOne ? 'It shows again' : 'They show again'
+  const { action, keeps_current } = props.review
+  if (action === 'replace' && keeps_current) return `${again} if you restore the previous version.`
+  if (action === 'restore' && keeps_current !== false) return `${again} if you restore again.`
+  return `${again} when a theme that has ${isOne ? 'this block' : 'these blocks'} is used.`
+})
+/** The notice goes when its search ends so, and a screen reader would hear nothing of it. */
+const losesNothing = computed(() => {
+  const { loss, stage } = props.contentLoss
+  return stage.value === null && loss.value?.complete === true
+})
+const lossNotice = useTemplateRef('lossNotice')
+/** @returns false where there is no list */
+async function focusLoss(): Promise<boolean> {
+  await nextTick()
+  lossNotice.value?.focus()
+  return lossNotice.value !== null
+}
+defineExpose({ focusLoss })
+
 const check = computed(() => props.review.check)
 const refused = computed(() => isRefused(props.review))
 /** What a Delete does besides is not said of one that is refused: nothing of it happens. */
@@ -80,6 +123,20 @@ const counts = computed(() => {
 
 const rows = (found: ThemeProblem[]) => found.map((p) => ({ place: place(p), text: p.message }))
 const texts = (found: string[]) => found.map((text) => ({ text }))
+
+type StarterPageLabel = NonNullable<ThemeReview['check']['parts']>['pages'][number]
+
+/** A starter page by its label, with what it needs: one that needs an extension that is off appears when it goes on. */
+const pageLine = (page: StarterPageLabel): string => {
+  const needs = page.needs ?? []
+  if (needs.length === 0) return page.label
+  const off = needs.filter((need) => !need.enabled).map((need) => need.label)
+  const named = needs.map((need) => need.label).join(', ')
+  return off.length === 0
+    ? `${page.label}: needs ${named}`
+    : `${page.label}: needs ${named}. ${off.join(', ')} ${off.length === 1 ? 'is' : 'are'} off here, ` +
+        'so it appears in the Templates library when switched on'
+}
 const scripts = computed(() =>
   check.value.scripts.map((s) =>
     s.what === 'script file' ? { place: s.file, text: '' } : { place: place(s), text: s.what },
@@ -95,6 +152,75 @@ const conflicts = computed(() => {
     place: place(conflict),
     text: `${conflict.message} (in ${workspaceName(conflict.workspace)})`,
   }))
+})
+/** What the change does to the theme's blocks, by block. */
+const blocks = computed(() => props.review.blocks)
+/** "And 3 more." where the review left rows of that list out. */
+const andMore = (rows: string[], key: keyof NonNullable<ThemeReviewBlocks['more']>) => {
+  const more = blocks.value?.more?.[key] ?? 0
+  return more > 0 ? [...rows, `And ${more} more.`] : rows
+}
+const inWorkspace = (workspace: string | null) => (workspace ? ` (in ${workspace})` : '')
+const blockConflicts = computed(() =>
+  texts(
+    andMore(
+      (blocks.value?.conflicts ?? []).map((c) => `${c.why} (in ${c.workspace})`),
+      'conflicts',
+    ),
+  ),
+)
+const blockChanges = computed(() => {
+  const found = blocks.value
+  if (!found) return []
+  const pages = (n: number) => `${n} published page${n === 1 ? ' has' : 's have'}`
+  return [
+    {
+      title: 'New blocks',
+      rows: texts(
+        andMore(
+          found.added.map((block) => `${block.label}${inWorkspace(block.workspace)}`),
+          'added',
+        ),
+      ),
+    },
+    {
+      title: 'Blocks that change',
+      rows: texts(
+        andMore(
+          found.changed.flatMap((block) =>
+            block.notices.length > 0
+              ? block.notices.map((notice) => `${block.label}: ${notice}`)
+              : [`${block.label}: updated`],
+          ),
+          'changed',
+        ),
+      ),
+    },
+    {
+      title: 'Left out, because the site migrated them away',
+      rows: texts(
+        andMore(
+          found.migrated_away.map(
+            (one) => `${one.label} › ${one.field}${inWorkspace(one.workspace)}`,
+          ),
+          'migrated_away',
+        ),
+      ),
+    },
+    {
+      title: 'To fill in the next time they are published',
+      rows: texts(
+        andMore(
+          found.lacking.map(
+            (one) =>
+              `${pages(one.pages)} a ${one.label} without a field that is now required` +
+              `${inWorkspace(one.workspace)}. They stay published.`,
+          ),
+          'lacking',
+        ),
+      ),
+    },
+  ].filter((list) => list.rows.length > 0)
 })
 const overridden = computed(() =>
   props.review.overridden.map((one) => ({
@@ -133,9 +259,12 @@ const others = computed(() => [
     role="group"
     :aria-label="`Review of ${review.card.title}`"
     tabindex="-1"
-    class="space-y-5 outline-none"
+    class="relative space-y-5 outline-none"
     data-test="theme-review"
   >
+    <p role="status" class="sr-only" data-test="theme-loses-nothing">
+      {{ losesNothing ? 'Visitors would lose no content.' : '' }}
+    </p>
     <div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
       <div class="min-w-0 space-y-1">
         <p class="text-base font-semibold text-highlighted wrap-anywhere">
@@ -160,6 +289,17 @@ const others = computed(() => [
         data-test="theme-screenshot"
       />
     </div>
+
+    <ThemeFindings
+      v-if="check.parts?.blocks.length"
+      title="Blocks this theme adds"
+      :rows="texts(check.parts.blocks.map((block) => block.label))"
+    />
+    <ThemeFindings
+      v-if="check.parts?.pages.length"
+      title="Starter pages"
+      :rows="texts(check.parts.pages.map(pageLine))"
+    />
 
     <!-- The folder's name, or what becomes of the theme. Neither helps one that has problems of its own. -->
     <slot v-if="!hasProblems(review)" />
@@ -192,6 +332,26 @@ const others = computed(() => [
         :title="`${words.cannot} ${count(problemCount, 'problem')} to correct first:`"
         :rows="rows(check.problems)"
         :more="notShown(check.more, 'problems')"
+      />
+    </div>
+
+    <div
+      v-if="blockConflicts.length > 0"
+      class="rounded-lg border border-error/40 bg-error/5 p-3 text-default"
+      data-test="theme-block-conflicts"
+    >
+      <ThemeFindings
+        :title="`${words.cannot} Its blocks do not fit the ones the site has:`"
+        :rows="blockConflicts"
+      />
+    </div>
+
+    <div v-if="blockChanges.length > 0" class="space-y-2" data-test="theme-blocks">
+      <ThemeFindings
+        v-for="list in blockChanges"
+        :key="list.title"
+        :title="list.title"
+        :rows="list.rows"
       />
     </div>
 
@@ -263,6 +423,22 @@ const others = computed(() => [
         data-test="theme-trust"
       />
     </div>
+
+    <ContentLossNotice
+      v-if="contentLoss.stage.value && contentLoss.loss.value"
+      ref="lossNotice"
+      v-model:hide="contentLoss.hide.value"
+      :subject="subjectOf(review)"
+      :later="later"
+      :loss="contentLoss.loss.value"
+      :old="contentLoss.stage.value === 'old'"
+      :note="contentLoss.note.value"
+      :problem="contentLoss.problem.value"
+      :more="contentLoss.hasMore.value"
+      :loading="contentLoss.isLoadingRows.value"
+      @again="contentLoss.tryAgain"
+      @all="contentLoss.showAll"
+    />
 
     <div v-if="!isKept && overridden.length > 0" class="space-y-2" data-test="theme-overridden">
       <p class="text-sm text-default">{{ words.edited }}</p>

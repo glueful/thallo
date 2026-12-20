@@ -89,6 +89,59 @@ afterEach(() => {
 })
 
 describe('sending a theme', () => {
+  it('lists the blocks and starter pages the theme brings by label', async () => {
+    themeServer()
+    await reviewing(
+      review({
+        check: {
+          ...review().check,
+          parts: {
+            blocks: [{ slug: 'shop_tile', label: 'Shop tile' }],
+            pages: [{ name: 'home', label: 'Store homepage' }],
+          },
+        },
+      }),
+    )
+    expect(said()).toContain('Blocks this theme adds')
+    expect(said()).toContain('Shop tile')
+    expect(said()).toContain('Starter pages')
+    expect(said()).toContain('Store homepage')
+  })
+
+  it('names what each starter page needs, and says one whose extension is off appears when it goes on', async () => {
+    themeServer()
+    await reviewing(
+      review({
+        check: {
+          ...review().check,
+          parts: {
+            blocks: [],
+            pages: [
+              { name: 'home', label: 'Store homepage', needs: [] },
+              {
+                name: 'shop',
+                label: 'Shop',
+                needs: [{ id: 'thallo.commerce', label: 'Commerce', enabled: false }],
+              },
+              {
+                name: 'cart',
+                label: 'Cart',
+                needs: [{ id: 'thallo.commerce', label: 'Commerce', enabled: true }],
+              },
+            ],
+          },
+        },
+      }),
+    )
+    expect(said()).toContain('Store homepage')
+    expect(said()).not.toContain('Store homepage: needs')
+    expect(said()).toContain(
+      'Shop: needs Commerce. Commerce is off here, so it appears in the Templates library when switched on',
+    )
+    expect(said()).toContain('Cart: needs Commerce')
+    expect(said()).not.toContain('Cart: needs Commerce. Commerce is off')
+  })
+
   it('does not send a zip over the limit, and says both sizes', async () => {
     themeServer()
     await open()

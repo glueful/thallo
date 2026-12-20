@@ -11,6 +11,8 @@ final class ThemeReplaceBody
         public readonly string $review,
         public readonly bool $trust,
         public readonly bool $live = false,
+        /** @var ?string The search whose complete list of content that visitors lose is confirmed. */
+        public readonly ?string $hide_blocks = null,
     ) {
     }
 }

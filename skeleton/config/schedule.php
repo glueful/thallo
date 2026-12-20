@@ -143,7 +143,8 @@ return [
             'schedule' => '35 4 * * *',
             'handler_class' => \Thallo\Core\Jobs\RunConsoleCommandJob::class,
             'parameters' => ['command' => \Thallo\Core\Content\Console\PrunePaletteHistoryCommand::class],
-            'description' => 'Prune palette replace jobs finished more than 90 days ago (raises the history horizon)',
+            'description' => 'Prune palette replace jobs finished more than 90 days ago (raises the history horizon), '
+                . 'and the searches for blocks that a theme would hide, after an hour',
             'enabled' => env('PALETTE_HISTORY_PRUNE_ENABLED', true),
         ],
         [

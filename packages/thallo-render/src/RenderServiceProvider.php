@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Render;
 
+use Thallo\Contracts\ThemeBlocks\BlockDefaults;
 use Thallo\Contracts\Capability\AvailabilityFingerprint;
 use Glueful\Extensions\DeclaresLoadOrder;
 use Glueful\Bootstrap\ApplicationContext;
@@ -28,7 +29,9 @@ use Thallo\Contracts\Capability\Capability;
 use Thallo\Contracts\Capability\DeclaresCapabilities;
 use Thallo\Contracts\Capability\CapabilityRegistry;
 use Thallo\Contracts\Content\BlockEditableFieldResolver;
+use Thallo\Contracts\Content\BlockTypeLabels;
 use Thallo\Contracts\Content\FormSealer;
+use Thallo\Contracts\Content\LiveContentLock;
 use Thallo\Contracts\Content\RegionReader;
 use Thallo\Contracts\Content\RichHtmlSanitizer;
 use Thallo\Contracts\Delivery\MediaUrlResolver;
@@ -42,9 +45,14 @@ use Thallo\Contracts\Delivery\EntryListReader;
 use Thallo\Contracts\Delivery\EntryTargetResolver;
 use Thallo\Contracts\Delivery\FacetCountsReader;
 use Thallo\Contracts\Delivery\PreviewThemeValidator;
+use Thallo\Contracts\Themes\ContentLossSearch;
+use Thallo\Contracts\Themes\ContentLossTitles;
 use Thallo\Contracts\Themes\ThemeActivationCheck;
+use Thallo\Contracts\Themes\ThemeBlockLoss;
 use Thallo\Contracts\Themes\ThemeChangeAuthority;
 use Thallo\Contracts\Themes\ThemeChangeLock;
+use Thallo\Contracts\Themes\ThemeVersionConfirmation;
+use Thallo\Contracts\Themes\UndrawnBlocks;
 use Thallo\Contracts\Navigation\MenuReader;
 use Thallo\Contracts\Content\RegionUpdated;
 use Thallo\Contracts\Navigation\MenuUpdated;
@@ -52,7 +60,9 @@ use Thallo\Render\Console\ClearRenderCacheCommand;
 use Thallo\Render\Contribution\RenderContributionRegistry;
 use Thallo\Tenancy\Cache\TenantCacheSegment;
 use Thallo\Tenancy\System\SystemFlags;
+use Thallo\Render\Console\ThemeBlocksCommand;
 use Thallo\Render\Console\ThemeCheckCommand;
+use Thallo\Contracts\ThemeBlocks\ThemeBlockRepairs;
 use Thallo\Render\Console\ThemeCloneCommand;
 use Thallo\Render\Console\ThemeDeleteCommand;
 use Thallo\Render\Console\ThemeInstallCommand;
@@ -66,28 +76,48 @@ use Thallo\Render\Http\Controllers\RenderController;
 use Thallo\Render\Http\Controllers\RenderAdminController;
 use Thallo\Render\Http\Controllers\StyleSchemaController;
 use Thallo\Render\Http\Controllers\RuntimeAssetController;
+use Thallo\Render\Http\Controllers\ThemePagePreviewController;
 use Thallo\Render\Http\Controllers\ThemeScreenshotController;
 use Thallo\Render\Http\Controllers\ThemesAdminController;
 use Thallo\Render\Http\ThemeRefusals;
 use Thallo\Render\Http\ThemeUploadRequest;
+use Thallo\Contracts\ThemeBlocks\ThemeBlocksOfChoice;
+use Thallo\Contracts\ThemeBlocks\ContentExport;
+use Thallo\Render\Themes\BlocksOfChoice;
+use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
+use Thallo\Contracts\ThemeBlocks\BlockRegistry;
+use Thallo\Contracts\ThemeBlocks\ThemePartsStatus;
+use Thallo\Render\Themes\Check\ThemePartsCheck;
+use Thallo\Render\Themes\Parts\PartLimits;
+use Thallo\Render\Themes\Parts\ThemePartsReaderFromFiles;
 use Thallo\Render\Themes\Archive\ThemeArchiveReader;
 use Thallo\Render\Themes\Archive\ThemeArchiveWriter;
+use Thallo\Render\Themes\BlockTemplates;
 use Thallo\Render\Themes\Check\TemplateDependencies;
 use Thallo\Render\Themes\Check\TemplateGraph;
 use Thallo\Render\Themes\Check\ThemeCheck;
 use Thallo\Render\Themes\Check\ThemeLoadCheck;
+use Thallo\Render\Themes\HiddenContent;
 use Thallo\Render\Themes\JobBoundaryMonitor;
 use Thallo\Render\Themes\OverrideCheck;
 use Thallo\Render\Themes\OverrideSwitch;
 use Thallo\Render\Themes\Store\ThemeCleanup;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 use Thallo\Render\Themes\Store\ThemeResolver;
+use Thallo\Render\Themes\Store\WaitingVersions;
+use Thallo\Render\Themes\TemplateBlockLoss;
 use Thallo\Render\Themes\ThemeChanges;
+use Thallo\Render\Themes\ThemeGoingLive;
 use Thallo\Render\Themes\ThemeConfirmations;
 use Thallo\Render\Themes\ThemeGallery;
 use Thallo\Render\Themes\ThemeLock;
 use Thallo\Render\Themes\ThemeManagement;
 use Thallo\Render\Themes\ThemeReviews;
+use Thallo\Render\Themes\ThemeUndrawnBlocks;
+use Thallo\Render\Themes\ThemeBlockOffers;
+use Thallo\Contracts\ThemeBlocks\ThemeBlockOffer;
+use Thallo\Contracts\ThemeBlocks\ThemeInEffect;
+use Thallo\Render\Themes\ThemeInEffectFromFiles;
 use Thallo\Render\Themes\ThemeUploads;
 use Thallo\Render\Themes\ThemeUsage;
 use Thallo\Render\Http\Controllers\TemplatesAdminController;
@@ -276,6 +306,15 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeResolver'],
             ],
+            ThemeVersionConfirmation::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeVersionConfirmation'],
+            ],
+            WaitingVersions::class => [
+                'class' => WaitingVersions::class,
+                'shared' => true,
+                'factory' => [self::class, 'makeWaitingVersions'],
+            ],
             ThemeChangeLock::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeLock'],
@@ -287,6 +326,44 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ThemeActivationCheck::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeOverrideCheck'],
+            ],
+            BlockTemplates::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeBlockTemplates'],
+            ],
+            TemplateBlockLoss::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeBlockLoss'],
+            ],
+            ThemeBlockLoss::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeBlockLoss'],
+            ],
+            UndrawnBlocks::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeUndrawnBlocks'],
+            ],
+            ThemeBlockOffer::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeBlockOffer'],
+            ],
+            ThemeInEffect::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeInEffect'],
+            ],
+            PartLimits::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makePartLimits'],
+            ],
+            ThemeBlocksOfChoice::class => [
+                'class' => BlocksOfChoice::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            ThemePartsReader::class => [
+                'class' => ThemePartsReaderFromFiles::class,
+                'shared' => true,
+                'autowire' => true,
             ],
             ThemeArchiveReader::class => [
                 'shared' => true,
@@ -304,6 +381,10 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'class' => ThemeUploads::class,
                 'shared' => true,
                 'autowire' => true,
+            ],
+            ThemeGoingLive::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeGoingLive'],
             ],
             ThemeReviews::class => [
                 'shared' => true,
@@ -327,6 +408,11 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ],
             ThemeScreenshotController::class => [
                 'class' => ThemeScreenshotController::class,
+                'shared' => true,
+                'autowire' => true,
+            ],
+            ThemePagePreviewController::class => [
+                'class' => ThemePagePreviewController::class,
                 'shared' => true,
                 'autowire' => true,
             ],
@@ -390,9 +476,17 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeCheck'],
             ],
+            ThemePartsStatus::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemePartsStatus'],
+            ],
             ThemeCheckCommand::class => [
                 'shared' => true,
                 'factory' => [self::class, 'makeThemeCheckCommand'],
+            ],
+            ThemeBlocksCommand::class => [
+                'shared' => true,
+                'factory' => [self::class, 'makeThemeBlocksCommand'],
             ],
             ClearRenderCacheCommand::class => [
                 'shared' => true,
@@ -511,6 +605,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 ? $container->get(\Thallo\Contracts\Authorization\PermissionRequirementAuthority::class)
                 : null,
             $container->has(ThemeChangeAuthority::class) ? $container->get(ThemeChangeAuthority::class) : null,
+            $container->get(ThemeBlocksOfChoice::class),
         );
     }
 
@@ -528,6 +623,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 $container->get(ThemeReviews::class),
                 $container->get(ApplicationContext::class)->getBasePath() . '/themes',
                 $logger,
+                $container->has(ContentLossTitles::class) ? $container->get(ContentLossTitles::class) : null,
             ),
             $container->get(ThemeGallery::class),
             $container->get(ThemeResolver::class),
@@ -535,6 +631,9 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ThemeArchiveWriter::class),
             self::workspace($container, 'theme download'),
             $logger,
+            $container->has(ContentExport::class) ? $container->get(ContentExport::class) : null,
+            $container->get(BlockTemplates::class),
+            static fn (): string => (string) config($container->get(ApplicationContext::class), 'app.key', ''),
         );
     }
 
@@ -607,6 +706,11 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         }
     }
 
+    public static function makeThemePartsStatus(ContainerInterface $container): ThemePartsStatus
+    {
+        return $container->get(ThemeCheck::class);
+    }
+
     public static function makeThemeCheck(ContainerInterface $container): ThemeCheck
     {
         return new ThemeCheck(
@@ -620,6 +724,14 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             dirname(__DIR__) . '/themes/default',
             (bool) config($container->get(ApplicationContext::class), 'render.cache_enabled', true),
             $container->get(RenderContributionRegistry::class)->switchedOffTemplatePaths(),
+            new ThemePartsCheck(
+                $container->get(ThemePartsReader::class),
+                $container->get(BlockRegistry::class),
+                $container->has(CapabilityRegistry::class) ? $container->get(CapabilityRegistry::class) : null,
+                (array) config($container->get(ApplicationContext::class), 'filesystem.uploader.allowed_mime_types'),
+                $container->get(PartLimits::class),
+            ),
+            self::cacheIfThereIsOne($container),
         );
     }
 
@@ -657,6 +769,61 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         );
     }
 
+    public static function makeBlockTemplates(ContainerInterface $container): BlockTemplates
+    {
+        return new BlockTemplates(
+            $container->get(RenderContributionRegistry::class)->frozenTemplatePaths(),
+            dirname(__DIR__) . '/themes/default',
+            static fn (): TemplateLinter => new TemplateLinter(self::functionNames($container)),
+            (bool) config($container->get(ApplicationContext::class), 'render.db_templates', true),
+        );
+    }
+
+    public static function makeBlockLoss(ContainerInterface $container): TemplateBlockLoss
+    {
+        return new TemplateBlockLoss(
+            $container->get(ThemeUsage::class),
+            $container->get(ThemeResolver::class),
+            $container->get(BlockTemplates::class),
+            self::workspace($container, 'theme activation'),
+            $container->get(ThemePartsReader::class),
+        );
+    }
+
+    /** What core asks is the same object that the changes to a theme ask. */
+    public static function makeThemeBlockLoss(ContainerInterface $container): ThemeBlockLoss
+    {
+        return $container->get(TemplateBlockLoss::class);
+    }
+
+    public static function makeUndrawnBlocks(ContainerInterface $container): UndrawnBlocks
+    {
+        return new ThemeUndrawnBlocks(
+            $container->get(ThemeUsage::class),
+            $container->get(ThemeResolver::class),
+            $container->get(BlockTemplates::class),
+        );
+    }
+
+    public static function makeThemeBlockOffer(ContainerInterface $container): ThemeBlockOffer
+    {
+        return new ThemeBlockOffers(
+            self::makeUndrawnBlocks($container),
+            $container->get(ThemeResolver::class),
+            self::workspace($container, 'the block types it offers'),
+        );
+    }
+
+    public static function makeThemeInEffect(ContainerInterface $container): ThemeInEffect
+    {
+        return new ThemeInEffectFromFiles(
+            $container->get(ThemeUsage::class),
+            $container->get(ThemeResolver::class),
+            $container->get(ThemePartsReader::class),
+            self::workspace($container, 'the starter pages of its theme'),
+        );
+    }
+
     /**
      * The workspace that asks, by its uuid; '' on a single site.
      *
@@ -675,6 +842,11 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         };
     }
 
+    public static function makePartLimits(ContainerInterface $container): PartLimits
+    {
+        return new PartLimits((array) config($container->get(ApplicationContext::class), 'render.themes', []));
+    }
+
     public static function makeThemeArchiveReader(ContainerInterface $container): ThemeArchiveReader
     {
         $context = $container->get(ApplicationContext::class);
@@ -682,6 +854,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             (int) config($context, 'render.themes.max_zip_bytes', 20971520),
             (int) config($context, 'render.themes.max_unpacked_bytes', 52428800),
             (int) config($context, 'render.themes.max_files', 2000),
+            $container->get(PartLimits::class),
         );
     }
 
@@ -701,6 +874,18 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         );
     }
 
+    public static function makeThemeGoingLive(ContainerInterface $container): ThemeGoingLive
+    {
+        return new ThemeGoingLive(
+            $container->get(ThemePartsReader::class),
+            $container->get(BlockRegistry::class),
+            $container->get(LiveContentLock::class),
+            $container->get(ThemeChangeLock::class),
+            $container->get(WaitingVersions::class),
+            $container->has(TenantContextRunner::class) ? $container->get(TenantContextRunner::class) : null,
+        );
+    }
+
     public static function makeThemeReviews(ContainerInterface $container): ThemeReviews
     {
         return new ThemeReviews(
@@ -711,6 +896,25 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(ThemeUsage::class),
             $container->get(ThemeCheck::class),
             self::makeOverrideCheck($container),
+            hidden: self::makeHiddenContent($container),
+            goingLive: $container->get(ThemeGoingLive::class),
+        );
+    }
+
+    /** Null without a core that can look through the content. */
+    private static function makeHiddenContent(ContainerInterface $container): ?HiddenContent
+    {
+        foreach ([ContentLossSearch::class, ContentLossTitles::class, LiveContentLock::class] as $needed) {
+            if (!$container->has($needed)) {
+                return null;
+            }
+        }
+        return new HiddenContent(
+            $container->get(TemplateBlockLoss::class),
+            $container->get(ContentLossSearch::class),
+            $container->get(ContentLossTitles::class),
+            $container->get(LiveContentLock::class),
+            $container->get(\Psr\Log\LoggerInterface::class),
         );
     }
 
@@ -752,6 +956,11 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         );
     }
 
+    public static function makeThemeBlocksCommand(ContainerInterface $container): ThemeBlocksCommand
+    {
+        return new ThemeBlocksCommand($container->get(ThemeBlockRepairs::class));
+    }
+
     public static function makeThemeCheckCommand(ContainerInterface $container): ThemeCheckCommand
     {
         return new ThemeCheckCommand(
@@ -770,6 +979,21 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
         return new ThemeResolver(
             $container->get(ApplicationContext::class)->getBasePath() . '/themes',
             dirname(__DIR__) . '/themes',
+            static fn (string $id): ?bool => $container->get(WaitingVersions::class)->isConfirmed($id),
+        );
+    }
+
+    public static function makeThemeVersionConfirmation(ContainerInterface $container): ThemeVersionConfirmation
+    {
+        return $container->get(WaitingVersions::class);
+    }
+
+    public static function makeWaitingVersions(ContainerInterface $container): WaitingVersions
+    {
+        return new WaitingVersions(
+            $container->get(ApplicationContext::class)->getBasePath() . '/themes',
+            $container->get(Connection::class),
+            $container->get(ThemeChangeLock::class),
         );
     }
 
@@ -779,6 +1003,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             $container->get(Connection::class),
             $container->get(ThemeResolver::class),
             $container->get(\Psr\Log\LoggerInterface::class),
+            settle: static fn (): array => $container->get(WaitingVersions::class)->settle(),
         );
     }
 
@@ -801,6 +1026,11 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             dirname(__DIR__) . '/themes',
             $container->get(PreviewThemeValidator::class),
             $container->get(ThemeResolver::class),
+            $container->get(ThemePartsStatus::class),
+            $container->get(ThemePartsReader::class),
+            $container->has(ThemeBlockRepairs::class)
+                ? static fn (): ThemeBlockRepairs => $container->get(ThemeBlockRepairs::class)
+                : null,
         );
     }
 
@@ -923,6 +1153,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             (int) config($context, 'render.cache_ttl', 3600),
             $container->get(TenantCacheSegment::class),
             $context,
+            $container->has(BlockDefaults::class) ? $container->get(BlockDefaults::class) : null,
         );
     }
 
@@ -1369,6 +1600,9 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             styleRegistry: $container->has(BlockStyleRegistry::class)
                 ? $container->get(BlockStyleRegistry::class)
                 : null,
+            // The stage's box for a block without a template: soft-bound; null = named by its slug.
+            blockDefaults: $container->has(BlockDefaults::class) ? $container->get(BlockDefaults::class) : null,
+            blockLabels: $container->has(BlockTypeLabels::class) ? $container->get(BlockTypeLabels::class) : null,
         );
     }
 
@@ -1519,6 +1753,7 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             ClearRenderCacheCommand::class,
             ThemeCloneCommand::class,
             ThemeCheckCommand::class,
+            ThemeBlocksCommand::class,
             ThemeInstallCommand::class,
             ThemeReplaceCommand::class,
             ThemeRestoreCommand::class,

@@ -10,12 +10,13 @@ namespace Thallo\Contracts\Themes;
  */
 final class ThemeChangeLockUnavailable extends \RuntimeException
 {
+    /** For the owner, who may have to pass it on: trying again helps only where others had the connections. */
+    public const MESSAGE = 'Nothing was changed. To change a theme safely, Thallo needs a second connection to the '
+        . 'database for a moment, and the database did not give it one. Try again. If this happens every time, ask '
+        . 'your host to let the site have at least two database connections open at once.';
+
     public function __construct(?\Throwable $previous = null)
     {
-        parent::__construct(
-            'The database could not keep other theme changes out. Nothing was changed. Try again.',
-            0,
-            $previous,
-        );
+        parent::__construct(self::MESSAGE, 0, $previous);
     }
 }

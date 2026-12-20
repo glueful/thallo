@@ -85,5 +85,10 @@ return [
         'max_zip_bytes' => 20971520,
         'max_unpacked_bytes' => 52428800,
         'max_files' => 2000,
+        // Block and page definitions also count towards the totals above.
+        'max_block_files' => 100,
+        'max_page_files' => 50,
+        'max_part_bytes' => 262144,
+        'max_blocks_per_page' => 500,
     ],
 ];

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes;
 
+use Thallo\Contracts\Themes\ContentLoss;
+use Thallo\Contracts\Themes\WorkspaceOutOfReach;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\Themes\Check\CheckTime;
 use Thallo\Render\Themes\Check\ThemeCheck;
@@ -42,7 +44,11 @@ final class ThemeReviews
     private readonly ThemeReviewStore $store;
     private readonly ThemeReviewFacts $facts;
 
-    /** @param float $seconds how long the checks of one review may take together */
+    /**
+     * @param float $seconds how long the checks of one review may take together
+     * @param ?HiddenContent $hidden null: no review says what visitors would lose, and no change asks for it. It
+     *        is the one for the changes too, so that both go by the same
+     */
     public function __construct(
         string $themesDir,
         ThemeIncoming $incoming,
@@ -52,10 +58,12 @@ final class ThemeReviews
         private readonly ThemeCheck $check,
         private readonly OverrideCheck $overrides,
         private readonly float $seconds = 20.0,
+        public readonly ?HiddenContent $hidden = null,
+        public readonly ?ThemeGoingLive $goingLive = null,
     ) {
         $this->themesDir = rtrim($themesDir, '/');
         $this->store = new ThemeReviewStore($incoming);
-        $this->facts = new ThemeReviewFacts($this->themesDir, $uploads, $themes, $usage);
+        $this->facts = new ThemeReviewFacts($this->themesDir, $uploads, $themes, $usage, $hidden, $check->parts);
     }
 
     /**
@@ -135,7 +143,7 @@ final class ThemeReviews
             'installable' => $inUse === [],
             'check' => [],
             'left_out' => [],
-            'notices' => $this->facts->noticesOfDeleting($binding, array_slice($effects, 0, self::MOST_ROWS)),
+            'notices' => $this->facts->noticesOfDeleting($binding, $effects, self::MOST_ROWS),
             'in_use' => $inUse,
             'conflicts' => [],
             'more' => [],
@@ -146,17 +154,64 @@ final class ThemeReviews
      * A new review of the same request, with a new token. It throws what the first one could. It runs a
      * whole check and calls {@see ThemeResolver::forget()}, which lets go of the leases, so it is called
      * after the lock on theme changes is released.
+     *
+     * @param ?ContentLoss $found what was just found for the old one, which need not be looked for again
      */
-    public function again(ThemeReview $review): ThemeReview
+    public function again(ThemeReview $review, ?ContentLoss $found = null): ThemeReview
     {
+        [$user, $name] = [$review->userUuid, $review->destination];
         return match ($review->action) {
-            'install' => $this->install((string) $review->upload, $review->userUuid, $review->destination),
-            'duplicate' => $this->duplicate((string) $review->source, $review->userUuid, $review->destination),
-            'replace' => $this->replace((string) $review->upload, $review->userUuid, $review->destination),
-            'restore' => $this->restore($review->destination, $review->userUuid),
-            'delete' => $this->delete($review->destination, $review->userUuid),
+            'install' => $this->review('install', $user, $name, upload: (string) $review->upload, found: $found),
+            'duplicate' => $this->review('duplicate', $user, $name, source: (string) $review->source, found: $found),
+            'replace' => $this->review('replace', $user, $name, upload: (string) $review->upload, found: $found),
+            'restore' => $this->review('restore', $user, $name, found: $found),
+            'delete' => $this->delete($name, $user),
             default => throw new \LogicException("A review of '{$review->action}' cannot be made again."),
         };
+    }
+
+    /**
+     * For a terminal, which shows all of it at once: what the review found, looked for to the end.
+     *
+     * @param \Closure(int): void $progress is told how far it has come, 0–100, each time it goes on
+     * @return ?ContentLoss null where visitors lose no block
+     * @throws ThemeChangeRefused where the search is gone: the content or a workspace has changed
+     */
+    public function everythingHidden(ThemeReview $review, \Closure $progress): ?ContentLoss
+    {
+        if ($this->hidden === null || $review->disappears === null) {
+            return null;
+        }
+        return $this->hidden->toTheEnd($review->disappears, $review->userUuid, $progress)
+            ?? throw new ThemeChangeRefused(
+                ThemeChangeRefused::CHANGED,
+                'A workspace was changed while Thallo looked for the content that this theme would hide. Nothing was '
+                    . 'changed. Start again.',
+                review: $review,
+            );
+    }
+
+    /**
+     * For a terminal too: every place of it, in every workspace.
+     *
+     * @return \Generator<int, array<string,mixed>> as the rows of {@see ContentLoss} are, with their titles
+     * @throws ThemeChangeRefused at its end, where a place is missing: nobody can confirm what they were not shown
+     */
+    public function placesHidden(ThemeReview $review, ContentLoss $loss): \Generator
+    {
+        $shown = 0;
+        foreach ($this->hidden?->places($loss, $review->userUuid) ?? [] as $place) {
+            $shown++;
+            yield $place;
+        }
+        if ($shown !== array_sum($loss->totals)) {
+            throw new ThemeChangeRefused(
+                ThemeChangeRefused::CHANGED,
+                'The content that this theme would hide could not be listed to its end: a workspace was changed '
+                    . 'meanwhile, or it took more than an hour. Nothing was changed. Start again.',
+                review: $review,
+            );
+        }
     }
 
     /**
@@ -187,6 +242,15 @@ final class ThemeReviews
         };
     }
 
+    /**
+     * Whether it would still take the same blocks from the same workspaces. {@see changedSince()} has this in it;
+     * alone, it is for the moment in which nobody can publish.
+     */
+    public function losesTheSame(ThemeReview $review): bool
+    {
+        return $this->facts->losesTheSame($review);
+    }
+
     /** Its token is spent. Under the lock, after the change it was for is made. */
     public function used(ThemeReview $review): void
     {
@@ -199,12 +263,41 @@ final class ThemeReviews
         return $this->store->needUpload($id);
     }
 
+    /** @param ?ContentLoss $found {@see again()} */
     private function review(
         string $action,
         string $userUuid,
         string $name,
         ?string $upload = null,
         ?string $source = null,
+        ?ContentLoss $found = null,
+    ): ThemeReview {
+        try {
+            return $this->reviewNow($action, $userUuid, $name, $upload, $source, $found);
+        } catch (WorkspaceOutOfReach) {
+            // One was suspended just after it was read. It asks for nothing then, and the review says so.
+        }
+        try {
+            return $this->reviewNow($action, $userUuid, $name, $upload, $source, null);
+        } catch (WorkspaceOutOfReach $e) {
+            throw new \InvalidArgumentException(
+                'Another workspace uses this theme and would lose content, and an API key that belongs to one '
+                    . 'workspace cannot look through the others. Nothing was changed. Use a key that belongs to no '
+                    . 'workspace, the admin, or "php glueful render:theme:'
+                    . ($action === 'duplicate' ? 'clone' : $action) . '" on the server.',
+                previous: $e,
+            );
+        }
+    }
+
+    /** @throws WorkspaceOutOfReach */
+    private function reviewNow(
+        string $action,
+        string $userUuid,
+        string $name,
+        ?string $upload,
+        ?string $source,
+        ?ContentLoss $found,
     ): ThemeReview {
         $isThere = $action === 'replace' || $action === 'restore';
         self::refuseUnlessName($name, $isThere ? 'replaced' : null);
@@ -224,6 +317,9 @@ final class ThemeReviews
         } ?? throw new \InvalidArgumentException($upload !== null
             ? 'The upload is no longer there. Upload the theme again.'
             : $this->facts->whyNotReadable((string) $source));
+        $taken = $isThere ? null : $this->taken($action, $name, $binding['there']);
+        // Before the check, which takes its time: a workspace that is out of reach has it all done again.
+        $disappears = $taken === null ? $this->hidden?->lookFor($binding, $found) : null;
 
         try {
             $check = $this->check->check($dir, $source ?? $name, $time);
@@ -249,22 +345,35 @@ final class ThemeReviews
         } else {
             $stops = $check->problems;
         }
-        $taken = $isThere ? null : $this->taken($action, $name, $binding['there']);
         $refused = array_filter($conflicts, static fn (OverrideConflict $conflict): bool => $conflict->refuses);
+        $blocks = $stops === [] && !$check->partsOmitted
+            ? $this->goingLive?->plan($name, $dir, $effects, $action)
+            : null;
+        $blocks ??= new ThemeGoingLivePlan();
+        if ($blocks->choices !== []) {
+            $facts['binding']['block_marks'] = $blocks->marks();
+        }
         $card = ThemeCard::fromDir($source ?? $name, $dir);
+        if ($check->pageNeeds !== []) {
+            $facts['binding']['page_needs'] = $check->pageNeeds;
+        }
 
         return $this->keep($created, $facts, $upload, $source, $effects, $card, $dir, [
             'taken' => $taken,
-            'installable' => $taken === null && $stops === [] && $refused === [],
+            'installable' => $taken === null && $stops === [] && $refused === []
+                && $blocks->conflicts === [] && !$blocks->liveDuplicate,
+            ...($blocks->hasBlocks() ? ['blocks' => $blocks->review(self::MOST_ROWS)] : []),
             'check' => self::shortened($check->toArray()),
             'left_out' => $upload === null ? [] : $this->uploads->leftOut($upload, $userUuid),
             'notices' => array_values(array_filter([
-                $action === 'replace' ? $this->facts->noticeOfPrevious($name, $binding) : null,
+                $this->facts->noticeOfCurrent($name, $binding),
+                ...$blocks->messages(),
                 ...array_map(
                     static fn (string $folder): string => "\"{$folder}\" is a link to a folder. The copy gets that "
                         . 'folder with nothing in it.',
                     $source === null ? [] : array_slice(ThemeFiles::linkedFolders($dir), 0, self::MOST_ROWS),
                 ),
+                ...$this->facts->noticesOfBlocks($binding, $effects, self::MOST_ROWS),
             ])),
             'in_use' => [],
             'conflicts' => self::rows($conflicts, static fn (OverrideConflict $conflict): array => [
@@ -275,7 +384,7 @@ final class ThemeReviews
                 'refuses' => $conflict->refuses,
             ]),
             'more' => array_filter(['conflicts' => max(0, count($conflicts) - self::MOST_ROWS)]),
-        ]);
+        ], $disappears);
     }
 
     /**
@@ -313,6 +422,7 @@ final class ThemeReviews
         ThemeCard $card,
         string $dir,
         array $shown,
+        ?ContentLoss $disappears = null,
     ): ThemeReview {
         ['binding' => $binding, 'uses' => $uses] = $facts;
         $shown['more'] += array_filter(['overridden' => max(0, count($facts['overriding']) - self::MOST_ROWS)]);
@@ -339,7 +449,7 @@ final class ThemeReviews
         $shown = ThemeText::plain($shown, [$dir, $this->themesDir])
             + ['screenshot' => $file === null ? null : ThemeScreenshot::dataUri($file)];
         $token = bin2hex(random_bytes(16));
-        return $this->store->keep(new ThemeReview(
+        $review = $this->store->keep(new ThemeReview(
             $token,
             $binding['user'],
             $created,
@@ -350,7 +460,9 @@ final class ThemeReviews
             $effects,
             $shown,
             $binding,
+            $disappears?->search,
         ));
+        return $review->with($disappears);
     }
 
     /** @param array{revision: string, folders: array<string,string>, links: list<string>} $there */

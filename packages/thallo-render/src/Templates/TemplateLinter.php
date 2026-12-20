@@ -7,6 +7,7 @@ namespace Thallo\Render\Templates;
 use Thallo\Contracts\Style\BlockStyleRegistry;
 use Thallo\Contracts\Style\StyleSchema;
 use Thallo\Contracts\Style\StyleTargets;
+use Thallo\Contracts\ThemeBlocks\BlockDefinition;
 use Thallo\Render\RenderContextExtension;
 use Twig\Environment;
 use Twig\Error\SyntaxError;
@@ -250,9 +251,9 @@ final class TemplateLinter
      *
      * @return list<array{line:int,message:string}> empty = clean
      */
-    public function lint(string $source, string $name = 'template.twig'): array
+    public function lint(string $source, string $name = 'template.twig', ?BlockDefinition $as = null): array
     {
-        return $this->violations($source, $name, true);
+        return $this->violations($source, $name, true, $as);
     }
 
     /**
@@ -269,7 +270,7 @@ final class TemplateLinter
     }
 
     /** @return list<array{line:int,message:string}> */
-    private function violations(string $source, string $name, bool $withItsType): array
+    private function violations(string $source, string $name, bool $withItsType, ?BlockDefinition $as = null): array
     {
         $env = new Environment(new ArrayLoader([]), ['autoescape' => 'html']);
         $env->addExtension($this->extension);
@@ -291,14 +292,16 @@ final class TemplateLinter
         // Style-target rules (visual builder spec §2.5) for a block template whose type declares
         // targets: `blocks/{type}.twig` is the name the render loads it by.
         if ($withItsType && preg_match('~\Ablocks/([a-z][a-z0-9_-]*)\.twig\z~', $name, $m) === 1) {
-            $targets = $this->styleRegistry?->targetsFor($m[1]);
+            // Even an absent declaration in a file takes precedence over the stored one.
+            $targets = $as === null ? $this->styleRegistry?->targetsFor($m[1]) : TargetLint::of($as);
             if ($targets !== null) {
                 $violations = array_merge($violations, TargetLint::lint($module, $targets));
             }
             // Slot rules (visual builder spec §5.4): a type with blocks fields names each slot's
             // element, unless it renders its children's data inline.
-            $slots = $this->styleRegistry?->regionsFor($m[1]) ?? [];
-            $inline = ($this->styleRegistry?->flagsFor($m[1])['renders_children_inline'] ?? false) === true;
+            $slots = $as === null ? ($this->styleRegistry?->regionsFor($m[1]) ?? []) : SlotLint::of($as);
+            $flags = $as === null ? $this->styleRegistry?->flagsFor($m[1]) : $as->flags;
+            $inline = ($flags['renders_children_inline'] ?? false) === true;
             if ($slots !== [] && !$inline) {
                 $violations = array_merge($violations, SlotLint::lint($module, $slots));
             }

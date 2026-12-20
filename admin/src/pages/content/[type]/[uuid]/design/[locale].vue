@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useContentTypes } from '@/queries/contentTypes'
 import { restoreDraft, useDraft, useSaveDraft, type PaletteResultFields } from '@/queries/drafts'
@@ -8,6 +8,7 @@ import { useLayouts } from '@/queries/layouts'
 import type { DropZone } from '@/editor/structure/coordinator'
 import MoveToDialog from './components/MoveToDialog.vue'
 import BlocksPalette from '@/editor/palette/BlocksPalette.vue'
+import PlaceholderList from '@/editor/PlaceholderList.vue'
 import PageStylesSection from '@/editor/inspector/PageStylesSection.vue'
 import { activeBreakpoint, STAGE_FRAME_EDGE } from '@/editor/breakpoint'
 import { belongsIn, holdsPageHeading } from '@/queries/patterns'
@@ -228,7 +229,20 @@ const {
   insertFromPalette,
   clearInsertTarget,
   paletteDrag,
+  placeholders,
+  placeholderFocus,
+  pageInserting,
+  goToPlaceholder,
+  dismissPlaceholders,
 } = editor
+/** Closing the list leaves the focus on the inspector, not on nothing. */
+async function closePlaceholders(): Promise<void> {
+  dismissPlaceholders()
+  await nextTick()
+  document
+    .querySelector<HTMLElement>('[data-test="inspector-tabs"] [role="tab"][aria-selected="true"]')
+    ?.focus()
+}
 useUnsaved('This entry', () => dirty.value)
 // The page body's library: the header's and footer's own sections and templates stay on theirs.
 const pagePatterns = computed(() => patterns.value.filter((p) => belongsIn(p, { scope: 'page' })))
@@ -413,7 +427,11 @@ function reloadPage(): void {
 }
 
 // A new entry or locale gets its own stage: scroll, load and reconciliation start over.
-watch([uuid, locale], () => editor.resetStage())
+// Another page (or locale) in the same view: the last page's placeholders are not this one's.
+watch([uuid, locale], () => {
+  editor.leaveDocument()
+  editor.resetStage()
+})
 
 const save = useSaveDraft(uuid.value, () => locale.value, type.value)
 
@@ -740,6 +758,13 @@ async function openThemePreview(): Promise<void> {
           class="w-[25rem] shrink-0 overflow-y-auto pe-4 [scrollbar-gutter:stable]"
           data-test="canvas-inspector"
         >
+          <!-- What a starter page leaves to fill in, above every tab while there is any. -->
+          <PlaceholderList
+            class="mb-3"
+            :items="placeholders"
+            @go="goToPlaceholder"
+            @close="closePlaceholders"
+          />
           <!-- Tabbed inspector (modern-default-theme spec §5a). unmount-on-hide
                MUST stay false: the bridge routes every stage intent through
                fieldEditorRef, which must never unmount on a tab switch. -->
@@ -768,6 +793,7 @@ async function openThemePreview(): Promise<void> {
               <BlockInspector
                 :scoped-skin="editor.selectedScopedSkin.value"
                 v-if="selectedBlock"
+                :focus-field="placeholderFocus"
                 :block="selectedBlock"
                 :block-type="selectedBlockType"
                 :blocks="selectedBlocks"
@@ -833,6 +859,7 @@ async function openThemePreview(): Promise<void> {
                   :patterns="pagePatterns"
                   :clickable="paletteClickable"
                   :page-clickable="pageClickable"
+                  :page-inserting="pageInserting"
                   @insert-page="insertPage"
                   @insert="insertFromPalette"
                   @clear-target="clearInsertTarget"

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Render\Templates;
 
 use Thallo\Contracts\Style\StyleTargets;
+use Thallo\Contracts\ThemeBlocks\BlockDefinition;
 use Twig\Node\Node;
 
 /**
@@ -20,6 +21,11 @@ use Twig\Node\Node;
  */
 final class TargetLint
 {
+    public static function of(BlockDefinition $block): ?StyleTargets
+    {
+        return $block->styleTargets === null ? null : StyleTargets::fromDeclaration($block->styleTargets);
+    }
+
     private const HELPERS = ['style_classes', 'style_attrs', 'style_element'];
 
     /** @return list<array{line:int,message:string}> */

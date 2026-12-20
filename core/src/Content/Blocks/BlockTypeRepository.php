@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Content\Blocks;
 
+use Thallo\Core\Content\Events\BlockTypeDefaultsChanged;
 use Thallo\Core\Content\Schema\ContentTypeSchema;
+use Thallo\Core\Content\Schema\FieldDefinition;
 use Thallo\Contracts\Style\StyleCapabilities;
 use Thallo\Contracts\Style\StyleTargets;
 use Thallo\Core\Content\Schema\SchemaParseException;
@@ -25,8 +27,26 @@ final class BlockTypeRepository
     /** @var array<string, ContentTypeSchema>|null slug => parsed schema (active + inactive) */
     private ?array $schemas = null;
 
-    public function __construct(private readonly Connection $db)
+    /** @var array<string,array<string,mixed>>|null One snapshot for validation, drawing and defaults. */
+    private ?array $rows = null;
+    private string $workspace = '';
+    private ?array $validationRows = null;
+
+    /** An isolated catalogue for the page validator. Never seed a type just to check a theme. */
+    public function forValidation(array $rows): self
     {
+        $copy = new self($this->db);
+        $copy->validationRows = $rows;
+        return $copy;
+    }
+
+    public function __construct(
+        private readonly Connection $db,
+        private readonly ?\Glueful\Events\EventService $events = null,
+        private readonly ?\Glueful\Extensions\Contracts\Tenancy\CurrentTenantResolver $tenants = null,
+        private readonly ?\Glueful\Bootstrap\ApplicationContext $context = null,
+        private readonly ?\Glueful\Extensions\Contracts\Tenancy\TenantContextRunner $runner = null,
+    ) {
     }
 
     /**
@@ -46,7 +66,7 @@ final class BlockTypeRepository
                 "block type slug '{$data['slug']}' must match [a-z][a-z0-9_-]{0,63}"
             );
         }
-        $this->assertBlockSchema($data['schema']);
+        $data['schema'] = $this->assertBlockSchema($data['schema']);
         $style = $this->assertStyleDeclaration($data);
         $now = gmdate('Y-m-d H:i:s');
         $uuid = Utils::generateNanoID();
@@ -64,7 +84,7 @@ final class BlockTypeRepository
             'created_at' => $now,
             'updated_at' => $now,
         ]);
-        $this->schemas = null;
+        $this->schemaChanged($data['slug'], [], $data['schema']);
         return $uuid;
     }
 
@@ -93,7 +113,7 @@ final class BlockTypeRepository
         $this->db->table('block_types')->where('uuid', '=', $uuid)->update($style + [
             'updated_at' => gmdate('Y-m-d H:i:s'),
         ]);
-        $this->schemas = null;
+        $this->resetSchemaMemo();
     }
 
     /** The flags a block type may declare (spec §1.7, §3.5). */
@@ -168,6 +188,9 @@ final class BlockTypeRepository
     /** @return list<array<string,mixed>> active first, then label */
     public function all(): array
     {
+        if ($this->validationRows !== null) {
+            return $this->validationRows;
+        }
         $out = [];
         foreach (
             $this->db->table('block_types')
@@ -189,7 +212,7 @@ final class BlockTypeRepository
         ?string $description,
         ?string $category = null,
     ): void {
-        $this->assertBlockSchema($schema);
+        $schema = $this->assertBlockSchema($schema);
         // Additive-only (block-migrations spec §1): removing a field (including the
         // remove+add shape of a rename) orphans stored instance keys, which the
         // cleaned payload then silently strips. Destructive edits go through the
@@ -220,7 +243,9 @@ final class BlockTypeRepository
             'schema' => (string) json_encode(array_values($schema)),
             'updated_at' => gmdate('Y-m-d H:i:s'),
         ]);
-        $this->schemas = null;
+        if ($current !== null) {
+            $this->schemaChanged((string) $current['slug'], $current['schema'], $schema);
+        }
     }
 
     /**
@@ -233,12 +258,15 @@ final class BlockTypeRepository
      */
     public function applyMigratedSchema(string $uuid, array $schema): void
     {
-        $this->assertBlockSchema($schema);
+        $schema = $this->assertBlockSchema($schema);
+        $current = $this->findByUuid($uuid);
         $this->db->table('block_types')->where('uuid', '=', $uuid)->update([
             'schema' => (string) json_encode(array_values($schema)),
             'updated_at' => gmdate('Y-m-d H:i:s'),
         ]);
-        $this->schemas = null;
+        if ($current !== null) {
+            $this->schemaChanged((string) $current['slug'], $current['schema'], $schema);
+        }
     }
 
     /**
@@ -247,8 +275,26 @@ final class BlockTypeRepository
      */
     public function deleteBySlug(string $slug): void
     {
+        $old = $this->findBySlug($slug);
         $this->db->table('block_types')->where('slug', '=', $slug)->delete();
-        $this->schemas = null;
+        $this->schemaChanged($slug, $old['schema'] ?? [], []);
+    }
+
+    private function schemaChanged(string $slug, array $before, array $after): void
+    {
+        $this->resetSchemaMemo();
+        if ($this->events !== null && BlockDefaultResolver::values($before) !== BlockDefaultResolver::values($after)) {
+            // One theme change can commit after leaving several workspaces. Purge in the one that wrote.
+            $workspace = $this->workspaceId();
+            $this->db->afterCommit(function () use ($workspace, $slug): void {
+                $send = fn () => $this->events->dispatch(new BlockTypeDefaultsChanged($slug));
+                if ($workspace !== '' && $workspace !== $this->workspaceId() && $this->runner !== null) {
+                    $this->runner->runAsTenant($workspace, $send);
+                } else {
+                    $send();
+                }
+            });
+        }
     }
 
     /**
@@ -259,7 +305,7 @@ final class BlockTypeRepository
      */
     public function resetSchemaMemo(): void
     {
-        $this->schemas = null;
+        $this->rows = $this->schemas = null;
     }
 
     public function setActive(string $uuid, bool $active): void
@@ -268,7 +314,23 @@ final class BlockTypeRepository
             'active' => $active ? 1 : 0,
             'updated_at' => gmdate('Y-m-d H:i:s'),
         ]);
-        $this->schemas = null;
+        $this->resetSchemaMemo();
+    }
+
+    private function workspaceId(): string
+    {
+        return $this->context === null ? '' : ($this->tenants?->tenantUuid($this->context) ?? '');
+    }
+
+    /** @return array<string,array<string,mixed>> */
+    public function rowsBySlug(): array
+    {
+        $workspace = $this->workspaceId();
+        if ($workspace !== $this->workspace) {
+            $this->resetSchemaMemo();
+            $this->workspace = $workspace;
+        }
+        return $this->rows ??= array_column($this->all(), null, 'slug');
     }
 
     /** @return list<string> the slugs of the block types flagged `layout_only` (field blocks) */
@@ -292,14 +354,15 @@ final class BlockTypeRepository
      */
     public function schemasBySlug(): array
     {
+        $rows = $this->rowsBySlug();
         if ($this->schemas !== null) {
             return $this->schemas;
         }
-        $this->schemas = [];
-        foreach ($this->all() as $row) {
-            $this->schemas[(string) $row['slug']] = ContentTypeSchema::fromArray($row['schema']);
+        $schemas = [];
+        foreach ($rows as $row) {
+            $schemas[(string) $row['slug']] = ContentTypeSchema::fromArray($row['schema'], block: true);
         }
-        return $this->schemas;
+        return $this->schemas = $schemas;
     }
 
     /**
@@ -309,8 +372,9 @@ final class BlockTypeRepository
      * amendment (§A1) — the BlockDepth::MAX data cap replaced the schema-level ban.
      *
      * @param list<array<string,mixed>> $schema
+     * @return list<array<string,mixed>> Original pack metadata with canonical defaults.
      */
-    public function assertBlockSchema(array $schema): void
+    public function assertBlockSchema(array $schema): array
     {
         foreach ($schema as $field) {
             $name = is_string($field['name'] ?? null) ? $field['name'] : '?';
@@ -323,13 +387,31 @@ final class BlockTypeRepository
                 throw new SchemaParseException("block field '{$name}': block data is never filterable");
             }
         }
-        ContentTypeSchema::fromArray($schema); // full semantic validation (throws SchemaParseException)
+        $parsed = ContentTypeSchema::fromArray($schema, block: true);
+        foreach ($schema as $i => $field) {
+            if (isset($field['default'])) {
+                $schema[$i]['default'] = $parsed->field($field['name'])->default;
+            }
+        }
+        return $schema;
     }
 
     /** @param array<string,mixed> $row @return array<string,mixed> */
     private function hydrate(array $row): array
     {
         $row['schema'] = (array) json_decode((string) ($row['schema'] ?? '[]'), true);
+        // Older packs could store an ignored default. All readers, including the factory,
+        // must agree on which defaults are usable. Other schema errors still fail parsing.
+        foreach ($row['schema'] as $i => $field) {
+            if (!is_array($field) || !array_key_exists('default', $field)) {
+                continue;
+            }
+            try {
+                $row['schema'][$i]['default'] = FieldDefinition::fromArray($field, block: true)->default;
+            } catch (SchemaParseException) {
+                unset($row['schema'][$i]['default']);
+            }
+        }
         // Style declaration keys (spec §1.7): NULL stays null — undeclared means none.
         foreach (['style_capabilities', 'style_targets', 'flags', 'starter_content'] as $key) {
             $raw = $row[$key] ?? null;

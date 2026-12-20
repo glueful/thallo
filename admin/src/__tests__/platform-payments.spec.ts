@@ -50,7 +50,7 @@ function paymentsSettings(
         secret_key: { set: false, source: null },
         webhook_secret: { set: false, source: null },
         default: true,
-        webhook_url: 'https://thallo.example/webhooks/paystack',
+        webhook_url: 'https://thallo.example/payvia/webhooks/paystack',
       },
       {
         id: 'stripe',
@@ -58,7 +58,7 @@ function paymentsSettings(
         secret_key: { set: false, source: null },
         webhook_secret: { set: false, source: null },
         default: false,
-        webhook_url: 'https://thallo.example/webhooks/stripe',
+        webhook_url: 'https://thallo.example/payvia/webhooks/stripe',
       },
     ],
   }
@@ -194,7 +194,7 @@ describe('Settings → Payments page', () => {
           secret_key: { set: true, source: 'settings' },
           webhook_secret: { set: true, source: 'env' },
           default: true,
-          webhook_url: 'https://thallo.example/webhooks/paystack',
+          webhook_url: 'https://thallo.example/payvia/webhooks/paystack',
         },
       ],
     })
@@ -238,7 +238,7 @@ describe('Settings → Payments page', () => {
     const wrapper = mountPage()
     await flushPromises()
     const urlRow = wrapper.find('[data-test="payments-webhook-url-paystack"]')
-    expect(urlRow.text()).toContain('https://thallo.example/webhooks/paystack')
+    expect(urlRow.text()).toContain('https://thallo.example/payvia/webhooks/paystack')
     expect(wrapper.find('[data-test="payments-webhook-copy-paystack"]').exists()).toBe(true)
   })
 
@@ -272,7 +272,7 @@ describe('Settings → Payments page', () => {
           secret_key: { set: true, source: 'settings' },
           webhook_secret: { set: false, source: null },
           default: true,
-          webhook_url: 'https://thallo.example/webhooks/paystack',
+          webhook_url: 'https://thallo.example/payvia/webhooks/paystack',
         },
       ],
     })

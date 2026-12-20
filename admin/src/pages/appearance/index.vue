@@ -3,7 +3,16 @@
 // site icon (appearance tabs spec). These are general settings and share that endpoint with
 // Settings › General, which owns how the site behaves; each page edits and saves only its own keys
 // (useSettingsForm), and one Save saves every tab.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQueryCache } from '@pinia/colada'
 import { useGeneralSettings, useGeneralSettingsMutations } from '@/queries/generalSettings'
@@ -12,20 +21,23 @@ import AssetField from '@/fields/components/AssetField.vue'
 import FaviconPreview from './components/FaviconPreview.vue'
 import AppearancePreview from './components/AppearancePreview.vue'
 import { blobDisplayUrl } from '@/queries/media'
+import { contentLossOf } from '@/queries/contentLoss'
 import { fetchRenderThemes, type ThemeCard } from '@/queries/templates'
 import type { ThemeManagement } from '@/queries/themes'
 import ThemeGallery from './components/ThemeGallery.vue'
 import ThemeUploadDialog from './components/ThemeUploadDialog.vue'
 import ThemeDownloadDialog from './components/ThemeDownloadDialog.vue'
 import ThemeActionDialog from './components/ThemeActionDialog.vue'
+import ContentLossNotice from '@/components/ContentLossNotice.vue'
 import CopyButton from '@/components/CopyButton.vue'
 import BrandColorField from './components/BrandColorField.vue'
 import TypefacesCard from './components/TypefacesCard.vue'
 import FontFamilyPicker from './components/FontFamilyPicker.vue'
 import { useNotify } from '@/composables/useNotify'
 import { useAppearanceChanges } from '@/composables/useAppearanceChanges'
+import { useContentLoss } from '@/composables/useContentLoss'
 import { useThemeOutcome } from '@/composables/useThemeOutcome'
-import { focusGallery } from './focusBack'
+import { focusGallery, isFocusLost } from './focusBack'
 import { useStyleSchema } from '@/queries/styleSchema'
 import { qk } from '@/queries/keys'
 import {
@@ -64,7 +76,7 @@ import { useUnsaved } from '@/composables/useUnsaved'
 
 definePage({ meta: { requiresAuth: true } })
 
-const { success, error: notifyError } = useNotify()
+const { success, warning, error: notifyError } = useNotify()
 const { data, status } = useGeneralSettings()
 const { save } = useGeneralSettingsMutations()
 
@@ -612,14 +624,110 @@ appearanceChanges.onChange((change) => {
   if (change.kind === 'themes') loadThemes().catch(() => undefined)
 })
 
-async function onSave() {
+// ── A theme that would hide published content ──────────────────────────────────────────────────
+// Such a save is refused with the list of what would disappear. The list belongs to the chosen theme: with
+// another one all of it ends, and the next save asks anew. The rest of the form is not touched by it.
+const contentLoss = useContentLoss(
+  (confirmation) => void store(confirmation),
+  () => {
+    if (tab.value !== 'theme') sayLoss()
+  },
+)
+const lossNotice = useTemplateRef('lossNotice')
+watch(
+  () => form.theme,
+  () => contentLoss.clear(),
+  { flush: 'sync' },
+)
+async function showLoss(): Promise<void> {
+  if (tab.value !== 'theme') {
+    const query = { ...route.query }
+    delete query.tab // it is the first one
+    await router.push({ query })
+  }
+  // The tab's own scroll position is put back first.
+  await nextTick()
+  await nextTick()
+  lossNotice.value?.focus()
+}
+/** What the button beside Save says of it on every tab; on a phone only its icon and colour do. */
+const LOSS = {
+  searching: {
+    label: 'Looking for content…',
+    icon: 'i-lucide-loader-circle',
+    color: 'neutral',
+    why: 'Thallo is still looking for content that this theme would hide.',
+  },
+  failed: {
+    label: 'Could not finish looking',
+    icon: 'i-lucide-circle-x',
+    color: 'error',
+    why: 'Thallo could not finish looking for content that this theme would hide. Try again on the Theme tab.',
+  },
+  ready: {
+    label: 'See what disappears',
+    icon: 'i-lucide-triangle-alert',
+    color: 'warning',
+    why: 'First tick “Hide these blocks from visitors” on the Theme tab.',
+  },
+  old: { label: 'The list is too old', icon: 'i-lucide-clock-alert', color: 'error', why: '' },
+  stopped: { label: 'Nothing was saved', icon: 'i-lucide-circle-x', color: 'error', why: '' },
+} as const
+const lossState = computed(() => {
+  const { stage, isWaiting, problem } = contentLoss
+  return stage.value !== null && (isWaiting.value || problem.value !== '')
+    ? LOSS[stage.value]
+    : null
+})
+/** For whoever does not see the notice. */
+function sayLoss(): void {
+  if (lossState.value === null) return
+  warning(lossState.value.label, contentLoss.problem.value || lossState.value.why)
+}
+/** Nobody is taken away from a field by an answer that comes late. */
+const isTyping = () =>
+  document.activeElement?.matches(
+    'textarea, select, [contenteditable="true"], input:not([type="checkbox"], [type="radio"])',
+  ) === true
+const liveCard = computed(() => themeCards.value.find((card) => card.name === data.value?.theme))
+function keepLiveTheme(): void {
+  form.theme = liveCard.value!.name
+  void focusGallery()
+}
+
+/** The form as it was when Save was pressed: all that this press saves, however long it takes. */
+const whatToSave = () => ({
+  body: savePayload(),
+  sent: payload(),
+  brands: submission(brandRows.value, storedBrands.value),
+})
+let asked: ReturnType<typeof whatToSave> | null = null
+
+async function onSave(): Promise<void> {
+  if (contentLoss.isWaiting.value) return
+  contentLoss.pressed()
+  asked = whatToSave()
+  await store(contentLoss.confirmation.value, true)
+}
+
+/**
+ * @param confirmation of what the theme hides, where it was confirmed
+ * @param isPressed false where it goes on by itself: then the focus stays where its owner is by now
+ */
+async function store(confirmation: string | null, isPressed = false): Promise<void> {
+  if (asked === null) return
+  const { body, sent, brands } = asked
+  const round = contentLoss.round()
   errorTabs.value = new Set()
   brandError.value = null
   themeError.value = null
-  const sent = payload() // the form as it was when Save was pressed
-  const brands = submission(brandRows.value, storedBrands.value)
   try {
-    const result = await save.mutateAsync(savePayload())
+    const result = await save.mutateAsync({
+      ...body,
+      ...(confirmation === null ? {} : { hide_blocks: confirmation }),
+    })
+    contentLoss.clear()
+    if (!isPressed) void focusGallery() // the notice may have had the focus
     savedSettings.value = result as unknown as Record<string, unknown>
     if (brands !== null) {
       // The list this save committed (the server captures it in the save's transaction, plan ruling
@@ -636,9 +744,30 @@ async function onSave() {
       seen.value = newer(seen.value, committed)
     }
     saved(sent)
+    // adopt() above took in the rows with what was changed in them while the save ran.
+    if (!matches(brandRows.value, editBase.value)) dirty.value = true
     appearanceChanges.notify('appearance')
     success('Appearance saved', 'Changes apply on the next page view.')
   } catch (e) {
+    const isListed = tabs.value.includes('theme')
+    if (isListed && contentLoss.take(e, round)) {
+      const { stage } = contentLoss
+      const isTheirs = isPressed ? !isTyping() : tab.value === 'theme' && isFocusLost()
+      if (stage.value !== null && isTheirs) await showLoss()
+      // One that is started again by itself is still the same search.
+      else if (isPressed || (stage.value !== 'searching' && tab.value !== 'theme')) sayLoss()
+      return
+    }
+    if (contentLossOf(e) !== null) {
+      // Without the themes, this page sends the one it was loaded with, and the site has another by now.
+      warning(
+        'Nothing was saved',
+        isListed
+          ? 'The theme that you had chosen would hide some of your content.'
+          : 'The theme was changed meanwhile. Reload this page, and make your changes again.',
+      )
+      return
+    }
     const fields = (e as { fieldErrors?: Record<string, string> }).fieldErrors ?? {}
     brandError.value = fields.theme_brand_colors ?? null
     themeError.value = fields.theme ?? null
@@ -658,11 +787,33 @@ async function onSave() {
       <UDashboardNavbar title="Appearance">
         <template #right>
           <NotLoaded v-if="status === 'error' && !data" />
+          <template v-if="lossState">
+            <UButton
+              :icon="lossState.icon"
+              :color="lossState.color"
+              variant="ghost"
+              :label="lossState.label"
+              :aria-label="lossState.label"
+              :ui="{
+                label: 'hidden sm:inline',
+                leadingIcon:
+                  contentLoss.stage.value === 'searching'
+                    ? 'animate-spin motion-reduce:animate-none'
+                    : '',
+              }"
+              data-test="content-loss-show"
+              @click="() => void showLoss()"
+            />
+            <span id="appearance-save-why-not" class="sr-only">{{ lossState.why }}</span>
+          </template>
           <UChip :show="dirty" color="warning" size="sm">
             <UButton
               icon="i-lucide-save"
               :loading="save.isLoading.value"
-              :disabled="!data"
+              :disabled="!data || contentLoss.isWaiting.value"
+              :aria-describedby="
+                contentLoss.isWaiting.value ? 'appearance-save-why-not' : undefined
+              "
               data-test="appearance-save"
               @click="onSave"
             >
@@ -783,6 +934,31 @@ async function onSave() {
                     >
                       {{ themeError }}
                     </p>
+                    <ContentLossNotice
+                      v-if="contentLoss.stage.value && contentLoss.loss.value"
+                      ref="lossNotice"
+                      v-model:hide="contentLoss.hide.value"
+                      class="mt-4"
+                      :loss="contentLoss.loss.value"
+                      :old="contentLoss.stage.value === 'old'"
+                      :note="contentLoss.note.value"
+                      :problem="contentLoss.problem.value"
+                      :more="contentLoss.hasMore.value"
+                      :loading="contentLoss.isLoadingRows.value"
+                      @again="contentLoss.tryAgain"
+                      @all="contentLoss.showAll"
+                    >
+                      <UButton
+                        v-if="liveCard && liveCard.name !== form.theme"
+                        color="neutral"
+                        variant="outline"
+                        size="sm"
+                        :label="`Keep ${liveCard.title}`"
+                        :ui="{ label: 'whitespace-normal text-start wrap-anywhere' }"
+                        data-test="content-loss-keep"
+                        @click="keepLiveTheme"
+                      />
+                    </ContentLossNotice>
                     <ThemeUploadDialog
                       v-if="manage && mayUpload"
                       v-model:open="uploading"

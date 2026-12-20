@@ -538,6 +538,9 @@ final class TenancyServiceProvider extends ServiceProvider implements DeclaresLo
             $container->get(ApplicationContext::class),
             $container->get(BootstrapTenantCreationGuard::class),
             services: new TenantManagementServices($container),
+            themeBlocks: $container->has(\Thallo\Contracts\ThemeBlocks\ThemeBlockRepairs::class)
+                ? $container->get(\Thallo\Contracts\ThemeBlocks\ThemeBlockRepairs::class)
+                : null,
         );
     }
 

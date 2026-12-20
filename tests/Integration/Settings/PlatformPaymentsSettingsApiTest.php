@@ -194,11 +194,17 @@ final class PlatformPaymentsSettingsApiTest extends AppTestCase
         self::assertSame(['set' => false, 'source' => null], $byId['paystack']['secret_key']);
         self::assertSame(['set' => false, 'source' => null], $byId['stripe']['webhook_secret']);
 
-        // The copy-able dashboard URL: canonical origin + payvia's root-mounted webhook route.
-        self::assertMatchesRegularExpression(
-            '#^https?://[^/]+/webhooks/paystack$#',
-            (string) $byId['paystack']['webhook_url'],
-        );
+        // The copy-able dashboard URL: canonical origin + the path payvia REALLY registers. Read
+        // from the route table, so the URL an operator pastes cannot drift from the route again.
+        $webhookRoute = $this->findRoute('POST', '/payvia/webhooks/{gateway}');
+        self::assertNotNull($webhookRoute, 'payvia must register its provider webhook route');
+        foreach (['paystack', 'stripe'] as $gateway) {
+            self::assertMatchesRegularExpression(
+                '#^https?://[^/]+'
+                    . preg_quote(str_replace('{gateway}', $gateway, (string) $webhookRoute['path']), '#') . '$#',
+                (string) $byId[$gateway]['webhook_url'],
+            );
+        }
 
         self::assertStringNotContainsString('sk_', (string) $response->getContent());
         self::assertStringNotContainsString('whsec_', (string) $response->getContent());

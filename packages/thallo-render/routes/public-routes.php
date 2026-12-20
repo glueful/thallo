@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use Thallo\Render\Http\Controllers\RenderController;
 use Thallo\Render\Http\Controllers\RuntimeAssetController;
+use Thallo\Render\Http\Controllers\ThemePagePreviewController;
 use Thallo\Render\Http\Controllers\ThemeScreenshotController;
+use Thallo\Render\Themes\ThemeFolderOnDisk;
 use Thallo\Render\Themes\ThemeCard;
 use Thallo\Render\Http\Middleware\PreviewSessionMiddleware;
 use Thallo\Render\Http\Middleware\SiteSecurityHeaders;
@@ -78,6 +80,11 @@ $router->get('/_thallo/runtime/{file}', [RuntimeAssetController::class, 'serve']
 // carries no token, and one fixed file per theme (the request names no path). Under /_thallo/
 // like every PHP-served asset — a root-level *.jpg URL is a static-file rule's to 404.
 $router->get(ThemeCard::SCREENSHOT_ROUTE . '/{theme}', [ThemeScreenshotController::class, 'serve'])
+    ->middleware(['tenant_profile:public', 'tenant_bootstrap']);
+
+// The picture of a theme's starter page in the Templates library. It names the theme: a picture carries no
+// workspace, and the admin may edit another workspace than the one the address belongs to.
+$router->get(ThemeFolderOnDisk::PREVIEW_ROUTE . '/{theme}/{page}', [ThemePagePreviewController::class, 'serve'])
     ->middleware(['tenant_profile:public', 'tenant_bootstrap']);
 
 // Live theme assets (theme-setting spec §3): served from the ACTIVE theme per

@@ -30,7 +30,8 @@ export function proseRichFieldName(type: Pick<BlockType, 'schema'>): string | nu
  */
 export function defaultProseType(types: BlockType[], allowlist: string[]): BlockType | null {
   const allowed = types.filter(
-    (t) => t.active && (allowlist.length === 0 || allowlist.includes(t.slug)),
+    (t) =>
+      t.active && t.offered !== false && (allowlist.length === 0 || allowlist.includes(t.slug)),
   )
   const richText = allowed.find((t) => t.slug === 'rich_text' && isProseBlockType(t))
   if (richText) return richText

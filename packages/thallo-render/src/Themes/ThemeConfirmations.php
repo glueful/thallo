@@ -26,7 +26,7 @@ final class ThemeConfirmations
 
     public function keep(ThemeReview $review, ResolvedTheme $made): void
     {
-        $this->note($review, ['name' => $made->name, 'revision' => $made->revision]);
+        $this->note($review, ['name' => $made->name, 'revision' => $made->revision, 'notice' => $made->notice]);
     }
 
     /** @param ?string $leftBehind as {@see ThemeChanges::delete()} answers it */
@@ -49,7 +49,9 @@ final class ThemeConfirmations
         } catch (ThemeConfigError) {
             return null;
         }
-        return $theme !== null && $theme->revision === ($made['revision'] ?? null) ? $theme : null;
+        return $theme !== null && $theme->revision === ($made['revision'] ?? null)
+            ? $theme->with($made['notice'] ?? null)
+            : null;
     }
 
     /**

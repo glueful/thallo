@@ -16,6 +16,7 @@ final class ThalloTenantTablesTest extends TestCase
             'content_types', 'entries', 'entry_routes', 'block_types', 'regions', 'settings', 'form_submissions',
             'style_classes', 'style_generations', 'style_class_jobs', 'search_documents', 'saved_sections', 'layouts',
             'search_index_state', 'search_index_changes', 'search_index_acks', 'search_index_demand',
+            'theme_blocks', 'theme_block_shapes',
             'font_families', 'font_faces', 'palette_state', 'palette_jobs',
         ];
         foreach ($core as $t) {
@@ -39,6 +40,8 @@ final class ThalloTenantTablesTest extends TestCase
         self::assertNotContains('thallo_system_flags', ThalloTenantTables::tableNames());
         // Scheduled-task outcomes are install-wide: one scheduler serves every tenant.
         self::assertNotContains('thallo_scheduler_task_outcomes', ThalloTenantTables::tableNames());
+        // One search for what a change would hide can cover several workspaces, and a command has none.
+        self::assertNotContains('block_searches', ThalloTenantTables::tableNames());
     }
 
     public function testSettingsIsInstanceNotDefinition(): void

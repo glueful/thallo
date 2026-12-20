@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes\Archive;
 
+use Thallo\Render\Themes\Parts\PartLimits;
 use Thallo\Render\Themes\Store\ThemeFiles;
 use Thallo\Render\Themes\Store\ThemeIncoming;
 
@@ -48,7 +49,14 @@ final class ThemeArchiveReader
         private readonly int $maxZipBytes,
         private readonly int $maxUnpackedBytes,
         private readonly int $maxFiles,
+        private readonly PartLimits $limits = new PartLimits(),
     ) {
+    }
+
+    /** The largest zip it takes, in bytes. */
+    public function largestZip(): int
+    {
+        return $this->maxZipBytes;
     }
 
     /**
@@ -157,11 +165,16 @@ final class ThemeArchiveReader
         }
         $wrapper = self::wrapper($names);
         $files = [];
+        $counts = array_fill_keys(array_keys($this->limits->files), 0);
         foreach ($names as $i => $name) {
             $files[$i] = substr($name, strlen($wrapper));
             $refusal = ThemeArchiveRules::refusal($files[$i]);
             if ($refusal !== null) {
                 throw self::refused($name, $refusal);
+            }
+            $folder = dirname($files[$i]);
+            if (isset($counts[$folder]) && ++$counts[$folder] > $this->limits->files[$folder]) {
+                throw self::refused($name, "exceeds the limit of {$this->limits->files[$folder]} files in {$folder}/.");
             }
         }
         foreach (ThemeArchiveRules::clashes($files) as $i => $clash) {
@@ -223,7 +236,7 @@ final class ThemeArchiveReader
         }
         // One in the theme's own folders is a file of the theme.
         $found = array_filter($names, static fn (string $name): bool => str_ends_with($name, '/theme.json')
-            && preg_match('~(?:\A|/)(?:assets|templates)/~', $name) !== 1);
+            && preg_match('~(?:\A|/)(?:assets|templates|blocks|pages)/~', $name) !== 1);
         if ($found === []) {
             throw new ThemeArchiveRefused('This is not a Thallo theme: it has no theme.json.');
         }
@@ -281,6 +294,7 @@ final class ThemeArchiveReader
         }
         // `x`: never through anything that is there already.
         $out = @fopen($into . '/' . $file, 'x');
+        $part = isset($this->limits->files[dirname($file)]);
         $bytes = 0;
         $checksum = hash_init('crc32b');
         $written = $out !== false && ThemeIncoming::close($into . '/' . $file);
@@ -291,6 +305,9 @@ final class ThemeArchiveReader
                     break; // whether that was all of it is checked below
                 }
                 $bytes += strlen($chunk);
+                if ($part && $bytes > $this->limits->bytes) {
+                    throw self::refused($name, $this->limits->tooLarge());
+                }
                 if ($bytes > $left) {
                     throw new ThemeArchiveRefused(
                         'The theme is too large. Its files may come to ' . self::megabytes($this->maxUnpackedBytes)

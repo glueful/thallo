@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Core\Tests\Integration\ThemeChanges;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use Thallo\Contracts\ThemeBlocks\ThemePartsReader;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Render\Templates\TemplateRepository;
 use Thallo\Render\Themes\Archive\ThemeArchiveReader;
@@ -67,6 +68,35 @@ final class ThemeDownloadTest extends AppTestCase
         foreach ($this->files() as $path => $contents) {
             self::assertStringEqualsFile($this->themeDir($name) . '/' . $path, $contents);
         }
+    }
+
+    public function testDownloadReportsTheSameBadStarterPageAsUpload(): void
+    {
+        $files = ['pages/bad.json' => '{"format":1,"label":"Broken","blocks":[{"type":"missing"}]}'];
+        $review = $this->services()->reviews()->install($this->upload($files), self::ADA, $this->free());
+        self::assertFalse($review->installable());
+        $written = $this->write($this->theme($files));
+        self::assertSame(['pages/bad.json'], array_column($written['problems'], 'file'));
+        self::assertSame($review->toArray()['check']['problems'][0]['message'], $written['problems'][0]->message);
+    }
+
+    public function testThemeFilesRoundTripThroughTheInstalledReaders(): void
+    {
+        $files = [
+            'blocks/shop_tile.json' => '{"format":1,"label":"Tile","fields":[{"name":"title","type":"string"}]}',
+            'templates/blocks/shop_tile.twig' => '{{ data.title }}',
+            'pages/shop.json' => '{"format":1,"label":"Shop","blocks":[{"type":"shop_tile","data":{},"settings":{}}]}',
+        ];
+        $name = $this->theme($files);
+        $this->write($name);
+        mkdir($this->out . '/unpacked');
+        $this->container()->get(ThemeArchiveReader::class)->extract($this->out . '/a.zip', $this->out . '/unpacked');
+        $reader = $this->container()->get(ThemePartsReader::class);
+        $parts = $reader->read($this->out . '/unpacked');
+        self::assertSame([], $parts->problems);
+        self::assertSame(['shop_tile'], array_keys($parts->blocks));
+        self::assertSame(['shop'], array_keys($parts->pages));
+        self::assertSame($reader->read($this->themeDir($name))->digest, $parts->digest);
     }
 
     public function testCustomCssIsLeftOut(): void

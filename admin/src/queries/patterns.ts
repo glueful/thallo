@@ -36,6 +36,51 @@ export interface Pattern {
   /** A section this site saved from the stage (renamed and deleted by `id`), not a shipped one. */
   saved?: boolean
   id?: string | null
+  /**
+   * A starter page of the theme in effect: the editor asks the server for it (its pictures copied
+   * into the media library) rather than inserting `blocks` as they are.
+   */
+  insert?: boolean
+  /** What such a page leaves for the site to fill in. */
+  placeholders?: Placeholder[] | null
+  /** The theme's own picture of the page, when it has one. */
+  preview?: string | null
+}
+
+/** Where a starter page leaves something to fill in: a path into its blocks, what kind, a label. */
+export interface Placeholder {
+  at: (string | number)[]
+  kind: string
+  label: string
+}
+
+/** A starter page as the server hands it over to insert: blocks without ids. */
+export interface StarterPage {
+  blocks: PatternBlock[]
+  placeholders: Placeholder[]
+  /** The user may not upload, so the page came without its pictures. */
+  without_pictures: boolean
+}
+
+/**
+ * Asks for a starter page ready to insert. The server copies its pictures into the media library
+ * and makes no entry; a picture it cannot copy fails the whole request (an ApiError saying why).
+ */
+export async function insertStarterPage(slug: string): Promise<StarterPage> {
+  const {
+    data: json,
+    error,
+    response,
+  } = await client.POST('/patterns/{slug}/insert', {
+    params: { path: { slug } },
+  })
+  if (error) throw toApiError(error, response)
+  const data = ((json as { data?: unknown } | undefined)?.data ?? {}) as Partial<StarterPage>
+  return {
+    blocks: Array.isArray(data.blocks) ? data.blocks : [],
+    placeholders: Array.isArray(data.placeholders) ? data.placeholders : [],
+    without_pictures: data.without_pictures === true,
+  }
 }
 
 export type PatternScope = 'page' | 'region' | 'layout'

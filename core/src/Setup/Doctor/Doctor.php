@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Setup\Doctor;
 
+use Thallo\Contracts\ThemeBlocks\ThemePartsStatus;
+use Thallo\Contracts\Themes\ThemeVersionConfirmation;
 use Dotenv\Dotenv;
 use Dotenv\Exception\InvalidFileException;
 use Glueful\Installer\ConnectionTester;
@@ -58,11 +60,45 @@ final class Doctor
         private readonly ?\Closure $environment = null,
         private readonly ?array $workspaceThemes = null,
         private readonly bool $updating = false,
+        private readonly ?ThemePartsStatus $parts = null,
+        ?ThemeVersionConfirmation $confirmations = null,
+        /** @var ?\Closure(): array<string,\Thallo\Contracts\ThemeBlocks\RepairResult> by workspace name */
+        private readonly ?\Closure $themeBlockRepairs = null,
     ) {
         $this->themes = new ThemeResolver(
             $basePath . '/themes',
             dirname((string) (new \ReflectionClass(ThemeLocator::class))->getFileName(), 2) . '/themes',
+            $confirmations === null ? null : $confirmations->isConfirmed(...),
         );
+    }
+
+    /** @return list<Check> what keeps a live theme from bringing its blocks, by workspace */
+    private function themeBlockChecks(): array
+    {
+        if ($this->themeBlockRepairs === null) {
+            return [];
+        }
+        try {
+            $found = ($this->themeBlockRepairs)();
+        } catch (\Throwable $e) {
+            return [Check::warn('theme-blocks', 'Could not read what the theme block repair met: ' . $e->getMessage())];
+        }
+        $checks = [];
+        foreach ($found as $workspace => $result) {
+            foreach ($result->conflicts as $conflict) {
+                $checks[] = Check::warn('theme-blocks', "{$workspace}: the live theme cannot bring "
+                    . "{$conflict['block']}. {$conflict['why']} {$conflict['solve']}");
+            }
+            if ($result->waiting) {
+                $checks[] = Check::warn('theme-blocks', "{$workspace}: the live theme's blocks wait for a block "
+                    . 'migration that runs or has failed. Finish it in Settings › Block types.');
+            }
+            if ($result->skipped === 'failed') {
+                $checks[] = Check::warn('theme-blocks', "{$workspace}: the live theme's blocks could not be "
+                    . "brought: {$result->error}");
+            }
+        }
+        return $checks;
     }
 
     /**
@@ -116,6 +152,14 @@ final class Doctor
         }
         [$vocabulary, $themeChecks] = $this->themeChecks();
         array_push($checks, ...$themeChecks);
+        try {
+            foreach ($this->themes->waitingWarnings() as $warning) {
+                $checks[] = Check::warn('waiting-theme', $warning);
+            }
+        } catch (ThemeConfigError $e) {
+            $checks[] = Check::warn('waiting-theme', $e->getMessage());
+        }
+        array_push($checks, ...$this->themeBlockChecks());
         if ($vocabulary !== null) {
             $checks[] = $this->styleArtifactCheck($vocabulary);
         }
@@ -517,6 +561,16 @@ final class Doctor
                 "Theme \"{$name}\" ({$from}) is served without part of its CSS. " . self::themeProblems($unread)
                     . ' Let the web server read it.' . $seeAll,
             )];
+        }
+        if ($inUse && $this->parts !== null) {
+            try {
+                $warning = $this->parts->partsWarning($dir, $name);
+            } catch (\Throwable) {
+                $warning = 'Could not check the blocks and starter pages.';
+            }
+            if ($warning !== null) {
+                return [$vocabulary, Check::warn($row, "Theme \"{$name}\" ({$from}). {$warning}{$seeAll}")];
+            }
         }
         // Nothing breaks, so it is not said of the theme the site only falls back to.
         if ($vocabulary->ignored() !== [] && $row === 'theme-vocabulary') {

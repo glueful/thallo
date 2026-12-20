@@ -107,6 +107,28 @@ env:
   INTEGRATION_SHARD_M: >-
     tests/Integration/ThemeDeletion
     tests/Integration/ThemeOperations
+  # ~140s alone (2026-12-14). The lock on live content against every writer, with a real process for each,
+  # and what a theme draws. Blocks and starter pages in a theme add to it.
+  INTEGRATION_SHARD_N: >-
+    tests/Integration/ThemeBlocks
+  # ~95s alone (2026-12-14). Choosing a theme, or changing the files of the one visitors see, where that
+  # would hide content. The first came from N, which had reached three minutes with it.
+  INTEGRATION_SHARD_O: >-
+    tests/Integration/ThemeBlocksLive
+  # A theme's blocks once it is live: which are offered, the repair, and a version left waiting. They left
+  # O (2026-12-18), which had reached three minutes with them. Putting a workspace's pages and blocks into a
+  # theme's zip joined it (2026-12-19).
+  INTEGRATION_SHARD_P: >-
+    tests/Integration/ThemeBlocksUpkeep
+    tests/Integration/ThemeExport
+  # A live theme replaced or restored, block by block, by the rules for a new version of a block (~80s alone,
+  # 2026-12-18). It would have taken O past three minutes. A theme's starter pages joined it (~12s): N was at
+  # three minutes. The zip of a theme with a workspace's blocks and pages joined it (~55s, 2026-12-19): P was
+  # past three minutes with it.
+  INTEGRATION_SHARD_Q: >-
+    tests/Integration/ThemeBlockUpdates
+    tests/Integration/StarterPages
+    tests/Integration/ThemeExportZip
 
 # One run per commit (2026-10-09): pushes to dev are tested; a dev -> main PR shows those checks
 # (they are the head commit's), so only a PR from a fork runs here again, and a merge or a tag
@@ -124,7 +146,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [lint-unit, integration-a, integration-b, integration-c, integration-d, integration-e, integration-f, integration-g, integration-h, integration-i, integration-j, integration-k, integration-l, integration-m, tenancy-harness]
+        shard: [lint-unit, integration-a, integration-b, integration-c, integration-d, integration-e, integration-f, integration-g, integration-h, integration-i, integration-j, integration-k, integration-l, integration-m, integration-n, integration-o, integration-p, integration-q, tenancy-harness]
 
     services:
       postgres:
@@ -224,7 +246,7 @@ jobs:
       # silently stops running new directories. Fails loudly with the unassigned names.
       - name: Shard coverage guard
         run: |
-          covered=$(printf '%s %s %s %s %s %s %s %s %s %s %s %s %s' "$INTEGRATION_SHARD_A" "$INTEGRATION_SHARD_B" "$INTEGRATION_SHARD_C" "$INTEGRATION_SHARD_D" "$INTEGRATION_SHARD_E" "$INTEGRATION_SHARD_F" "$INTEGRATION_SHARD_G" "$INTEGRATION_SHARD_H" "$INTEGRATION_SHARD_I" "$INTEGRATION_SHARD_J" "$INTEGRATION_SHARD_K" "$INTEGRATION_SHARD_L" "$INTEGRATION_SHARD_M" | tr ' ' '\n' | sed '/^$/d; s#^tests/Integration/##' | sort)
+          covered=$(printf '%s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s' "$INTEGRATION_SHARD_A" "$INTEGRATION_SHARD_B" "$INTEGRATION_SHARD_C" "$INTEGRATION_SHARD_D" "$INTEGRATION_SHARD_E" "$INTEGRATION_SHARD_F" "$INTEGRATION_SHARD_G" "$INTEGRATION_SHARD_H" "$INTEGRATION_SHARD_I" "$INTEGRATION_SHARD_J" "$INTEGRATION_SHARD_K" "$INTEGRATION_SHARD_L" "$INTEGRATION_SHARD_M" "$INTEGRATION_SHARD_N" "$INTEGRATION_SHARD_O" "$INTEGRATION_SHARD_P" "$INTEGRATION_SHARD_Q" | tr ' ' '\n' | sed '/^$/d; s#^tests/Integration/##' | sort)
           actual=$(ls tests/Integration | sort)
           twice=$(echo "$covered" | uniq -d)
           if [ -n "$twice" ]; then
@@ -319,6 +341,18 @@ jobs:
               ;;
             integration-m)
               timeout --signal=KILL 900 vendor/bin/phpunit $INTEGRATION_SHARD_M
+              ;;
+            integration-n)
+              timeout --signal=KILL 900 vendor/bin/phpunit $INTEGRATION_SHARD_N
+              ;;
+            integration-o)
+              timeout --signal=KILL 900 vendor/bin/phpunit $INTEGRATION_SHARD_O
+              ;;
+            integration-p)
+              timeout --signal=KILL 900 vendor/bin/phpunit $INTEGRATION_SHARD_P
+              ;;
+            integration-q)
+              timeout --signal=KILL 900 vendor/bin/phpunit $INTEGRATION_SHARD_Q
               ;;
             tenancy-harness)
               # The workspace-isolation suites, opt-in elsewhere (THALLO_TENANCY_DEV_LINK=1): real

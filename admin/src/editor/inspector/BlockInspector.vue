@@ -4,7 +4,7 @@
 // and Advanced are generated from the block type's declaration and the style schema, with tab
 // membership decided per property by `tabMap`. Every edit leaves as an intent the page turns into
 // a tree mutation (and so into history operations).
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import type { BlockType } from '@/queries/blockTypes'
 import type { StyleSchemaResult } from '@/queries/styleSchema'
 import type { Breakpoint, StyleClassRef, StyleValue } from '@/style/types'
@@ -24,6 +24,7 @@ import { partScope } from '@/editor/stage/stageHover'
 import type { Beneath } from '@/style/gradient'
 import AdvancedTab from './AdvancedTab.vue'
 import SaveSectionForm from './SaveSectionForm.vue'
+import { ownFieldRow, typingTarget } from '@/editor/starter/placeholders'
 import type { SectionPlace } from '@/queries/patterns'
 
 const props = defineProps<{
@@ -85,6 +86,11 @@ const props = defineProps<{
   noSaveAsClass?: boolean
   /** The host has a stage that can replay the block's motion (the Design page). */
   canPlayMotion?: boolean
+  /**
+   * A field to take the author to (a starter page's placeholder): the Content tab opens and the
+   * field is brought into view and focused. `n` makes a second visit to the same field count.
+   */
+  focusField?: { block: string; field: string; n: number } | null
 }>()
 const emit = defineEmits<{
   'patch-data': [name: string, value: unknown]
@@ -125,6 +131,22 @@ watch(
   () => {
     savingSection.value = false
   },
+)
+const root = ref<HTMLElement | null>(null)
+watch(
+  () => props.focusField,
+  async (focus) => {
+    if (!focus || focus.block !== props.block.id || props.noContent) return
+    tab.value = 'content'
+    await nextTick()
+    const row = root.value ? ownFieldRow(root.value, focus.field) : null
+    if (!row) return
+    const group = row.closest('details')
+    if (group) group.open = true
+    row.scrollIntoView?.({ block: 'center' }) // optional-call: jsdom has no scrollIntoView
+    typingTarget(row)?.focus()
+  },
+  { immediate: true },
 )
 
 /**
@@ -235,7 +257,7 @@ const cardFields = computed<string[]>(() =>
 </script>
 
 <template>
-  <div class="space-y-3" data-test="block-inspector">
+  <div ref="root" class="space-y-3" data-test="block-inspector">
     <div class="flex items-center gap-2">
       <UIcon :name="blockType?.icon || 'i-lucide-box'" class="shrink-0" />
       <span class="text-sm font-medium" data-test="block-inspector-title">{{ title }}</span>

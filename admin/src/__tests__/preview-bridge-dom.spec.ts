@@ -280,6 +280,37 @@ function proseWrapper(id: string, field = 'body', html = '<p>hello</p>'): HTMLEl
   )
 }
 
+describe('a block that the theme cannot show', () => {
+  // What the server puts in its place (RenderContextExtension::undrawnBlock()).
+  const box = (id: string): HTMLElement =>
+    wrapper(id, '<div class="thallo-undrawn">Till: the current theme cannot show this block</div>')
+
+  it('is a leaf: selected and handled as any block, with nothing to write in or drop into', () => {
+    const w = box('undrawn00001')
+    document.body.append(w)
+    const inner = w.querySelector<HTMLElement>('.thallo-undrawn')!
+    inner.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+
+    expect(lastPost('thallo:block-select')).toMatchObject({ id: 'undrawn00001' })
+    expect(w.classList.contains('thallo-canvas-selected')).toBe(true)
+    const toolbar = inner.querySelector(':scope > .thallo-canvas-toolbar')!
+    expect(
+      [...toolbar.querySelectorAll('[data-action]')].map((b) => b.getAttribute('data-action')),
+    ).toEqual(['drag', 'move-up', 'move-down', 'duplicate', 'delete', 'add-after'])
+
+    posted.mockClear()
+    inner.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    expect(lastPost('thallo:edit-request')).toBeUndefined()
+    expect(document.querySelector('[contenteditable]')).toBeNull()
+    expect(w.querySelector('[data-thallo-slot], [data-thallo-edit-field]')).toBeNull()
+
+    toolbar
+      .querySelector('[data-action="delete"]')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(lastPost('thallo:block-delete-request')).toMatchObject({ id: 'undrawn00001' })
+  })
+})
+
 describe('tabs on the canvas', () => {
   // The runtime's tabs module skips the canvas, so the CSS radio floor drives the panels; the
   // bridge must let a label click reach its radio (every other in-block click is inert) and
@@ -540,6 +571,57 @@ describe('edit-in-place session', () => {
     expect(lastPost('thallo:edit-request')).toBeUndefined()
   })
 
+  for (const end of ['Escape', 'blur', 'window blur']) {
+    it.each(['unchanged', 'changed', 'reverted'])('%s plain text on ' + end, (action) => {
+      const id = 'def000000001'
+      const w = stringWrapper(id)
+      document.body.appendChild(w)
+      const region = w.querySelector<HTMLElement>('.thallo-edit-region')!
+      region.innerText = 'Default heading'
+      sendToBridge({ type: 'thallo:edit-grant', id, field: 'heading', kind: 'string' })
+      if (action !== 'unchanged') {
+        region.innerText = 'Typed'
+        region.dispatchEvent(new Event('input'))
+      }
+      if (action === 'reverted') {
+        region.innerText = 'Default heading'
+        region.dispatchEvent(new Event('input'))
+      }
+      if (end === 'Escape') region.dispatchEvent(new KeyboardEvent('keydown', { key: end }))
+      else (end === 'blur' ? region : window).dispatchEvent(new Event('blur'))
+      expect(lastPost('thallo:edit-end')).toMatchObject({ id })
+      if (action === 'changed')
+        expect(lastPost('thallo:text-changed')).toMatchObject({ text: 'Typed' })
+      else expect(lastPost('thallo:text-changed')).toBeUndefined()
+    })
+  }
+
+  it('returns to an empty field when typing over a default was already sent', () => {
+    vi.useFakeTimers()
+    try {
+      const id = 'def000000002'
+      const w = stringWrapper(id)
+      document.body.appendChild(w)
+      const region = w.querySelector<HTMLElement>('.thallo-edit-region')!
+      sendToBridge({
+        type: 'thallo:edit-grant',
+        id,
+        field: 'heading',
+        kind: 'string',
+        inherited: true,
+      })
+      region.textContent = 'Typed'
+      region.dispatchEvent(new Event('input'))
+      vi.advanceTimersByTime(410)
+      expect(lastPost('thallo:text-changed')).toMatchObject({ text: 'Typed' })
+      region.textContent = 'Hello'
+      region.dispatchEvent(new Event('blur'))
+      expect(lastPost('thallo:text-changed')).toMatchObject({ text: '' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('string kind: Enter commits-and-exits with the TEXT payload (markup never persists)', () => {
     const w = stringWrapper('es-d-0000001')
     document.body.appendChild(w)
@@ -578,7 +660,7 @@ describe('edit-in-place session', () => {
   })
 
   it('text kind: Enter does NOT exit; commit carries the text payload', () => {
-    const w = stringWrapper('es-e-0000001', 'body_text', 'line')
+    const w = stringWrapper('es-e-0000001', 'body_text', 'original')
     document.body.appendChild(w)
     sendToBridge({
       type: 'thallo:edit-grant',
@@ -590,6 +672,7 @@ describe('edit-in-place session', () => {
     const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
     region.dispatchEvent(enter)
     expect(enter.defaultPrevented).toBe(false)
+    region.textContent = 'line'
     expect(region.getAttribute('contenteditable')).not.toBeNull() // still editing
     region.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     expect(lastPost('thallo:text-changed')).toMatchObject({

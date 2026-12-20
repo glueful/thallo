@@ -363,6 +363,56 @@ final class ThemeReplaceTest extends AppTestCase
         self::assertSame('one', $this->homeOf($name));
     }
 
+    /** What the admin says about going back goes by this, and the notice says why where it is false. */
+    public function testAReviewSaysWhetherTheVersionOfNowIsKept(): void
+    {
+        $reviews = $this->services()->reviews();
+        $says = function (ThemeReview $review, ?bool $keeps, ?string $notice = null): void {
+            // As the confirmation reads it again, too.
+            foreach ([$review, $this->services()->reviews()->find($review->token, self::ADA)] as $one) {
+                $shown = $one?->toArray() ?? [];
+                self::assertSame($keeps, $shown['keeps_current']);
+                self::assertCount($notice === null ? 0 : 1, $shown['notices']);
+                $notice === null ?: self::assertStringContainsString($notice, $shown['notices'][0]);
+            }
+        };
+        $says($reviews->install($this->upload(), self::ADA, $this->free()), null);
+        $says($reviews->duplicate($this->theme(), self::ADA, $this->free()), null);
+
+        $name = $this->copiedByHand('one');
+        $says($this->replaceReview($name, 'two'), true);
+        $two = $this->replaceWith($name, 'two');
+        $says($this->replaceReview($name, 'three'), true);
+        $says($this->services()->reviews()->restore($name, self::ADA), true);
+        self::assertNull($this->services()->reviews()->delete($name, self::ADA)->toArray()['keeps_current']);
+
+        // Somebody removes the version of now from the server while a restore waits for its confirmation.
+        $waiting = $this->services()->reviews()->restore($name, self::ADA);
+        exec('rm -rf ' . escapeshellarg($two->dir));
+        $this->nextRequest();
+        $says($this->replaceReview($name, 'three'), false, 'goes back to the one before it');
+        $says($this->services()->reviews()->restore($name, self::ADA), false, 'this cannot be undone');
+        $this->refusal(
+            ThemeChangeRefused::CHANGED,
+            fn () => $this->services()->changes()->restore($waiting->token, self::ADA, true),
+        );
+    }
+
+    /** It is the only one there was. */
+    public function testReplacingTheOnlyVersionOnceItIsGoneKeepsNothing(): void
+    {
+        $one = $this->installNamed('one');
+        exec('rm -rf ' . escapeshellarg($one->dir));
+        $this->nextRequest();
+        $review = $this->replaceReview($one->name, 'two');
+        self::assertFalse($review->toArray()['keeps_current']);
+        self::assertStringContainsString('there is no version to go back to', $review->toArray()['notices'][0]);
+        $this->services()->changes()->replace($review->token, self::ADA, true);
+        self::assertSame('two', $this->homeOf($one->name));
+        $this->expectException(\InvalidArgumentException::class);
+        $this->services()->reviews()->restore($one->name, self::ADA);
+    }
+
     /** Wrong rights after a deploy, say. It is the owner's version, and is whole again once they are mended. */
     #[DataProvider('unusable')]
     public function testAVersionThatCannotBeUsedNowIsStillThePreviousOne(string $at, \Closure $spoil): void
@@ -375,7 +425,7 @@ final class ThemeReplaceTest extends AppTestCase
         } // else a live site falls back at that moment, which is refused as a change
         $this->nextRequest();
         $review = $this->replaceReview($name, 'three');
-        self::assertSame([], $review->toArray()['notices']);
+        self::assertSame([[], true], [$review->toArray()['notices'], $review->toArray()['keeps_current']]);
         $this->services()->changes(static function (string $step) use ($at, $spoil, $two): void {
             if ($step === $at) {
                 $spoil($two->dir);
@@ -439,7 +489,8 @@ final class ThemeReplaceTest extends AppTestCase
         exec('rm -rf ' . escapeshellarg($one->dir) . ' ' . escapeshellarg($two->dir));
         $this->nextRequest();
         $review = $this->replaceReview($name, 'three');
-        self::assertSame([], $review->toArray()['notices']);
+        self::assertFalse($review->toArray()['keeps_current']);
+        self::assertStringEndsWith('there is no version to go back to.', $review->toArray()['notices'][0]);
         $this->services()->changes()->replace($review->token, self::ADA, true);
         self::assertSame($two->version, $this->recordOf($name)?->previous);
         self::assertSame('three', $this->homeOf($name));
@@ -507,7 +558,7 @@ final class ThemeReplaceTest extends AppTestCase
         $two = $this->replaceWith($name, 'two');
         $review = $this->replaceReview($name, 'three');
         $stored = json_decode((string) file_get_contents($this->fileOf($review)), true);
-        $stored['binding']['previous'] = null; // as at such a moment
+        $stored['binding']['previous'] = $stored['binding']['keeps_current'] = null; // as at such a moment
         file_put_contents($this->fileOf($review), json_encode($stored));
         $said = $this->child(
             'theme_change_child.php',

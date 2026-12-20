@@ -59,7 +59,10 @@ export interface GeneralSettings {
   listing_types: string[]
 }
 
-export type GeneralSettingsInput = Partial<GeneralSettings>
+export type GeneralSettingsInput = Partial<GeneralSettings> & {
+  /** The content that the theme would hide, as its owner agreed to it: see contentLoss.ts. */
+  hide_blocks?: string
+}
 
 const qk = () => ['settings', 'general'] as const
 

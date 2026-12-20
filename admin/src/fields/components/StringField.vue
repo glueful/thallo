@@ -24,6 +24,10 @@ const model = defineModel<string>()
     :required="field.required"
     :name="field.name"
   >
-    <UInput v-model="model" class="w-full" />
+    <UInput
+      v-model="model"
+      :placeholder="field.default !== undefined ? 'Default: ' + field.default : undefined"
+      class="w-full"
+    />
   </UFormField>
 </template>

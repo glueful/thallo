@@ -40,6 +40,56 @@ on an install whose renderer serves no theme list, and Appearance then opens on 
 theme does not have. The message under the cards names the template and what it is missing. Correct
 the template, or delete your change, and save again.
 
+**A theme can bring blocks and starter pages.** When it goes live, its blocks are offered under **Add
+block** like Thallo's own. **Settings › Block types** lists each with **From the theme "…"**, and with
+**Changed here** once you change it there, which you may: a later version of the theme keeps what you
+changed. Its starter pages join **Templates** in the Design view, as
+[a theme's own pages](04-sections-and-pages.md#a-themes-own-pages). If one of its blocks has the name of a
+block you made, and is not the same, **Save** is refused, and the message names the block and the first
+difference. With [workspaces](../concepts/08-workspaces.md), each gets the blocks when the theme goes live
+there, and a clash in one stops the change in all of them.
+
+Choose another theme, and a theme's blocks are no longer offered unless the new theme can show them.
+Choose it again, and they are back. Nothing in your pages changes either way, and deleting a theme
+deletes none of its blocks.
+
+**A theme may not show every block you use.** Thallo's own blocks show in every theme. A block type
+that came with your old theme, or that you made, may have no design for that block in the new one. **Save** then looks
+for those blocks in your pages, layouts, header and footer, and lists what visitors would no longer see.
+Nothing is saved yet. Tick **Hide these blocks from visitors** and press **Save** again to go on, or
+press **Keep** followed by your theme's name to stay with the theme you have. Your content is never changed, so choosing the
+old theme again brings everything back. A block whose type was deleted counts too, under its internal name (such as
+`testimonial`), as long as your pages still show it.
+
+Looking through a large site can take a minute, and Appearance shows how far it is. The list has room for
+about 80,000 places with PHP's usual memory limit of 128 MB. Beyond that the theme is not changed, and the
+message says to ask your host for a higher `memory_limit`. A theme can also be installed, replaced or
+restored [in a terminal](13-make-a-theme.md#install-a-theme-in-a-terminal), where you can set that limit
+yourself.
+
+**Some changes ask nothing.** For whoever runs your server: visitors can lose blocks without a
+question when:
+
+- you change the files of a theme in `themes/` by hand, or a deploy does;
+- `RENDER_THEME` or `RENDER_DB_TEMPLATES` is changed on the server;
+- you delete a block's template in the Theme editor;
+- you switch off the extension that a block comes from.
+
+Run `php glueful thallo:doctor` after one of these: its row `undrawn-blocks` names the blocks that the theme
+cannot show, and in how many places.
+
+**A theme that goes live without a save still brings its blocks.** After a change of `RENDER_THEME`
+or of a theme's files, the blocks it brings are added within five minutes, or when you next open
+Settings › Block types. If one of them clashes with a block you made, nothing is changed and a warning
+stays at the top of every admin page until you change or delete your block in Settings › Block types,
+or choose another theme here.
+
+In the [Design view](../concepts/03-design-view.md) such a block is a box that says, for example,
+**Testimonial: the current theme cannot show this block**. Visitors do not see the box. Select it to edit
+its fields, to move it or to delete it, as you would any other block. Blocks inside it are not on the
+stage; open them in the **Outline** tab. If its block type was deleted, the box has the type's short name,
+and you can only delete the block: the page cannot be saved while it has a block of a type that is gone.
+
 What a theme is, and how to make one: [themes](../concepts/04-themes.md) and
 [make your own theme](13-make-a-theme.md).
 
@@ -51,7 +101,10 @@ you must also be allowed to open every workspace. Without these there is no **Up
 
 1. On the **Theme** tab, press **Upload theme** and choose the zip. The dialog says how large it may
    be. Thallo then checks the theme, which can take half a minute, and shows what it is: its picture,
-   its author, and how many templates, stylesheets and fonts it has. Nothing is installed yet.
+   its author, and how many templates, stylesheets and fonts it has. **Blocks this theme adds** and
+   **Starter pages** list what it brings. A starter page that needs an extension says so, and says
+   when that extension is off on your site. That does not stop the install: the page appears in
+   the Templates library once you switch the extension on. Nothing is installed yet.
 2. If the theme has problems, you get a list of them, each with its file and line, and no **Install**
    button. Send the list to the theme's author, or press **Choose another zip**.
 3. Look at **Folder name**, the theme's name on the server. Change it if another theme has that name
@@ -91,9 +144,36 @@ too needs the **Manage templates** permission.
    why, and you can still press **Download anyway**.
 4. Press **Download**.
 
-The zip holds the theme alone: no pages, no images from the media library, and nothing you chose on
-this page. To install a copy of the default theme, give it another folder name, because `default` is
+Unless you tick pages and blocks under **Blocks and pages** (below), the zip holds the theme alone:
+no pages, no images from the media library, and nothing you chose on this page. To install a copy of the default theme, give it another folder name, because `default` is
 taken.
+
+### With your own blocks and pages
+
+The zip of the theme your site uses can also take the blocks and pages you made here, so that another
+site gets them as the theme's own blocks and starter pages. This needs the **View content** permission
+as well. Without it, or for another theme, the dialog has no **Blocks and pages**.
+
+1. Under **Blocks and pages**, tick the pages and blocks. A page goes as it is published, or as its draft
+   if it never was. Each gets the name of its file, in lower-case letters, digits, `-` and `_`, and a
+   label for the library of starter pages. A name
+   the theme already gives one of its own starter pages is refused: the theme's page stays in the zip.
+2. Press **Review**. Thallo makes every file of the zip and lists what becomes of each thing that only
+   your site has: a link to another of your pages becomes `#` with a placeholder, a product, menu or form
+   is left empty with a placeholder, a style class is written into the block's own style, and a picture
+   goes along as a copy. A block a page uses is ticked with it and cannot be left out.
+3. The review gives the size of the zip and the largest another site takes. Under **Pictures**, leave
+   out a large one: it becomes a placeholder to fill in. Then review again.
+4. Press **Download**.
+
+The words and pictures of the pages go to whoever gets the zip. The zip is what was reviewed: if a page,
+block, template, picture or the theme changed since, nothing is downloaded and the dialog makes a new
+review. If a file would still hold an id of your site, nothing is downloaded either, and the dialog
+names the place. Nothing is written to the theme on the server.
+
+On the other site, a page that uses Commerce blocks appears in the Templates library only while
+Commerce is on there. Each placeholder becomes an item in the **To fill in** list when a page is
+made from it ([more](04-sections-and-pages.md#a-themes-own-pages)).
 
 ## Replace a theme with a newer version
 
@@ -115,6 +195,19 @@ files. If one of them cannot work with the new version, and a live site needs it
 replaced, and the dialog names the file. Correct it in the Theme editor, or remove your change, and
 replace again.
 
+**What happens to the theme's blocks.** The review lists under **New blocks** and **Blocks that change**
+what the new version does to the blocks the theme brought. What you changed in Settings › Block types
+stays. A field the new version no longer has stays too, with what is in it; it is no longer required, the
+new templates do not show it, and the review says so. Where the new version makes a field required, pages
+published without it stay published, listed under **To fill in the next time they are published**: they
+ask for the field when you publish them again.
+
+A version that stored content might not fit is refused: one that gives a field another type, takes an
+option away, or makes a required field without a default. The message names the block and the field.
+Ask the theme's author for a version that adds a new field instead. Or rename or delete the field
+yourself with **Migrate fields** under Settings › Block types, and replace again: deleting it deletes
+what is in it.
+
 **A folder you copied to the server yourself** is not changed. It stays in `themes/`, but the site uses
 the new version instead, and the card says so.
 
@@ -124,7 +217,9 @@ Press the three dots on the card and choose **Restore previous**. It is there on
 If the theme is live, tick **Make it live on: …** first, because visitors see the previous version at
 once.
 
-Restoring swaps the two versions, so **Restore previous** again takes you back to the newer one. What you
+Restoring swaps the two versions, so **Restore previous** again takes you back to the newer one. Nothing
+is taken from the theme's blocks: fields that came with the newer version stay, with what was entered in
+them, and show again when you go back to it. What you
 changed in the Theme editor stays, as with a replacement. If the version before was a folder you copied
 to the server yourself, the site uses that folder again, and you can change its files.
 
@@ -142,7 +237,9 @@ A theme in use cannot be deleted, and the dialog says what uses it: a site that 
 the `RENDER_THEME` setting on the server, or another theme with a link into its folder. Change that
 first. The default theme cannot be replaced or deleted.
 
-What you changed in the Theme editor for the theme is switched off, and its history stays. A
+What you changed in the Theme editor for the theme is switched off, and its history stays. Its blocks
+stay under **Settings › Block types** and on your pages. Pages you made from its starter pages, and
+their pictures, stay as they are, and its starter pages leave the Templates library. A
 [workspace](../concepts/08-workspaces.md) that is suspended does not keep a theme from being deleted: the
 dialog names it, and once it is active again it shows the `RENDER_THEME` theme, or the default one.
 

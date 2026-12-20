@@ -4,6 +4,7 @@ import { authFetch } from '@/api/authFetch'
 import { toApiError } from '@/api/errors'
 import { runtimeConfig } from '@/runtime/config'
 import { qk } from './keys'
+import { resetBlockFactoryCache } from './blockFactory'
 import type { ContentTypeField } from './contentTypes'
 
 // The global block-type registry (block-builder spec §1): reusable block schemas the
@@ -54,6 +55,16 @@ export interface BlockType {
    * (gradient backgrounds): the server composes the part's gradient over theirs.
    */
   drawn_over?: Record<string, string[][]>
+  /**
+   * The theme that brought the block; null for one the site made. `changed_here`: the site has changed
+   * it since the themes last set it.
+   */
+  theme?: { name: string; label: string; changed_here: boolean } | null
+  /**
+   * False only for a block a theme brought that the theme in effect cannot draw: left out of Add
+   * block, while existing blocks still open. Worked out by the server on every read.
+   */
+  offered?: boolean
 }
 
 export async function fetchBlockTypes(): Promise<BlockType[]> {
@@ -112,7 +123,10 @@ export function useBlockTypeStyleOptions() {
 
 export function useBlockTypeMutations() {
   const cache = useQueryCache()
-  const invalidate = () => cache.invalidateQueries({ key: qk.blockTypes() })
+  const invalidate = () => {
+    resetBlockFactoryCache()
+    return cache.invalidateQueries({ key: qk.blockTypes() })
+  }
 
   const create = useMutation({
     mutation: async (body: BlockTypePayload & { slug: string }) => {
@@ -153,6 +167,7 @@ export function useBlockTypeMutations() {
 const base = () => `${runtimeConfig.apiBase}/block-types`
 
 export interface BlockTypeUsage {
+  /** Every place that uses it: deleting needs 0. */
   total: number
   per_type: {
     type: string
@@ -161,6 +176,10 @@ export interface BlockTypeUsage {
     sample: { entry_uuid: string; title: string | null }[]
   }[]
   allowlists: string[]
+  layouts: number
+  /** The header and the footer. */
+  regions: number
+  saved_sections: number
 }
 
 export async function fetchBlockTypeUsage(slug: string): Promise<BlockTypeUsage> {
@@ -215,4 +234,35 @@ export async function declareBlockTypeMigration(
 
 export async function deleteBlockType(slug: string): Promise<void> {
   await authFetch(`${base()}/${slug}`, { method: 'DELETE' })
+}
+
+/** A block the live theme cannot bring, what it clashes with, and how to solve it. */
+export interface ThemeBlockConflict {
+  block: string
+  with: string
+  why: string
+  solve: string
+  /** false: the theme itself is in the way (a broken file, a reserved name), not a block of this site */
+  site?: boolean
+}
+
+/**
+ * What keeps the live theme from bringing its blocks. Null when refused (403: neither content.manage
+ * nor templates.manage), so it is not asked again; [] when it cannot be read: a warning never fails a page.
+ */
+export async function fetchThemeBlockWarning(): Promise<ThemeBlockConflict[] | null> {
+  try {
+    const json = await authFetch(`${base()}/theme-warning`)
+    const data = (json.data ?? json) as { conflicts?: ThemeBlockConflict[] }
+    return data.conflicts ?? []
+  } catch (e) {
+    return (e as { status?: number }).status === 403 ? null : []
+  }
+}
+
+export function useThemeBlockWarning() {
+  return useQuery({
+    key: ['block-types', 'theme-warning'],
+    query: fetchThemeBlockWarning,
+  })
 }

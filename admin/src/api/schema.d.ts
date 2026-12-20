@@ -383,6 +383,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/block-types/theme-warning': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * What keeps the live theme from bringing its blocks
+     * @description The conflicts the last repair of this workspace met, each with what it clashes with and how to solve it. Empty when there are none. The admin shows them on every page until they are solved.
+     */
+    get: operations['getV1AdminBlocktypesThemewarning']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/block-types/{slug}': {
     parameters: {
       query?: never
@@ -396,7 +416,7 @@ export interface paths {
     post?: never
     /**
      * Hard-delete an UNUSED block type
-     * @description Destructive cleanup for unused/mistaken types only (block-migrations spec §6): refuses while any current draft/publication uses the type (the usage scan re-runs server-side) or while a migration is active. No force flag — deactivate is the editorial path.
+     * @description Destructive cleanup for unused/mistaken types only (block-migrations spec §6): refuses while any current draft/publication, layout, region or saved section uses the type (the usage scan re-runs server-side) or while a migration is active. No force flag — deactivate is the editorial path.
      */
     delete: operations['deleteV1AdminBlocktypesBySlug']
     options?: never
@@ -506,7 +526,7 @@ export interface paths {
     }
     /**
      * Block type usage across current content
-     * @description On-demand scan of current drafts + pinned publications (non-deleted entries, archived included, nested blocks counted). Historical versions never count. Content-type blockTypes picker allowlists are reported but never gate deletion.
+     * @description On-demand scan of current drafts + pinned publications (non-deleted entries, archived included, nested blocks counted), layouts, the header and footer, and saved sections. Historical versions never count. Content-type blockTypes picker allowlists are reported but never gate deletion.
      */
     get: operations['getV1AdminBlocktypesBySlugUsage']
     put?: never
@@ -655,6 +675,46 @@ export interface paths {
      * @description Resumes the named activation generation from its next step. Requires the `system.access` permission.
      */
     post: operations['postV1AdminCapabilitiesByIdActivationContinue']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/content-loss/{search}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * The places where content would disappear
+     * @description What a search has found so far, and the rows from `offset` on, those that visitors see first. Only for the user who started it, for an hour. Without `content.view` there are no rows, and `rows_hidden` says how many. Requires `content.manage` or `templates.manage`.
+     */
+    get: operations['getV1AdminContentlossBySearch']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/content-loss/{search}/continue': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Go on with a search for content that would disappear
+     * @description A change of theme that would hide content is refused with a search. On a large site it takes several requests: send this until `complete` is true, and go on with the id of the last answer, which is another one where the block types have changed. Only for the user who started it, for an hour. Without `content.view` there are no rows, and `rows_hidden` says how many. Requires `content.manage` or `templates.manage`.
+     */
+    post: operations['postV1AdminContentlossBySearchContinue']
     delete?: never
     options?: never
     head?: never
@@ -3607,6 +3667,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/patterns/{slug}/insert': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Get a starter page of the theme, ready to insert
+     * @description For a library entry with `insert` true: the page of the theme in effect, its pictures copied into the media library (once per workspace, by their content) and its blocks checked as a page save checks them. Answers the blocks without ids, the page's `placeholders`, and `without_pictures` when the user may not upload, so the pictures were left out. Makes no entry. When a picture cannot be copied nothing is given, and a second try uses what was copied.
+     */
+    post: operations['postV1AdminPatternsBySlugInsert']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/rbac/permissions': {
     parameters: {
       query?: never
@@ -4014,7 +4094,10 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** List resolvable templates (filesystem + DB) for a theme */
+    /**
+     * List resolvable templates (filesystem + DB) for a theme
+     * @description `manage` says what you may do with the themes, as `GET /v1/admin/render/themes` does.
+     */
     get: operations['getV1AdminRenderTemplates']
     put?: never
     post?: never
@@ -4101,11 +4184,262 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** List selectable themes (validator-accepted) and the active one */
+    /**
+     * List selectable themes (validator-accepted) and the active one
+     * @description Each card also says where its theme comes from (`source`: pack, folder or installed), its `revision`, whether it `has_previous`, a version to go back to, and as `hidden_folder` the hand-copied folder of its name that is kept and not used, such as `themes/aurora/`, or null. `manage` says what you may do with the themes: whether changing them is `allowed` and whether you may `download` one. Where it is allowed, it also has `writable`, the `reason` why not, `max_bytes` of a zip, and the `command` that installs one from a terminal.
+     */
     get: operations['getV1AdminRenderThemes']
     put?: never
-    /** Clone a theme into a new app theme directory (themes/{name}) */
+    /**
+     * Make the reviewed copy of a theme
+     * @description Takes the token of a review from `POST /v1/admin/render/themes/duplicate/review`, not a name and a source.
+     */
     post: operations['postV1AdminRenderThemes']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/render/themes/duplicate/review': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Review copying a theme to a new name */
+    post: operations['postV1AdminRenderThemesDuplicateReview']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/render/themes/install': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Install the reviewed upload
+     * @description Takes the review's token and the two boxes. The same confirmation sent again, because its answer was lost, gets the same answer while the theme is there as it was installed.
+     */
+    post: operations['postV1AdminRenderThemesInstall']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/render/themes/uploads': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Upload a theme and review installing it
+     * @description The zip of one theme. Nothing is installed: it waits for an hour, and the answer has its id and a review of installing it, under the name in its theme.json or one near it. With workspaces on, every route that changes themes also asks for `tenancy.access_any`.
+     */
+    post: operations['postV1AdminRenderThemesUploads']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/render/themes/uploads/{id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /** Throw an upload away */
+    delete: operations['deleteV1AdminRenderThemesUploadsById']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/render/themes/uploads/{id}/review': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Review installing an upload under a name
+     * @description A new review each time, with a token of its own.
+     */
+    post: operations['postV1AdminRenderThemesUploadsByIdReview']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/render/themes/{name}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    post?: never
+    /**
+     * Delete a theme for good
+     * @description The body is `{review}`, the review's token. The theme goes with every version of it and its hand-copied folder. Its changes in the Theme editor are switched off, and their history stays.
+     */
+    delete: operations['deleteV1AdminRenderThemesByName']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/render/themes/{name}/delete/review': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Review deleting a theme
+     * @description `review.in_use` says what keeps it from being deleted, and `review.notices` what goes with it.
+     */
+    post: operations['postV1AdminRenderThemesByNameDeleteReview']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/render/themes/{name}/download': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Download a theme as a zip */
+    get: operations['getV1AdminRenderThemesByNameDownload']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/render/themes/{name}/download/check': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** What a download of a theme leaves out, and why another site would refuse it */
+    get: operations['getV1AdminRenderThemesByNameDownloadCheck']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/render/themes/{name}/replace': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Put the reviewed upload in the place of the theme
+     * @description Takes the review's token and the two boxes; `live` is needed where visitors see it at once. The version served until now can be gone back to. The same confirmation sent again, because its answer was lost, gets the same answer while the theme is as it was made.
+     */
+    post: operations['postV1AdminRenderThemesByNameReplace']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/render/themes/{name}/replace/review': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Review putting an upload in the place of a theme
+     * @description The upload is one of `POST /v1/admin/render/themes/uploads`. `review.goes_live_on` has the workspaces whose visitors get it at once.
+     */
+    post: operations['postV1AdminRenderThemesByNameReplaceReview']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/render/themes/{name}/restore': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Go back to the previous version of a theme
+     * @description The version served until now is then the previous one, so doing it again undoes it. A confirmation sent twice goes back once.
+     */
+    post: operations['postV1AdminRenderThemesByNameRestore']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/render/themes/{name}/restore/review': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Review going back to the previous version of a theme */
+    post: operations['postV1AdminRenderThemesByNameRestoreReview']
     delete?: never
     options?: never
     head?: never
@@ -4252,7 +4586,7 @@ export interface paths {
     get: operations['getV1AdminSettingsGeneral']
     /**
      * Update general settings
-     * @description Persists the submitted settings to settings (only supplied fields change). Applies on the next request — no restart. Requires `content.manage`.
+     * @description Persists the submitted settings to settings (only supplied fields change). Applies on the next request — no restart. A theme that would hide content that visitors see is refused until `hide_blocks` confirms the complete list. Requires `content.manage`.
      */
     put: operations['putV1AdminSettingsGeneral']
     post?: never
@@ -7505,6 +7839,11 @@ export interface operations {
                 custom_targets?: unknown[]
                 /** @description The ones its template draws the older way, where Custom is shown disabled. */
                 custom_unsupported?: unknown[]
+                /** @description Part => the stacks of targets it is drawn over on one element, highest first. */
+                drawn_over?: Record<string, never>
+                offered?: boolean
+                /** @description The theme that brought it (`name`, `label`, `changed_here`); null = the site's own. */
+                theme?: Record<string, never> | null
               }[]
             }
           }
@@ -7617,6 +7956,8 @@ export interface operations {
             max?: number | null
             /** @description What the entry form calls the field (80 characters at most). */
             label?: string | null
+            /** @description Used when a required block field has no value. Omit for no default. */
+            default?: string | number | boolean
           }[]
           /** @description The setting groups the block supports (its Style and Layout tabs), */
           style_capabilities?: unknown[] | null
@@ -7697,6 +8038,11 @@ export interface operations {
                 custom_targets?: unknown[]
                 /** @description The ones its template draws the older way, where Custom is shown disabled. */
                 custom_unsupported?: unknown[]
+                /** @description Part => the stacks of targets it is drawn over on one element, highest first. */
+                drawn_over?: Record<string, never>
+                offered?: boolean
+                /** @description The theme that brought it (`name`, `label`, `changed_here`); null = the site's own. */
+                theme?: Record<string, never> | null
               }
             }
           }
@@ -7738,6 +8084,75 @@ export interface operations {
       }
       /** @description Duplicate slug or invalid block schema (no nested blocks/localized/filterable fields). */
       422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  getV1AdminBlocktypesThemewarning: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description {conflicts: [{block, with, why, solve, site}]}; site is false when the fix is in the theme */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
         headers: {
           [name: string]: unknown
         }
@@ -7849,6 +8264,11 @@ export interface operations {
                 custom_targets?: unknown[]
                 /** @description The ones its template draws the older way, where Custom is shown disabled. */
                 custom_unsupported?: unknown[]
+                /** @description Part => the stacks of targets it is drawn over on one element, highest first. */
+                drawn_over?: Record<string, never>
+                offered?: boolean
+                /** @description The theme that brought it (`name`, `label`, `changed_here`); null = the site's own. */
+                theme?: Record<string, never> | null
               }
             }
           }
@@ -8082,6 +8502,8 @@ export interface operations {
             max?: number | null
             /** @description What the entry form calls the field (80 characters at most). */
             label?: string | null
+            /** @description Used when a required block field has no value. Omit for no default. */
+            default?: string | number | boolean
           }[]
           /** @description The setting groups the block supports (its Style and Layout tabs), */
           style_capabilities?: unknown[] | null
@@ -8155,6 +8577,11 @@ export interface operations {
                 custom_targets?: unknown[]
                 /** @description The ones its template draws the older way, where Custom is shown disabled. */
                 custom_unsupported?: unknown[]
+                /** @description Part => the stacks of targets it is drawn over on one element, highest first. */
+                drawn_over?: Record<string, never>
+                offered?: boolean
+                /** @description The theme that brought it (`name`, `label`, `changed_here`); null = the site's own. */
+                theme?: Record<string, never> | null
               }
             }
           }
@@ -8324,6 +8751,11 @@ export interface operations {
                 custom_targets?: unknown[]
                 /** @description The ones its template draws the older way, where Custom is shown disabled. */
                 custom_unsupported?: unknown[]
+                /** @description Part => the stacks of targets it is drawn over on one element, highest first. */
+                drawn_over?: Record<string, never>
+                offered?: boolean
+                /** @description The theme that brought it (`name`, `label`, `changed_here`); null = the site's own. */
+                theme?: Record<string, never> | null
               }
             }
           }
@@ -8476,6 +8908,11 @@ export interface operations {
                 custom_targets?: unknown[]
                 /** @description The ones its template draws the older way, where Custom is shown disabled. */
                 custom_unsupported?: unknown[]
+                /** @description Part => the stacks of targets it is drawn over on one element, highest first. */
+                drawn_over?: Record<string, never>
+                offered?: boolean
+                /** @description The theme that brought it (`name`, `label`, `changed_here`); null = the site's own. */
+                theme?: Record<string, never> | null
               }
             }
           }
@@ -9000,7 +9437,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description Usage counts per content type, samples, and allowlist appearances. */
+      /** @description Usage counts per content type with samples, counts of `layouts`, `regions` and `saved_sections`, the `total`, and allowlist appearances. */
       200: {
         headers: {
           [name: string]: unknown
@@ -9813,6 +10250,273 @@ export interface operations {
             }
           }
         }
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  getV1AdminContentlossBySearch: {
+    parameters: {
+      query?: {
+        /** @description The first row, from 0. Default 0. */
+        offset?: number
+        /** @description How many rows, 1 to 200. Default 50. */
+        limit?: number
+      }
+      header?: never
+      path: {
+        search: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The search, and those rows. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success: boolean
+            message: string
+            data: {
+              loss?: {
+                /** @description The search: to go on with, or to confirm as `hide_blocks`. */
+                search?: string
+                complete?: boolean
+                /** @description 0 to 100; 100 only when it is complete. */
+                progress?: number
+                /** @description Whether visitors see any of it, so that somebody has to confirm it. */
+                asks?: boolean
+                /** @description Every block type that would not be shown any more: slug => label. */
+                blocks?: Record<string, never>
+                totals?: {
+                  /** @description Those that visitors see, or will when a schedule publishes them. */
+                  seen?: number
+                  /** @description Drafts that no schedule publishes. */
+                  drafts?: number
+                  saved_sections?: number
+                }
+                rows?: {
+                  /** @description The name of the workspace it is in; null where that is the one of this request. */
+                  workspace?: string | null
+                  /** @description One of entry_published, entry_draft, layout, region, saved_section. */
+                  source?: string
+                  /** @description An entry's uuid, `surface:target` of a layout, a region's slug, or a section's id. */
+                  id?: string
+                  /** @description Null where the place is the same for every language. */
+                  locale?: string | null
+                  /** @description The labels of the blocks that it would lose. */
+                  blocks?: string[]
+                  seen?: boolean
+                  /** @description When a schedule publishes this draft, in UTC; else null. */
+                  scheduled_for?: string | null
+                  /** @description Null for a saved section that is gone by now. */
+                  title?: string | null
+                  /** @description Its path in the admin; null for a saved section, an entry that is gone, another workspace. */
+                  link?: string | null
+                }[]
+                /** @description How many of all the places have no row here, because you may not view content there. */
+                rows_hidden?: number
+              }
+            }
+          }
+        }
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description No such search: unknown, another user's, or more than an hour old. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postV1AdminContentlossBySearchContinue: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        search: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description What it has found so far. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success: boolean
+            message: string
+            data: {
+              loss?: {
+                /** @description The search: to go on with, or to confirm as `hide_blocks`. */
+                search?: string
+                complete?: boolean
+                /** @description 0 to 100; 100 only when it is complete. */
+                progress?: number
+                /** @description Whether visitors see any of it, so that somebody has to confirm it. */
+                asks?: boolean
+                /** @description Every block type that would not be shown any more: slug => label. */
+                blocks?: Record<string, never>
+                totals?: {
+                  /** @description Those that visitors see, or will when a schedule publishes them. */
+                  seen?: number
+                  /** @description Drafts that no schedule publishes. */
+                  drafts?: number
+                  saved_sections?: number
+                }
+                rows?: {
+                  /** @description The name of the workspace it is in; null where that is the one of this request. */
+                  workspace?: string | null
+                  /** @description One of entry_published, entry_draft, layout, region, saved_section. */
+                  source?: string
+                  /** @description An entry's uuid, `surface:target` of a layout, a region's slug, or a section's id. */
+                  id?: string
+                  /** @description Null where the place is the same for every language. */
+                  locale?: string | null
+                  /** @description The labels of the blocks that it would lose. */
+                  blocks?: string[]
+                  seen?: boolean
+                  /** @description When a schedule publishes this draft, in UTC; else null. */
+                  scheduled_for?: string | null
+                  /** @description Null for a saved section that is gone by now. */
+                  title?: string | null
+                  /** @description Its path in the admin; null for a saved section, an entry that is gone, another workspace. */
+                  link?: string | null
+                }[]
+                /** @description How many of all the places have no row here, because you may not view content there. */
+                rows_hidden?: number
+              }
+            }
+          }
+        }
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description No such search: unknown, another user's, or more than an hour old. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Unexpected server error. */
       500: {
@@ -24593,6 +25297,8 @@ export interface operations {
             max?: number | null
             /** @description What the entry form calls the field (80 characters at most). */
             label?: string | null
+            /** @description Used when a required field has no value. Omit for no default. */
+            default?: string | number | boolean
           }[]
         }
       }
@@ -25749,6 +26455,8 @@ export interface operations {
             max?: number | null
             /** @description What the entry form calls the field (80 characters at most). */
             label?: string | null
+            /** @description Used when a required field has no value. Omit for no default. */
+            default?: string | number | boolean
           }[]
         }
       }
@@ -30975,6 +31683,133 @@ export interface operations {
       }
     }
   }
+  postV1AdminPatternsBySlugInsert: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        slug: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The blocks, their placeholders, and whether the pictures were left out. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success: boolean
+            message: string
+            data: {
+              /** @description Block trees with no ids, each picture a media id: the editor mints ids. */
+              blocks?: unknown[]
+              /** @description What is left for the site to fill in. */
+              placeholders?: unknown[]
+              without_pictures?: boolean
+            }
+          }
+        }
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description No such page in the library of this workspace. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The page would not save on this site; nothing was given. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Too Many Requests. */
+      429: {
+        headers: {
+          /** @description Seconds to wait before retrying. */
+          'Retry-After'?: number
+          /** @description Request quota for the current window. */
+          'X-RateLimit-Limit'?: number
+          /** @description Requests remaining in the current window. */
+          'X-RateLimit-Remaining'?: number
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description A picture could not be copied; nothing was given. Try again. */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+    }
+  }
   getV1AdminRbacPermissions: {
     parameters: {
       query?: {
@@ -33151,7 +33986,7 @@ export interface operations {
     }
     requestBody?: never
     responses: {
-      /** @description Source + origin; filesystem sources are the copy-from-disk start. */
+      /** @description Source + origin; filesystem sources are the copy-from-disk start. `violations`, `[{line, message}]`, says why the site does not use a stored override that breaks the template rules, or that it is too large to check; empty otherwise. */
       200: {
         headers: {
           [name: string]: unknown
@@ -33236,7 +34071,7 @@ export interface operations {
       }
     }
     responses: {
-      /** @description Saved and live; response carries the new version uuid. */
+      /** @description Saved and live; response carries the new version uuid and `warnings`: elements that will not carry custom style values until they use style_element() (advisory). */
       200: {
         headers: {
           [name: string]: unknown
@@ -33279,6 +34114,13 @@ export interface operations {
       }
       /** @description Unknown theme. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description A theme is being changed just now. Nothing was saved; try again. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -33364,6 +34206,13 @@ export interface operations {
       }
       /** @description No active override at this path. */
       404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description A theme is being changed just now. Nothing was saved; try again. */
+      409: {
         headers: {
           [name: string]: unknown
         }
@@ -33605,6 +34454,13 @@ export interface operations {
         }
         content?: never
       }
+      /** @description A theme is being changed just now. Nothing was saved; try again. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
       /** @description The stored version violates the CURRENT policy ({line, message} list). */
       422: {
         headers: {
@@ -33707,9 +34563,755 @@ export interface operations {
       path?: never
       cookie?: never
     }
+    requestBody: {
+      content: {
+        'application/json': {
+          review?: string
+          live?: boolean
+          /** @description The search whose complete list of content that visitors lose is confirmed. */
+          hide_blocks?: string | null
+        }
+      }
+    }
+    responses: {
+      /** @description `{theme, themes, notice}`: its name, every theme that can be chosen, and what to look at where content may have been published in that very moment; otherwise null. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed to change themes. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`. With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Refused, and nothing was changed; `error.details.reason` says why. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description The database could not keep other theme changes out. Nothing was changed. */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+    }
+  }
+  postV1AdminRenderThemesDuplicateReview: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          from?: string
+          name?: string
+        }
+      }
+    }
+    responses: {
+      /** @description `{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none. Its `keeps_current` is true where the version served now is kept and can be restored afterwards, false where it is gone from the server, and null where nothing is replaced or restored. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed to change themes. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description No such theme, or no theme may have this name. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postV1AdminRenderThemesInstall: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          review?: string
+          trust?: boolean
+          live?: boolean
+          /** @description The search whose complete list of content that visitors lose is confirmed. */
+          hide_blocks?: string | null
+        }
+      }
+    }
+    responses: {
+      /** @description `{theme, themes, notice}`: its name, every theme that can be chosen, and what to look at where content may have been published in that very moment; otherwise null. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed to change themes. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`. With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Refused, and nothing was changed; `error.details.reason` says why. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description The database could not keep other theme changes out. Nothing was changed. */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+    }
+  }
+  postV1AdminRenderThemesUploads: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'multipart/form-data': {
+          /** Format: binary */
+          file: string
+        }
+      }
+    }
+    responses: {
+      /** @description Successful response */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description `{upload, review}`. */
+      201: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed to change themes. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The zip is too large; the message has the limit. */
+      413: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description No zip, several, or one that is not a theme. `error.details` has `{reason, message, list, review}`, as for every refusal here. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  deleteV1AdminRenderThemesUploadsById: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: string
+      }
+      cookie?: never
+    }
     requestBody?: never
     responses: {
-      /** @description Created; response carries the new theme and the refreshed theme list. */
+      /** @description It is not there any more, or never was. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed to change themes. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postV1AdminRenderThemesUploadsByIdReview: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        id: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          name?: string
+        }
+      }
+    }
+    responses: {
+      /** @description `{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none. Its `keeps_current` is true where the version served now is kept and can be restored afterwards, false where it is gone from the server, and null where nothing is replaced or restored. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed to change themes. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The upload is no longer there, or is another user's. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description No theme may have this name. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  deleteV1AdminRenderThemesByName: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        name: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          review?: string
+        }
+      }
+    }
+    responses: {
+      /** @description `{theme, themes, left_behind}`: its name, every theme that can be chosen, and where some of its files are on the server still, a sentence that says why; otherwise null. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed to change themes. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Refused, and nothing was changed; `error.details.reason` says why. `invalid`: the review is of another theme, or of something else, and can still be used for that. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description The database could not keep other theme changes out. Nothing was changed. */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+    }
+  }
+  postV1AdminRenderThemesByNameDeleteReview: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        name: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description `{review}`. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed to change themes. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description No such theme, or one that cannot be deleted. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  getV1AdminRenderThemesByNameDownload: {
+    parameters: {
+      query?: {
+        /** @description With this workspace's changes in the Theme editor. */
+        overrides?: boolean
+      }
+      header?: never
+      path: {
+        name: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The zip. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/zip': string
+        }
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Forbidden. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description No such theme. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  getV1AdminRenderThemesByNameDownloadCheck: {
+    parameters: {
+      query?: {
+        /** @description With this workspace's changes in the Theme editor. */
+        overrides?: boolean
+      }
+      header?: never
+      path: {
+        name: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description `{left_out, problems, more}`; `more` has how many rows of each are not in it. */
       200: {
         headers: {
           [name: string]: unknown
@@ -33750,7 +35352,353 @@ export interface operations {
           }
         }
       }
-      /** @description Invalid name/source, name taken, or the themes directory is not writable. */
+      /** @description No such theme. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postV1AdminRenderThemesByNameReplace: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        name: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          review?: string
+          trust?: boolean
+          live?: boolean
+          /** @description The search whose complete list of content that visitors lose is confirmed. */
+          hide_blocks?: string | null
+        }
+      }
+    }
+    responses: {
+      /** @description `{theme, themes, notice}`: its name, every theme that can be chosen, and what to look at where content may have been published in that very moment; otherwise null. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed to change themes. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`. With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Refused, and nothing was changed; `error.details.reason` says why. `invalid`: the review is of another theme, or of something else, and can still be used for that. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description The database could not keep other theme changes out. Nothing was changed. */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+    }
+  }
+  postV1AdminRenderThemesByNameReplaceReview: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        name: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          upload?: string
+        }
+      }
+    }
+    responses: {
+      /** @description `{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none. Its `keeps_current` is true where the version served now is kept and can be restored afterwards, false where it is gone from the server, and null where nothing is replaced or restored. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed to change themes. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description The upload is no longer there, or is another user's. */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description No such theme, or one that cannot be replaced. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+    }
+  }
+  postV1AdminRenderThemesByNameRestore: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        name: string
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          review?: string
+          live?: boolean
+          /** @description The search whose complete list of content that visitors lose is confirmed. */
+          hide_blocks?: string | null
+        }
+      }
+    }
+    responses: {
+      /** @description `{theme, themes, notice}`: its name, every theme that can be chosen, and what to look at where content may have been published in that very moment; otherwise null. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed to change themes. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Something changed since the review: `error.details.review` is a new one, or null where it has to start again. With the reason `busy` another theme change is running, or content is being published. With `would_hide`, `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what visitors would lose, as the content-loss routes answer it: go on with its `search` until it is complete, then confirm `error.details.review` with it as `hide_blocks`. With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Refused, and nothing was changed; `error.details.reason` says why. `invalid`: the review is of another theme, or of something else, and can still be used for that. */
+      422: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unexpected server error. */
+      500: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description The database could not keep other theme changes out. Nothing was changed. */
+      503: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+    }
+  }
+  postV1AdminRenderThemesByNameRestoreReview: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        name: string
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description `{review}`. Its `disappears` is the content that visitors would lose, as the content-loss routes answer it, and not always complete yet; null where they lose none. Its `keeps_current` is true where the version served now is kept and can be restored afterwards, false where it is gone from the server, and null where nothing is replaced or restored. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description Unauthenticated. */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': {
+            success?: boolean
+            message?: string
+            error?: {
+              code?: number
+              timestamp?: string
+              request_id?: string
+            }
+          }
+        }
+      }
+      /** @description Not allowed to change themes. */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description With the reason `update` or `memory` the server has to be put right first, and the message says how: the migrations of an update have not run, or PHP has too little memory for the list. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      /** @description No such theme, or it has no previous version. */
       422: {
         headers: {
           [name: string]: unknown
@@ -34711,7 +36659,8 @@ export interface operations {
          *       "theme_dark_base": "example",
          *       "theme_brand_colors": "example",
          *       "admin_url": "example",
-         *       "listing_types": "example"
+         *       "listing_types": "example",
+         *       "hide_blocks": "example"
          *     }
          */
         'application/json': {
@@ -34758,6 +36707,8 @@ export interface operations {
           admin_url?: string | null
           /** @description Content types with public listings/archives; */
           listing_types?: string[] | null
+          /** @description Confirms what the theme hides: the `search` of the complete list in the last answer. */
+          hide_blocks?: string | null
         }
       }
     }
@@ -34825,6 +36776,13 @@ export interface operations {
             }
           }
         }
+      }
+      /** @description Nothing was saved. Either a theme or content is being changed just now: try again. Or the server has to be put right first, and the message says how. Or `error.details.code` is `CONTENT_WOULD_DISAPPEAR`, and `error.details.loss` is what the chosen theme would hide, as the content-loss routes answer it: go on with its `search` until it is complete, then send the same settings with it as `hide_blocks`. */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
       }
       /** @description Invalid value (non-positive page size, max < default, …). */
       422: {

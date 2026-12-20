@@ -4,6 +4,7 @@ import { track } from '@/api/send'
 import { signedIn } from '@/api/signedIn'
 import { ApiError, apiErrorDetails, responseError } from '@/api/errors'
 import { runtimeConfig } from '@/runtime/config'
+import type { ContentLoss } from './contentLoss'
 import type { ThemeCard } from './templates'
 
 // Uploading, reviewing, installing, copying, replacing, restoring, deleting and downloading themes
@@ -45,6 +46,21 @@ export interface ThemeWorkspace {
 /** How many rows of a list are not in it. An empty one arrives as `[]`. */
 export type NotShown = Record<string, number> | never[]
 
+/** By block, across the sites that get the theme. */
+export interface ThemeReviewBlocks {
+  /** workspace: null on a site without workspaces */
+  added: { slug: string; label: string; workspace: string | null }[]
+  changed: { slug: string; label: string; notices: string[] }[]
+  /** Each refuses the change; `why` names the block and field and both ways out. */
+  conflicts: { workspace: string; block: string; field: string | null; why: string }[]
+  /** Published pages that lack a field that becomes required; they stay published. */
+  lacking: { slug: string; label: string; pages: number; workspace: string | null }[]
+  /** Fields the version declares that the site migrated away: left out. */
+  migrated_away: { slug: string; label: string; field: string; workspace: string | null }[]
+  /** How many rows each list left out, past the most a review shows */
+  more?: Partial<Record<'added' | 'changed' | 'conflicts' | 'lacking' | 'migrated_away', number>>
+}
+
 export interface ThemeReview {
   token: string
   action: 'install' | 'duplicate' | 'replace' | 'restore' | 'delete'
@@ -61,6 +77,15 @@ export interface ThemeReview {
     scripts: { file: string; line: number; what: string }[]
     disk_only: string[]
     counts: { templates: number; stylesheets: number; fonts: number }
+    parts?: {
+      blocks: { slug: string; label: string }[]
+      /** Each page with the extensions it needs, and whether each is on here; older reviews have none. */
+      pages: {
+        name: string
+        label: string
+        needs?: { id: string; label: string; enabled: boolean }[]
+      }[]
+    }
     stops: ThemeProblem[]
     stops_with_page_cache: ThemeProblem[]
     warnings: ThemeProblem[]
@@ -80,13 +105,22 @@ export interface ThemeReview {
   goes_live_on: { workspace: ThemeWorkspace; before: string; after: string }[]
   /** A `data:` URI of a checked PNG, JPEG or WebP. */
   screenshot: string | null
+  /** What the change does to the theme's blocks; absent for a theme that brings none. */
+  blocks?: ThemeReviewBlocks
+  /** The content that visitors would lose, perhaps not looked for to the end yet; null: they lose none. */
+  disappears: ContentLoss | null
+  /**
+   * Whether the version of now is kept, so that "Restore previous" brings exactly that one back. Nothing is said
+   * of it where that means nothing.
+   */
+  keeps_current?: boolean | null
 }
 
 /** Why a theme was not uploaded, reviewed or changed. */
 export interface ThemeRefusal {
   /** 0: no answer came. */
   status: number
-  /** `changed`, `busy`, `gone`, `invalid`, …; null when the answer was not the theme routes' own. */
+  /** `changed`, `would_hide`, `busy`, `gone`, `invalid`, …; null when the answer was not the theme routes' own. */
   reason: string | null
   message: string
   list: string[]
@@ -228,14 +262,25 @@ export async function reviewThemeCopy(from: string, name: string): Promise<Theme
 export interface ChangedThemes {
   theme: string
   themes: string[]
+  /** What its owner should look at: content may have been published in the very moment of the change. */
+  notice?: string | null
 }
 
-/** `live`: whether the owner allowed it to be live at once, where the name is in use. */
-export const installTheme = (review: string, live: boolean): Promise<ChangedThemes> =>
-  post('/install', { review, trust: true, live })
+/** @param hide the search whose list of content that visitors would lose was confirmed, where there is one */
+const hiding = (hide: string | null) => (hide === null ? {} : { hide_blocks: hide })
 
-export const copyTheme = (review: string, live: boolean): Promise<ChangedThemes> =>
-  post('', { review, live })
+/** `live`: whether the owner allowed it to be live at once, where the name is in use. */
+export const installTheme = (
+  review: string,
+  live: boolean,
+  hide: string | null = null,
+): Promise<ChangedThemes> => post('/install', { review, trust: true, live, ...hiding(hide) })
+
+export const copyTheme = (
+  review: string,
+  live: boolean,
+  hide: string | null = null,
+): Promise<ChangedThemes> => post('', { review, live, ...hiding(hide) })
 
 const of = (theme: string) => `/${encodeURIComponent(theme)}`
 
@@ -254,7 +299,9 @@ export const replaceTheme = (
   theme: string,
   review: string,
   live: boolean,
-): Promise<ChangedThemes> => post(`${of(theme)}/replace`, { review, trust: true, live })
+  hide: string | null = null,
+): Promise<ChangedThemes> =>
+  post(`${of(theme)}/replace`, { review, trust: true, live, ...hiding(hide) })
 
 /** Of going back to the previous version of `theme`, or of deleting it for good. */
 export async function reviewThemeAction(
@@ -270,7 +317,8 @@ export const restoreTheme = (
   theme: string,
   review: string,
   live: boolean,
-): Promise<ChangedThemes> => post(`${of(theme)}/restore`, { review, live })
+  hide: string | null = null,
+): Promise<ChangedThemes> => post(`${of(theme)}/restore`, { review, live, ...hiding(hide) })
 
 export interface DeletedTheme extends ChangedThemes {
   /** Why some of its files are on the server still; null: none are. */
@@ -306,6 +354,10 @@ export async function downloadTheme(
   signal?: AbortSignal,
 ): Promise<void> {
   const res = await signedIn(() => authRequest(downloadUrl(name, withOverrides), { signal }))
+  await save(res, name)
+}
+
+async function save(res: Response, name: string): Promise<void> {
   const named = /filename="?([\w.-]+)"?/.exec(res.headers.get('content-disposition') ?? '')
   const url = URL.createObjectURL(await res.blob())
   const link = document.createElement('a')
@@ -315,4 +367,96 @@ export async function downloadTheme(
   link.click()
   link.remove()
   URL.revokeObjectURL(url)
+}
+
+// The workspace's own pages and blocks in the zip of the theme in effect. Choosing them takes `content.view`:
+// without it there is nothing to choose. The review makes every file of the zip; the zip is made again and is
+// what was reviewed, or there is none (409 `EXPORT_CHANGED`) and a new review is needed.
+
+/** A page that may go in: in one language, as published, or its draft where it never was. */
+export interface ExportablePage {
+  uuid: string
+  title: string | null
+  locale: string
+  draft: boolean
+}
+
+export interface ExportContent {
+  in_effect: boolean
+  /** False without `content.view`, and for a theme that is not in effect. */
+  may_choose: boolean
+  pages: ExportablePage[]
+  /** The site's own blocks that the theme has a template for. */
+  blocks: { slug: string; label: string }[]
+  /** Pages not in the list. */
+  more: number
+}
+
+/** A page chosen, and the page file it becomes. */
+export interface ExportPageChoice {
+  uuid: string
+  locale: string
+  name: string
+  label: string
+}
+
+export interface ExportChoice {
+  pages: ExportPageChoice[]
+  blocks: string[]
+  overrides: boolean
+  /** Pictures of the pages, by their id, left out as placeholders. */
+  without_pictures: string[]
+}
+
+/** What became of something of this site that a file depended on. */
+export interface ExportNote {
+  file: string
+  place: string
+  kind: string
+  what: string
+  becomes: string
+}
+
+export interface ExportReview {
+  token: string
+  pages: (ExportPageChoice & { title: string | null; draft: boolean })[]
+  /** Those chosen, and those a page or another block uses, which go with it. */
+  blocks: { slug: string; label: string; chosen: boolean; used_by: string[] }[]
+  notes: ExportNote[]
+  pictures: { uuid: string; path: string; size: number; files: string[] }[]
+  /** In bytes: the zip, and the largest another site like this one takes. */
+  size: { zip: number; limit: number }
+  left_out: string[]
+  problems: ThemeProblem[]
+  more: { notes: number; left_out: number; problems: number }
+}
+
+const exportBase = (name: string) => `${base()}/${encodeURIComponent(name)}/export`
+
+export async function exportContent(name: string, signal?: AbortSignal): Promise<ExportContent> {
+  const json = await signedIn(() => authFetch(`${exportBase(name)}/content`, { signal }))
+  return dataOf(json) as ExportContent
+}
+
+export async function reviewExport(
+  name: string,
+  choice: ExportChoice,
+  signal?: AbortSignal,
+): Promise<ExportReview> {
+  const said = (await post(`/${encodeURIComponent(name)}/export/review`, choice, { signal })) as {
+    review: ExportReview
+  }
+  return said.review
+}
+
+/** The zip of what was reviewed, saved under the server's name. */
+export async function downloadExport(
+  name: string,
+  review: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await signedIn(() =>
+    authRequest(exportBase(name), { method: 'POST', body: JSON.stringify({ review }), signal }),
+  )
+  await save(res, name)
 }

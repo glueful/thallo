@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Thallo\Core\Tests\Unit\Render;
 
 use PHPUnit\Framework\TestCase;
+use Thallo\Contracts\ThemeBlocks\RepairResult;
+use Thallo\Core\Tests\Support\RecordingThemeBlockRepairs;
 use Thallo\Render\RenderThemeValidator;
 use Thallo\Render\Templates\ThemeCloner;
 use Thallo\Render\Themes\ThemeGallery;
@@ -41,6 +43,32 @@ final class ThemeGalleryTest extends TestCase
     private function gallery(): ThemeGallery
     {
         return new ThemeGallery($this->app, $this->pack, new RenderThemeValidator($this->app));
+    }
+
+    public function testTheListAsksTheLastRepairOnceAndOnlyTheLiveThemeNamesItsConflicts(): void
+    {
+        $repairs = new RecordingThemeBlockRepairs();
+        $repairs->last = new RepairResult('default', conflicts: [
+            ['block' => 'tile', 'with' => "This site's tile block", 'why' => 'Not the same.', 'solve' => ''],
+            ['block' => 'blocks/x.json', 'with' => "The theme's blocks/x.json", 'why' => 'Not JSON.', 'solve' => '',
+                'site' => false],
+        ]);
+        $gallery = new ThemeGallery(
+            $this->app,
+            $this->pack,
+            new RenderThemeValidator($this->app),
+            repairs: static fn () => $repairs,
+        );
+
+        $about = $gallery->aboutEach(['default', 'other', 'third']);
+
+        self::assertSame(['last'], $repairs->calls);
+        self::assertSame([
+            "Its block “tile” clashes with this site's tile block. Not the same.",
+            "The theme's blocks/x.json: Not JSON.",
+        ], $about['default']['block_conflicts']);
+        self::assertArrayNotHasKey('block_conflicts', $about['other']);
+        self::assertSame($about['default'], $gallery->about('default'));
     }
 
     public function testTheShippedThemeIsFirstAndDescribesItself(): void

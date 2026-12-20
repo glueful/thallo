@@ -44,7 +44,8 @@ trait ThemesApi
             $headers += ['CONTENT_TYPE' => 'application/json'];
         }
         $content = is_array($body) ? (string) json_encode($body) : $body;
-        $request = Request::create("/v1/admin/render{$path}", $method, [], [], $files, $headers, $content);
+        $uri = str_starts_with($path, '/v1/') ? $path : "/v1/admin/render{$path}";
+        $request = Request::create($uri, $method, [], [], $files, $headers, $content);
         $app ??= new Application($this->appContext());
         $answer = $app->handle($request);
         $app->terminate($request, $answer); // lets go of the workspace it was for
@@ -72,7 +73,8 @@ trait ThemesApi
         }
         $details = $json['error']['details'] ?? [];
         if ($details !== []) {
-            self::assertSame(['reason', 'message', 'list', 'review'], array_keys($details));
+            $more = ($details['reason'] ?? null) === 'would_hide' ? ['code', 'loss'] : [];
+            self::assertSame(['reason', 'message', 'list', 'review', ...$more], array_keys($details));
             self::assertSame($json['message'], $details['message']);
         }
         return ['message' => $json['message']] + $details;

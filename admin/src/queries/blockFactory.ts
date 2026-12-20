@@ -5,7 +5,7 @@ import { newBlockId, type BlockInstance } from '@/fields/components/blocks/useBl
 // The server block factory (visual builder spec §5.5): the server is authoritative for a fresh
 // block's canonical structure and defaults and for the type's starter content; the editor is
 // authoritative for draft block ids, so it mints one for the block and every nested starter
-// block. One fetch per slug per session — a type's defaults do not change under an editor.
+// block. A schema edit clears the cache so a new default never inherits the old first choice.
 
 export interface FactoryBlock {
   type: string
@@ -114,7 +114,7 @@ export function useBlockFactory() {
     const cached = cache.get(slug)
     if (cached) return cached
     const pending = fetchBlockInstance(slug).catch((err: unknown) => {
-      cache.delete(slug) // a failure is not a fact about the type
+      if (cache.get(slug) === pending) cache.delete(slug) // a newer schema may already be in use
       throw err
     })
     cache.set(slug, pending)

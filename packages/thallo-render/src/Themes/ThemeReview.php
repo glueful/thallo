@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Thallo\Render\Themes;
 
+use Thallo\Contracts\Themes\ContentLoss;
+
 /**
  * What an owner was shown about one change to the themes, and what their confirmation is tied to. It is
  * made and kept by {@see ThemeReviews}, and never changes.
@@ -19,6 +21,9 @@ final class ThemeReview
      * @param list<WorkspaceEffect> $goesLiveOn who ends on this theme
      * @param array<string,mixed> $shown
      * @param array<string,mixed> $binding
+     * @param ?string $search the one for the content that visitors would lose; null: they lose none
+     * @param ?ContentLoss $disappears what that has found, where the review was made just now. It names content,
+     *        and whoever reads the review later may be somebody else, so it is not stored
      */
     public function __construct(
         public readonly string $token,
@@ -31,31 +36,58 @@ final class ThemeReview
         public readonly array $goesLiveOn,
         private readonly array $shown,
         private readonly array $binding,
+        public readonly ?string $search = null,
+        public readonly ?ContentLoss $disappears = null,
     ) {
+    }
+
+    /** @param ?ContentLoss $disappears what its search has found by now */
+    public function with(?ContentLoss $disappears): self
+    {
+        return new self(
+            $this->token,
+            $this->userUuid,
+            $this->created,
+            $this->action,
+            $this->destination,
+            $this->upload,
+            $this->source,
+            $this->goesLiveOn,
+            $this->shown,
+            $this->binding,
+            $this->search,
+            $disappears,
+        );
     }
 
     /**
      * For the owner: plain text in every field, with no path on the server and no URL. `more` has how many
      * rows of `conflicts` and of `overridden` are not in them, where some are not. `in_use` has what keeps the
-     * theme from being deleted, a sentence for each.
+     * theme from being deleted, a sentence for each. `keeps_current` says of replace and restore whether the
+     * version served now is kept, so that Restore brings it back afterwards; null for the others.
      *
+     * @param ?ContentLoss $readable `disappears` with the rows that whoever asks may read; without, it has none
      * @return array{
      *   token:string, action:string, destination:string, source:?string, taken:?string, installable:bool,
      *   card:array<string,mixed>, screenshot:?string, check:array<string,mixed>, left_out:list<string>,
      *   notices:list<string>, in_use:list<string>,
      *   conflicts:list<array<string,mixed>>, overridden:list<array<string,mixed>>, more:array<string,int>,
      *   uses:list<array<string,mixed>>,
-     *   reserved:?array<string,mixed>, goes_live_on:list<array<string,mixed>>
+     *   reserved:?array<string,mixed>, goes_live_on:list<array<string,mixed>>, keeps_current:?bool,
+     *   disappears:?array<string,mixed>
      * }
      */
-    public function toArray(): array
+    public function toArray(?ContentLoss $readable = null): array
     {
         return [
             'token' => $this->token,
             'action' => $this->action,
             'destination' => $this->destination,
             'source' => $this->source,
-        ] + $this->shown;
+        ] + $this->shown + [
+            'keeps_current' => $this->binding['keeps_current'],
+            'disappears' => ($readable ?? $this->disappears?->withoutRows())?->toArray(),
+        ];
     }
 
     /** Whether the theme may take its place, as far as the review could tell. */
@@ -88,6 +120,7 @@ final class ThemeReview
             ], $this->goesLiveOn),
             'shown' => $this->shown,
             'binding' => $this->binding,
+            'search' => $this->search,
         ];
     }
 
@@ -122,6 +155,7 @@ final class ThemeReview
             ), $stored['goes_live_on'] ?? null),
             $stored['shown'] ?? null,
             $stored['binding'] ?? null,
+            $stored['search'] ?? null,
         );
     }
 
@@ -148,6 +182,7 @@ final class ThemeReview
             'upload' => ['?' => ['id' => 'string', 'files' => '?string']],
             'source' => ['?' => ['name' => 'string', 'revision' => '?string', 'files' => '?string']],
             'previous' => '?string',
+            'keeps_current' => '?bool',
             'there' => ['revision' => 'string', 'folders' => ['*' => 'string'], 'links' => ['*' => 'string']],
             'render_theme' => 'bool',
             'workspaces' => ['*' => [
@@ -158,6 +193,7 @@ final class ThemeReview
                 'after' => 'string',
                 'overrides' => ['*' => 'string'],
             ]],
+            'loses' => ['visitors' => ['*' => ['*' => 'string']], 'inactive' => ['*' => ['*' => 'string']]],
         ];
         return [
             'goes_live_on' => ['*' => [
@@ -170,6 +206,7 @@ final class ThemeReview
                 'array',
             ),
             'binding' => $binding,
+            'search' => '?string',
         ];
     }
 

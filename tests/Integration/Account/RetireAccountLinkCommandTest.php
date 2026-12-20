@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace Thallo\Core\Tests\Integration\Account;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Thallo\Core\Content\Blocks\BlockTypeRepository;
+use Thallo\Core\Content\Layouts\LayoutRepository;
+use Thallo\Core\Content\Layouts\LayoutWriteLock;
+use Thallo\Core\Content\Patterns\SavedSectionRepository;
 use Thallo\Core\Content\Regions\RegionRepository;
 use Thallo\Core\Content\Repositories\ContentTypeRepository;
 use Thallo\Core\Content\Repositories\EntryRepository;
@@ -18,9 +22,9 @@ use Symfony\Component\Console\Tester\CommandTester;
  * Task 1 (account-link retirement plan): physically retiring the deprecated `account-link` block
  * pre-launch — removed, not migrated. Covers the command's happy path (idempotent removal of a
  * placed instance, the `block_types` row, and its starter-provenance row, with proof that nothing
- * can resurrect the slug afterward) and its fail-closed behaviour when the block is still
- * referenced by entry content (BlockUsageScanner's scan scope: drafts + pinned publications only —
- * never regions, so a region-only instance never blocks the retirement on its own).
+ * can resurrect the slug afterward) and its fail-closed behaviour when the block is still used by an
+ * entry, a layout or a saved section, which it does not clean. The header and footer it cleans itself, so
+ * an instance there never blocks the retirement on its own.
  */
 final class RetireAccountLinkCommandTest extends AppTestCase
 {
@@ -78,12 +82,14 @@ final class RetireAccountLinkCommandTest extends AppTestCase
         $this->seedAccountLinkBlockType();
         $this->seedProvenance();
         $this->seedHeaderRegionWithAccountLink();
+        $this->regions()->save('footer', [['id' => 'b4', 'type' => self::SLUG, 'data' => []]], [], null);
 
         $first = $this->runCommand();
         self::assertSame(0, $first->getStatusCode(), $first->getDisplay());
 
         $header = $this->regions()->find('header');
         self::assertSame(['logo', 'navigation'], array_column($header['blocks'], 'type'));
+        self::assertSame([], $this->regions()->find('footer')['blocks']);
         self::assertNull($this->blockTypes()->findBySlug(self::SLUG));
         self::assertNull($this->provenance()->findBySource('block_type', self::SOURCE_ID));
 
@@ -133,9 +139,48 @@ final class RetireAccountLinkCommandTest extends AppTestCase
 
         $result = $this->runCommand();
 
-        self::assertNotSame(0, $result->getStatusCode());
+        self::assertStringContainsString('still used by 1 entry draft/publication(s) —', self::said($result));
+        $this->assertNothingChanged($result);
+    }
 
-        // Fail-closed: nothing was deleted or mutated for this tenant.
+    /** @return array<string,array{string}> */
+    public static function placesItDoesNotClean(): array
+    {
+        return ['a layout' => ['1 layout(s)'], 'a saved section' => ['1 saved section(s)']];
+    }
+
+    #[DataProvider('placesItDoesNotClean')]
+    public function testFailsClosedWhenALayoutOrASavedSectionStillUsesTheBlock(string $place): void
+    {
+        $this->seedAccountLinkBlockType();
+        $this->seedProvenance();
+        $this->seedHeaderRegionWithAccountLink();
+        $block = ['id' => 'x', 'type' => self::SLUG, 'data' => []];
+        if ($place === '1 layout(s)') {
+            $this->container()->get(LayoutWriteLock::class)->within('entry', 'page', fn () => $this->container()
+                ->get(LayoutRepository::class)->saveExpected('entry', 'page', [$block], [], 0, null));
+        } else {
+            $this->container()->get(SavedSectionRepository::class)
+                ->create('Section', 'Saved', null, $block, null, null);
+        }
+
+        $result = $this->runCommand();
+
+        // It names that place alone: the header is not in the way.
+        self::assertStringContainsString("still used by {$place} —", self::said($result));
+        $this->assertNothingChanged($result);
+    }
+
+    /** What it printed, without the line breaks of the console. */
+    private static function said(CommandTester $result): string
+    {
+        return (string) preg_replace('/\s+/', ' ', $result->getDisplay());
+    }
+
+    /** Fail-closed: nothing was deleted or mutated for this tenant. */
+    private function assertNothingChanged(CommandTester $result): void
+    {
+        self::assertNotSame(0, $result->getStatusCode());
         self::assertNotNull($this->blockTypes()->findBySlug(self::SLUG));
         self::assertNotNull($this->provenance()->findBySource('block_type', self::SOURCE_ID));
         $header = $this->regions()->find('header');
