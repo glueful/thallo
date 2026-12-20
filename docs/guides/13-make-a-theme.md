@@ -401,7 +401,10 @@ inserted.
   `[2, "data", "inner", 0, "data", "image"]`. `kind` is `link`, `image`, `file`, `product`,
   `category`, `reference` or `font`. `label` is what the editor lists under **To fill in**.
 - **`needs`** names the packs the page needs, such as `["thallo.commerce"]`. The library offers the
-  page only while they are on.
+  page only while they are on, and offers it as soon as they are switched on, with no new upload. Each
+  page names its own: `theme.json` has no `needs`, so a theme whose shop page needs Commerce still
+  gives a site without Commerce its other pages. The upload review lists what each page needs, and
+  whether it is on there.
 - **`category`** and **`description`** are shown in the library, as for Thallo's own pages.
 
 Inserting a page is a copy: [insert a whole page](04-sections-and-pages.md#insert-a-whole-page) shows

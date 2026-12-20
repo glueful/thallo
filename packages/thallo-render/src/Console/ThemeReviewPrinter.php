@@ -152,6 +152,26 @@ final class ThemeReviewPrinter
     }
 
     /**
+     * A starter page by its label, with what it needs, as the admin review says it: one that needs an extension
+     * that is off here appears in the Templates library when it is switched on.
+     *
+     * @param array{label:string,needs?:list<array{label:string,enabled:bool}>} $page
+     */
+    public static function pageLine(array $page): string
+    {
+        $needs = $page['needs'] ?? [];
+        if ($needs === []) {
+            return $page['label'];
+        }
+        $named = implode(', ', array_column($needs, 'label'));
+        $off = array_column(array_filter($needs, static fn (array $n): bool => !$n['enabled']), 'label');
+        return $off === []
+            ? "{$page['label']}: needs {$named}"
+            : "{$page['label']}: needs {$named}. " . implode(', ', $off) . (count($off) === 1 ? ' is' : ' are')
+                . ' off here, so it appears in the Templates library when switched on';
+    }
+
+    /**
      * @param array<string,mixed> $check {@see \Thallo\Render\Themes\Check\ThemeCheckResult::toArray()}
      * @param bool $isZip it has yet to be installed, which any problem stops; a theme on the site stays with some
      */
@@ -164,7 +184,7 @@ final class ThemeReviewPrinter
             self::count($counts['fonts'], 'font'),
         ]));
         $this->section('Blocks this theme adds', array_column($check['parts']['blocks'] ?? [], 'label'));
-        $this->section('Starter pages', array_column($check['parts']['pages'] ?? [], 'label'));
+        $this->section('Starter pages', array_map(self::pageLine(...), $check['parts']['pages'] ?? []));
         $place = static fn (array $p): string => "{$p['file']}:{$p['line']} {$p['message']}";
         $more = $check['more'] ?? [];
         // The rest of the problems: these three come first among them.

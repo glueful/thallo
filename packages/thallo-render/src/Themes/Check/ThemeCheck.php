@@ -199,7 +199,11 @@ final class ThemeCheck implements ThemePartsStatus
                 $labels['blocks'][] = ['slug' => $block->slug, 'label' => $block->label];
             }
             foreach ($parts->pages ?? [] as $page) {
-                $labels['pages'][] = ['name' => $page->name, 'label' => $page->label];
+                $labels['pages'][] = [
+                    'name' => $page->name,
+                    'label' => $page->label,
+                    'needs' => $this->parts?->named($page->needs) ?? [],
+                ];
             }
         }
         $found = [...array_values($found), ...$links];

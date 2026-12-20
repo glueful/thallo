@@ -561,7 +561,7 @@ everything nested in them.
 |---|---|
 | A custom block | Its definition, with the template the site really uses, edits included. If it has no template, the page cannot be exported. |
 | Thallo's blocks | Nothing: every site has them. |
-| An extension's block | The page's `needs`, and `needs` in `theme.json`, which the upload review shows. |
+| An extension's block | The page's own `needs`. `theme.json` has no `needs`: a dependency belongs to the page that uses it, and the upload review lists, page by page, what each needs. |
 | An image | A copy in `assets/`, named by its content, with its alternative text. Large ones show their size against the zip's limit, and can be left out as a placeholder. |
 | Video, audio or another file | A placeholder: a theme may not hold them. |
 | An image inside rich text | Taken out, with a placeholder. |
@@ -574,6 +574,15 @@ everything nested in them.
 | Something of this site in a block's starter content | Empty, with a notice. An image as in a page, if a block can take it there; otherwise empty. |
 | A brand colour of the site | Its value, where the setting takes one, with a notice that it no longer follows the brand or dark mode. Otherwise the theme's default, and a notice. |
 | An uploaded font | The theme's typeface, and a placeholder. Fonts are often not licensed to be passed on. |
+
+Dependencies stay with the page (revised 2026-12-20; this replaced `needs` in `theme.json`):
+- Each page file declares its own `needs`. `theme.json` has none, so a theme with five starter pages, one
+  of which needs Commerce, gives a site without Commerce the other four.
+- The upload review names, page by page, the extensions each needs and whether each is on there.
+- The Templates library hides only the pages whose `needs` are off, and offers each as soon as its
+  extension is switched on, without installing the theme again.
+- A block's starter content keeps its own dependency checks.
+- A theme-wide summary, if one is wanted later, is derived from the page files, never declared.
 
 ## No id leaves the site
 

@@ -79,7 +79,12 @@ export interface ThemeReview {
     counts: { templates: number; stylesheets: number; fonts: number }
     parts?: {
       blocks: { slug: string; label: string }[]
-      pages: { name: string; label: string }[]
+      /** Each page with the extensions it needs, and whether each is on here; older reviews have none. */
+      pages: {
+        name: string
+        label: string
+        needs?: { id: string; label: string; enabled: boolean }[]
+      }[]
     }
     stops: ThemeProblem[]
     stops_with_page_cache: ThemeProblem[]

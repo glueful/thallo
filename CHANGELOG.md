@@ -8,6 +8,10 @@ as the next release, never a mutated tag.
 ## [Unreleased]
 
 ### Added
+- **The theme upload review names what each starter page needs.** Under Starter pages, a page that
+  needs an extension, such as Commerce, says so, and says when that extension is off on your site:
+  the page then appears in the Templates library as soon as you switch the extension on, with no
+  new upload. The theme's other pages are offered either way.
 - **Download a theme with the blocks and pages you made.** On the Appearance page, the download of
   the theme your site uses has a step called Blocks and pages. Tick pages and blocks, and the zip
   holds them as the theme's own blocks and starter pages, with the templates your site draws them

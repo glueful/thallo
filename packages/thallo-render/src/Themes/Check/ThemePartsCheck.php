@@ -75,6 +75,24 @@ final class ThemePartsCheck
     }
 
     /**
+     * What a page needs, as the upload review names it: the extension's own name where this site has it, and
+     * whether it is on here. A page that needs one that is off is kept, and appears when it is switched on.
+     *
+     * @param list<string> $ids
+     * @return list<array{id:string,label:string,enabled:bool}>
+     */
+    public function named(array $ids): array
+    {
+        $labels = [];
+        foreach ($this->capabilities?->all() ?? [] as $capability) {
+            $labels[$capability->id] = $capability->label ?? $capability->id;
+        }
+        return array_map(fn (string $id): array => [
+            'id' => $id, 'label' => $labels[$id] ?? $id, 'enabled' => $this->enabled($id),
+        ], $ids);
+    }
+
+    /**
      * @param list<string> $templates
      * @return array{ThemeParts,list<ThemeProblem>,list<array{file:string,line:int,what:string}>,array<string,bool>}
      */

@@ -123,6 +123,20 @@ const counts = computed(() => {
 
 const rows = (found: ThemeProblem[]) => found.map((p) => ({ place: place(p), text: p.message }))
 const texts = (found: string[]) => found.map((text) => ({ text }))
+
+type StarterPageLabel = NonNullable<ThemeReview['check']['parts']>['pages'][number]
+
+/** A starter page by its label, with what it needs: one that needs an extension that is off appears when it goes on. */
+const pageLine = (page: StarterPageLabel): string => {
+  const needs = page.needs ?? []
+  if (needs.length === 0) return page.label
+  const off = needs.filter((need) => !need.enabled).map((need) => need.label)
+  const named = needs.map((need) => need.label).join(', ')
+  return off.length === 0
+    ? `${page.label}: needs ${named}`
+    : `${page.label}: needs ${named}. ${off.join(', ')} ${off.length === 1 ? 'is' : 'are'} off here, ` +
+        'so it appears in the Templates library when switched on'
+}
 const scripts = computed(() =>
   check.value.scripts.map((s) =>
     s.what === 'script file' ? { place: s.file, text: '' } : { place: place(s), text: s.what },
@@ -284,7 +298,7 @@ const others = computed(() => [
     <ThemeFindings
       v-if="check.parts?.pages.length"
       title="Starter pages"
-      :rows="texts(check.parts.pages.map((page) => page.label))"
+      :rows="texts(check.parts.pages.map(pageLine))"
     />
 
     <!-- The folder's name, or what becomes of the theme. Neither helps one that has problems of its own. -->

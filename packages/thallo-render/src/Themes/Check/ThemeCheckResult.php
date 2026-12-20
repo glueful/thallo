@@ -23,7 +23,9 @@ final class ThemeCheckResult
      * @param list<ThemeProblem> $unread stylesheets that could not be read, which come after those in
      *        $problems: the check is not complete, and the site uses the theme without them
      * @param bool $tookTooLong it ran out of time, so most of the theme was not looked at
-     * @param array{blocks:list<array{slug:string,label:string}>,pages:list<array{name:string,label:string}>} $parts
+     * @param array{blocks:list<array{slug:string,label:string}>,pages:list<array{name:string,label:string,
+     *        needs:list<array{id:string,label:string,enabled:bool}>}>} $parts each page with the extensions it
+     *        needs, by name, and whether each is on here
      */
     public function __construct(
         public readonly array $problems,

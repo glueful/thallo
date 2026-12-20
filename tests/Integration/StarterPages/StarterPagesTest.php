@@ -24,6 +24,7 @@ use Thallo\Core\Content\Validation\FieldValidator;
 use Thallo\Core\Tests\Integration\ThemeBlocksLive\ChangesOfTheme;
 use Thallo\Core\Tests\Integration\ThemeReplacement\ReplacedThemes;
 use Thallo\Core\Tests\Support\AppTestCase;
+use Thallo\Render\Themes\Store\ThemeRecords;
 
 /** A theme's starter pages in the Templates library, and the copy the editor inserts. */
 final class StarterPagesTest extends AppTestCase
@@ -519,8 +520,93 @@ final class StarterPagesTest extends AppTestCase
         $name = $this->live(self::shop(['pages/shop.json' => self::home([
             'label' => 'Shop', 'needs' => ['thallo.commerce'],
         ])]));
-        $capabilities = new class implements CapabilityRegistry {
-            public bool $on = false;
+        $on = false;
+        $pages = $this->pages(self::switchable(static function () use (&$on): bool {
+            return $on;
+        }));
+        self::assertSame(["theme:{$name}:home"], array_keys($this->offered($this->library($pages))));
+        self::assertNull($this->inserter(pages: $pages)->insert("theme:{$name}:shop", true, self::ADA));
+
+        $on = true;
+        self::assertSame(
+            ["theme:{$name}:home", "theme:{$name}:shop"],
+            array_keys($this->offered($this->library($pages))),
+        );
+    }
+
+    /**
+     * A dependency belongs to the page that uses it: of two starter pages, the one without needs is offered and
+     * inserted while Commerce is off, and switching Commerce on offers and inserts the other from the same
+     * installed theme, as the next request finds it, with nothing reinstalled.
+     */
+    public function testSwitchingCommerceOnOffersItsPageWithoutReinstallingTheTheme(): void
+    {
+        $name = $this->live(self::shop([
+            'pages/about.json' => self::home(['label' => 'About us']),
+            'pages/shop.json' => self::home(['label' => 'Shop', 'needs' => ['thallo.commerce']]),
+        ]));
+        $on = false;
+        $registry = self::switchable(static function () use (&$on): bool {
+            return $on;
+        });
+        $installed = $this->container()->get(ThemeInEffect::class)->now();
+        self::assertNotNull($installed);
+        $digest = $installed->parts()->digest;
+        $folder = $this->folderNow($name);
+
+        $pages = $this->pages($registry);
+        self::assertSame(
+            ["theme:{$name}:about", "theme:{$name}:home"],
+            array_keys($this->offered($this->library($pages))),
+        );
+        $this->insert("theme:{$name}:about", inserter: $this->inserter(pages: $pages));
+        self::assertNull($this->inserter(pages: $pages)->insert("theme:{$name}:shop", true, self::ADA));
+
+        $on = true;
+        $this->nextRequest();
+        $pages = $this->pages($registry);
+        self::assertSame(
+            ["theme:{$name}:about", "theme:{$name}:home", "theme:{$name}:shop"],
+            array_keys($this->offered($this->library($pages))),
+        );
+        $shop = $this->insert("theme:{$name}:shop", inserter: $this->inserter(pages: $pages));
+        self::assertNotSame([], $shop);
+
+        $now = $this->container()->get(ThemeInEffect::class)->now();
+        self::assertSame($name, $now?->name(), 'the same theme');
+        self::assertSame($digest, $now->parts()->digest, 'its files as they were');
+        self::assertSame($folder, $this->folderNow($name), 'and nothing reinstalled: every file as it was');
+    }
+
+    /**
+     * @return array<string,string> the theme's version in use, and each of its files by path, with its time and
+     *         its bytes' hash: a reinstall makes a new version
+     */
+    private function folderNow(string $name): array
+    {
+        $record = (new ThemeRecords($this->themesDir()))->read($name);
+        self::assertNotNull($record);
+        $dir = $this->versionDir($record);
+        $out = ['the version in use' => $record->current];
+        $files = new \RecursiveIteratorIterator(
+            new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS),
+        );
+        foreach ($files as $file) {
+            $path = (string) $file;
+            clearstatcache(true, $path);
+            $out[substr($path, strlen($dir) + 1)] = filemtime($path) . ':' . hash_file('sha256', $path);
+        }
+        ksort($out);
+        return $out;
+    }
+
+    /** A registry in which only Commerce can be on, and is when $on says so. */
+    private static function switchable(\Closure $on): CapabilityRegistry
+    {
+        return new class ($on) implements CapabilityRegistry {
+            public function __construct(private readonly \Closure $on)
+            {
+            }
 
             public function register(Capability $capability): void
             {
@@ -538,7 +624,7 @@ final class StarterPagesTest extends AppTestCase
 
             public function isEnabled(string $id): bool
             {
-                return $this->on && $id === 'thallo.commerce';
+                return ($this->on)() && $id === 'thallo.commerce';
             }
 
             public function isRequestedEnabled(string $id): bool
@@ -551,15 +637,6 @@ final class StarterPagesTest extends AppTestCase
                 throw new \LogicException('not asked');
             }
         };
-        $pages = $this->pages($capabilities);
-        self::assertSame(["theme:{$name}:home"], array_keys($this->offered($this->library($pages))));
-        self::assertNull($this->inserter(pages: $pages)->insert("theme:{$name}:shop", true, self::ADA));
-
-        $capabilities->on = true;
-        self::assertSame(
-            ["theme:{$name}:home", "theme:{$name}:shop"],
-            array_keys($this->offered($this->library($pages))),
-        );
     }
 
     public function testABrokenPageFileNeverFailsTheLibrary(): void

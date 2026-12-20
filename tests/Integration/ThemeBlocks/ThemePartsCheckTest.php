@@ -415,13 +415,56 @@ final class ThemePartsCheckTest extends AppTestCase
         self::assertTrue($review['installable'], json_encode($review['check']['problems']));
         self::assertSame([
             'blocks' => [['slug' => 'shop_tile', 'label' => 'Shop tile']],
-            'pages' => [['name' => 'home', 'label' => 'Home']],
+            'pages' => [['name' => 'home', 'label' => 'Home', 'needs' => []]],
         ], $review['check']['parts']);
         self::assertSame([self::PAGE, self::PAGE], array_column($review['check']['scripts'], 'file'));
         $command = new CommandTester($this->container()->get(ThemeCheckCommand::class));
         self::assertSame(0, $command->execute(['name' => $this->theme($files)]));
         self::assertStringContainsString('Shop tile', $command->getDisplay());
         self::assertStringContainsString('Home', $command->getDisplay());
+    }
+
+    /**
+     * A dependency belongs to the page that uses it, and theme.json has none: the review names, page by page, what
+     * each needs and whether it is on here, and one that is off leaves the theme installable.
+     */
+    public function testTheReviewNamesWhatEachStarterPageNeeds(): void
+    {
+        $files = [
+            self::PAGE => self::page([self::item('heading', ['text' => 'Hi'])]),
+            'pages/shop.json' => json_encode([
+                'format' => 1, 'label' => 'Shop', 'needs' => ['thallo.commerce'],
+                'blocks' => [self::item('heading', ['text' => 'Shop'])],
+            ], JSON_THROW_ON_ERROR),
+        ];
+        $label = null;
+        foreach ($this->container()->get(CapabilityRegistry::class)->all() as $capability) {
+            if ($capability->id === 'thallo.commerce') {
+                $label = $capability->label ?? $capability->id;
+            }
+        }
+        self::assertNotNull($label, 'this test needs Commerce installed');
+        $review = $this->review($files);
+        self::assertTrue($review['installable'], json_encode($review['check']['problems']));
+        self::assertSame([
+            ['name' => 'home', 'label' => 'Home', 'needs' => []],
+            ['name' => 'shop', 'label' => 'Shop', 'needs' => [
+                ['id' => 'thallo.commerce', 'label' => $label, 'enabled' => true],
+            ]],
+        ], $review['check']['parts']['pages']);
+        self::assertArrayNotHasKey('needs', $review['check']['parts'], 'nothing theme-wide');
+        $command = new CommandTester($this->container()->get(ThemeCheckCommand::class));
+        self::assertSame(0, $command->execute(['name' => $this->theme($files)]));
+        self::assertStringContainsString("Shop: needs {$label}", $command->getDisplay());
+
+        $off = self::bootAppWithConfigOverride('thallo', ['capabilities' => ['thallo.commerce' => false]]);
+        $review = $off->getContainer()->get(ThemeReviews::class)
+            ->install($this->upload($files), self::ADA, $this->free())->toArray();
+        self::assertTrue($review['installable'], 'a page that needs Commerce never stops the theme');
+        self::assertSame(
+            [[], [['id' => 'thallo.commerce', 'label' => $label, 'enabled' => false]]],
+            array_column($review['check']['parts']['pages'], 'needs'),
+        );
     }
 
     public function testAnUnprefixedSlugGetsAdvice(): void
