@@ -135,6 +135,29 @@ final class PaymentRequestMailerTest extends AppTestCase
         self::assertSame('Buyer@Example.com', $channel->calls[0]['notifiable']->routeNotificationFor('email'));
     }
 
+    /**
+     * The direct channel call skips the dispatcher's `beforeSend()` hook, which is what fills the
+     * shared footer's name and year for every other mail — so the mailer must supply them itself.
+     */
+    public function testTheSentEmailRendersTheButtonAndAFooterWithTheStoreNameAndYear(): void
+    {
+        $channel = $this->recordingChannel();
+        $this->enableTemplate();
+        $placeholders = ['store_name' => 'Tress Store'] + $this->placeholders();
+
+        self::assertTrue($this->mailer($channel)->send('buyer@example.com', self::URL, $placeholders)->sent);
+
+        $call = $channel->calls[0];
+        $html = $this->container()->get(ChannelManager::class)->getChannel('email')
+            ->format($call['data'], $call['notifiable'])['html_content'];
+
+        self::assertSame(1, substr_count($html, '<div class="header">'));
+        self::assertStringContainsString('<a href="' . self::URL . '" class="btn">', $html);
+        self::assertStringContainsString('automated message from Tress Store.', $html);
+        self::assertStringContainsString('&copy; ' . date('Y') . ' Tress Store.', $html);
+        self::assertStringNotContainsString('{{', $html);
+    }
+
     public function testAFailedSendReturnsATypedResultCarryingNoTransportExceptionText(): void
     {
         $channel = $this->failingChannel();

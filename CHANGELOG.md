@@ -168,6 +168,11 @@ as the next release, never a mutated tag.
 - **A page from the Templates library goes into a new, empty page.** On a page with no blocks yet,
   every page in the library was greyed out with "That slot no longer exists". It now goes in as on a
   page with blocks.
+- **Order emails have the header and footer of your other emails.** The order emails and the payment
+  request had neither, so they showed no logo. They now use the header, footer and button style from
+  Settings › Email, and the footer names your store. An email you edited in Commerce › Settings ›
+  Emails stays as you wrote it: reset it to get the new layout, or add `{{> header}}` and
+  `{{> footer}}` to it yourself. The logo is the one in `MAIL_LOGO_URL`.
 
 ## [1.0.0-beta.122] - 2026-12-14 — Developer Preview
 

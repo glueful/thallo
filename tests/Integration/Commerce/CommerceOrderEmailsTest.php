@@ -10,6 +10,8 @@ use Glueful\Extensions\Commerce\Events\OrderFulfilled;
 use Glueful\Extensions\Commerce\Events\OrderPaid;
 use Glueful\Extensions\Commerce\Events\OrderPlaced;
 use Glueful\Extensions\Contracts\Email\EmailTemplateRegistry;
+use Glueful\Extensions\EmailNotification\EmailNotificationProvider;
+use Glueful\Notifications\Services\ChannelManager;
 use Glueful\Notifications\Services\NotificationService;
 use Thallo\Commerce\Email\CommerceEmailTemplates;
 use Thallo\Commerce\Email\SendOrderEmails;
@@ -41,6 +43,57 @@ final class CommerceOrderEmailsTest extends AppTestCase
                     : ['order_number', 'customer_email', 'total', 'status', 'store_name'],
                 $names,
             );
+        }
+    }
+
+    /**
+     * The defaults are laid out like the email extension's own templates and the customer account
+     * mails: the shared header, the copy in `.message`, the shared footer. The header prints the
+     * subject as the title, so a body carries no heading of its own.
+     */
+    public function testEveryDefaultBodyUsesTheSharedHeaderMessageAndFooter(): void
+    {
+        foreach (CommerceEmailTemplates::definitions() as $definition) {
+            $body = $definition->defaultBody;
+            self::assertStringStartsWith("{{> header}}\n<div class=\"message\">\n", $body, $definition->key);
+            self::assertStringEndsWith("</div>\n{{> footer}}", $body, $definition->key);
+            self::assertStringNotContainsString('<h2>', $body, $definition->key);
+        }
+    }
+
+    /** Through the real channel: the footer names the STORE, as the subject does, and the year. */
+    public function testASentOrderEmailRendersTheHeaderAndAFooterNamingTheStore(): void
+    {
+        $store = $this->container()->get(\Thallo\Core\Settings\SettingsStore::class);
+        $store->putMany(['site_name' => 'Tress & Co']);
+
+        try {
+            $sent = [];
+            $listener = $this->listener($this->capturingService($sent));
+            $order = $this->order();
+            $listener->onOrderPlaced(new OrderPlaced($order));
+            $listener->onOrderPaid(new OrderPaid($order));
+            $listener->onOrderFulfilled(new OrderFulfilled($order));
+            $listener->onOrderCanceled(new OrderCanceled($order));
+        } finally {
+            $store->forget('site_name');
+        }
+
+        self::assertCount(4, $sent);
+        $channel = $this->container()->get(ChannelManager::class)->getChannel('email');
+        $provider = $this->container()->get(EmailNotificationProvider::class);
+        foreach ($sent as $call) {
+            // What the dispatcher does: the extension's beforeSend() hook, then the channel.
+            $data = $provider->beforeSend($call['data'], $call['recipient'], 'email');
+            $html = $channel->format($data, $call['recipient'])['html_content'];
+            $key = $call['data']['template_name'];
+
+            self::assertSame(1, substr_count($html, '<div class="header">'), $key);
+            self::assertSame(1, substr_count($html, '<div class="footer">'), $key);
+            self::assertStringContainsString('ORD-1042', $html, $key);
+            self::assertStringContainsString('automated message from Tress &amp; Co.', $html, $key);
+            self::assertStringContainsString('&copy; ' . date('Y') . ' Tress &amp; Co.', $html, $key);
+            self::assertStringNotContainsString('{{', $html, $key);
         }
     }
 
