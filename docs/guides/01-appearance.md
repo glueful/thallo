@@ -54,12 +54,12 @@ Choose it again, and they are back. Nothing in your pages changes either way, an
 deletes none of its blocks.
 
 **A theme may not show every block you use.** Thallo's own blocks show in every theme. A block type
-that came with your old theme, or that you made, may have no template in the new one. **Save** then looks
+that came with your old theme, or that you made, may have no design for that block in the new one. **Save** then looks
 for those blocks in your pages, layouts, header and footer, and lists what visitors would no longer see.
 Nothing is saved yet. Tick **Hide these blocks from visitors** and press **Save** again to go on, or
-press the **Keep** button to stay with the theme you have. Your content is never changed, so choosing the
-old theme again brings everything back. A block whose type was deleted counts too, under its short name, as
-long as your pages still show it.
+press **Keep** followed by your theme's name to stay with the theme you have. Your content is never changed, so choosing the
+old theme again brings everything back. A block whose type was deleted counts too, under its internal name (such as
+`testimonial`), as long as your pages still show it.
 
 Looking through a large site can take a minute, and Appearance shows how far it is. The list has room for
 about 80,000 places with PHP's usual memory limit of 128 MB. Beyond that the theme is not changed, and the
@@ -67,7 +67,8 @@ message says to ask your host for a higher `memory_limit`. A theme can also be i
 restored [in a terminal](13-make-a-theme.md#install-a-theme-in-a-terminal), where you can set that limit
 yourself.
 
-**Some changes ask nothing.** Visitors can lose blocks without a question when:
+**Some changes ask nothing.** For whoever runs your server: visitors can lose blocks without a
+question when:
 
 - you change the files of a theme in `themes/` by hand, or a deploy does;
 - `RENDER_THEME` or `RENDER_DB_TEMPLATES` is changed on the server;
@@ -101,7 +102,9 @@ you must also be allowed to open every workspace. Without these there is no **Up
 1. On the **Theme** tab, press **Upload theme** and choose the zip. The dialog says how large it may
    be. Thallo then checks the theme, which can take half a minute, and shows what it is: its picture,
    its author, and how many templates, stylesheets and fonts it has. **Blocks this theme adds** and
-   **Starter pages** list what it brings. Nothing is installed yet.
+   **Starter pages** list what it brings. A starter page that needs an extension says so, and says
+   when that extension is off on your site. That does not stop the install: the page appears in
+   the Templates library once you switch the extension on. Nothing is installed yet.
 2. If the theme has problems, you get a list of them, each with its file and line, and no **Install**
    button. Send the list to the theme's author, or press **Choose another zip**.
 3. Look at **Folder name**, the theme's name on the server. Change it if another theme has that name
@@ -141,8 +144,8 @@ too needs the **Manage templates** permission.
    why, and you can still press **Download anyway**.
 4. Press **Download**.
 
-The zip holds the theme alone: no pages, no images from the media library, and nothing you chose on
-this page. To install a copy of the default theme, give it another folder name, because `default` is
+Unless you tick pages and blocks under **Blocks and pages** (below), the zip holds the theme alone:
+no pages, no images from the media library, and nothing you chose on this page. To install a copy of the default theme, give it another folder name, because `default` is
 taken.
 
 ### With your own blocks and pages
@@ -152,7 +155,8 @@ site gets them as the theme's own blocks and starter pages. This needs the **Vie
 as well. Without it, or for another theme, the dialog has no **Blocks and pages**.
 
 1. Under **Blocks and pages**, tick the pages and blocks. A page goes as it is published, or as its draft
-   if it never was. Each gets the name of its file and a label for the library of starter pages. A name
+   if it never was. Each gets the name of its file, in lower-case letters, digits, `-` and `_`, and a
+   label for the library of starter pages. A name
    the theme already gives one of its own starter pages is refused: the theme's page stays in the zip.
 2. Press **Review**. Thallo makes every file of the zip and lists what becomes of each thing that only
    your site has: a link to another of your pages becomes `#` with a placeholder, a product, menu or form
@@ -166,6 +170,10 @@ The words and pictures of the pages go to whoever gets the zip. The zip is what 
 block, template, picture or the theme changed since, nothing is downloaded and the dialog makes a new
 review. If a file would still hold an id of your site, nothing is downloaded either, and the dialog
 names the place. Nothing is written to the theme on the server.
+
+On the other site, a page that uses Commerce blocks appears in the Templates library only while
+Commerce is on there. Each placeholder becomes an item in the **To fill in** list when a page is
+made from it ([more](04-sections-and-pages.md#a-themes-own-pages)).
 
 ## Replace a theme with a newer version
 
@@ -229,7 +237,9 @@ A theme in use cannot be deleted, and the dialog says what uses it: a site that 
 the `RENDER_THEME` setting on the server, or another theme with a link into its folder. Change that
 first. The default theme cannot be replaced or deleted.
 
-What you changed in the Theme editor for the theme is switched off, and its history stays. A
+What you changed in the Theme editor for the theme is switched off, and its history stays. Its blocks
+stay under **Settings › Block types** and on your pages. Pages you made from its starter pages, and
+their pictures, stay as they are, and its starter pages leave the Templates library. A
 [workspace](../concepts/08-workspaces.md) that is suspended does not keep a theme from being deleted: the
 dialog names it, and once it is active again it shows the `RENDER_THEME` theme, or the default one.
 

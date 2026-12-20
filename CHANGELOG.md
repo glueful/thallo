@@ -35,7 +35,7 @@ as the next release, never a mutated tag.
   you to its block and field, wherever you have moved the block since. Each is marked done once you
   give it a value of your own. The list is not saved: it goes when you leave the page. A required field left empty
   still stops the page from being published, and says which one. The library shows the theme's own
-  picture of each page, also when you edit another workspace than the one the site's address
+  picture of each page, also when you edit a workspace other than the one the site's address
   belongs to.
 - **The guide to making a theme shows how to bring blocks and starter pages.** A complete small
   example of each file, the keys a field takes, what a later version may change and what it may
@@ -79,7 +79,7 @@ as the next release, never a mutated tag.
   published blocks the theme cannot show, even before the new tables are ready.
 - **See the blocks and starter pages a theme brings** before you install it. The upload review
   names them and points out problems by file. A problem in these files keeps a zip from being
-  installed. A theme you copied to the server stays live without the blocks and starter pages.
+  installed; a page that needs a switched-off extension does not. A theme you copied to the server stays live without the blocks and starter pages.
   Its card and the doctor tell you when that happens. Appearance remembers the result for
   each theme version and warns you if the check takes too long.
 - **Theme archives can carry block definitions and starter pages.** Upload and download keep

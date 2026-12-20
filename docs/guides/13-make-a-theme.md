@@ -275,7 +275,7 @@ it.
 Each one is a JSON file of its own, and a block type also needs a template:
 
 ```text
-themes/my-shop/
+themes/my-theme/
   blocks/myshop_offer.json             a block type
   templates/blocks/myshop_offer.twig   how it looks
   pages/home.json                      a starter page
@@ -335,6 +335,8 @@ in the admin. A field takes these keys:
 | `pattern` | A regular expression a `string` or `text` must match. |
 | `min`, `max` | The bounds of a `number`. |
 | `domain` | The style vocabulary a `token` draws from, such as `color`. |
+| `localized`, `filterable`, `filter_type`, `reference_slug_field`, `group`, `settings` | As in the schema of a field of a block type made in the admin. |
+| `options_source` | Choices a `string` takes from the site, as in [search sources](../reference/09-search-sources.md). |
 
 **Style settings.** `style_capabilities` lists the
 [setting groups](../reference/05-style-settings.md#which-settings-a-block-offers) the block offers,
@@ -382,12 +384,13 @@ In `pages/home.json`:
 }
 ```
 
-`label` and `blocks` are required. Each block is `type`, `data` and `settings`, nested as the
-editor nests them, and **without ids**: the editor gives every block a new one when the page is
+`label` and `blocks` are required. Each block is `type`, `data` and `settings`, all three required
+(write `{}` for an empty one), nested as the editor nests them, and **without ids**: the editor gives every block a new one when the page is
 inserted.
 
 - **A picture** is `{"theme_asset": "img/offer.jpg", "alt": "…"}`, wherever a media id would be. The
-  file is in `assets/`. When the page is inserted, the site copies it into its media library, once.
+  file is in `assets/`. When the page is inserted, the site copies it into its media library, once,
+  and the `alt` becomes its alt text there. A template that writes `alt=""`, as above, does not use it.
 - **No ids of your site.** A media id, an entry id or a style class id means nothing on another site.
   The check refuses any value in a reference field, in a picture field other than a packed picture
   (`theme_asset` and `alt`), and in a field whose options are the site's products, categories, menus,
@@ -400,11 +403,18 @@ inserted.
   block's place in the list, `"data"`, the field, and further down for a block inside another one, as
   `[2, "data", "inner", 0, "data", "image"]`. `kind` is `link`, `image`, `file`, `product`,
   `category`, `reference` or `font`. `label` is what the editor lists under **To fill in**.
-- **`needs`** names the packs the page needs, such as `["thallo.commerce"]`. The library offers the
-  page only while they are on, and offers it as soon as they are switched on, with no new upload. Each
-  page names its own: `theme.json` has no `needs`, so a theme whose shop page needs Commerce still
-  gives a site without Commerce its other pages. The upload review lists what each page needs, and
-  whether it is on there.
+- **`needs`** names the extensions the page needs, by their ids. A page that uses one of an
+  extension's blocks must name it: a page with a [Commerce block](../reference/04-block-library.md#commerce),
+  such as `product-grid`, has `"needs": ["thallo.commerce"]`. The library offers the page only while
+  they are on, and offers it as soon as they are switched on, with no new upload. Each page names its
+  own: `theme.json` has no `needs`, so a theme whose shop page needs Commerce still gives a site
+  without Commerce its other pages. The upload review lists what each page needs, and whether it is on
+  there.
+
+  Your own site cannot tell you that `needs` is missing while Commerce is on there: the block is
+  known, so the page passes. On a site with Commerce off, the same page refuses the whole zip. An id
+  Thallo does not know, a typing error say, only gets a notice, and the page is never offered.
+  [Download the theme from Thallo](#package-the-theme-as-a-zip) and it writes `needs` for you.
 - **`category`** and **`description`** are shown in the library, as for Thallo's own pages.
 
 Inserting a page is a copy: [insert a whole page](04-sections-and-pages.md#insert-a-whole-page) shows
@@ -477,10 +487,10 @@ run `php glueful thallo:doctor`.
 
 ### Limits
 
-- 100 block files and 50 page files, each up to 256 KB, and up to 500 blocks in a page, nested five
+- 100 block files and 50 page files, each up to 256 KiB, and up to 500 blocks in a page, nested five
   deep at most. A site can
   [set lower limits](../reference/02-configuration.md#what-an-uploaded-theme-may-be).
-- A Thallo from before this release refuses a zip with either folder, and calls the files "not part
+- A Thallo from before 1.0.0-beta.123 refuses a zip with either folder, and calls the files "not part
   of a theme". A file with a `format` above 1 is refused as made for a newer Thallo.
 - With several servers, deploy `themes/` to all of them before you make a new version live, as for
   any theme.
@@ -497,7 +507,9 @@ instead of a name, `php glueful render:theme:check my-theme.zip`, to check a the
 site yet. It installs nothing.
 
 A theme in a zip is held to more than a folder you copied to the server: **any** problem, in any of
-these lists, keeps it from being installed. Problems come in these lists:
+these lists, keeps it from being installed. Notices do not: a block without a prefix, a page that
+cannot be checked in full because it needs an extension that is off, or a template that draws a block the
+theme does not bring. Problems come in these lists:
 
 - **Stops the site using this theme**: a missing `templates/`, and what is wrong in its `theme.json`
   and its stylesheets. Such a theme has no card, and look here when the site has dropped the one you
@@ -545,8 +557,9 @@ The easiest way is to let Thallo make it: **Site › Appearance**, the three dot
 **Download…**. It leaves out what may not be in it, and says whether another site would refuse it.
 For the theme your site uses, **Blocks and pages** writes the blocks and pages you made in the admin
 into the zip as `blocks/` and `pages/` files, with the templates the site draws them with
-([how](01-appearance.md#with-your-own-blocks-and-pages)). Only the first field of blocks of a page's
-content type is read. A page that uses a block from an extension names it in its `needs`.
+([how](01-appearance.md#with-your-own-blocks-and-pages)). If a page's content type has more than one
+blocks field, only the first goes into the page file. Thallo writes `needs` for a page that uses an
+extension's block.
 
 To make it yourself, zip the theme's folder, or what is in it. One folder around the theme is fine, and
 its name does not matter. With anything beside that folder, the zip is refused. It may hold:
