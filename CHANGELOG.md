@@ -5,7 +5,11 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
-## [Unreleased]
+## [1.0.0-beta.123] - 2026-12-20 — Developer Preview
+
+A theme can bring blocks and whole starter pages, and you can download your theme with the blocks
+and pages you made, to install on another site. New installs accept templates with `??` again, after
+Twig 3.32 refused them, and order emails get the header and footer of your other emails.
 
 ### Added
 - **The theme upload review names what each starter page needs.** Under Starter pages, a page that
