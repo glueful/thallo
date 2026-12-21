@@ -31,13 +31,20 @@ use function config;
  * process-shared singleton BEFORE calling blocks() (asset base, block annotation, appearance
  * override, locale) so this seam is correct regardless of what the calling controller has or
  * hasn't already reset — it does not rely on the caller's own render() having run first.
+ *
+ * Twig and the extension are fetched when there is something to render: both load the theme in use, and
+ * Commerce holds this service from the boot on, where a theme that cannot load would stop the application.
  */
 final class EntryBlocksRenderer
 {
+    /**
+     * @param \Closure(): TwigFactory $twigFactory
+     * @param \Closure(): RenderContextExtension $extension
+     */
     public function __construct(
         private readonly PublishedEntryBlocksReader $reader,
-        private readonly TwigFactory $twigFactory,
-        private readonly RenderContextExtension $extension,
+        private readonly \Closure $twigFactory,
+        private readonly \Closure $extension,
     ) {
     }
 
@@ -59,17 +66,18 @@ final class EntryBlocksRenderer
             return null;
         }
 
-        $env = $this->twigFactory->environment();
+        $env = ($this->twigFactory)()->environment();
+        $extension = ($this->extension)();
 
         // Reset-before-render (mirrors RenderController::render() / ShopCatalogController::
         // render()'s identical discipline): the extension is a process-shared singleton, so
         // every render through it — including this one — must not inherit a previous render's
         // state.
-        $this->extension->resetPerRenderState();
-        $this->extension->setAssetContext(null, null);
-        $this->extension->setAnnotationScope('none');
-        $this->extension->setThemeAppearanceOverride(null, null);
-        $this->extension->setLocale($locale);
+        $extension->resetPerRenderState();
+        $extension->setAssetContext(null, null);
+        $extension->setAnnotationScope('none');
+        $extension->setThemeAppearanceOverride(null, null);
+        $extension->setLocale($locale);
 
         $blockContext = [
             'entry' => ['uuid' => $result['entry_uuid'], 'fields' => $result['fields']],
@@ -78,7 +86,7 @@ final class EntryBlocksRenderer
             'region_slug' => null,
         ];
 
-        $html = $this->extension->blocks($env, $blockContext, $result['fields']['body'] ?? null);
+        $html = $extension->blocks($env, $blockContext, $result['fields']['body'] ?? null);
 
         // The ONE trusted wrapping point (admin-contributed-templates spec §3): blocks()
         // output is composed of escaped/sanitized fragments, so it is safe to mark — and

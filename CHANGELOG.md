@@ -12,6 +12,12 @@ as the next release, never a mutated tag.
   `extensions:cache`, and `php glueful thallo:provision` stopped the same way before it could ask for
   your database, because startup tried to reach the one named in the sample `.env`. Both now run on
   the `.env` you were given. A site whose own database can't be reached still refuses to start.
+- **A theme that can't load no longer stops the whole site.** With Commerce on, a mistake in the
+  `theme.json` of the theme `RENDER_THEME` names stopped everything: the admin, its API and every
+  `php glueful` command, `render:theme:check` included. Now only the public pages fail until the
+  theme is put right.
+- The first `php glueful thallo:provision` no longer warns that the theme's blocks were not repaired
+  because there is no encryption key: it uses the key it has just made.
 
 ## [1.0.0-beta.123] - 2026-12-20 — Developer Preview
 

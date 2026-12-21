@@ -217,13 +217,10 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
                 'shared' => true,
                 'factory' => [self::class, 'makeTwigFactory'],
             ],
-            // Commerce-Slice-2 Fix B: the route-less entry-blocks render seam. Autowired —
-            // its only dependencies (PublishedEntryBlocksReader, TwigFactory,
-            // RenderContextExtension) are all container-resolvable.
+            // Commerce-Slice-2 Fix B: the route-less entry-blocks render seam.
             EntryBlocksRenderer::class => [
-                'class' => EntryBlocksRenderer::class,
                 'shared' => true,
-                'autowire' => true,
+                'factory' => [self::class, 'makeEntryBlocksRenderer'],
             ],
             ReservedPaths::class => [
                 'shared' => true,
@@ -1113,14 +1110,15 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
     {
         $context = $container->get(ApplicationContext::class);
         $appearance = $container->get(ThemeAppearanceSource::class);
-        $theme = $container->get(ThemeLocator::class);
         // Which features are on is part of a cached page's identity (search block spec §3.6).
         $availability = $container->has(AvailabilityFingerprint::class)
             ? $container->get(AvailabilityFingerprint::class)
             : null;
         return new RenderErrorCache(
             $container->get(CacheStore::class),
-            static fn (): string => $theme->activePaths()['name'],
+            // Not before it is asked for: a cache is built before the request's workspace is known, and
+            // loading the theme then would remember another workspace's settings.
+            static fn (): string => $container->get(ThemeLocator::class)->activePaths()['name'],
             static fn (): string => $appearance->fingerprint()
                 . ($availability !== null ? '-a' . $availability->current() : ''),
             (bool) config($context, 'render.cache_enabled', true),
@@ -1137,7 +1135,6 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
     {
         $context = $container->get(ApplicationContext::class);
         $appearance = $container->get(ThemeAppearanceSource::class);
-        $theme = $container->get(ThemeLocator::class);
         // Which features are on is part of a cached page's identity (search block spec §3.6).
         $availability = $container->has(AvailabilityFingerprint::class)
             ? $container->get(AvailabilityFingerprint::class)
@@ -1146,7 +1143,9 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             // The SAME binding InvalidateCacheTagsListener invalidates (spec §3 pin) —
             // this identity is what makes zero-new-purge-code true.
             $container->get(CacheStore::class),
-            static fn (): string => $theme->activePaths()['name'],
+            // Not before it is asked for: a cache is built before the request's workspace is known, and
+            // loading the theme then would remember another workspace's settings.
+            static fn (): string => $container->get(ThemeLocator::class)->activePaths()['name'],
             static fn (): string => $appearance->fingerprint()
                 . ($availability !== null ? '-a' . $availability->current() : ''),
             (bool) config($context, 'render.cache_enabled', true),
@@ -1603,6 +1602,15 @@ final class RenderServiceProvider extends ServiceProvider implements DeclaresLoa
             // The stage's box for a block without a template: soft-bound; null = named by its slug.
             blockDefaults: $container->has(BlockDefaults::class) ? $container->get(BlockDefaults::class) : null,
             blockLabels: $container->has(BlockTypeLabels::class) ? $container->get(BlockTypeLabels::class) : null,
+        );
+    }
+
+    public static function makeEntryBlocksRenderer(ContainerInterface $container): EntryBlocksRenderer
+    {
+        return new EntryBlocksRenderer(
+            $container->get(\Thallo\Contracts\Delivery\PublishedEntryBlocksReader::class),
+            static fn (): TwigFactory => $container->get(TwigFactory::class),
+            static fn (): RenderContextExtension => $container->get(RenderContextExtension::class),
         );
     }
 
