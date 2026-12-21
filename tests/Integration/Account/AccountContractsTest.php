@@ -73,9 +73,9 @@ final class AccountContractsTest extends AppTestCase
     /** Seed the reset OTP into the same cache EmailVerification reads, so verify() can mint a token. */
     private function seedResetOtp(string $email, string $otp = '123456'): void
     {
-        // Mirrors EmailVerification's private key derivation: OTP_PREFIX . sanitizeEmailForCacheKey().
+        // Mirrors EmailVerification's private key derivation: RESET_OTP_PREFIX . sanitizeEmailForCacheKey().
         // A change there breaks this loudly, which is the correct failure mode.
-        $key = 'email_verification:' . str_replace(['/', '+', '='], ['_', '-', ''], base64_encode($email));
+        $key = 'password_reset_otp:' . str_replace(['/', '+', '='], ['_', '-', ''], base64_encode($email));
         $this->container()->get(CacheStore::class)->set(
             $key,
             ['otp' => OTP::hashOTP($otp), 'timestamp' => time()],

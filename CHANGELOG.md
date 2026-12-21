@@ -7,6 +7,15 @@ as the next release, never a mutated tag.
 
 ## [Unreleased]
 
+### Security
+- **A password-reset code allows five attempts.** Codes emailed for a password reset, in the admin
+  and on the storefront, had no limit of their own on wrong guesses. After five wrong ones a code is
+  dead and a new one must be requested. A code also works only for what it was sent for. Thallo now
+  requires glueful/users ^2.8.
+- **A name can't put HTML in an email.** A value such as a customer's name, shown through an email's
+  header, footer or another shared part, could contain template code and put a link in the email.
+  Values are now only ever text. Thallo now requires glueful/email-notification ^1.15.3.
+
 ### Changed
 - **Requires glueful/framework 1.110**, which the update brings:
   - Someone who leaves the admin open overnight stays signed in, and two tabs refreshing at once no
@@ -15,8 +24,12 @@ as the next release, never a mutated tag.
   - The nightly cache cleanup removes expired entries only; it could empty the whole cache folder.
   - `php glueful` ends with an error code when Thallo can't start. It said 0, so a deploy script
     carried on after a failure.
+- Three wrong reset codes no longer stop an address's reset emails for 30 minutes. It now takes
+  fifty within an hour.
 
 ### Fixed
+- **An email's heading is its subject.** Emails sent without a title of their own were headed with
+  the word "subject", and the button of the default and welcome emails read "OpenGet Started".
 - **A new install starts without a database.** `composer create-project` ended in a server error at
   `extensions:cache`, and `php glueful thallo:provision` stopped the same way before it could ask for
   your database, because startup tried to reach the one named in the sample `.env`. Both now run on
@@ -32,6 +45,7 @@ as the next release, never a mutated tag.
 - Run `php glueful blobs:variants:prune --all` once after the update. Resized copies of images stored
   before it have names that can be guessed; each copy is made again when it is next needed.
 - Behind a proxy or load balancer, check `TRUSTED_PROXIES`: it now applies to every request.
+- A password-reset code sent just before the update stops working; request a new one.
 
 ## [1.0.0-beta.123] - 2026-12-20 — Developer Preview
 
