@@ -37,6 +37,25 @@ if [[ "$DRY" -eq 0 ]]; then
 fi
 run_in "$SCRATCH" composer install --no-dev --no-interaction --prefer-dist --no-progress
 
+# What create-project does first: .env is the sample as shipped, no database is named yet, and the
+# extension cache has to build. Provision has to start too, and say itself that it needs a database.
+# The environment's own settings (CI sets them) are unset, since they win over .env. A failed boot
+# exits 0, so the output is the verdict.
+echo "+ untouched .env: extensions:cache builds the cache, thallo:provision starts"
+if [[ "$DRY" -eq 0 ]]; then
+  cp "$SCRATCH/.env.example" "$SCRATCH/.env"
+  untouched() {
+    (cd "$SCRATCH" && env -u APP_ENV -u DB_DRIVER -u DB_POOLING_ENABLED -u DB_PGSQL_HOST -u DB_PGSQL_PORT \
+      -u DB_PGSQL_DATABASE -u DB_PGSQL_USERNAME -u DB_PGSQL_PASSWORD $PHP glueful "$@" 2>&1) || true
+  }
+  cached="$(untouched extensions:cache)"
+  grep -q "Extensions cache ready" <<<"$cached" \
+    || { echo "$cached"; echo "FAIL: extensions:cache does not run before a database is named" >&2; exit 1; }
+  started="$(untouched thallo:provision --no-interaction)"
+  grep -q "Provision can't inspect the database" <<<"$started" \
+    || { echo "$started"; echo "FAIL: thallo:provision does not start before a database is named" >&2; exit 1; }
+fi
+
 echo "+ write .env from .env.example: APP_ENV=testing, the test database (app_test), credentials from the dev .env"
 if [[ "$DRY" -eq 0 ]]; then
   cp "$SCRATCH/.env.example" "$SCRATCH/.env"

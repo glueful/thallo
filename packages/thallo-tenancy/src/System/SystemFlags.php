@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Thallo\Tenancy\System;
 
 use Glueful\Bootstrap\ApplicationContext;
+use Thallo\Contracts\Settings\SampleDatabaseSettings;
 use Thallo\Contracts\Settings\SystemChannel;
 
 /**
@@ -91,6 +92,12 @@ final class SystemFlags implements SystemChannel
     {
         if ($this->cache !== null) {
             return $this->cache;
+        }
+
+        // No database named yet (create-project, up to provision): nothing is stored. Not cached,
+        // so this process reads the real flags once provision has written the settings.
+        if (SampleDatabaseSettings::inUse($this->context)) {
+            return [];
         }
 
         // Fresh install: the table may not exist yet — treat ONLY that case as empty (=> off).

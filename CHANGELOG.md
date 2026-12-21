@@ -5,6 +5,14 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [Unreleased]
+
+### Fixed
+- **A new install starts without a database.** `composer create-project` ended in a server error at
+  `extensions:cache`, and `php glueful thallo:provision` stopped the same way before it could ask for
+  your database, because startup tried to reach the one named in the sample `.env`. Both now run on
+  the `.env` you were given. A site whose own database can't be reached still refuses to start.
+
 ## [1.0.0-beta.123] - 2026-12-20 — Developer Preview
 
 A theme can bring blocks and whole starter pages, and you can download your theme with the blocks

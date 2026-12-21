@@ -32,5 +32,10 @@ final class SkeletonSmokeScriptTest extends TestCase
         ) {
             self::assertStringContainsString($needle, $out, "dry run must show: {$needle}");
         }
+
+        // create-project builds the cache before anyone has named a database, so the smoke does too.
+        $untouched = strpos($out, 'untouched .env');
+        self::assertNotFalse($untouched, 'the smoke must start the site with the .env nobody edited');
+        self::assertLessThan(strpos($out, 'write .env from .env.example'), $untouched);
     }
 }
