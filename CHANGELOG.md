@@ -15,6 +15,9 @@ as the next release, never a mutated tag.
 - **A name can't put HTML in an email.** A value such as a customer's name, shown through an email's
   header, footer or another shared part, could contain template code and put a link in the email.
   Values are now only ever text. Thallo now requires glueful/email-notification ^1.15.3.
+- **Security updates of Symfony and Twig.** Seven of the packages Thallo is built on had known
+  security issues, one of them critical. `composer update glueful/thallo-core -W` brings the fixed
+  versions: 7.4.27 of the Symfony packages (8.2.2 of the HTML sanitizer) and Twig 3.32.1.
 
 ### Changed
 - **Requires glueful/framework 1.110**, which the update brings:
