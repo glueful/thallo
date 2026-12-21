@@ -5,6 +5,55 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [1.0.0-beta.124] - 2026-12-21 — Developer Preview
+
+New installs work again: `composer create-project` no longer stops because there is no database yet.
+This release also has security fixes, for password-reset codes, emails, Symfony and Twig, and a theme
+that can't load no longer stops the admin.
+
+### Security
+- **A password-reset code allows five attempts.** Codes emailed for a password reset, in the admin
+  and on the storefront, had no limit of their own on wrong guesses. After five wrong ones a code is
+  dead and a new one must be requested. A code also works only for what it was sent for. Thallo now
+  requires glueful/users ^2.8.
+- **A name can't put HTML in an email.** A value such as a customer's name, shown through an email's
+  header, footer or another shared part, could contain template code and put a link in the email.
+  Values are now only ever text. Thallo now requires glueful/email-notification ^1.15.3.
+- **Security updates of Symfony and Twig.** Seven of the packages Thallo is built on had known
+  security issues, one of them critical. `composer update glueful/thallo-core -W` brings the fixed
+  versions: 7.4.27 of the Symfony packages (8.2.2 of the HTML sanitizer) and Twig 3.32.1.
+
+### Changed
+- **Requires glueful/framework 1.110**, which the update brings:
+  - Someone who leaves the admin open overnight stays signed in, and two tabs refreshing at once no
+    longer sign them out.
+  - The web address of a private file is no longer given out in downloads or answers.
+  - The nightly cache cleanup removes expired entries only; it could empty the whole cache folder.
+  - `php glueful` ends with an error code when Thallo can't start. It said 0, so a deploy script
+    carried on after a failure.
+- Three wrong reset codes no longer stop an address's reset emails for 30 minutes. It now takes
+  fifty within an hour.
+
+### Fixed
+- **An email's heading is its subject.** Emails sent without a title of their own were headed with
+  the word "subject", and the button of the default and welcome emails read "OpenGet Started".
+- **A new install starts without a database.** `composer create-project` ended in a server error at
+  `extensions:cache`, and `php glueful thallo:provision` stopped the same way before it could ask for
+  your database, because startup tried to reach the one named in the sample `.env`. Both now run on
+  the `.env` you were given. A site whose own database can't be reached still refuses to start.
+- **A theme that can't load no longer stops the whole site.** With Commerce on, a mistake in the
+  `theme.json` of the theme `RENDER_THEME` names stopped everything: the admin, its API and every
+  `php glueful` command, `render:theme:check` included. Now only the public pages fail until the
+  theme is put right.
+- The first `php glueful thallo:provision` no longer warns that the theme's blocks were not repaired
+  because there is no encryption key: it uses the key it has just made.
+
+### Upgrade notes
+- Run `php glueful blobs:variants:prune --all` once after the update. Resized copies of images stored
+  before it have names that can be guessed; each copy is made again when it is next needed.
+- Behind a proxy or load balancer, check `TRUSTED_PROXIES`: it now applies to every request.
+- A password-reset code sent just before the update stops working; request a new one.
+
 ## [1.0.0-beta.123] - 2026-12-20 — Developer Preview
 
 A theme can bring blocks and whole starter pages, and you can download your theme with the blocks

@@ -27,7 +27,11 @@ use PHPUnit\Framework\TestCase;
  */
 final class ProvisionFullPassTest extends TestCase
 {
-    private const PINNED_ENV = ['DB_DRIVER', 'DB_PGSQL_SCHEMA', 'DB_PGSQL_DATABASE'];
+    /** What the installer publishes to the process: left behind, later tests would read another database. */
+    private const PINNED_ENV = [
+        'DB_DRIVER', 'DB_PGSQL_HOST', 'DB_PGSQL_PORT', 'DB_PGSQL_DATABASE', 'DB_PGSQL_USERNAME',
+        'DB_PGSQL_PASSWORD', 'DB_PGSQL_SCHEMA', 'DB_PGSQL_SSL_MODE',
+    ];
 
     /** @var list<string> */
     private array $tempDirs = [];
@@ -67,7 +71,23 @@ final class ProvisionFullPassTest extends TestCase
 
     private function bootstrapPdo(): \PDO
     {
-        return new \PDO('pgsql:host=127.0.0.1;port=5432;dbname=app_test', 'postgres', 'postgres');
+        return new \PDO(
+            sprintf(
+                'pgsql:host=%s;port=%s;dbname=%s',
+                $this->suite('HOST', '127.0.0.1'),
+                $this->suite('PORT', '5432'),
+                $this->suite('DATABASE', 'app_test'),
+            ),
+            $this->suite('USERNAME', 'postgres'),
+            $this->suite('PASSWORD', 'postgres'),
+        );
+    }
+
+    /** The suite's own database, as it was before this test. */
+    private function suite(string $key, string $default): string
+    {
+        $value = $this->savedEnv['DB_PGSQL_' . $key] ?? false;
+        return $value === false || $value === '' ? $default : $value;
     }
 
     /**
@@ -115,11 +135,11 @@ final class ProvisionFullPassTest extends TestCase
         $_ENV['DB_PGSQL_SCHEMA'] = $this->schema;
         return new DatabaseConfig(
             'pgsql',
-            host: '127.0.0.1',
-            port: 5432,
-            database: 'app_test',
-            username: 'postgres',
-            password: 'postgres',
+            host: $this->suite('HOST', '127.0.0.1'),
+            port: (int) $this->suite('PORT', '5432'),
+            database: $this->suite('DATABASE', 'app_test'),
+            username: $this->suite('USERNAME', 'postgres'),
+            password: $this->suite('PASSWORD', 'postgres'),
             schema: $this->schema,
         );
     }

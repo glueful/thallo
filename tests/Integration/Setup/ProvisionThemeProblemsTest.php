@@ -11,6 +11,8 @@ use Glueful\Extensions\Contracts\Tenancy\TenantContextRunner;
 use Glueful\Routing\RouteCache;
 use Psr\Container\ContainerInterface;
 use Symfony\Component\Console\Tester\CommandTester;
+use Thallo\Commerce\Shop\ShopPageCache;
+use Thallo\Contracts\Layouts\LayoutSurfaceRegistry;
 use Thallo\Contracts\Style\StyleArtifactCompiler;
 use Thallo\Core\Content\Style\Conversion\SettingsConversion;
 use Thallo\Core\Settings\SettingsStore;
@@ -20,6 +22,9 @@ use Thallo\Core\Setup\Console\ProvisionCommand;
 use Thallo\Core\Tests\Integration\Themes\ThemeFolders;
 use Thallo\Core\Tests\Support\AppTestCase;
 use Thallo\Core\Tests\Support\FakeProvisionInstaller;
+use Thallo\Render\Http\Middleware\RenderPageCache;
+use Thallo\Render\RenderErrorCache;
+use Thallo\Render\ThemeConfigError;
 use Thallo\Render\ThemeLocator;
 use Thallo\Tenancy\System\SystemFlags;
 
@@ -62,6 +67,22 @@ final class ProvisionThemeProblemsTest extends AppTestCase
         self::assertStringContainsString('theme-vocabulary: Theme "' . $bad . '"', $said);
         self::assertStringContainsString('unknown setting `settings.sidebar`', $said);
         self::assertStringContainsString('php glueful render:theme:check ' . $bad, $said);
+    }
+
+    /** The admin and `php glueful` are how it is put right, so the application starts, with Commerce on too. */
+    public function testAThemeInUseThatCannotLoadDoesNotStopTheApplicationFromStarting(): void
+    {
+        $bad = $this->theme(json: ['settings' => ['sidebar' => true]]);
+
+        $app = self::bootAppWithConfigOverride('render', ['theme' => $bad])->getContainer();
+
+        self::assertNotNull($app->get(LayoutSurfaceRegistry::class)->get('product'), 'sanity: Commerce is on');
+        // Built before the request's workspace is known, so they must not load the theme yet either.
+        foreach ([ShopPageCache::class, RenderPageCache::class, RenderErrorCache::class] as $cache) {
+            self::assertInstanceOf($cache, $app->get($cache));
+        }
+        $this->expectException(ThemeConfigError::class);
+        $app->get(ThemeLocator::class);
     }
 
     public function testProvisionStillStopsOnABadVocabularyBeforeItTouchesAnything(): void
