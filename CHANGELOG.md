@@ -5,7 +5,11 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
-## [Unreleased]
+## [1.0.0-beta.124] - 2026-12-21 — Developer Preview
+
+New installs work again: `composer create-project` no longer stops because there is no database yet.
+This release also has security fixes, for password-reset codes, emails, Symfony and Twig, and a theme
+that can't load no longer stops the admin.
 
 ### Security
 - **A password-reset code allows five attempts.** Codes emailed for a password reset, in the admin
