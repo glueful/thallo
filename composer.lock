@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "7dbbd1b6444655b9ff8c527e449024a6",
+    "content-hash": "ba57c894b98d2275709ce804254f50d9",
     "packages": [
         {
             "name": "composer/semver",
@@ -859,16 +859,16 @@
         },
         {
             "name": "glueful/framework",
-            "version": "v1.107.0",
+            "version": "v1.110.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/glueful/framework.git",
-                "reference": "31705da020c85362e68ca79729a81ff605a19d8d"
+                "reference": "ed4610e0fe2a432edd60670dc9316be1aaffd77e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/glueful/framework/zipball/31705da020c85362e68ca79729a81ff605a19d8d",
-                "reference": "31705da020c85362e68ca79729a81ff605a19d8d",
+                "url": "https://api.github.com/repos/glueful/framework/zipball/ed4610e0fe2a432edd60670dc9316be1aaffd77e",
+                "reference": "ed4610e0fe2a432edd60670dc9316be1aaffd77e",
                 "shasum": ""
             },
             "require": {
@@ -965,8 +965,8 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-12-08T13:54:32+00:00",
-            "published-time": "2026-12-08T14:25:20+00:00"
+            "time": "2026-12-21T14:07:16+00:00",
+            "published-time": "2026-12-21T14:07:52+00:00"
         },
         {
             "name": "glueful/i18n",
@@ -1812,7 +1812,7 @@
                 "glueful/audit": "^1.5",
                 "glueful/commerce": "^1.18.1",
                 "glueful/email-notification": "^1.15.2",
-                "glueful/framework": "^1.107.0",
+                "glueful/framework": "^1.110.0",
                 "glueful/i18n": "^1.3",
                 "glueful/import-export": "^1.3",
                 "glueful/media": "^1.2.1",

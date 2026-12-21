@@ -7,6 +7,15 @@ as the next release, never a mutated tag.
 
 ## [Unreleased]
 
+### Changed
+- **Requires glueful/framework 1.110**, which the update brings:
+  - Someone who leaves the admin open overnight stays signed in, and two tabs refreshing at once no
+    longer sign them out.
+  - The web address of a private file is no longer given out in downloads or answers.
+  - The nightly cache cleanup removes expired entries only; it could empty the whole cache folder.
+  - `php glueful` ends with an error code when Thallo can't start. It said 0, so a deploy script
+    carried on after a failure.
+
 ### Fixed
 - **A new install starts without a database.** `composer create-project` ended in a server error at
   `extensions:cache`, and `php glueful thallo:provision` stopped the same way before it could ask for
@@ -18,6 +27,11 @@ as the next release, never a mutated tag.
   theme is put right.
 - The first `php glueful thallo:provision` no longer warns that the theme's blocks were not repaired
   because there is no encryption key: it uses the key it has just made.
+
+### Upgrade notes
+- Run `php glueful blobs:variants:prune --all` once after the update. Resized copies of images stored
+  before it have names that can be guessed; each copy is made again when it is next needed.
+- Behind a proxy or load balancer, check `TRUSTED_PROXIES`: it now applies to every request.
 
 ## [1.0.0-beta.123] - 2026-12-20 — Developer Preview
 

@@ -39,8 +39,8 @@ run_in "$SCRATCH" composer install --no-dev --no-interaction --prefer-dist --no-
 
 # What create-project does first: .env is the sample as shipped, no database is named yet, and the
 # extension cache has to build. Provision has to start too, and say itself that it needs a database.
-# The environment's own settings (CI sets them) are unset, since they win over .env. A failed boot
-# exits 0, so the output is the verdict.
+# The environment's own settings (CI sets them) are unset, since they win over .env. Provision
+# ends with an error here either way, so the output is the verdict.
 echo "+ untouched .env: extensions:cache builds the cache, thallo:provision starts"
 if [[ "$DRY" -eq 0 ]]; then
   cp "$SCRATCH/.env.example" "$SCRATCH/.env"
