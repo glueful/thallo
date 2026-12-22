@@ -21,7 +21,16 @@ vi.mock('@/navigation/sidebar', () => ({
         { label: 'Media', to: '/media' },
         { label: 'Analytics', to: '/analytics' },
       ],
-      [{ label: 'Utilities', children: [{ label: 'Health', to: '/utilities/health' }] }],
+      [
+        { label: 'Utilities', children: [{ label: 'Health', to: '/utilities/health' }] },
+        {
+          label: 'Developers',
+          children: [
+            { label: 'API Reference', to: '/api-docs', external: true },
+            { label: 'Documentation', to: 'https://thallo.dev/docs' },
+          ],
+        },
+      ],
     ]),
 }))
 vi.mock('@/queries/contentTypes', () => ({
@@ -87,6 +96,28 @@ describe('menus and landing page', () => {
     await flushPromises()
     expect(api.save).toHaveBeenCalledWith('users', 'user00000001', {
       menus: { '/analytics': 'shown' },
+      landing: null,
+    })
+  })
+
+  it('a link outside the admin can be hidden, but is no page to land on', async () => {
+    api.fetch.mockResolvedValue({ menus: {}, landing: null })
+    const w = mount(MenuSettings, { props: { subject: 'users', uuid: 'user00000001' } })
+    await flushPromises()
+    const items = w.findComponent({ name: 'Select' }).props('items') as { value: string }[]
+    expect(items.map((i) => i.value)).toEqual([
+      '__home',
+      '/content/page',
+      '/media',
+      '/analytics',
+      '/utilities/health',
+    ])
+    await w.find('[data-test="menu-hidden-/api-docs"]').trigger('click')
+    await w.find('[data-test="menu-hidden-https://thallo.dev/docs"]').trigger('click')
+    await w.find('[data-test="menu-settings-save"]').trigger('click')
+    await flushPromises()
+    expect(api.save).toHaveBeenCalledWith('users', 'user00000001', {
+      menus: { '/api-docs': 'hidden', 'https://thallo.dev/docs': 'hidden' },
       landing: null,
     })
   })

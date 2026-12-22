@@ -5,6 +5,14 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
+## [Unreleased]
+
+### Fixed
+- **The Documentation menu can be hidden.** Under Users & Access, saving a user's or role's menus
+  with Documentation set to Hide or Show was refused with "Validation failed", because it links
+  outside the admin. "After signing in, go to" no longer offers Documentation or API Reference, which
+  aren't admin pages.
+
 ## [1.0.0-beta.124] - 2026-12-21 — Developer Preview
 
 New installs work again: `composer create-project` no longer stops because there is no database yet.

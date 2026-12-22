@@ -9,6 +9,8 @@ export interface MenuEntry {
   group: string | null
   label: string
   path: string
+  /** Links outside the admin, so signing in can't land on it. */
+  external?: true
 }
 
 /** The Content group's children are the site's content types, one item each. */
@@ -32,6 +34,10 @@ export function withContentTypes(
 
 const pathOf = (item: NavigationMenuItem): string | null =>
   typeof item.to === 'string' ? item.to : null
+
+/** The entry's `external` mark: a web address, or a page the admin itself doesn't serve. */
+const externalMark = (item: NavigationMenuItem, path: string): { external?: true } =>
+  item.external === true || !path.startsWith('/') ? { external: true } : {}
 
 /** The sidebar without the hidden items; a group left with none of its items goes too. */
 export function hideMenus(
@@ -64,11 +70,22 @@ export function menuCatalog(items: NavigationMenuItem[]): MenuEntry[] {
   const out: MenuEntry[] = []
   for (const item of items) {
     const path = pathOf(item)
-    if (path !== null) out.push({ group: null, label: String(item.label ?? path), path })
+    if (path !== null)
+      out.push({
+        group: null,
+        label: String(item.label ?? path),
+        path,
+        ...externalMark(item, path),
+      })
     for (const child of (item.children as NavigationMenuItem[] | undefined) ?? []) {
       const p = pathOf(child)
       if (p !== null)
-        out.push({ group: String(item.label ?? ''), label: String(child.label ?? p), path: p })
+        out.push({
+          group: String(item.label ?? ''),
+          label: String(child.label ?? p),
+          path: p,
+          ...externalMark(child, p),
+        })
     }
   }
   return out

@@ -191,6 +191,20 @@ final class AdminUiSettingsApiTest extends AppTestCase
         self::assertSame(['menus' => [], 'landing' => null], $this->get('users', $user)['body']['data']);
     }
 
+    public function testAMenuThatLinksOutsideTheAdminCanBeHiddenButIsNoLandingPage(): void
+    {
+        $docs = 'https://thallo.dev/docs';
+        $user = $this->makeUser();
+        $saved = $this->put('users', $user, ['menus' => [$docs => 'hidden'], 'landing' => null]);
+        self::assertSame(200, $saved['status'], json_encode($saved['body']));
+        self::assertSame(['hidden' => [$docs], 'landing' => null], $this->ui($user));
+
+        self::assertSame(422, $this->put('users', $user, ['menus' => [], 'landing' => $docs])['status']);
+        foreach (['javascript:alert(1)', 'https://', 'https://a b.example'] as $path) {
+            self::assertSame(422, $this->put('users', $user, ['menus' => [$path => 'hidden']])['status'], $path);
+        }
+    }
+
     public function testWhatASaveRefuses(): void
     {
         $user = $this->makeUser();

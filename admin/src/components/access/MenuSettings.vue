@@ -61,7 +61,7 @@ const saving = ref(false)
 const landingItems = computed(() => [
   { label: 'Home (the default)', value: HOME },
   ...catalog.value
-    .filter((e) => e.path !== '/')
+    .filter((e) => e.path !== '/' && !e.external)
     .map((e) => ({ label: e.group ? `${e.group} › ${e.label}` : e.label, value: e.path })),
 ])
 
