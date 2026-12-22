@@ -4737,7 +4737,7 @@ export interface paths {
     get: operations['getV1AdminUisettingsRolesByUuid']
     /**
      * Set a role's admin menus and landing page
-     * @description Replaces the settings. `menus`: sidebar item path (`/…`) => `hidden`, or for a user `shown`. `landing`: an admin path, or null for Home. Nothing set clears them. Hiding a menu takes no permission away. Roles need `users.roles.manage`, users `users.edit`.
+     * @description Replaces the settings. `menus`: sidebar item path (`/…`, or the web address of an item that links outside the admin) => `hidden`, or for a user `shown`. `landing`: an admin path, or null for Home. Nothing set clears them. Hiding a menu takes no permission away. Roles need `users.roles.manage`, users `users.edit`.
      */
     put: operations['putV1AdminUisettingsRolesByUuid']
     post?: never
@@ -4761,7 +4761,7 @@ export interface paths {
     get: operations['getV1AdminUisettingsUsersByUuid']
     /**
      * Set a user's admin menus and landing page
-     * @description Replaces the settings. `menus`: sidebar item path (`/…`) => `hidden`, or for a user `shown`. `landing`: an admin path, or null for Home. Nothing set clears them. Hiding a menu takes no permission away. Roles need `users.roles.manage`, users `users.edit`.
+     * @description Replaces the settings. `menus`: sidebar item path (`/…`, or the web address of an item that links outside the admin) => `hidden`, or for a user `shown`. `landing`: an admin path, or null for Home. Nothing set clears them. Hiding a menu takes no permission away. Roles need `users.roles.manage`, users `users.edit`.
      */
     put: operations['putV1AdminUisettingsUsersByUuid']
     post?: never
@@ -38077,7 +38077,7 @@ export interface operations {
         }
         content?: never
       }
-      /** @description A path that is not an admin path, or a state a role cannot have. */
+      /** @description A path no menu can have, a landing page outside the admin, or a state a role cannot have. */
       422: {
         headers: {
           [name: string]: unknown
@@ -38253,7 +38253,7 @@ export interface operations {
         }
         content?: never
       }
-      /** @description A path that is not an admin path, or a state a role cannot have. */
+      /** @description A path no menu can have, a landing page outside the admin, or a state a role cannot have. */
       422: {
         headers: {
           [name: string]: unknown

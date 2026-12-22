@@ -1716,6 +1716,8 @@ export function useStageEditor(host: StageHost, refs: StageEditorRefs) {
         selection: selection.value,
       }),
       applies: () => appliesAnswered,
+      // Whether the field editor has the block: it fills its tree on its own schedule, after the stage.
+      hasBlock: (id: string) => (fieldEditorRef.value?.blockById(id) ?? null) !== null,
       // The picker (container-layout spec §6). The proofs drive it directly because this harness's
       // stage is a captured page that never re-renders, so a container inserted now has no tiles
       // there; what the tiles DO is proven against the bridge asset in preview-bridge-dom.spec.

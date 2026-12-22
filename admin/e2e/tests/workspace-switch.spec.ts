@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Request } from '@playwright/test'
 import {
   designPath,
   entry,
@@ -20,11 +20,11 @@ interface World {
   members: string[]
   /** "Beta PUT /settings/general" */
   writes: string[]
-  /** The workspace of each request since the list was last emptied. */
+  /** The workspace of each request since the browser last asked for a page to load, or it was emptied. */
   asked: string[]
   bodies: string[]
-  /** A write waits this long for its answer. */
-  delay: number
+  /** A write is answered once this is. */
+  held?: Promise<void>
 }
 
 type Data = (of: string, path: string, method: string) => unknown
@@ -93,14 +93,24 @@ const common: Data = (of, path) => {
 }
 
 async function route(page: Page, data: Data): Promise<World> {
-  const world: World = { members: [ALPHA, BETA], writes: [], asked: [], bodies: [], delay: 0 }
+  const world: World = { members: [ALPHA, BETA], writes: [], asked: [], bodies: [] }
+  const pathOf = (request: Request) => new URL(request.url()).pathname.replace(/^.*\/v1\/admin/, '')
+  const tenantOf = (request: Request) => {
+    const tenant = request.headers()['x-tenant-id']
+    return tenant === undefined ? 'nobody' : NAMES[tenant]!
+  }
+  // A slow page still reads for its own workspace when another one is picked, up to the moment it is left.
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) world.asked = []
+    else if (request.url().includes('/v1/admin/') && pathOf(request) !== '/tenancy/my-tenants')
+      world.asked.push(tenantOf(request))
+  })
   await page.route('**/v1/admin/**', async (route) => {
     const request = route.request()
-    const url = new URL(request.url())
-    const path = url.pathname.replace(/^.*\/v1\/admin/, '')
+    const path = pathOf(request)
     const method = request.method()
     const tenant = request.headers()['x-tenant-id']
-    const of = tenant === undefined ? 'nobody' : NAMES[tenant]!
+    const of = tenantOf(request)
     const answer = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     if (path === '/tenancy/my-tenants')
@@ -115,12 +125,11 @@ async function route(page: Page, data: Data): Promise<World> {
           })),
         },
       })
-    world.asked.push(of)
     // The stage's own traffic changes nothing: a preview is a working copy.
     if (method !== 'GET' && !/\/preview(\/|$)/.test(path)) {
       world.writes.push(`${of} ${method} ${path}`)
       world.bodies.push(request.postData() ?? '')
-      if (world.delay) await new Promise((later) => setTimeout(later, world.delay))
+      await world.held
     }
     if (tenant !== undefined && !world.members.includes(tenant))
       return answer({ success: false, message: 'Forbidden' }, 403)
@@ -400,6 +409,11 @@ async function lose(page: Page, world: World) {
 }
 
 async function openIn(page: Page, { path, ready }: Case, workspace = BETA) {
+  // Out of the admin first: a page of it that is still starting stores its own workspace over this one.
+  await page.route('**/outside-the-admin', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }),
+  )
+  await page.goto('/outside-the-admin')
   await page.evaluate(
     (uuid) => localStorage.setItem('thallo_tenant', JSON.stringify({ selectedUuid: uuid })),
     workspace,
@@ -412,6 +426,8 @@ async function openIn(page: Page, { path, ready }: Case, workspace = BETA) {
 async function landsIn(page: Page, { path, lands }: Case, world: World) {
   await loadedAgain(page)
   await page.waitForURL((url) => url.pathname + url.search === `/admin${lands ?? path}`)
+  // On a slow runner the network is also idle before the page has asked for anything.
+  await expect.poll(() => world.asked.length, { timeout: 20_000 }).toBeGreaterThan(0)
   await page.waitForLoadState('networkidle')
   expect(new Set(world.asked)).toEqual(new Set(['Alpha']))
   await expect(page.locator('main, [id^="dashboard-panel"]').first()).not.toContainText('of Beta')
@@ -438,7 +454,6 @@ for (const [name, shown] of Object.entries(PAGES)) {
 
     await test.step('by hand, untouched: starts afresh without a question', async () => {
       await openIn(page, shown)
-      world.asked = []
       await pick(page, 'Alpha')
       await expect(question(page)).toBeHidden()
       await landsIn(page, shown, world)
@@ -455,7 +470,6 @@ for (const [name, shown] of Object.entries(PAGES)) {
       await shown.edited(page)
       expect(await selected(page)).toBe(BETA)
       await pick(page, 'Alpha')
-      world.asked = []
       await page.locator('[data-test="unsaved-discard"]').click()
       await landsIn(page, shown, world)
     })
@@ -464,7 +478,6 @@ for (const [name, shown] of Object.entries(PAGES)) {
       await openIn(page, shown)
       await lose(page, world)
       await expect(banner(page)).toContainText('“Beta”')
-      world.asked = []
       await page.locator('[data-test="workspace-go-on"]').click()
       await landsIn(page, shown, world)
       world.members = [ALPHA, BETA]
@@ -484,7 +497,6 @@ for (const [name, shown] of Object.entries(PAGES)) {
         ).toBeVisible()
         await page.getByRole('dialog').getByRole('button', { name: 'Close' }).first().click()
       }
-      world.asked = []
       await page.locator('[data-test="workspace-go-on"]').click()
       await landsIn(page, shown, world)
     })
@@ -499,12 +511,15 @@ test('a save that is under way is answered first, and stays where it belongs', a
   const world = await signIn(page, general)
   await openIn(page, general)
   await general.edit(page)
-  world.delay = 1_500
+  // Held until it is let go below: a fixed delay runs out before the clicks do on a slow runner.
+  let letGo = () => {}
+  world.held = new Promise<void>((resolve) => (letGo = resolve))
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   await pick(page, 'Alpha')
   await page.locator('[data-test="unsaved-discard"]').click()
   await page.waitForTimeout(500)
   expect(await page.evaluate(() => 'isOld' in window)).toBe(true) // it still waits
+  letGo()
   await loadedAgain(page)
   expect(world.writes).toEqual(['Beta PUT /settings/general'])
 })
@@ -539,7 +554,7 @@ test('what the page before would send later is not sent', async ({ page }) => {
       setTimeout(() => void authFetch('/v1/admin/late', { method: 'POST', body: '{}' }), after)
   })
   await pick(page, 'Alpha')
-  await landsIn(page, general, { ...world, asked: ['Alpha'] })
+  await landsIn(page, general, world)
   expect(world.writes.filter((write) => !write.startsWith('Beta'))).toEqual([])
 })
 
@@ -580,7 +595,7 @@ for (const [from, to] of [
     await openIn(page, shown)
     await pick(page, 'Alpha')
     await expect(question(page)).toBeHidden()
-    await landsIn(page, shown, { ...world, asked: ['Alpha'] })
+    await landsIn(page, shown, world)
     await expect(page.getByText('Workspace unavailable')).toBeHidden()
   })
 }
@@ -621,7 +636,6 @@ for (const [name, path] of [
       const world = await signIn(page, shown)
       await openIn(page, shown)
       await page.waitForTimeout(1_000)
-      world.asked = []
       await pick(page, 'Alpha')
       await expect(question(page)).toBeHidden()
       await landsIn(page, shown, world)
