@@ -483,6 +483,25 @@ export async function openDesignPage(page: Page, world: World = {}): Promise<Rec
         window as unknown as { __thalloBuilder?: { applies: () => number } }
       ).__thalloBuilder?.applies() ?? 0) >= 1,
   )
+  // And the editor has every block of the document: it is often later than the stage, and an edit
+  // of a block it does not have yet is dropped.
+  await page.waitForFunction(() => {
+    const builder = (
+      window as unknown as {
+        __thalloBuilder: {
+          snapshot: () => { document: unknown }
+          hasBlock: (id: string) => boolean
+        }
+      }
+    ).__thalloBuilder
+    const isThere = (node: unknown): boolean => {
+      if (node === null || typeof node !== 'object') return true
+      const { id, type, data } = node as Record<string, unknown>
+      const isBlock = typeof id === 'string' && typeof type === 'string' && data !== undefined
+      return (!isBlock || builder.hasBlock(id)) && Object.values(node).every(isThere)
+    }
+    return isThere(builder.snapshot().document)
+  })
   return recorded
 }
 
