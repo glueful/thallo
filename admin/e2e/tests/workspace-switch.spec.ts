@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Page, type Request } from '@playwright/test'
 import {
   designPath,
   entry,
@@ -20,7 +20,7 @@ interface World {
   members: string[]
   /** "Beta PUT /settings/general" */
   writes: string[]
-  /** The workspace of each request since the list was last emptied. */
+  /** The workspace of each request since the browser last asked for a page to load, or it was emptied. */
   asked: string[]
   bodies: string[]
   /** A write is answered once this is. */
@@ -94,13 +94,23 @@ const common: Data = (of, path) => {
 
 async function route(page: Page, data: Data): Promise<World> {
   const world: World = { members: [ALPHA, BETA], writes: [], asked: [], bodies: [] }
+  const pathOf = (request: Request) => new URL(request.url()).pathname.replace(/^.*\/v1\/admin/, '')
+  const tenantOf = (request: Request) => {
+    const tenant = request.headers()['x-tenant-id']
+    return tenant === undefined ? 'nobody' : NAMES[tenant]!
+  }
+  // A slow page still reads for its own workspace when another one is picked, up to the moment it is left.
+  page.on('request', (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) world.asked = []
+    else if (request.url().includes('/v1/admin/') && pathOf(request) !== '/tenancy/my-tenants')
+      world.asked.push(tenantOf(request))
+  })
   await page.route('**/v1/admin/**', async (route) => {
     const request = route.request()
-    const url = new URL(request.url())
-    const path = url.pathname.replace(/^.*\/v1\/admin/, '')
+    const path = pathOf(request)
     const method = request.method()
     const tenant = request.headers()['x-tenant-id']
-    const of = tenant === undefined ? 'nobody' : NAMES[tenant]!
+    const of = tenantOf(request)
     const answer = (body: unknown, status = 200) =>
       route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) })
     if (path === '/tenancy/my-tenants')
@@ -115,7 +125,6 @@ async function route(page: Page, data: Data): Promise<World> {
           })),
         },
       })
-    world.asked.push(of)
     // The stage's own traffic changes nothing: a preview is a working copy.
     if (method !== 'GET' && !/\/preview(\/|$)/.test(path)) {
       world.writes.push(`${of} ${method} ${path}`)
@@ -445,7 +454,6 @@ for (const [name, shown] of Object.entries(PAGES)) {
 
     await test.step('by hand, untouched: starts afresh without a question', async () => {
       await openIn(page, shown)
-      world.asked = []
       await pick(page, 'Alpha')
       await expect(question(page)).toBeHidden()
       await landsIn(page, shown, world)
@@ -462,7 +470,6 @@ for (const [name, shown] of Object.entries(PAGES)) {
       await shown.edited(page)
       expect(await selected(page)).toBe(BETA)
       await pick(page, 'Alpha')
-      world.asked = []
       await page.locator('[data-test="unsaved-discard"]').click()
       await landsIn(page, shown, world)
     })
@@ -471,7 +478,6 @@ for (const [name, shown] of Object.entries(PAGES)) {
       await openIn(page, shown)
       await lose(page, world)
       await expect(banner(page)).toContainText('“Beta”')
-      world.asked = []
       await page.locator('[data-test="workspace-go-on"]').click()
       await landsIn(page, shown, world)
       world.members = [ALPHA, BETA]
@@ -491,7 +497,6 @@ for (const [name, shown] of Object.entries(PAGES)) {
         ).toBeVisible()
         await page.getByRole('dialog').getByRole('button', { name: 'Close' }).first().click()
       }
-      world.asked = []
       await page.locator('[data-test="workspace-go-on"]').click()
       await landsIn(page, shown, world)
     })
@@ -549,7 +554,7 @@ test('what the page before would send later is not sent', async ({ page }) => {
       setTimeout(() => void authFetch('/v1/admin/late', { method: 'POST', body: '{}' }), after)
   })
   await pick(page, 'Alpha')
-  await landsIn(page, general, { ...world, asked: ['Alpha'] })
+  await landsIn(page, general, world)
   expect(world.writes.filter((write) => !write.startsWith('Beta'))).toEqual([])
 })
 
@@ -590,7 +595,7 @@ for (const [from, to] of [
     await openIn(page, shown)
     await pick(page, 'Alpha')
     await expect(question(page)).toBeHidden()
-    await landsIn(page, shown, { ...world, asked: ['Alpha'] })
+    await landsIn(page, shown, world)
     await expect(page.getByText('Workspace unavailable')).toBeHidden()
   })
 }
@@ -631,7 +636,6 @@ for (const [name, path] of [
       const world = await signIn(page, shown)
       await openIn(page, shown)
       await page.waitForTimeout(1_000)
-      world.asked = []
       await pick(page, 'Alpha')
       await expect(question(page)).toBeHidden()
       await landsIn(page, shown, world)
