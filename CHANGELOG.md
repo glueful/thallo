@@ -5,7 +5,9 @@ All notable changes to Thallo are documented here. Format:
 [SemVer](https://semver.org/spec/v2.0.0.html). Release tags are immutable — corrections ship
 as the next release, never a mutated tag.
 
-## [Unreleased]
+## [1.0.0-beta.125] - 2026-12-22 — Developer Preview
+
+A small release: the Documentation menu can be hidden for a user or a role.
 
 ### Fixed
 - **The Documentation menu can be hidden.** Under Users & Access, saving a user's or role's menus
